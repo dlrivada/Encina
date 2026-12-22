@@ -5,10 +5,10 @@
   "targets": {
     "guard": 15,
     "unit": 55,
-    "integration": 30
+    "integration": 100
   },
   "justifications": {
-    "integration": "32.6% measured; 30 records today's floor, the missing integration tests are tracked by #2866."
+    "integration": "NATSMessagePublisher.cs is the only file of Encina.NATS with an integration target; the package figure is the flag coverage over the files that carry it, and the NATS integration tests measure 100% on it (#2866)."
   },
   "files": {
     "EncinaNATSOptions.cs": {
@@ -51,19 +51,20 @@
     "NATSMessagePublisher.cs": {
       "defaultTests": [
         "unit",
-        "guard"
+        "guard",
+        "integration"
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 95,
         "guard": 15,
-        "integration": 30
+        "integration": 100
       },
       "justifications": {
         "unit": "Unit tests drive every publish, request and JetStream path with a substitute connection, so nearly every line is reachable.",
         "guard": "Guard tests cover only the argument checks at the top of each method, which are a small share of the lines.",
-        "integration": "The JetStream deduplication integration test drives the JetStream publish path against a NATS Testcontainers instance with JetStream enabled; core publish and request/reply are covered by unit tests."
+        "integration": "Integration tests run every public operation against a real NATS server: both constructors, PublishAsync, RequestAsync (reply, no responder, timeout, null reply, cancellation) and JetStreamPublishAsync (ack, no context, no stream); 100% measured (#2866)."
       }
     },
     "ServiceCollectionExtensions.cs": {

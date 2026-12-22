@@ -682,10 +682,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Scope issuer token: one-time binding and liveness (unit), null holder guard (guard)",
-      "targets": { "unit": 100, "guard": 15 },
+      "targets": { "unit": 100, "guard": 60 },
       "justifications": {
         "unit": "Two members (IsLive, Bind), fully driven by binding and liveness tests.",
-        "guard": "Only the null-holder guard of Bind is guard-reachable (measured 20%)."
+        "guard": "The null-holder guard of Bind with its parameter name is the guard-reachable code (measured 60%)."
       }
     },
     "Identity/IdentityKind.cs": {
@@ -803,10 +803,10 @@
       ],
       "defaultRule": "*Factory.cs",
       "reason": "Security-critical scope factory: refusals, frame, logs (unit), argument guards (guard), invalidate-on-completion and no-work-on-Left contract",
-      "targets": { "unit": 95, "guard": 40, "contract": 80 },
+      "targets": { "unit": 95, "guard": 69, "contract": 80 },
       "justifications": {
-        "unit": "Security-critical: every refusal (including conflicting principal tenant claims and the four subject refusals on both paths), the frame, the logs 10066-10075 and the tenant rules have unit tests (measured 100%).",
-        "guard": "The constructor and member null guards plus the inbound tenant-resolution guard test reach this file (measured 52%).",
+        "unit": "Security-critical: every refusal (including conflicting principal tenant claims and the four subject refusals on both paths), the frame, the logs 10066-10075 and the tenant rules have unit tests (measured 99.5%, 183/184).",
+        "guard": "Constructor, member and anonymous-marker argument guards, the inbound tenant-resolution guard case and one successful service scope reach this file (measured 69.6%).",
         "contract": "The contract drives every member, refusals (including conflicting principal tenant claims, the four subject refusals on both paths and subject-over-tenant precedence) and invalidation (measured 80.69% on 2026-10-28)."
       }
     },
@@ -847,10 +847,10 @@
       ],
       "defaultRule": "*Entity.cs",
       "reason": "Identity value type: invariant and user-id rule (unit), argument guards (guard)",
-      "targets": { "unit": 95, "guard": 45 },
+      "targets": { "unit": 95, "guard": 81 },
       "justifications": {
         "unit": "Identity value type: user-id rule, ForService, principal copies and IsSameAs are pure logic (measured 98%).",
-        "guard": "Guard tests reach ForUser, ForService, HasClaim and ToPersisted guards plus the constructor path they run (measured 54%)."
+        "guard": "Guard tests reach the ForUser, ForService (including blank claim types), HasClaim and ToPersisted guards plus the constructor path they run (measured 81.4%)."
       }
     },
     "Identity/RequestIdentityErrorCodes.cs": {
@@ -899,10 +899,10 @@
       ],
       "defaultRule": "*Extensions.cs",
       "reason": "*Extensions.cs default; DI tests with ValidateOnBuild and ValidateScopes",
-      "targets": { "unit": 90, "guard": 30 },
+      "targets": { "unit": 90, "guard": 91 },
       "justifications": {
         "unit": "Registration of the identity model, the validated option maps and the scope factory aliases is driven by the DI registration tests with ValidateOnBuild and ValidateScopes.",
-        "guard": "The null services guard and the invalid name guard of the public AddEncinaServiceIdentity are the only argument guards; the internal built-in overload is reached through unit tests."
+        "guard": "Null services and invalid name guards plus the registrations run by the guard success tests (measured 91.9%)."
       }
     },
     "Identity/ServiceIdentityBuilder.cs": {
@@ -912,10 +912,10 @@
       ],
       "defaultRule": "*Builder.cs",
       "reason": "Declaration builder: entries and blank-entry guards",
-      "targets": { "unit": 100, "guard": 30 },
+      "targets": { "unit": 100, "guard": 100 },
       "justifications": {
         "unit": "Builder entries, blank-entry checks and Build are fully driven.",
-        "guard": "Null and blank entry guards (measured 35%)."
+        "guard": "Null and blank entry guards of WithRoles, WithPermissions and WithClaim with their parameter names, plus one valid chain (measured 100%)."
       }
     },
     "Identity/ServiceIdentityCatalog.cs": {
@@ -925,10 +925,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Frozen catalog lookup (unit) and null guards (guard)",
-      "targets": { "unit": 100, "guard": 60 },
+      "targets": { "unit": 100, "guard": 100 },
       "justifications": {
         "unit": "Lookup and construction are fully driven.",
-        "guard": "Constructor and TryGet null guards (measured 67%)."
+        "guard": "Constructor and TryGet null guards plus one successful lookup through a service scope (measured 100%)."
       }
     },
     "Identity/ServiceIdentityCatalogOptions.cs": {
@@ -938,10 +938,10 @@
       ],
       "defaultRule": "*Options.cs",
       "reason": "*Options.cs default; idempotent declarations and conflicts",
-      "targets": { "unit": 100, "guard": 30 },
+      "targets": { "unit": 100, "guard": 72 },
       "justifications": {
         "unit": "Declare (new, identical repeat, conflict) is fully driven.",
-        "guard": "Only the Declare null guard is guard-reachable (measured 36%)."
+        "guard": "The Declare null guard and the declaration registered by the successful service scope test (measured 72.7%)."
       }
     },
     "Identity/ServiceIdentityCatalogOptionsValidator.cs": {
@@ -952,10 +952,10 @@
       ],
       "defaultRule": "*Validator.cs",
       "reason": "*Validator.cs default; generated declarations (name pattern, built-in prefix, wildcards) in property tests",
-      "targets": { "unit": 100, "guard": 20, "property": 75 },
+      "targets": { "unit": 100, "guard": 58, "property": 75 },
       "justifications": {
         "unit": "Every rule (pattern, prefix, wildcard, conflicts, forbidden claim types) has a unit test.",
-        "guard": "Constructor and Validate null guards (measured 25%).",
+        "guard": "Constructor and Validate null guards plus the validation run by the successful service scope test (measured 58.6%).",
         "property": "Generated declarations drive the name, prefix and wildcard rules; the forbidden-claim rule is unit-only (measured 83%)."
       }
     },
