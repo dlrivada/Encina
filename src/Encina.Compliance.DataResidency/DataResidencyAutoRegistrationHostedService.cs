@@ -119,36 +119,42 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
     {
         foreach (var fluentPolicy in _fluentDescriptor?.Policies ?? [])
         {
-            if (conflicted.Contains(fluentPolicy.DataCategory))
+            if (!conflicted.Contains(fluentPolicy.DataCategory))
             {
-                continue;
+                MergeFluentPolicy(fluentPolicy, discoveredPolicies, conflicted);
             }
+        }
+    }
 
-            var fluentRegionCodes = fluentPolicy.AllowedRegions.Select(r => r.Code).ToList();
-            var attributeIndex = discoveredPolicies.FindIndex(p =>
-                string.Equals(p.DataCategory, fluentPolicy.DataCategory, StringComparison.OrdinalIgnoreCase));
+    private void MergeFluentPolicy(
+        DataResidencyFluentPolicyEntry fluentPolicy,
+        List<DiscoveredResidencyPolicy> discoveredPolicies,
+        HashSet<string> conflicted)
+    {
+        var fluentRegionCodes = fluentPolicy.AllowedRegions.Select(r => r.Code).ToList();
+        var attributeIndex = discoveredPolicies.FindIndex(p =>
+            string.Equals(p.DataCategory, fluentPolicy.DataCategory, StringComparison.OrdinalIgnoreCase));
 
-            if (attributeIndex < 0)
-            {
-                discoveredPolicies.Add(new DiscoveredResidencyPolicy(
-                    fluentPolicy.DataCategory,
-                    fluentRegionCodes,
-                    fluentPolicy.RequireAdequacyDecision,
-                    fluentPolicy.AllowedTransferBases.ToList(),
-                    FluentSource));
-                continue;
-            }
+        if (attributeIndex < 0)
+        {
+            discoveredPolicies.Add(new DiscoveredResidencyPolicy(
+                fluentPolicy.DataCategory,
+                fluentRegionCodes,
+                fluentPolicy.RequireAdequacyDecision,
+                fluentPolicy.AllowedTransferBases.ToList(),
+                FluentSource));
+            return;
+        }
 
-            var fromAttribute = discoveredPolicies[attributeIndex];
-            if (!SameDeclaration(fromAttribute, fluentRegionCodes, fluentPolicy.RequireAdequacyDecision))
-            {
-                // Fail closed: seeding either declaration would silently drop the other, and an attribute
-                // policy seeded with fewer regions (or none, which means "all allowed") weakens the fluent one.
-                discoveredPolicies.RemoveAt(attributeIndex);
-                conflicted.Add(fluentPolicy.DataCategory);
-                _logger.ResidencyCategoryConflict(
-                    fluentPolicy.DataCategory, fromAttribute.SourceEntityType, FluentSource);
-            }
+        var fromAttribute = discoveredPolicies[attributeIndex];
+        if (!SameDeclaration(fromAttribute, fluentRegionCodes, fluentPolicy.RequireAdequacyDecision))
+        {
+            // Fail closed: seeding either declaration would silently drop the other, and an attribute
+            // policy seeded with fewer regions (or none, which means "all allowed") weakens the fluent one.
+            discoveredPolicies.RemoveAt(attributeIndex);
+            conflicted.Add(fluentPolicy.DataCategory);
+            _logger.ResidencyCategoryConflict(
+                fluentPolicy.DataCategory, fromAttribute.SourceEntityType, FluentSource);
         }
     }
 
