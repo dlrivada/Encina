@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Encina.Tenancy.AspNetCore.Diagnostics;
+using LanguageExt;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -18,12 +19,23 @@ namespace Encina.Tenancy.AspNetCore;
 /// <c>IEncina.Send</c>, <c>Publish</c> and <c>Stream</c> use to seed the pipeline.
 /// </para>
 /// <para>
-/// When an earlier middleware already established a context (for example <c>UseEncinaContext()</c>
+/// When an earlier middleware already opened an identity scope (for example <c>UseEncinaContext()</c>
 /// from the <c>Encina.AspNetCore</c> package, which adds the user, the idempotency key and the audit
-/// data), the tenant is added to that context. When no context exists yet, the middleware creates
-/// one holding the resolved tenant and the request's correlation id
-/// (<see cref="Activity.Current"/>, else <see cref="HttpContext.TraceIdentifier"/>), so the tenant is
-/// never lost.
+/// data), the tenant is added to that context. When no scope is open, the middleware opens its own
+/// anonymous scope, runs the rest of the pipeline inside it and ends it when the request completes,
+/// so a flow that outlives the request (a <c>Task.Run</c>, a timer) reads no context and never the
+/// request's tenant. The context holds the resolved tenant and the request's correlation id
+/// (<see cref="Activity.Current"/>, else <see cref="HttpContext.TraceIdentifier"/>, replaced when
+/// unusable as an id); a context that a host set without a scope keeps its correlation id, causation
+/// id, idempotency key and metadata, not its timestamp.
+/// </para>
+/// <para>
+/// Because that context belongs to a scope, a later middleware cannot replace it with a freshly built
+/// one (<see cref="RequestContext.CreateAnonymousAt"/>): the accessor throws
+/// <see cref="InvalidOperationException"/>. Work that must outlive the request captures the tenant id,
+/// or runs under <c>RunAsServiceAsync</c> with <c>IdentityScopeOptions(TenantId: ...)</c>. A scope
+/// that is refused fails closed: an aborted request gets no response, any other refusal answers 500
+/// without running the rest of the pipeline.
 /// </para>
 /// <para>
 /// Place this middleware after authentication (claim-based resolution needs the user) and after
@@ -50,7 +62,7 @@ namespace Encina.Tenancy.AspNetCore;
 /// app.UseAuthorization();
 /// </code>
 /// </example>
-public sealed class TenantResolutionMiddleware
+internal sealed class TenantResolutionMiddleware
 {
     private readonly RequestDelegate _next;
     private readonly TenantResolverChain _resolverChain;
@@ -58,6 +70,7 @@ public sealed class TenantResolutionMiddleware
     private readonly TenancyAspNetCoreOptions _aspNetCoreOptions;
     private readonly ITenantStore _tenantStore;
     private readonly ILogger<TenantResolutionMiddleware> _logger;
+    private readonly IInternalRequestContextScopeFactory _scopes;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TenantResolutionMiddleware"/> class.
@@ -68,6 +81,7 @@ public sealed class TenantResolutionMiddleware
     /// <param name="aspNetCoreOptions">The ASP.NET Core tenancy options.</param>
     /// <param name="tenantStore">The tenant store for validation.</param>
     /// <param name="logger">The logger.</param>
+    /// <param name="scopes">Opens the request-lifetime scope when no scope is open.</param>
     /// <remarks>
     /// Logs a Warning once for each explicit opt-out: the header resolver enabled with
     /// <see cref="HeaderResolverOptions.TrustAnyPeer"/>, and <see cref="TenancyOptions.RequireTenant"/> set to <c>false</c>.
@@ -79,7 +93,8 @@ public sealed class TenantResolutionMiddleware
         IOptions<TenancyOptions> tenancyOptions,
         IOptions<TenancyAspNetCoreOptions> aspNetCoreOptions,
         ITenantStore tenantStore,
-        ILogger<TenantResolutionMiddleware> logger)
+        ILogger<TenantResolutionMiddleware> logger,
+        IInternalRequestContextScopeFactory scopes)
     {
         ArgumentNullException.ThrowIfNull(next);
         ArgumentNullException.ThrowIfNull(resolvers);
@@ -87,7 +102,9 @@ public sealed class TenantResolutionMiddleware
         ArgumentNullException.ThrowIfNull(aspNetCoreOptions);
         ArgumentNullException.ThrowIfNull(tenantStore);
         ArgumentNullException.ThrowIfNull(logger);
+        ArgumentNullException.ThrowIfNull(scopes);
 
+        _scopes = scopes;
         _next = next;
         _resolverChain = new TenantResolverChain(resolvers);
         _tenancyOptions = tenancyOptions.Value;
@@ -117,7 +134,7 @@ public sealed class TenantResolutionMiddleware
     /// </summary>
     /// <param name="context">The HTTP context.</param>
     /// <param name="contextAccessor">Accessor for updating the request context.</param>
-    /// <param name="timeProvider">The clock that stamps a context this middleware creates.</param>
+    /// <param name="timeProvider">The clock that stamps the correlation context set before the scope opens.</param>
     /// <remarks>
     /// On a request that opens a long-lived connection (a WebSocket upgrade, any extended CONNECT, a
     /// GET whose <c>Accept</c> lists <c>text/event-stream</c>, a SignalR hub endpoint) the tenant is
@@ -158,8 +175,7 @@ public sealed class TenantResolutionMiddleware
             return;
         }
 
-        WriteTenant(context, contextAccessor, timeProvider, tenantId);
-        await _next(context);
+        await RunWithTenantAsync(context, contextAccessor, timeProvider, tenantId);
     }
 
     private async Task WriteMismatchAsync(HttpContext context, TenantResolution resolution, CancellationToken cancellationToken)
@@ -184,18 +200,70 @@ public sealed class TenantResolutionMiddleware
         return await _tenantStore.ExistsAsync(tenantId, cancellationToken) ? tenantId : null;
     }
 
-    // Puts the resolved tenant on the ambient request context, creating one when no earlier middleware
-    // established it, so the tenant always reaches the Encina pipeline. Never on a connection request:
-    // that context would outlive the request with the connect-time tenant.
-    private static void WriteTenant(HttpContext context, IRequestContextAccessor contextAccessor, TimeProvider timeProvider, string? tenantId)
+    // Puts the resolved tenant on the ambient request context and runs the rest of the pipeline, inside
+    // an own scope when none is open, so the tenant never outlives the request. Never on a connection
+    // request: that context would outlive the request with the connect-time tenant.
+    private Task RunWithTenantAsync(HttpContext context, IRequestContextAccessor contextAccessor, TimeProvider timeProvider, string? tenantId)
     {
         if (string.IsNullOrWhiteSpace(tenantId) || ConnectionRequests.IsConnectionRequest(context))
         {
-            return;
+            return _next(context);
         }
 
-        var requestContext = contextAccessor.RequestContext ?? CreateRequestContext(context, timeProvider);
-        contextAccessor.RequestContext = requestContext.WithTenantId(tenantId);
+        var current = contextAccessor.RequestContext;
+        if (current is not null && IsInLiveScope())
+        {
+            contextAccessor.RequestContext = current.WithTenantId(tenantId);
+            return _next(context);
+        }
+
+        return RunInOwnScopeAsync(context, contextAccessor, timeProvider, tenantId);
+    }
+
+    // Whether the current holder is a scope, or a value set inside one. A context that a host set with
+    // no scope is readable but never ended, so it does not count.
+    private static bool IsInLiveScope() =>
+        RequestContextAccessor.Current is { } holder && holder.IsValid() && (holder.IsScope || holder.Parent is not null);
+
+    private async Task RunInOwnScopeAsync(HttpContext context, IRequestContextAccessor contextAccessor, TimeProvider timeProvider, string tenantId)
+    {
+        // The marker takes its correlation id from the ambient context, and inside it the setter refuses a
+        // freshly built context (its origin differs), so the correlation-only context is set first.
+        var carried = contextAccessor.RequestContext;
+        if (carried is null)
+        {
+            carried = CreateRequestContext(context, timeProvider);
+            contextAccessor.RequestContext = carried;
+        }
+
+        var result = await _scopes.RunAnonymousMarkerAsync(
+            AnonymousMarker.Mask,
+            _ => RunInsideScopeAsync(context, contextAccessor, carried, tenantId),
+            context.RequestAborted);
+
+        result.IfLeft(error => Refuse(context, error));
+    }
+
+    // Identity and origin are those of the marker's own context, so the setter accepts the copy.
+    private Task RunInsideScopeAsync(HttpContext context, IRequestContextAccessor contextAccessor, IRequestContext carried, string tenantId)
+    {
+        var scoped = (RequestContext)contextAccessor.RequestContext!;
+        contextAccessor.RequestContext = scoped
+            .WithCausationId(carried.CausationId)
+            .WithMetadataItems(carried.Metadata)
+            .WithIdempotencyKey(carried.IdempotencyKey)
+            .WithTenantId(tenantId);
+
+        return _next(context);
+    }
+
+    // Fail closed: the pipeline did not run. An aborted request gets no response.
+    private static void Refuse(HttpContext context, EncinaError error)
+    {
+        if (error.GetCode().IfNone(string.Empty) != EncinaErrorCodes.RequestCancelled)
+        {
+            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        }
     }
 
     private static IRequestContext CreateRequestContext(HttpContext context, TimeProvider timeProvider) =>
