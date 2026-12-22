@@ -1,0 +1,2 @@
+- `Encina.ADO.PostgreSQL` repositories (plain, tenant-aware and unit-of-work) now report `Repository.AlreadyExists` only for a real PostgreSQL unique violation (SQLSTATE 23505, also when wrapped or inside an `AggregateException`), never because an exception message contains text such as "duplicate key" or "23505" (#4806).
+- `AddAsync` and `AddRangeAsync` of the same repositories now let an `OperationCanceledException` propagate instead of returning `Repository.PersistenceError` (ADR-052, #4806).

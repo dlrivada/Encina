@@ -163,7 +163,13 @@
         "unit"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO — defaults verification"
+      "reason": "Configuration POCO — defaults verification",
+      "targets": {
+        "unit": 100
+      },
+      "justifications": {
+        "unit": "Options defaults and the new RequireTenantContext property are asserted (measured 100%)."
+      }
     },
     "DataResidencyOptionsValidator.cs": {
       "defaultTests": [
@@ -399,7 +405,15 @@
         "guard"
       ],
       "defaultRule": "*Extensions.cs",
-      "reason": "ServiceCollection extensions with conditional registration"
+      "reason": "ServiceCollection extensions with conditional registration",
+      "targets": {
+        "unit": 100,
+        "guard": 80
+      },
+      "justifications": {
+        "unit": "Registration, conditional registrations and the request context accessor registration are asserted by DI tests, one of which builds the provider with ValidateOnBuild and ValidateScopes and resolves the policy service (measured 100%).",
+        "guard": "Guard tests cover the null services argument and registration guards (measured 84.4%)."
+      }
     },
     "Services/DefaultDataLocationService.cs": {
       "defaultTests": [
@@ -415,7 +429,19 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 95,
+        "guard": 10,
+        "contract": 50,
+        "property": 45
+      },
+      "justifications": {
+        "unit": "Tenant-scoping, fail-closed, cache and error paths of every policy query are driven through mocked repositories (measured 95.9%).",
+        "guard": "Guard tests reach only the constructor null checks; the query methods take no checked reference parameters beyond strings (measured 12.0%).",
+        "contract": "The tenant-isolation contract drives every read operation of the interface (measured 51.6%).",
+        "property": "The tenant-isolation property drives the five read operations; command paths are not part of the invariant (measured 47.0%)."
+      }
     }
   }
 }

@@ -51,7 +51,10 @@ If benchmarks are added, focus on:
 
 ## Related Files
 - `tests/Encina.BenchmarkTests/Encina.Benchmarks/` - Core benchmarks
-- `src/Encina.*/Tenancy/` - Tenancy implementations
+- `src/Encina.ADO.SqlServer/Tenancy/`, `src/Encina.ADO.PostgreSQL/Tenancy/`, `src/Encina.ADO.MySQL/Tenancy/` - ADO.NET tenancy
+- `src/Encina.Dapper.SqlServer/Tenancy/`, `src/Encina.Dapper.PostgreSQL/Tenancy/`, `src/Encina.Dapper.MySQL/Tenancy/` - Dapper tenancy
+- `src/Encina.EntityFrameworkCore/Tenancy/` - EF Core tenancy
+- `src/Encina.MongoDB/Tenancy/` - MongoDB tenancy
 
 ## Date: 2026-01-23
 ## Issue: #282
