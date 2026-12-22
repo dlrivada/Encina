@@ -206,44 +206,7 @@ public sealed class InMemorySubjectKeyProvider : ISubjectKeyProvider
 
             lock (state.SyncRoot)
             {
-                if (state.IsForgotten)
-                {
-                    return ValueTask.FromResult<Either<EncinaError, CryptoShreddingResult>>(
-                        Left(CryptoShreddingErrors.SubjectForgotten(subjectId)));
-                }
-
-                if (state.Keys.Count == 0)
-                {
-                    return ValueTask.FromResult<Either<EncinaError, CryptoShreddingResult>>(
-                        Left(CryptoShreddingErrors.SubjectHasNoKeys(subjectId)));
-                }
-
-                var keysDeleted = state.Keys.Count;
-                var now = _timeProvider.GetUtcNow();
-
-                // Clear all key material
-                foreach (var key in state.Keys)
-                {
-                    CryptographicOperations.ZeroMemory(key.KeyMaterial);
-                }
-
-                state.Keys.Clear();
-                state.IsForgotten = true;
-                state.ForgottenAtUtc = now;
-
-                CryptoShreddingDiagnostics.ForgetTotal.Add(1);
-                CryptoShreddingDiagnostics.RecordSuccess(activity);
-                _logger.SubjectForgotten(keysDeleted);
-
-                var result = new CryptoShreddingResult
-                {
-                    SubjectId = subjectId,
-                    KeysDeleted = keysDeleted,
-                    FieldsAffected = 0, // Field count is determined by the caller
-                    ShreddedAtUtc = now
-                };
-
-                return ValueTask.FromResult<Either<EncinaError, CryptoShreddingResult>>(Right(result));
+                return ValueTask.FromResult(Shred(state, subjectId, activity));
             }
         }
         catch (Exception ex)
@@ -258,6 +221,48 @@ public sealed class InMemorySubjectKeyProvider : ISubjectKeyProvider
             var elapsed = Stopwatch.GetElapsedTime(stopwatch);
             CryptoShreddingDiagnostics.ForgetDuration.Record(elapsed.TotalMilliseconds);
         }
+    }
+
+    /// <summary>
+    /// Destroys every key of the subject and marks it forgotten; refuses, changing nothing, when the subject was
+    /// already forgotten or has no key. The caller holds the subject's lock.
+    /// </summary>
+    private Either<EncinaError, CryptoShreddingResult> Shred(SubjectState state, string subjectId, Activity? activity)
+    {
+        if (state.IsForgotten)
+        {
+            return Left(CryptoShreddingErrors.SubjectForgotten(subjectId));
+        }
+
+        var keysDeleted = state.Keys.Count;
+        if (keysDeleted == 0)
+        {
+            return Left(CryptoShreddingErrors.SubjectHasNoKeys(subjectId));
+        }
+
+        var now = _timeProvider.GetUtcNow();
+
+        // Clear all key material
+        foreach (var key in state.Keys)
+        {
+            CryptographicOperations.ZeroMemory(key.KeyMaterial);
+        }
+
+        state.Keys.Clear();
+        state.IsForgotten = true;
+        state.ForgottenAtUtc = now;
+
+        CryptoShreddingDiagnostics.ForgetTotal.Add(1);
+        CryptoShreddingDiagnostics.RecordSuccess(activity);
+        _logger.SubjectForgotten(keysDeleted);
+
+        return Right(new CryptoShreddingResult
+        {
+            SubjectId = subjectId,
+            KeysDeleted = keysDeleted,
+            FieldsAffected = 0, // Field count is determined by the caller
+            ShreddedAtUtc = now
+        });
     }
 
     /// <inheritdoc />

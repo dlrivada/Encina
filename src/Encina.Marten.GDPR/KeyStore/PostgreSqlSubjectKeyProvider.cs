@@ -462,17 +462,33 @@ public sealed class PostgreSqlSubjectKeyProvider : ISubjectKeyProvider
 
         await session.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        if (alreadyForgotten)
-        {
-            // Idempotent erasure: key documents left behind are deleted, the outcome stays "already forgotten".
-            if (keysDeleted > 0)
-            {
-                _logger.LeftoverKeysErased(keysDeleted);
-            }
+        return alreadyForgotten
+            ? AlreadyForgotten(subjectId, keysDeleted)
+            : Erased(subjectId, keysDeleted, now, activity);
+    }
 
-            return Left(CryptoShreddingErrors.SubjectForgotten(subjectId));
+    /// <summary>
+    /// The outcome of a repeated erasure: leftover key documents were deleted, the subject stays forgotten.
+    /// </summary>
+    private Either<EncinaError, CryptoShreddingResult> AlreadyForgotten(string subjectId, int leftoverKeys)
+    {
+        if (leftoverKeys > 0)
+        {
+            _logger.LeftoverKeysErased(leftoverKeys);
         }
 
+        return Left(CryptoShreddingErrors.SubjectForgotten(subjectId));
+    }
+
+    /// <summary>
+    /// Records and returns a completed first erasure.
+    /// </summary>
+    private Either<EncinaError, CryptoShreddingResult> Erased(
+        string subjectId,
+        int keysDeleted,
+        DateTimeOffset erasedAtUtc,
+        Activity? activity)
+    {
         CryptoShreddingDiagnostics.ForgetTotal.Add(1);
         CryptoShreddingDiagnostics.RecordSuccess(activity);
         _logger.SubjectForgotten(keysDeleted);
@@ -482,7 +498,7 @@ public sealed class PostgreSqlSubjectKeyProvider : ISubjectKeyProvider
             SubjectId = subjectId,
             KeysDeleted = keysDeleted,
             FieldsAffected = 0, // Field count is determined by the caller
-            ShreddedAtUtc = now
+            ShreddedAtUtc = erasedAtUtc
         });
     }
 
