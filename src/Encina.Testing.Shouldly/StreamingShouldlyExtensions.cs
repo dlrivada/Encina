@@ -321,14 +321,8 @@ public static class StreamingShouldlyExtensions
         var errors = results.GetErrors();
 
         var validationError = errors
-            .Where(e => e.GetCategory() == ErrorCategory.Validation)
-            .Where(e =>
-            {
-                var metadata = e.GetMetadata();
-                return e.Message.Contains(propertyName, StringComparison.OrdinalIgnoreCase) ||
-                       metadata.Any(m => m.Key.Equals("PropertyName", StringComparison.OrdinalIgnoreCase) &&
-                                         m.Value?.ToString()?.Equals(propertyName, StringComparison.OrdinalIgnoreCase) is true);
-            })
+            .Where(static e => e.GetCategory() == ErrorCategory.Validation)
+            .Where(e => MentionsProperty(e, propertyName))
             .Take(1)
             .ToList();
 
@@ -340,6 +334,17 @@ public static class StreamingShouldlyExtensions
 
         return validationError[0];
     }
+
+    private static bool MentionsProperty(EncinaError error, string propertyName)
+        => error.Message.Contains(propertyName, StringComparison.OrdinalIgnoreCase)
+           || error.GetMetadata().Any(m => IsPropertyNameEntry(m, propertyName));
+
+    private static bool IsPropertyNameEntry(KeyValuePair<string, object?> entry, string propertyName)
+        => entry.Key.Equals("PropertyName", StringComparison.OrdinalIgnoreCase)
+           && entry.Value?.ToString()?.Equals(propertyName, StringComparison.OrdinalIgnoreCase) is true;
+
+    private static bool IsAuthorizationError(EncinaError error)
+        => error.GetCode().IfNone(string.Empty).StartsWith("encina.authorization", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Asserts that the streaming source does not contain any authorization errors.
@@ -361,9 +366,7 @@ public static class StreamingShouldlyExtensions
     {
         var results = await source.CollectAsync(cancellationToken);
         var errors = results.GetErrors();
-        var authErrors = errors
-            .Where(e => e.GetCode().IfNone(string.Empty).StartsWith("encina.authorization", StringComparison.OrdinalIgnoreCase))
-            .ToList();
+        var authErrors = errors.Where(static e => IsAuthorizationError(e)).ToList();
 
         if (authErrors.Count > 0)
         {
@@ -395,10 +398,7 @@ public static class StreamingShouldlyExtensions
         var results = await source.CollectAsync(cancellationToken);
         var errors = results.GetErrors();
 
-        var authError = errors
-            .Where(e => e.GetCode().IfNone(string.Empty).StartsWith("encina.authorization", StringComparison.OrdinalIgnoreCase))
-            .Take(1)
-            .ToList();
+        var authError = errors.Where(static e => IsAuthorizationError(e)).Take(1).ToList();
 
         if (authError.Count == 0)
         {

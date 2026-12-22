@@ -1,0 +1,1 @@
+- The EventIds of the Azure Key Vault and AWS Secrets Manager secret providers moved into the 10000+ zone: 5200-5249 is now 50400-50449 and 5250-5299 is now 50450-50499 (each id keeps its offset inside the range, +45200). Only the numbers change; templates, levels and names stay. Update log filters and alerts that match the old ids (#4007, #5029).

@@ -388,7 +388,9 @@ function Read-PriorityAdjustments {
         elseif ($e.atUtc -isnot [string] -or -not [datetimeoffset]::TryParse($e.atUtc, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$when)) { "has no ISO date 'atUtc'" }
         if ($problem) { throw "adjustments file '$Path': entry $i $problem; fix the entry (the run made no change)" }
     }
-    return , $parsed
+    # No unary comma: callers wrap the call in @(...), which covers zero and one entry; ', $parsed' would wrap the
+    # list in one more element and two or more entries would become one (#5130).
+    return $parsed
 }
 
 function Merge-PriorityAdjustments {

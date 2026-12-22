@@ -493,6 +493,92 @@ public sealed class EitherShouldlyExtensionsTests
 
     #endregion
 
+    #region Bottom State Tests
+
+    [Fact]
+    public void ShouldBeBottom_WhenDefault_Passes()
+    {
+        Either<string, int> either = default;
+
+        either.ShouldBeBottom();
+    }
+
+    [Fact]
+    public void ShouldBeBottom_WhenLeft_ThrowsWithMessage()
+    {
+        Either<string, int> either = "err";
+
+        var ex = Should.Throw<ShouldAssertException>(() => either.ShouldBeBottom());
+
+        ex.Message.ShouldContain("Expected bottom state but got Left");
+    }
+
+    [Fact]
+    public void ShouldBeBottom_WhenRight_ThrowsWithCustomMessage()
+    {
+        Either<string, int> either = 1;
+
+        var ex = Should.Throw<ShouldAssertException>(() => either.ShouldBeBottom("custom bottom"));
+
+        ex.Message.ShouldContain("custom bottom");
+    }
+
+    [Fact]
+    public void ShouldNotBeBottom_WhenLeftOrRight_Passes()
+    {
+        Either<string, int> left = "err";
+        Either<string, int> right = 1;
+
+        left.ShouldNotBeBottom();
+        right.ShouldNotBeBottom();
+    }
+
+    [Fact]
+    public void ShouldNotBeBottom_WhenDefault_ThrowsWithMessage()
+    {
+        Either<string, int> either = default;
+
+        var ex = Should.Throw<ShouldAssertException>(() => either.ShouldNotBeBottom());
+
+        ex.Message.ShouldContain("Expected a valid result (Left or Right) but got bottom state");
+    }
+
+    [Fact]
+    public void ShouldNotBeBottom_WhenDefaultWithCustomMessage_UsesMessage()
+    {
+        Either<string, int> either = default;
+
+        var ex = Should.Throw<ShouldAssertException>(() => either.ShouldNotBeBottom("custom valid"));
+
+        ex.Message.ShouldContain("custom valid");
+    }
+
+    #endregion
+
+    #region Failure Message Detail Tests
+
+    [Fact]
+    public void ShouldBeSuccess_WhenLeft_MessageContainsErrorText()
+    {
+        Either<string, int> result = "kaboom";
+
+        var ex = Should.Throw<ShouldAssertException>(() => result.ShouldBeSuccess());
+
+        ex.Message.ShouldContain("Expected success (Right) but got error (Left): kaboom");
+    }
+
+    [Fact]
+    public void ShouldBeError_WhenRight_MessageContainsValueText()
+    {
+        Either<string, int> result = 42;
+
+        var ex = Should.Throw<ShouldAssertException>(() => result.ShouldBeError());
+
+        ex.Message.ShouldContain("Expected error (Left) but got success (Right): 42");
+    }
+
+    #endregion
+
     #region Custom Message Tests
 
     [Fact]

@@ -1,0 +1,1 @@
+- `tools/ai/priority/score-issues.ps1` no longer throws when `adjustments.json` has two or more entries: `Read-PriorityAdjustments` returned its entries wrapped in one more array, so they were merged as a single element (#5130).

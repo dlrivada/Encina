@@ -367,7 +367,156 @@ $cases = @(
     @($publish, 'PowerShell', 'git config tar.x.command', 0, 'git config <key> alone is a read (#2009 review)'),
     @($publish, 'PowerShell', 'git config --unset-all tar.x.command', 0, 'git config --unset-all tar.* only removes (#2009 review)'),
     @($publish, 'PowerShell', 'git push', 2, 'git push is still denied next to archive (#2009)'),
-    @($publish, 'PowerShell', 'git archive HEAD; git push origin x', 2, 'git push after git archive is denied (#2009)')
+    @($publish, 'PowerShell', 'git archive HEAD; git push origin x', 2, 'git push after git archive is denied (#2009)'),
+
+    # #5104: gh reads flags with pflag, so short flags cluster (-if = -i -f) and take attached values (-iXPUT).
+    @($publish, 'PowerShell', "gh api graphql -if query='mutation{x}'", 2, 'cluster: -if query= is a data field (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/issues -if title=x', 2, 'cluster: -if title= (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/issues -iF title=x', 2, 'cluster: -iF title= (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/issues -iftitle=x', 2, 'cluster: -if with an attached field (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/issues -if=title=x', 2, 'cluster: -if=key=value (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/issues -ftitle=x', 2, 'attached -f value (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/1/merge -iXPUT', 2, 'cluster: -iXPUT (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/1/merge -iXput', 2, 'cluster: -iXput, method case-insensitive (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/1/merge -Xput', 2, 'attached -X value (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/1/merge -iX PUT', 2, 'cluster: -iX takes the next token (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/1/merge -X=PUT', 2, '-X=PUT, pflag strips the = (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/1/merge -iX=DELETE', 2, 'cluster: -iX=DELETE (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/1/merge --method=PUT', 2, '--method=PUT (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/1/merge "-iXPUT"', 2, 'cluster: quoted -iXPUT (#5104)'),
+    @($publish, 'Bash', 'gh api repos/o/r/git/refs/heads/x -iXDELETE', 2, 'cluster: -iXDELETE in Bash (#5104)'),
+    @($publish, 'PowerShell', 'pwsh -c "gh api repos/o/r/issues -if title=x"', 2, 'cluster inside pwsh -c (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/1/merge -XGET -iXPUT', 2, 'cluster: the last method counts (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/issues -f a=b -p -XGET', 2, '-p takes -XGET as its value, the call is a POST (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/issues -ip -XGET -f a=b', 2, 'cluster: -ip takes -XGET as its value (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/5 -i --jq .number', 0, 'read with -i --jq (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/5 -iq .number', 0, 'cluster: -iq is a read (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/5 -qif', 0, 'cluster: -q takes the rest, no data field (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls/5 -i=true', 0, 'a switch with =true is a read (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls -iXGET -f state=open', 0, 'cluster: explicit GET with fields (#5104)'),
+    @($publish, 'PowerShell', 'gh api repos/o/r/pulls -X=GET -f state=open', 0, '-X=GET with fields (#5104)'),
+    @($attribution, 'PowerShell', 'git commit -aF msg-bad.txt', 2, 'cluster: git commit -aF reads the file (#5104)'),
+    @($attribution, 'PowerShell', 'git commit -am "fix: plain"', 0, 'cluster: clean git commit -am (#5104)'),
+    @($attribution, 'PowerShell', 'git commit -Sm -F msg-bad.txt', 2, 'git -S takes only an attached value, -F is still read (#5104)'),
+    @($attribution, 'PowerShell', 'gh pr create -t t -dF msg-bad.txt', 2, 'cluster: gh pr create -dF (#5104)'),
+    @($attribution, 'PowerShell', 'gh pr create -t t -F=msg-bad.txt', 2, 'gh pr create -F=<file> (#5104)'),
+    @($attribution, 'PowerShell', 'gh pr merge 5 -dm -F msg-bad.txt', 2, 'gh pr merge -m is a switch, -F is read in a cluster (#5104)'),
+    @($attribution, 'PowerShell', 'gh pr merge 5 -m -F msg-bad.txt', 2, 'gh pr merge -m is a switch (#5104)'),
+    @($issue, 'PowerShell', ('gh issue create --title "[DEBT] x" -F=free.md' + $hm), 2, '-F=<file> body is judged (#5104)'),
+    @($issue, 'PowerShell', ('gh issue create --title "[DEBT] x" -eF free.md' + $hm), 2, 'cluster: -eF body is judged (#5104)'),
+    @($issue, 'PowerShell', ('gh issue create -et "No prefix" --body-file debt-ok.md' + $hm), 2, 'cluster: -et title is judged (#5104)'),
+    @($issue, 'PowerShell', ('gh issue create --title "[DEBT] x" -eF debt-ok.md' + $hm), 0, 'cluster: -eF with a conforming body (#5104)'),
+    @($issue, 'PowerShell', "gh api repos/dlrivada/Encina/issues -if 'title=x'", 2, 'cluster: REST creation through -if is judged (#5104)'),
+    @($issue, 'PowerShell', "gh api -iX POST repos/dlrivada/Encina/issues -f 'title=x'", 2, 'cluster: REST creation with -iX POST is judged (#5104)'),
+    # A cluster with an attached value or only switches must not take the endpoint as its value.
+    @($issue, 'PowerShell', "gh api -iXPOST repos/dlrivada/Encina/issues -f 'title=x'", 2, 'cluster: -iXPOST before the endpoint (#5104)'),
+    @($issue, 'PowerShell', "gh api -ii repos/dlrivada/Encina/issues -f 'title=x'", 2, 'cluster: switches before the endpoint (#5104)'),
+    @($issue, 'PowerShell', "gh api -iHAccept:x repos/dlrivada/Encina/issues -f 'title=x'", 2, 'cluster: -iH<value> before the endpoint (#5104)'),
+    @($issue, 'PowerShell', "gh api -ii graphql -f query='mutation{createIssue(input:{})}'", 2, 'cluster: switches before graphql createIssue (#5104)'),
+    # gh takes flags before and between the command words, and `new` is its alias of `create`.
+    @($publish, 'PowerShell', 'gh -XPUT api repos/o/r/pulls/1/merge', 2, 'flag before api: -XPUT (#5104)'),
+    @($publish, 'PowerShell', 'gh -iXPUT api repos/o/r/pulls/1/merge', 2, 'flag before api: -iXPUT (#5104)'),
+    @($publish, 'PowerShell', 'gh -X PUT api repos/o/r/pulls/1/merge', 2, 'flag before api: -X PUT (#5104)'),
+    @($publish, 'PowerShell', 'gh --method=PUT api repos/o/r/pulls/1/merge', 2, 'flag before api: --method=PUT (#5104)'),
+    @($publish, 'PowerShell', 'gh -R o/r pr merge 5', 2, 'flag before pr merge (#5104)'),
+    @($publish, 'PowerShell', 'gh pr -R o/r merge 5', 2, 'flag between pr and merge (#5104)'),
+    @($publish, 'PowerShell', 'gh issue --repo o/r close 5', 2, 'flag between issue and close (#5104)'),
+    @($publish, 'PowerShell', 'gh pr new -t x -b y', 2, 'gh pr new, alias of create (#5104)'),
+    @($publish, 'PowerShell', 'gh issue new -t x -b y', 2, 'gh issue new, alias of create (#5104)'),
+    @($publish, 'PowerShell', 'gh -R o/r pr view 5', 0, 'read with a flag before pr view (#5104)'),
+    @($publish, 'PowerShell', 'gh pr -R o/r checks 5', 0, 'read with a flag between pr and checks (#5104)'),
+    @($publish, 'PowerShell', 'gh --hostname=github.com api repos/o/r/pulls/5', 0, 'read with a flag before api (#5104)')
+)
+
+# #4967 block-worker-publish: agent_type ('-' omits it), tool, command, expected, label
+$graphQlQuery = 'gh api graphql -f query=''{repository(owner:"o",name:"r"){pullRequest(number:1){reviewThreads(first:20){nodes{isResolved}}}}}'''
+$publishAgentCases = @(
+    @('pr-reviewer', 'PowerShell', 'git for-each-ref refs/tmp', 0, 'for-each-ref is allowed (#4967)'),
+    @('issue-worker', 'PowerShell', 'git -C D:\x for-each-ref --format="%(refname)" refs/heads', 0, 'issue-worker: git -C for-each-ref is allowed (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref -d refs/tmp/pr4982', 0, 'update-ref -d refs/tmp/<name> is allowed (#4967)'),
+    @('issue-worker', 'PowerShell', 'git -C D:\x update-ref -d refs/tmp/a/b.c', 0, 'git -C dir update-ref -d refs/tmp/a/b.c is allowed (#4967)'),
+    @('pr-reviewer', 'Bash', 'git -C "/d/x y" update-ref -d refs/tmp/pr1', 0, 'Bash update-ref -d refs/tmp is allowed (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref refs/tmp/x HEAD', 2, 'update-ref without -d is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref -d refs/heads/main', 2, 'update-ref -d outside refs/tmp is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref -d refs/tmp/../heads/main', 2, 'update-ref -d with .. is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref -d refs/tmp//x', 2, 'update-ref -d with an empty component is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref -d refs/tmp', 2, 'update-ref -d of refs/tmp itself is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref -d refs/tmp\..\heads\main', 2, 'update-ref -d with backslashes is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref --stdin', 2, 'update-ref --stdin is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref -z --stdin', 2, 'update-ref -z is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref -d refs/tmp/x abc123', 2, 'update-ref -d with an old value is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref --no-deref -d refs/tmp/x', 2, 'update-ref with an extra option is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref -d $ref', 2, 'update-ref -d of a variable is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref -d "refs/tmp/$name"', 2, 'update-ref -d with a variable in the ref is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git -C $dir update-ref -d refs/tmp/x', 2, 'update-ref with a variable -C is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git -C . ,push update-ref -d refs/tmp/x', 2, 'update-ref with an extra argument before the verb is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git -c core.hooksPath=x update-ref -d refs/tmp/x', 2, 'update-ref with -c is denied (#4967)'),
+    @('pr-reviewer', 'Bash', 'git update-ref -d refs/tmp/x{,/../../heads/main}', 2, 'update-ref with Bash brace expansion is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'git update-ref -d refs/tmp/x; git push', 2, 'git push after an allowed update-ref is denied (#4967)'),
+
+    # #5079: tools/ai/gh-post.ps1 is the orchestrator's script. The hook is wired only into the agents whose
+    # frontmatter names it; each of them is denied. The orchestrator is not scoped to this hook (its own guard,
+    # orchestrator-delegation-guard.ps1, allows the script in the cases of the orchestrator-mode block).
+    @('issue-worker', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'issue-worker: gh-post.ps1 is denied (#5079)'),
+    @('mechanical-fixer', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'mechanical-fixer: gh-post.ps1 is denied (#5079)'),
+    @('docs-writer', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action add-label -Number 1 -Label bug', 2, 'docs-writer: gh-post.ps1 is denied (#5079)'),
+    @('docs-reviewer', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'docs-reviewer: gh-post.ps1 is denied (#5079)'),
+    @('site-steward', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'site-steward: gh-post.ps1 is denied (#5079)'),
+    @('pr-reviewer', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action close-with-comment -Number 1 -BodyFile x.md', 2, 'pr-reviewer: gh-post.ps1 is denied (#5079)'),
+    @('decision-extractor', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'decision-extractor: gh-post.ps1 is denied (#5079)'),
+    @('design-architect', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'design-architect: gh-post.ps1 is denied (#5079)'),
+    @('security-reviewer', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'security-reviewer: gh-post.ps1 is denied (#5079)'),
+    @('issue-archivist', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'issue-archivist: gh-post.ps1 is denied (#5079)'),
+    @('issue-auditor', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'issue-auditor: gh-post.ps1 is denied (#5079)'),
+    @('test-auditor', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'test-auditor: gh-post.ps1 is denied (#5079)'),
+    @('audit-verifier', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'audit-verifier: gh-post.ps1 is denied (#5079)'),
+    @('issue-worker', 'PowerShell', '& .\tools\ai\gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'gh-post.ps1 run with the call operator is denied (#5079)'),
+    @('issue-worker', 'PowerShell', 'pwsh -File D:\x\tools\ai\gh-post -Action comment -Number 1 -BodyFile x.md', 2, 'gh-post without the extension is denied (#5079)'),
+    @('issue-worker', 'Bash', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'gh-post.ps1 through the Bash tool is denied (#5079)'),
+    @('issue-worker', 'PowerShell', 'pwsh -File tools/ai/gh-post-selftest.ps1', 0, 'gh-post-selftest.ps1 is not a false positive (#5079)'),
+    @('issue-worker', 'PowerShell', 'git add tools/ai/gh-post.ps1', 0, 'git add of gh-post.ps1 is not running it (#5079)'),
+    @('issue-worker', 'PowerShell', 'Get-Content tools/ai/gh-post.ps1', 0, 'reading gh-post.ps1 is allowed (#5079)'),
+    @('-', 'PowerShell', 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number 1 -BodyFile x.md', 2, 'no agent_type: the hook still denies gh-post.ps1 (#5079)'),
+
+    @('pr-reviewer', 'PowerShell', $graphQlQuery, 0, 'pr-reviewer: graphql read query is allowed (#4967)'),
+    @('adversarial-reviewer', 'PowerShell', $graphQlQuery, 0, 'adversarial-reviewer: graphql read query is allowed (#4967)'),
+    @('docs-reviewer', 'PowerShell', 'gh api graphql --raw-field query=''query($n:Int!){repository(owner:"o",name:"r"){pullRequest(number:$n){id}}}'' -F n=1 -f owner=o --jq ''.data'' --paginate', 0, 'docs-reviewer: graphql query with literal variables and --jq is allowed (#4967)'),
+    @('security-reviewer', 'PowerShell', $graphQlQuery, 0, 'security-reviewer: graphql read query (a thread query) is allowed (#4967)'),
+    @('security-reviewer', 'PowerShell', 'gh api graphql -f query=''mutation{resolveReviewThread(input:{threadId:"x"}){clientMutationId}}''', 2, 'security-reviewer: graphql mutation is denied (#4967)'),
+    @('researcher', 'PowerShell', $graphQlQuery, 0, 'researcher: graphql read query is allowed (#5173)'),
+    @('researcher', 'PowerShell', 'gh api graphql -f query=''mutation{resolveReviewThread(input:{threadId:"x"}){clientMutationId}}''', 2, 'researcher: graphql mutation is denied (#5173)'),
+    @('issue-worker', 'PowerShell', $graphQlQuery, 2, 'issue-worker: graphql read query stays denied (#4967)'),
+    @('-', 'PowerShell', $graphQlQuery, 2, 'no agent_type: graphql read query is denied (#4967)'),
+    @('PR-Reviewer', 'PowerShell', $graphQlQuery, 2, 'agent_type is case-sensitive (#4967)'),
+    @('pr-reviewer', 'Bash', $graphQlQuery, 2, 'Bash graphql query is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''mutation{resolveReviewThread(input:{threadId:"x"}){clientMutationId}}''', 2, 'graphql mutation is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''query A{a} mutation B{b}'' -f operationName=B', 2, 'graphql mutation after a query is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a} MUTATION{b}''', 2, 'graphql mutation keyword is matched case-insensitively (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''subscription{a}''', 2, 'graphql subscription is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -F query=@q.graphql', 2, 'graphql query from a file is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=@q.graphql', 2, 'graphql query starting with @ is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -F query=''{a}''', 2, 'graphql query through -F is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' -F x=@secrets.txt', 2, 'graphql field reading a file is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql --input body.json', 2, 'graphql --input is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' --input body.json', 2, 'graphql query next to --input is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=$q', 2, 'graphql query from a variable is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query="{a(n:$n)}"', 2, 'graphql query with an interpolated variable is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=(Get-Content q.graphql -Raw)', 2, 'graphql query from a subexpression is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' -f query=''{b}''', 2, 'graphql with two query fields is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f x=1', 2, 'graphql without a query field is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' --jq .a,-f,query=mutation{b}', 2, 'graphql with an array argument is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' @extra', 2, 'graphql with a splat is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' -X POST', 2, 'graphql with -X POST is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' -if query=''mutation{b}''', 2, 'graphql read next to a flag cluster is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', ('gh api graphql -f query=''{a}'' -F ''x=@' + [char]0x301 + '\..\secret.txt'''), 2, 'graphql field @ followed by a combining mark is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', '$PSNativeCommandArgumentPassing = ''Legacy''; gh api graphql -f query=''{a}''', 2, 'graphql after another statement is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'pwsh -Command "gh api graphql -f query=''{a}''"', 2, 'graphql inside a wrapper is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api repos/o/r/issues -f query=''{a}''', 2, 'query field on a REST endpoint is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' > out.json', 2, 'graphql read redirected to a file is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' | ConvertFrom-Json', 2, 'graphql read piped is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' && git status', 2, 'graphql read chained with && is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' &', 2, 'graphql read followed by a background & is denied (#4967)'),
+    @('pr-reviewer', 'PowerShell', 'gh api graphql -f query=''{a}'' --% -f x=1', 2, 'graphql read using --% is denied (#4967)')
 )
 
 # -Agent argument, payload agent_type, subagent_type, expected, label
@@ -407,7 +556,6 @@ $spawnCases = @(
     @('issue-worker', 'docs-writer', 'docs-reviewer', 0, 'agent_type of the input wins over -Agent (inherited hook)'),
     @($null, $null, 'general-purpose', 0, 'no agent known: not restricted (fail open)'),
     @('claude-code-guide', $null, 'general-purpose', 0, 'agent without an allowlist: not restricted'),
-    @('pr-watcher', $null, 'general-purpose', 2, 'pr-watcher: read-only specialist never delegates (#1345)'),
     @('issue-archivist', $null, 'mechanical-fixer', 2, 'issue-archivist: no delegation (stage agent, #1345)'),
     @('issue-auditor', $null, 'mechanical-fixer', 2, 'issue-auditor: no delegation (stage agent, #1345)'),
     @('test-auditor', $null, 'mechanical-fixer', 2, 'test-auditor: no delegation (stage agent, #1345)'),
@@ -418,7 +566,7 @@ $spawnCases = @(
     # M1: the orchestrator's allowlist (settings.json, -Agent orchestrator).
     @('orchestrator', $null, 'issue-worker', 0, 'orchestrator: issue-worker is allowed'),
     @('orchestrator', $null, 'docs-reviewer', 0, 'orchestrator: docs-reviewer is allowed'),
-    @('orchestrator', $null, 'pr-watcher', 0, 'orchestrator: pr-watcher is allowed'),
+    @('orchestrator', $null, 'pr-watcher', 2, 'orchestrator: the deleted pr-watcher type is outside the list and denied (#5175)'),
     @('orchestrator', $null, 'site-steward', 0, 'orchestrator: site-steward is allowed (#1382)'),
     @('orchestrator', $null, 'pr-reviewer', 0, 'orchestrator: pr-reviewer is allowed (#1447)'),
     @('orchestrator', $null, 'Plan', 0, 'orchestrator: Plan is allowed'),
@@ -435,6 +583,30 @@ $spawnCases = @(
     @('orchestrator', $null, 'decision-extractor', 0, 'orchestrator: decision-extractor is allowed (#2470)'),
     @('issue-worker', $null, 'decision-extractor', 2, 'issue-worker: decision-extractor is blocked (#2470)'),
     @('decision-extractor', $null, 'Explore', 2, 'decision-extractor: the extractor never delegates (#2470)'),
+    # #5158: security-reviewer and design-architect are spawned by the orchestrator only.
+    @('orchestrator', $null, 'security-reviewer', 0, 'orchestrator: security-reviewer is allowed (#5158)'),
+    @('orchestrator', $null, 'design-architect', 0, 'orchestrator: design-architect is allowed (#5158)'),
+    @('issue-worker', $null, 'security-reviewer', 2, 'issue-worker: security-reviewer is blocked (#5158)'),
+    @('issue-worker', $null, 'design-architect', 2, 'issue-worker: design-architect is blocked (#5158)'),
+    @('docs-writer', $null, 'design-architect', 2, 'docs-writer: design-architect is blocked (#5158)'),
+    @('security-reviewer', $null, 'Explore', 2, 'security-reviewer: the reviewer never delegates (#5158)'),
+    @('security-reviewer', $null, 'mechanical-fixer', 2, 'security-reviewer: delegating is blocked (#5158)'),
+    @('design-architect', $null, 'Explore', 0, 'design-architect: Explore is allowed (#5158)'),
+    @('design-architect', $null, 'mechanical-fixer', 2, 'design-architect: mechanical-fixer is blocked (#5158)'),
+    # #5173: the researcher is spawned by the orchestrator only and never delegates.
+    @('orchestrator', $null, 'researcher', 0, 'orchestrator: researcher is allowed (#5173)'),
+    @('issue-worker', $null, 'researcher', 2, 'issue-worker: researcher is blocked (#5173)'),
+    @('docs-writer', $null, 'researcher', 2, 'docs-writer: researcher is blocked (#5173)'),
+    @('researcher', $null, 'Explore', 2, 'researcher: the researcher never delegates (#5173)'),
+    @('researcher', $null, 'mechanical-fixer', 2, 'researcher: delegating is blocked (#5173)'),
+    # #5158 review: a subagent with no allowlist entry (general-purpose) falls back to the orchestrator list, which
+    # must not reach the two Opus specialists; the other targets keep today's behaviour.
+    @('orchestrator', 'general-purpose', 'security-reviewer', 2, 'general-purpose caller: security-reviewer is blocked (#5158)'),
+    @('orchestrator', 'general-purpose', 'design-architect', 2, 'general-purpose caller: design-architect is blocked (#5158)'),
+    @('orchestrator', 'general-purpose', 'researcher', 2, 'general-purpose caller: researcher is blocked (#5173)'),
+    @('orchestrator', 'general-purpose', 'Explore', 0, 'general-purpose caller: Explore stays allowed through the fallback'),
+    @('orchestrator', 'general-purpose', 'adversarial-reviewer', 0, 'general-purpose caller: adversarial-reviewer stays allowed through the fallback'),
+    @('orchestrator', 'general-purpose', 'issue-worker', 0, 'general-purpose caller: issue-worker stays allowed through the fallback'),
     @('orchestrator', $null, 'general-purpose', 0, 'orchestrator: general-purpose is allowed (covered by guard-orchestrator-writes)'),
     @('orchestrator', $null, $null, 0, 'orchestrator: missing subagent_type is general-purpose, allowed'),
     @('orchestrator', $null, 'claude', 2, 'orchestrator: claude is blocked'),
@@ -518,7 +690,7 @@ $ps1Scripts = [ordered]@{
     ParamDrivenTool     = "param([string]`$Out = (Join-Path (git rev-parse --show-toplevel) 'artifacts/priority/issues.json'), [string]`$Repo = 'dlrivada/Encina')`n`$outDir = Split-Path -Parent `$Out`nif (-not (Test-Path `$outDir)) { New-Item -ItemType Directory -Force -Path `$outDir | Out-Null }`n[ordered]@{ repo = `$Repo } | ConvertTo-Json | Set-Content -Path `$Out -Encoding utf8`n"
     ParamDrivenMention  = "# Output goes next to the tests of the board.`nparam([string]`$Out = (Join-Path (git rev-parse --show-toplevel) 'artifacts/priority/issues.json'))`nSet-Content -Path `$Out -Value 'x' -Encoding utf8`n"
     WorkingDirectoryRel = "Set-Content 'x.cs' 'y'`n"
-    # #3896: modelled on the board refresh script (artifacts/board/refresh-dash.ps1): an -Sp param, a call-operator
+    # #3896: modelled on the board refresh script before it was tracked (#4614): an -Sp param, a call-operator
     # script block, URLs with a `load-tests` segment and writes only under "$Sp\...".
     BoardRefresh        = "param([string]`$Sp = `$PSScriptRoot)`n`$base = 'https://dlrivada.github.io/Encina'`nfunction Get-J(`$u) { Invoke-RestMethod -Uri `$u -TimeoutSec 30 }`n`$iso = { param(`$t) ([datetime]`$t).ToUniversalTime().ToString('o') }`n`$load = Get-J `"`$base/load-tests/data/latest.json`"`n[ordered]@{ asOf = (& `$iso `$load.timestamp); url = `"`$base/load-tests/dashboard/`" } | ConvertTo-Json -Compress | Set-Content -Encoding utf8 `"`$Sp\loadtests.json`"`n"
     # A script whose text names tests/ legitimately and whose only target is bound to -Sp.
@@ -568,16 +740,48 @@ $ps1Scripts['TypedArraySrc'] = "[string[]]`$a = '$main\artifacts\'`nSet-Content 
 $ps1Scripts['ExpChainCycleSrc'] = (@('$v0 = "x"', '$v0 = $v0 + "y"') + $expLines[1..($expLines.Count - 1)] -join "`n") + "`n"
 $ps1Scripts['ParamSpBlankLines'] = "param([string]`$Sp)`r`n# never under src/ or tests/`r`nSet-Content -Path `"`$Sp\out.json`" -Value 'y'`r`n" + ("`r`n" * 130000)
 $env:ENCINA_HOOK_TEST_OUT = "$main\artifacts\env-out.txt"
+# #3237: scripts for the evasion-construct cases (the text of the script is what the hook reads).
+$ps1Scripts['EvIexComputed'] = "`$x = 'Get-Date'`niex `$x`n"
+$ps1Scripts['EvRobocopy'] = "Write-Output 'copying'`nrobocopy a b /E`n"
+$ps1Scripts['EvXcopy'] = "if (`$true) { xcopy a b /s }`n"
+$ps1Scripts['EvMklink'] = "cmd /c mklink /d a b`n"
+$ps1Scripts['EvJunction'] = "New-Item -Typ Junction -Path 'a' -Value 'b'`n"
+$ps1Scripts['EvWrapped'] = "pwsh -NoProfile -Command 'robocopy a b'`n"
+$ps1Scripts['EvWords'] = "Write-Output 'robocopy xcopy mklink iex `$x'`n# robocopy a b`n`$h = @'`nxcopy a b`nNew-Item -ItemType Junction`n'@`niex 'Get-Date'`n'Get-Date' | iex`nSelect-String -Pattern 'robocopy|mklink' -Path 'x.txt'`n"
 $ps1ScriptPath = @{}
 foreach ($name in $ps1Scripts.Keys) {
     $ps1ScriptPath[$name] = Join-Path $work "ps1-$name.ps1"
     Set-Content -LiteralPath $ps1ScriptPath[$name] -Value $ps1Scripts[$name] -NoNewline
+}
+# #3237: the same evasion body as the hook suite at its real path under the fake checkout, as another sanctioned
+# script (tools/ai/*.ps1), and as a lookalike of the suite outside any checkout.
+$evSanctionedScript = Join-Path $main '.claude\hooks\tests\Test-Hooks.ps1'
+$evOtherSanctionedScript = Join-Path $main 'tools\ai\ev-3237-other.ps1'
+$evLookalikeScript = Join-Path $work '.claude\hooks\tests\Test-Hooks.ps1'
+foreach ($evFixture in $evSanctionedScript, $evOtherSanctionedScript, $evLookalikeScript) {
+    New-Item -ItemType Directory -Force (Split-Path -Parent $evFixture) | Out-Null
+    Set-Content -LiteralPath $evFixture -Value "New-Item -ItemType Junction -Path 'a' -Value 'b'`n" -NoNewline
+}
+
+# #4614: the tracked board refresh script, copied into the fake checkout at its tracked place and, as the same
+# text, at the old untracked place (never sanctioned by path, so only its own text lets it run there). When the
+# repository has no such script the copies are missing, so the guard-orchestrator-writes cases that launch them
+# and the script's own cases fail (the other two hooks judge only the command, so their cases stay allowed).
+$refreshSource = Join-Path $repo 'tools\ai\refresh-dash.ps1'
+$refreshTracked = Join-Path $main 'tools\ai\refresh-dash.ps1'
+$refreshUntracked = Join-Path $main 'artifacts\board\refresh-dash.ps1'
+if (Test-Path -LiteralPath $refreshSource) {
+    foreach ($copy in $refreshTracked, $refreshUntracked) {
+        New-Item -ItemType Directory -Force (Split-Path -Parent $copy) | Out-Null
+        Copy-Item -LiteralPath $refreshSource -Destination $copy
+    }
 }
 
 # tool, tool_input, cwd, expected, label[, CLAUDE_PROJECT_DIR (default $main)[, environment overrides[, stdout regex]]]
 $warned = 'additionalContext'
 $writeCases = @(
     @('Write', @{ file_path = "$main\src\x.cs" }, $wt, 2, 'Write into the main checkout'),
+    @('PowerShell', @{ command = "pwsh -File '$refreshTracked' -Sp '$main\artifacts\board'" }, $main, 0, 'a subagent may run the tracked refresh-dash.ps1 from the main checkout (#4614)'),
     @('Write', @{ file_path = "$wt\src\x.cs" }, $main, 0, 'Write into a worktree'),
     @('Edit', @{ file_path = "$($main.Replace('\', '/'))/src/x.cs" }, $wt, 2, 'Edit with forward slashes into the main checkout'),
     @('Edit', @{ file_path = "$($main.ToUpperInvariant())\SRC\X.CS" }, $wt, 2, 'Edit into the main checkout with different case'),
@@ -979,7 +1183,30 @@ $ownershipCases = @(
     # #2470: decision-extractor writes only artifacts/decisions/<issue>.md.
     @('decision-extractor', 'Write', "$wt\artifacts\decisions\2470.md", $wt, 0, 'decision-extractor: its register under artifacts/decisions'),
     @('decision-extractor', 'Write', "$wt\src\Encina\x.cs", $wt, 2, 'decision-extractor: a repo source file is denied'),
-    @('decision-extractor', 'Write', "$wt\artifacts\pr-review\1.md", $wt, 2, 'decision-extractor: another artifacts/ subfolder is denied')
+    @('decision-extractor', 'Write', "$wt\artifacts\pr-review\1.md", $wt, 2, 'decision-extractor: another artifacts/ subfolder is denied'),
+    # #5158: design-architect writes only artifacts/design/<issue>.md or <issue>-<slug>.md.
+    @('design-architect', 'Write', "$wt\artifacts\design\5158.md", $wt, 0, 'design-architect: its design under artifacts/design'),
+    @('design-architect', 'Write', "$wt\artifacts\design\5158-opus-agents.md", $wt, 0, 'design-architect: its design with a slug under artifacts/design'),
+    @('design-architect', 'Write', "$wt\src\Encina\x.cs", $wt, 2, 'design-architect: a repo source file is denied'),
+    @('design-architect', 'Write', "$wt\artifacts\decisions\5158.md", $wt, 2, 'design-architect: another artifacts/ subfolder is denied'),
+    @('design-architect', 'Write', "$wt\artifacts\design\notes.md", $wt, 2, 'design-architect: a name without an issue number is denied'),
+    @('design-architect', 'Write', "$wt\artifacts\design\sub\5158.md", $wt, 2, 'design-architect: a nested folder is denied'),
+    @('design-architect', 'Edit', "$wt\docs\plans\x-plan-5158.md", $wt, 2, 'design-architect: docs/plans is denied'),
+    # #5158 review: security-reviewer writes nothing inside the repository, whatever the path.
+    @('security-reviewer', 'Write', "$wt\AGENTS.md", $wt, 2, 'security-reviewer: a repo file is denied'),
+    @('security-reviewer', 'Edit', "$wt\src\Encina\X.cs", $wt, 2, 'security-reviewer: a source file is denied'),
+    @('security-reviewer', 'Write', "$wt\artifacts\pr-review\1.md", $wt, 2, 'security-reviewer: even an artifacts/ file is denied'),
+    @('security-reviewer', 'Write', "$main\AGENTS.md", $main, 2, 'security-reviewer: a main checkout file is denied'),
+    @('security-reviewer', 'Write', "$outside\scratch.md", $wt, 0, 'security-reviewer: outside the repository (scratchpad) is not restricted'),
+    @('security-reviewer', 'Write', "\\server\share\x.md", $wt, 2, 'security-reviewer: a UNC path cannot be resolved and is denied (fail closed)'),
+    @('security-reviewer', 'Edit', "$wt\AGENTS.md", $wt, 0, 'security-reviewer hook inherited by another agent: allowed', 'mechanical-fixer'),
+    # #5173: researcher writes nothing inside the repository, like security-reviewer.
+    @('researcher', 'Write', "$wt\AGENTS.md", $wt, 2, 'researcher: a repo file is denied'),
+    @('researcher', 'Edit', "$wt\src\Encina\X.cs", $wt, 2, 'researcher: a source file is denied'),
+    @('researcher', 'Write', "$wt\artifacts\design\5173.md", $wt, 2, 'researcher: even an artifacts/ file is denied'),
+    @('researcher', 'Write', "$main\AGENTS.md", $main, 2, 'researcher: a main checkout file is denied'),
+    @('researcher', 'Write', "$outside\scratch.md", $wt, 0, 'researcher: outside the repository (scratchpad) is not restricted'),
+    @('researcher', 'Write', "\\server\share\x.md", $wt, 2, 'researcher: a UNC path cannot be resolved and is denied (fail closed)')
 )
 
 # agent_type (payload), agent_id, subagent_type, run_in_background, expected, label[, -Agent (hook CLI arg)]
@@ -1220,12 +1447,99 @@ $orchestratorCases = @(
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.UrlTestsSegment)'" }, $main, $null, 0,'main session (#3896): a URL with a /tests/ segment is not a repository path: allowed'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.UrlTestsSegment)' -Sp '$main\tests\x'" }, $main, $null, 2, 'main session (#3896): the same script with -Sp under tests/: denied'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.TestsViaVariable)'" }, $main, $null, 2, 'main session (#3896): a write to tests/ through a variable, next to a URL: denied'),
-    @('PowerShell', @{ command = "Invoke-RestMethod -Uri 'https://example.com/tests/data.json' | Set-Content '$main\artifacts\data.json'" }, $main, $null, 0, 'main session (#3896): a URL with a /tests/ segment in a command is not a repository path: allowed')
+    @('PowerShell', @{ command = "Invoke-RestMethod -Uri 'https://example.com/tests/data.json' | Set-Content '$main\artifacts\data.json'" }, $main, $null, 0, 'main session (#3896): a URL with a /tests/ segment in a command is not a repository path: allowed'),
+    # #4614: the board refresh has a sanctioned route, for the orchestrator and for subagents.
+    @('PowerShell', @{ command = "pwsh -File '$refreshTracked' -Sp '$main\artifacts\board'" }, $main, $null, 0, 'main session (#4614): the tracked refresh-dash.ps1 with -Sp under artifacts/: allowed'),
+    @('PowerShell', @{ command = "pwsh -File '$refreshTracked' -Sp '$outside\scratchpad'" }, $main, $null, 0, 'main session (#4614): the tracked refresh-dash.ps1 with -Sp in the scratchpad: allowed'),
+    @('PowerShell', @{ command = "pwsh -File '$refreshTracked' -Sp '$main\artifacts\board'" }, $main, 'a1b2', 0, 'site-steward (#4614): the tracked refresh-dash.ps1 with -Sp under artifacts/: allowed', 'site-steward'),
+    @('PowerShell', @{ command = "pwsh -File '$refreshTracked' -Sp '$outside\scratchpad'" }, $main, 'a1b2', 0, 'ungoverned subagent (#4614): the tracked refresh-dash.ps1 with -Sp in the scratchpad: allowed', 'general-purpose'),
+    @('PowerShell', @{ command = "pwsh -File '$refreshUntracked' -Sp '$main\artifacts\board'" }, $main, $null, 0, 'main session (#4614): the text of refresh-dash.ps1 is allowed even where no path sanctions it')
 ) + @(
     # The real parameter-driven repository tools that never name src/ or tests/ keep running (review of PR #3236).
     foreach ($realTool in 'tools\ai\priority\collect-issues.ps1', 'tools\ai\board\build-board-stats.ps1', 'tools\ai\board\reconcile-board.ps1', '.github\scripts\link-health-report.ps1', '.github\scripts\sonar-issues.ps1', '.github\scripts\crap-gate-selftest.ps1', 'tools\ai\priority\Test-Priority.ps1') {
         , @('PowerShell', @{ command = "pwsh -NoProfile -File '$(Join-Path $repo $realTool)'" }, $main, $null, 0, "main session (#2892): the real repository tool $($realTool.Replace('\', '/')) is allowed")
     }
+) + @(
+    # #3237 (maintainer decision 2026-11-05, option c): the evasion constructs no repository script uses are denied
+    # outright, as commands (never as words in a string, a comment or an argument); iex with a literal stays allowed.
+    foreach ($ev in @(
+            @('iex $x', 2, 'iex with a variable'),
+            @('Invoke-Expression $x', 2, 'Invoke-Expression with a variable'),
+            @('IEX $x', 2, 'IEX in capitals'),
+            @('Get-Content f | iex', 2, 'a computed value piped into iex'),
+            @('iex "$x"', 2, 'iex with an interpolated string'),
+            @('iex ($x)', 2, 'iex with a parenthesised expression'),
+            @('iex($x)', 2, 'iex glued to its parenthesis'),
+            @('Invoke-Expression($x)', 2, 'Invoke-Expression glued to its parenthesis'),
+            @('iex -Command $x', 2, 'iex -Command with a variable'),
+            @('robocopy a b /E', 2, 'robocopy'),
+            @('ROBOCOPY.EXE a b', 2, 'ROBOCOPY.EXE'),
+            @('C:\Windows\System32\robocopy.exe a b', 2, 'robocopy by full path'),
+            @("& 'robocopy' a b", 2, 'robocopy through the call operator with a literal'),
+            @('xcopy a b /s', 2, 'xcopy'),
+            @('xcopy.exe a b', 2, 'xcopy.exe'),
+            @('mklink /d a b', 2, 'mklink'),
+            @('cmd /c mklink /d a b', 2, 'cmd /c mklink'),
+            @('cmd.exe /c "cd x && mklink a b"', 2, 'cmd.exe /c with mklink after &&'),
+            @('cmd /c call mklink a b', 2, 'cmd /c call mklink'),
+            @('New-Item -ItemType Junction -Path a -Value b', 2, 'New-Item -ItemType Junction'),
+            @('ni a -ItemType SymbolicLink -Value b', 2, 'ni -ItemType SymbolicLink'),
+            @('ni a -It Junction -Value b', 2, 'ni -It Junction'),
+            @('ni a -Type Junction', 2, 'ni -Type Junction'),
+            @('ni a -Typ SymbolicLink', 2, 'ni -Typ SymbolicLink'),
+            @('ni a -Type:Junction', 2, 'ni -Type:Junction'),
+            @("ni a -ItemType 'junction'", 2, 'a quoted lower-case junction'),
+            @('pwsh -NoProfile -Command "robocopy a b"', 2, 'robocopy inside pwsh -Command'),
+            @('Start-Process robocopy -ArgumentList a', 2, 'Start-Process robocopy'),
+            @('&robocopy a b', 2, 'the call operator glued to robocopy'),
+            @('Start-Process cmd -ArgumentList "/c","robocopy a b"', 2, 'Start-Process cmd with a robocopy command line'),
+            @("Start-Process -FilePath cmd -ArgumentList '/c mklink a b'", 2, 'Start-Process -FilePath cmd with an mklink command line'),
+            @("Start-Process cmd -ArgumentList '/c echo robocopy'", 0, 'Start-Process cmd that only echoes the word'),
+            @('if ($ok) { robocopy a b }', 2, 'robocopy inside a block'),
+            @('git status; robocopy a b', 2, 'robocopy after another statement'),
+            @("iex 'Get-Date'", 0, 'iex with a quoted literal stays allowed'),
+            @('iex "Get-Date"', 0, 'iex with a double-quoted literal stays allowed'),
+            @("iex('Get-Date')", 0, 'iex glued to a literal stays allowed'),
+            @("'Get-Date' | iex", 0, 'a literal piped into iex stays allowed'),
+            @("git commit -m 'use robocopy, xcopy, mklink and iex `$x'", 0, 'the words in a commit message'),
+            @("git commit -m @'`nuse robocopy`nxcopy a b`n'@", 0, 'the words in a here-string commit message'),
+            @("gh issue comment 1 --body 'robocopy mklink iex `$x'", 0, 'the words in a gh body'),
+            @("Select-String -Pattern 'robocopy|xcopy|mklink|iex' -Path f", 0, 'the words in a Select-String pattern'),
+            @('Write-Output robocopy', 0, 'the word as an argument'),
+            @('# robocopy a b', 0, 'the words in a comment'),
+            @('"robocopy" | Out-Null', 0, 'a quoted word that starts a statement is a string'),
+            @('Get-Command robocopy', 0, 'Get-Command robocopy'),
+            @('cmd /c echo robocopy', 0, 'cmd /c echo robocopy'),
+            @('ni a -ItemType Directory', 0, 'New-Item -ItemType Directory'),
+            @('New-Item -ItemType File -Name robocopy.txt', 0, 'a file named robocopy.txt'),
+            @('.\tools\mklink.ps1 -x', 0, 'a script named mklink.ps1 is not the native tool')
+        )) { , @('PowerShell', @{ command = $ev[0] }, $main, $null, $ev[1], "main session (#3237): $($ev[2])") }
+    foreach ($ev in @(
+            @('robocopy a b', 2, 'Bash tool: robocopy'),
+            @("bash -c 'xcopy a b'", 2, 'Bash tool: xcopy inside bash -c'),
+            @('cmd //c mklink a b', 2, 'Bash tool: cmd //c mklink'),
+            @("git commit -m 'robocopy xcopy mklink'", 0, 'Bash tool: the words in a commit message'),
+            @("git commit -m `"`$(cat <<'EOF'`nfix robocopy`nxcopy a`nEOF`n)`"", 0, 'Bash tool: the words in a here-document commit message')
+        )) { , @('Bash', @{ command = $ev[0] }, $main, $null, $ev[1], "main session (#3237): $($ev[2])") }
+    , @('PowerShell', @{ command = 'robocopy a b' }, $main, 'a1b2', 0, 'issue-worker (#3237): the governed writing agents are exempt, as for every rule of this hook')
+    , @('PowerShell', @{ command = 'robocopy a b' }, $main, 'a1b2', 2, 'general-purpose subagent (#3237): an ungoverned caller is denied', 'general-purpose')
+    foreach ($ev in @(
+            @('EvIexComputed', 2, 'a script that runs iex on a variable'),
+            @('EvRobocopy', 2, 'a script that runs robocopy'),
+            @('EvXcopy', 2, 'a script that runs xcopy inside a block'),
+            @('EvMklink', 2, 'a script that runs cmd /c mklink'),
+            @('EvJunction', 2, 'a script that runs New-Item -Typ Junction'),
+            @('EvWrapped', 2, 'a script that runs robocopy inside pwsh -Command'),
+            @('EvWords', 0, 'a script that only names the constructs in strings, comments, a here-string and literal iex')
+        )) { , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath[$ev[0]])'" }, $main, $null, $ev[1], "main session (#3237): $($ev[2])") }
+    # Only the body of .claude/hooks/tests/Test-Hooks.ps1, accepted by Test-ScriptIsSanctioned at its real path, is
+    # exempt (the suite creates a junction in its #2234 test); the command line is never exempt, and neither is a
+    # copy elsewhere or any other sanctioned script.
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$evSanctionedScript'" }, $main, $null, 0, 'main session (#3237): the body of the hook suite may use a junction')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$evOtherSanctionedScript'" }, $main, $null, 2, 'main session (#3237): another sanctioned script (tools/ai) is scanned, so a new one cannot carry a junction')
+    , @('PowerShell', @{ command = 'ni a -i Junction -Value b' }, $main, $null, 2, 'main session (#3237): ni -i Junction (the shortest ItemType abbreviation)')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$evSanctionedScript'; robocopy a b" }, $main, $null, 2, 'main session (#3237): the command line next to a sanctioned script is never exempt')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$evLookalikeScript'" }, $main, $null, 2, 'main session (#3237): a copy of the body outside the repository is not exempt')
 )
 
 # require-specialists.ps1 (Stop gate) runs against a fake project with a real git worktree.
@@ -1363,6 +1677,12 @@ try {
         $hook, $tool, $command, $expected, $label = $case
         $json = if ($command -eq 'not json') { 'not json' } else { @{ tool_name = $tool; cwd = $work; tool_input = @{ command = $command } } | ConvertTo-Json -Compress }
         Invoke-HookCase $hook $json $expected $label
+    }
+    foreach ($case in $publishAgentCases) {
+        $agentType, $tool, $command, $expected, $label = $case
+        $payload = @{ tool_name = $tool; cwd = $work; tool_input = @{ command = $command } }
+        if ($agentType -ne '-') { $payload.agent_type = $agentType; $payload.agent_id = 'a1' }
+        Invoke-HookCase $publish ($payload | ConvertTo-Json -Compress) $expected $label
     }
     # #2470: the fake gh served only the table's gh issue edit cases.
     Remove-Item Env:ENCINA_ISSUE_GH -ErrorAction SilentlyContinue
@@ -1762,6 +2082,43 @@ exit 1
     }
     Invoke-HookCase $ownership 'not json' 0 'malformed payload' 'issue-worker'
 
+    # #5158 review: security-reviewer through the shell. A write to a repository file is denied, a target it cannot
+    # resolve is denied (fail closed), and the read-only commands it needs stay allowed.
+    # command, expected, label
+    $securityShellCases = @(
+        @("Set-Content -LiteralPath '$wt\AGENTS.md' -Value 'x'", 2, 'security-reviewer: Set-Content on a repo file is denied'),
+        @("'x' | Out-File -FilePath '$wt\src\Encina\X.cs'", 2, 'security-reviewer: Out-File on a source file is denied'),
+        @("gh pr diff 5159 > '$wt\diff.patch'", 2, 'security-reviewer: a redirection into the repository is denied'),
+        @('Set-Content -LiteralPath $unknownPath -Value x', 2, 'security-reviewer: a write target it cannot resolve is denied (fail closed)'),
+        @("Set-Content -LiteralPath '$outside\scratch.txt' -Value 'x'", 0, 'security-reviewer: Set-Content outside the repository is allowed'),
+        @('git diff origin/main...HEAD', 0, 'security-reviewer: git diff is allowed'),
+        @('gh pr diff 5159', 0, 'security-reviewer: gh pr diff is allowed'),
+        @('gh api repos/dlrivada/Encina/issues/5158', 0, 'security-reviewer: a gh api GET is allowed'),
+        @('dotnet test tests/Encina.UnitTests --no-build', 0, 'security-reviewer: dotnet test is allowed'),
+        @('dotnet build Encina.slnx', 0, 'security-reviewer: dotnet build is allowed'),
+        @('Select-String -Path src/Encina/*.cs -Pattern TODO', 0, 'security-reviewer: Select-String is allowed'),
+        @('git diff origin/main...HEAD 2>&1', 0, 'security-reviewer: stderr redirection to stdout is allowed'),
+        @('git log --oneline -5 2>$null', 0, 'security-reviewer: a redirection to $null is allowed')
+    )
+    foreach ($case in $securityShellCases) {
+        $command, $expected, $label = $case
+        Invoke-HookCase $ownership (@{ tool_name = 'PowerShell'; cwd = $wt; tool_input = @{ command = $command } } | ConvertTo-Json -Compress) $expected $label 'security-reviewer'
+    }
+
+    # #5173: researcher through the shell, the same fail-closed rules as security-reviewer.
+    $researcherShellCases = @(
+        @("Set-Content -LiteralPath '$wt\AGENTS.md' -Value 'x'", 2, 'researcher: Set-Content on a repo file is denied'),
+        @("gh issue view 5173 --repo dlrivada/Encina > '$wt\issue.txt'", 2, 'researcher: a redirection into the repository is denied'),
+        @('Set-Content -LiteralPath $unknownPath -Value x', 2, 'researcher: a write target it cannot resolve is denied (fail closed)'),
+        @("Set-Content -LiteralPath '$outside\scratch.txt' -Value 'x'", 0, 'researcher: Set-Content outside the repository is allowed'),
+        @('git log --oneline -5', 0, 'researcher: git log is allowed'),
+        @('gh issue view 5173 --repo dlrivada/Encina --comments', 0, 'researcher: gh issue view is allowed')
+    )
+    foreach ($case in $researcherShellCases) {
+        $command, $expected, $label = $case
+        Invoke-HookCase $ownership (@{ tool_name = 'PowerShell'; cwd = $wt; tool_input = @{ command = $command } } | ConvertTo-Json -Compress) $expected $label 'researcher'
+    }
+
     # #1572: the open audit's remediation drafts (the MAIN checkout's artifacts/knowledge/remediation/<n>-*.md,
     # <n> from artifacts/knowledge/current-audit.json) belong to remediation-drafter alone; the script's own
     # _input/_manifest files and another audit's drafts are not drafter territory.
@@ -2007,6 +2364,68 @@ exit 1
         }
         $json = if ($toolInput.command -eq 'not json') { 'not json' } else { $payload | ConvertTo-Json -Compress }
         Invoke-HookCase $orchestrator $json $expected $label
+    }
+
+    # #4614: the guards sanction the tracked script by path and do not read its -Sp, so the script itself refuses an
+    # output folder outside artifacts/ and the temp root. Every case is refused before any download.
+    # PowerShell wraps the refusal message with colour codes and `|` gutters; drop them before matching.
+    $errorGutter = '\x1b\[[0-9;]*m|\|'
+    $refreshLink = Join-Path $main 'artifacts\refresh-link'
+    $refreshLinkTarget = Join-Path $main 'refresh-link-target'
+    New-Item -ItemType Directory -Force (Split-Path -Parent $refreshLink), $refreshLinkTarget | Out-Null
+    New-Item -ItemType $(if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }) -Path $refreshLink -Target $refreshLinkTarget | Out-Null
+    $refreshOffRoot = Join-Path ([IO.Path]::GetPathRoot($repo)) "encina-refresh-refused-$PID"
+    foreach ($refusal in @(
+            @((Join-Path $main 'src\board'), (Join-Path $main 'src\board'), 'under src/'),
+            @((Join-Path $main 'board'), (Join-Path $main 'board'), 'in the repository outside artifacts/, although the repository is under the temp root'),
+            @((Join-Path $main 'artifacts\..\tests\board'), (Join-Path $main 'tests\board'), 'leaving artifacts/ with ..'),
+            @((Join-Path $refreshLink 'board'), (Join-Path $refreshLinkTarget 'board'), 'through a junction under artifacts/'),
+            @($refreshOffRoot, $refreshOffRoot, 'outside the repository and the temp root'))) {
+        $given, $wouldCreate, $what = $refusal
+        $output = (Get-FlatOutput (& pwsh -NoProfile -File $refreshTracked -Sp $given 2>&1)) -replace $errorGutter, ' ' -replace '\s+', ' '
+        $code = $LASTEXITCODE
+        $script:total++
+        if ($code -ne 0 -and $output -match 'refresh-dash: .*nothing was written' -and -not (Test-Path -LiteralPath $wouldCreate)) { "PASS refresh-dash.ps1 (#4614): -Sp $what is refused and nothing is written" }
+        else { $script:failed++; "FAIL refresh-dash.ps1 (#4614): -Sp $what was not refused (exit $code): $output" }
+    }
+    # A hard-linked output file and an artifacts/ that is itself a junction are refused too.
+    $refreshHard = Join-Path $main 'artifacts\refresh-hard'
+    $refreshVictim = Join-Path $refreshLinkTarget 'victim.json'
+    New-Item -ItemType Directory -Force $refreshHard | Out-Null
+    Set-Content -LiteralPath $refreshVictim -Value 'keep'
+    New-Item -ItemType HardLink -Path (Join-Path $refreshHard 'coverage.json') -Target $refreshVictim | Out-Null
+    $output = (Get-FlatOutput (& pwsh -NoProfile -File $refreshTracked -Sp $refreshHard 2>&1)) -replace $errorGutter, ' ' -replace '\s+', ' '
+    $code = $LASTEXITCODE
+    $script:total++
+    if ($code -ne 0 -and $output -match 'refresh-dash: .*nothing was written' -and (Get-Content -LiteralPath $refreshVictim -Raw).Trim() -eq 'keep') { 'PASS refresh-dash.ps1 (#4614): a hard-linked output file is refused' }
+    else { $script:failed++; "FAIL refresh-dash.ps1 (#4614): a hard-linked output file was not refused (exit $code): $output" }
+
+    $refreshJunctionRepo = Join-Path $work 'refresh-junction-repo'
+    $refreshJunctionScript = Join-Path $refreshJunctionRepo 'tools\ai\refresh-dash.ps1'
+    New-Item -ItemType Directory -Force (Split-Path -Parent $refreshJunctionScript) | Out-Null
+    if (Test-Path -LiteralPath $refreshTracked) { Copy-Item -LiteralPath $refreshTracked -Destination $refreshJunctionScript }
+    New-Item -ItemType $(if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }) -Path (Join-Path $refreshJunctionRepo 'artifacts') -Target $refreshLinkTarget | Out-Null
+    $output = (Get-FlatOutput (& pwsh -NoProfile -File $refreshJunctionScript -Sp (Join-Path $refreshJunctionRepo 'artifacts\board') 2>&1)) -replace $errorGutter, ' ' -replace '\s+', ' '
+    $code = $LASTEXITCODE
+    $script:total++
+    if ($code -ne 0 -and $output -match 'refresh-dash: .*nothing was written' -and -not (Test-Path -LiteralPath (Join-Path $refreshLinkTarget 'board'))) { 'PASS refresh-dash.ps1 (#4614): an artifacts/ that is a junction is refused' }
+    else { $script:failed++; "FAIL refresh-dash.ps1 (#4614): an artifacts/ junction was not refused (exit $code): $output" }
+    Remove-Item -LiteralPath (Join-Path $refreshJunctionRepo 'artifacts') -Force
+    Remove-Item -LiteralPath $refreshLink -Force
+
+    # An accepted -Sp, offline: a function stands in for Invoke-RestMethod, and the four snapshots land in -Sp.
+    $refreshStub = Join-Path $work 'refresh-stub.ps1'
+    Set-Content -LiteralPath $refreshStub -Value @'
+function Invoke-RestMethod { [pscustomobject]@{ timestamp = '2026-01-02T03:04:05Z'; overall = [pscustomobject]@{ coverage = 1 }; packages = @(); modules = @() } }
+& $args[0] -Sp $args[1]
+'@
+    foreach ($accepted in @((Join-Path $main 'artifacts\refresh-out'), (Join-Path $outside 'refresh-out'))) {
+        $output = Get-FlatOutput (& pwsh -NoProfile -File $refreshStub $refreshTracked $accepted 2>&1)
+        $code = $LASTEXITCODE
+        $written = @('benchmarks.json', 'coverage.json', 'loadtests.json', 'mutations.json' | Where-Object { Test-Path -LiteralPath (Join-Path $accepted $_) })
+        $script:total++
+        if ($code -eq 0 -and $written.Count -eq 4) { "PASS refresh-dash.ps1 (#4614): writes the four snapshots into $(Split-Path -Leaf (Split-Path -Parent $accepted))\refresh-out" }
+        else { $script:failed++; "FAIL refresh-dash.ps1 (#4614): accepted -Sp '$accepted' wrote $($written.Count) of 4 files (exit $code): $output" }
     }
 
     # #2892 value cap: each 26-level doubling chain to a src/ target must be judged UNRESOLVED (the message says the
@@ -5972,6 +6391,8 @@ The fluent builder chain described in the documentation is fictional. The parame
             @('PowerShell', @{ command = "pwsh -File '$orchMode' -Off > '$(Join-Path $repo 'artifacts\off.txt')'" }, 'orchestrator-mode.ps1 -Off with output redirected into the repository'),
             @('PowerShell', @{ command = "pwsh -File '$orchMode' -SessionId x 2> docs/x.md" }, 'orchestrator-mode.ps1 with stderr redirected to a relative repository path'),
             @('PowerShell', @{ command = "Set-Content '$(Join-Path $repo 'artifacts\other\x.md')' 'x'" }, 'Set-Content to artifacts\other'),
+            @('PowerShell', @{ command = 'pwsh -NoProfile -File tools/ai/gh-post.ps1 -Action comment -Number $n -BodyFile artifacts/x.md' }, 'gh-post.ps1 with a variable argument (#5079)'),
+            @('PowerShell', @{ command = "pwsh -NoProfile -File '$(Join-Path $work 'gh-post.ps1')' -Action comment -Number 1 -BodyFile artifacts/x.md" }, 'a lookalike gh-post.ps1 outside tools/ai (#5079)'),
             @('PowerShell', @{ command = "Set-Content '$repoReadme' 'x'" }, 'Set-Content to a repository path'),
             @('PowerShell', @{ command = "'x' | Add-Content '$(Join-Path $repo 'artifacts\y.txt')'" }, 'Add-Content to a repository path')
         )
@@ -5987,6 +6408,7 @@ The fluent builder chain described in the documentation is fictional. The parame
             @('Read', @{ file_path = (Join-Path $repo 'AGENTS.md') }, 'Read of AGENTS.md (231 lines)'),
             @('Edit', @{ file_path = (Join-Path $orchMemory 'MEMORY.md'); old_string = 'a'; new_string = 'b' }, 'Edit in the memory dir'),
             @('Write', @{ file_path = (Join-Path ([IO.Path]::GetTempPath()) 'claude\scratch\note.txt'); content = 'x' }, 'Write in the scratchpad root'),
+            @('PowerShell', @{ command = "pwsh -File '$(Join-Path $repo 'tools\ai\refresh-dash.ps1')' -Sp '$(Join-Path $repo 'artifacts\board')'" }, 'the tracked refresh-dash.ps1 (#4614)'),
             @('PowerShell', @{ command = 'gh issue view 1 --repo dlrivada/Encina --comments' }, 'gh issue view'),
             @('PowerShell', @{ command = 'gh pr checks 1' }, 'gh pr checks'),
             @('PowerShell', @{ command = 'gh pr list --state open' }, 'gh pr list'),
@@ -5999,7 +6421,10 @@ The fluent builder chain described in the documentation is fictional. The parame
             @('PowerShell', @{ command = "Set-Content '$(Join-Path $repo 'artifacts\local-ai\briefs\x.md')' 'x'" }, 'Set-Content to artifacts\local-ai\briefs'),
             @('PowerShell', @{ command = 'gh issue close 1' }, 'gh issue close without a comment'),
             @('PowerShell', @{ command = "Set-Content '$tempTarget' 'x'" }, 'Set-Content to a temp path'),
-            @('PowerShell', @{ command = 'git status' }, 'git status')
+            @('PowerShell', @{ command = 'git status' }, 'git status'),
+            @('PowerShell', @{ command = 'pwsh -NoProfile -File tools/ai/gh-post.ps1 -Action comment -Number 5079 -BodyFile artifacts/x.md' }, 'gh-post.ps1 comment with literal arguments (#5079)'),
+            @('PowerShell', @{ command = 'pwsh -NoProfile -File tools/ai/gh-post.ps1 -Action add-label -Number 5079 -Label bug -WhatIf' }, 'gh-post.ps1 add-label (#5079)'),
+            @('PowerShell', @{ command = 'pwsh -NoProfile -File tools/ai/gh-post.ps1 -Action close-with-comment -Number 5079 -BodyFile artifacts/x.md' }, 'gh-post.ps1 close-with-comment (#5079)')
         )
         foreach ($c in $allowCases) {
             Invoke-HookCase $orchGuard (New-OrchPayload 'sess-marked' $c[0] $c[1] '') 0 "orchestrator mode: marked session, $($c[2]) is allowed"
@@ -6513,6 +6938,74 @@ The fluent builder chain described in the documentation is fictional. The parame
     if ($createdGit4001) { Remove-Item -LiteralPath $createdGit4001 -Recurse -Force }
     $env:CLAUDE_PROJECT_DIR = $savedProjectDir4001
     # ---- end #4001 block ----
+
+    # ================================================================================================
+    # #5105: a comment is removed only where the shell reads one. A `<#` or `#` inside a word is literal
+    # text, so the statements after it run and every hook must see them.
+    # ================================================================================================
+    function Invoke-Comment5105([string]$Command, [int]$Expected, [string]$Label, [string]$Tool = 'PowerShell') {
+        Invoke-HookCase $publish (@{ tool_name = $Tool; tool_input = @{ command = $Command } } | ConvertTo-Json -Compress) $Expected "#5105 $Label"
+    }
+    $push5105 = 'git push origin main'
+    Invoke-Comment5105 "git status a<#; $push5105 #>" 2 '<# in the middle of a word hides nothing'
+    Invoke-Comment5105 "git status `$x<#; $push5105 #>" 2 '<# after a variable in an argument hides nothing'
+    Invoke-Comment5105 "git status a=<#; $push5105 #>" 2 '<# after = in an argument hides nothing'
+    Invoke-Comment5105 "cmd --% <#`n$push5105 #>" 2 '<# after the stop-parsing token hides nothing'
+    $open5105 = [char]0x2018
+    $close5105 = [char]0x2019
+    Invoke-Comment5105 "echo ${open5105}<#${close5105}; $push5105 #>" 2 '<# inside smart quotes hides nothing'
+    Invoke-Comment5105 "pwsh -c 'git status a<#; $push5105 #>'" 2 '<# in the middle of a word of a pwsh wrapper hides nothing' 'Bash'
+    Invoke-Comment5105 "git status a<#; $push5105 #>" 2 'Bash has no block comments' 'Bash'
+    Invoke-Comment5105 "echo a``;#; $push5105" 2 '# after an escaped ; hides nothing'
+    Invoke-Comment5105 "echo a\;#; $push5105" 2 '# after an escaped ; hides nothing in Bash' 'Bash'
+    Invoke-Comment5105 "echo a{#; $push5105" 2 '# after { is inside a Bash word' 'Bash'
+    Invoke-Comment5105 "echo a}#; $push5105" 2 '# after } is inside a Bash word' 'Bash'
+    Invoke-Comment5105 "echo `$(date)#; $push5105" 2 '# after a substitution is inside a Bash word' 'Bash'
+    Invoke-Comment5105 "echo a$([char]0x00A0)#; $push5105" 2 '# after a non-breaking space is inside a Bash word' 'Bash'
+    Invoke-Comment5105 "git status <#; $push5105" 2 'an unterminated block comment is not removed'
+    Invoke-Comment5105 "git status $('x' * 8001) a<#; $push5105 #>" 2 'a command too long to parse hides nothing'
+    Invoke-Comment5105 "# it's`ngit status a<#; $push5105 #> $('x' * 8001)" 2 'a long command with a quote in a comment and a mid-word <#'
+    # A quote in text that one reading keeps must not swallow the statements after it.
+    Invoke-Comment5105 "# it's`n$push5105`n# $('x' * 8001)" 2 'a long command with a quote in a comment'
+    Invoke-Comment5105 "cmd /c echo --% # '`n$push5105" 2 'a quote after the stop-parsing token'
+    Invoke-Comment5105 "Write-Output $([char]0x201C)fix # don't$([char]0x201D)`n$push5105" 2 'a quote after # inside a smart-quoted string'
+    Invoke-Comment5105 "(true)# don't`n$push5105" 2 'a Bash comment after ) with a quote' 'Bash'
+    Invoke-Comment5105 "echo a \`n# don't`n$push5105" 2 'a Bash comment after a line continuation with a quote' 'Bash'
+    Invoke-Comment5105 "pwsh -c `"`$null`$null # don't`n$push5105`"" 2 'a quote in a comment of a wrapper the hook cannot parse' 'Bash'
+    Invoke-HookCase $prohibited (@{ tool_name = 'Bash'; tool_input = @{ command = 'echo a{# $(date)' } } | ConvertTo-Json -Compress) 2 '#5105 a Bash substitution after a mid-word # is seen'
+    Invoke-HookCase $prohibited (@{ tool_name = 'Bash'; tool_input = @{ command = 'git status # $(date)' } } | ConvertTo-Json -Compress) 0 '#5105 a Bash substitution inside a comment is still ignored'
+
+    Invoke-Comment5105 "<# $push5105 #> git status" 0 'a block comment at the start is still removed'
+    Invoke-Comment5105 "git status <# $push5105 #>" 0 'a block comment after a space is still removed'
+    Invoke-Comment5105 "git status;<# $push5105 #>" 0 'a block comment after ; is still removed'
+    Invoke-Comment5105 "git status |`n<# $push5105 #> Out-String" 0 'a block comment after | is still removed'
+    Invoke-Comment5105 "(<# $push5105 #> git status)" 0 'a block comment after ( is still removed'
+    Invoke-Comment5105 "if (`$true) {<# $push5105 #> git status }" 0 'a block comment after { is still removed'
+    Invoke-Comment5105 "`$x=<# $push5105 #>1" 0 'a block comment after an assignment is still removed'
+    Invoke-Comment5105 "`$x<# $push5105 #>" 0 'a block comment after a variable expression is still removed'
+    Invoke-Comment5105 "git commit -m `"a`"<# $push5105 #>" 0 'a block comment after a closing quote is still removed'
+    Invoke-Comment5105 "git status # $push5105" 0 'a line comment is still removed'
+    Invoke-Comment5105 "git status # $push5105" 0 'a Bash line comment is still removed' 'Bash'
+    Invoke-Comment5105 "git status;# $push5105" 0 'a Bash line comment after ; is still removed' 'Bash'
+    Invoke-Comment5105 "pwsh -c 'git status <# $push5105 #>'" 0 'a block comment in a pwsh wrapper is still removed' 'Bash'
+
+    # The two readings are never mixed: a directory change of one does not move the statements of the other, or
+    # the statements after a wrapper.
+    $savedProjectDir5105 = $env:CLAUDE_PROJECT_DIR
+    $env:CLAUDE_PROJECT_DIR = $main
+    function Invoke-Directory5105([string]$Hook, [string]$Command, [int]$Expected, [string]$Label) {
+        Invoke-HookCase $Hook (@{ tool_name = 'PowerShell'; cwd = $main; tool_input = @{ command = $Command } } | ConvertTo-Json -Compress) $Expected "#5105 $Label"
+    }
+    Invoke-Directory5105 $mainCheckout "pwsh -c 'echo a<#; cd $wt'; git commit -m x" 2 'a cd in the strict reading of a wrapper does not move the statements after it'
+    Invoke-Directory5105 $mainCheckout "echo a<#; git commit -m x; <# z #>; cd $wt" 2 'a cd at the end of one reading does not move the start of the other'
+    Invoke-Directory5105 $mainCheckout "<# z #> Set-Location $wt; git commit -m x" 0 'a commit in the worktree after a real block comment is allowed'
+    $attribution5105 = Join-Path $hooks 'block-ai-attribution.ps1'
+    $message5105 = Join-Path $main 'message5105.txt'
+    Set-Content -LiteralPath $message5105 -Value 'x noreply@anthropic.com'
+    Invoke-Directory5105 $attribution5105 "echo a<#; git commit -F message5105.txt; <# z #>; cd $outside" 2 'the message file is found from the directory of its own reading'
+    Remove-Item -LiteralPath $message5105 -Force
+    $env:CLAUDE_PROJECT_DIR = $savedProjectDir5105
+    # ---- end #5105 block ----
 }
 finally {
     Pop-Location

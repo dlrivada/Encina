@@ -1301,6 +1301,8 @@ function Get-ShellWrites {
     }
 
     foreach ($tokens in (Split-CommandStatements -Text $Command -Bash:$Bash)) {
+        # The second reading of the command starts again where the command starts (#5105).
+        if ($tokens[0].NewReading) { $current = $Cwd; $stack.Clear(); $baseUnsure = $false }
         # The shell of this statement (a wrapper's statements run in the wrapper's shell).
         $Bash = [bool]$tokens[0].Bash
         $k = Resolve-Executable $tokens

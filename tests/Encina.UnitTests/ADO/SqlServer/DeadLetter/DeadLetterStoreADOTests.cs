@@ -1,5 +1,7 @@
 using System.Data.Common;
 using Encina.Messaging.DeadLetter;
+using Encina.UnitTests.Security.Audit.Relational;
+using Encina.UnitTests.Support;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Time.Testing;
 using static Encina.UnitTests.Messaging.DeadLetter.DeadLetterStoreAssertions;
@@ -16,6 +18,7 @@ namespace Encina.UnitTests.ADO.SqlServer.DeadLetter;
 /// catch of <c>AddAsync</c>; both are covered by the ADO-SqlServer integration collection. Only the <c>Left</c>
 /// path of <c>GetMessagesAsync</c> runs here.
 /// </summary>
+[Collection(ProcessTimeZoneIsolation.Name)]
 public sealed class DeadLetterStoreADOTests : IAsyncDisposable
 {
     private static readonly DateTime Now = new(2026, 3, 10, 12, 0, 0, DateTimeKind.Utc);
@@ -218,6 +221,43 @@ public sealed class DeadLetterStoreADOTests : IAsyncDisposable
         stored.IsReplayed.ShouldBeTrue();
         stored.ReplayedAtUtc.ShouldBe(Now);
         stored.ReplayResult.ShouldBe("success");
+    }
+
+    // Regression test for #5059. The Kind assertion makes it fail without the fix even on a UTC machine.
+    [Fact]
+    public async Task Writes_LocalInstants_AreBoundAsTheEquivalentUtcInstants()
+    {
+        // On a UTC machine (CI) a local instant equals its UTC one, so the process zone is moved off UTC.
+        using var zone = new ProcessTimeZoneOverride();
+        ProcessTimeZoneOverride.SkipWhenLocalIsUtc(Now);
+        var local = Now.ToLocalTime();
+        var connection = new RecordingDbConnection();
+        var store = new Store(connection, timeProvider: _time);
+        var message = Message("a", "Outbox", local);
+        message.FirstFailedAtUtc = local;
+        message.ExpiresAtUtc = local;
+        message.ReplayClaimedAtUtc = local;
+        message.ReplayedAtUtc = local;
+
+        Right(await store.AddAsync(message)).ShouldBeTrue();
+        Right(await store.TryClaimForReplayAsync(message.Id, local)).ShouldBeTrue();
+        await store.GetCountAsync(new DeadLetterFilter
+        {
+            DeadLetteredAfterUtc = local,
+            DeadLetteredBeforeUtc = local,
+            ExpiresAtOrBeforeUtc = local
+        });
+
+        var instants = connection.BoundParameters.Where(p => p.Value is DateTime).ToList();
+        instants.Select(p => p.Name).ShouldBe(
+            [
+                "FirstFailedAtUtc", "DeadLetteredAtUtc", "ExpiresAtUtc", "ReplayClaimedAtUtc", "ReplayedAtUtc",
+                "NowUtc", "ClaimExpiredBeforeUtc",
+                "DeadLetteredAfterUtc", "DeadLetteredBeforeUtc", "ExpiresAtOrBeforeUtc"
+            ],
+            ignoreOrder: true);
+        instants.Select(p => (p.Name, ((DateTime)p.Value!).Kind, (DateTime)p.Value!))
+            .ShouldAllBe(p => p.Kind == DateTimeKind.Utc && p.Item3 == Now);
     }
 
     [Fact]

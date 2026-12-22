@@ -1,13 +1,8 @@
 using Encina.Messaging.DeadLetter;
 using Encina.Messaging.Health;
-using Encina.MongoDB;
 
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-
-using MongoDB.Driver;
 
 using MySqlConnector;
 
@@ -33,14 +28,14 @@ using EfConfiguration = Encina.EntityFrameworkCore.DeadLetter.DeadLetterMessageC
 using EfFactory = Encina.EntityFrameworkCore.DeadLetter.DeadLetterMessageFactory;
 using EfStore = Encina.EntityFrameworkCore.DeadLetter.DeadLetterStoreEF;
 using MongoFactory = Encina.MongoDB.DeadLetter.DeadLetterMessageFactory;
-using MongoStore = Encina.MongoDB.DeadLetter.DeadLetterStoreMongoDB;
 
 namespace Encina.GuardTests.Messaging.DeadLetter;
 
 /// <summary>
 /// Argument rules every persistent <see cref="IDeadLetterStore"/> enforces before any I/O, with the
 /// <see cref="ArgumentException.ParamName"/> of each check. The stores are built over unopened connections,
-/// so a violation that reached the database would fail differently.
+/// so a violation that reached the database would fail differently. The MongoDB store does not derive from
+/// this class: <c>DeadLetterStoreMongoDBGuardTests</c> holds its copy of these rules, with no-driver-call asserts.
 /// </summary>
 public abstract class DeadLetterStoreGuardTests
 {
@@ -217,37 +212,12 @@ public sealed class EntityFrameworkDeadLetterStoreGuardTests : DeadLetterStoreGu
         => Should.Throw<ArgumentNullException>(() => new EfConfiguration(null).Configure(null!)).ParamName.ShouldBe("builder");
 }
 
-public sealed class MongoDbDeadLetterStoreGuardTests : DeadLetterStoreGuardTests
-{
-    protected override IDeadLetterStore CreateStore()
-    {
-        var client = Substitute.For<IMongoClient>();
-        client.GetDatabase(Arg.Any<string>(), Arg.Any<MongoDatabaseSettings>()).Returns(Substitute.For<IMongoDatabase>());
-        return new MongoStore(client, Options.Create(new EncinaMongoDbOptions()), NullLogger<MongoStore>.Instance);
-    }
-
-    [Fact]
-    public void Constructor_NullClient_Throws()
-        => Should.Throw<ArgumentNullException>(() => new MongoStore(null!, Options.Create(new EncinaMongoDbOptions()), NullLogger<MongoStore>.Instance))
-            .ParamName.ShouldBe("mongoClient");
-
-    [Fact]
-    public void Constructor_NullOptions_Throws()
-        => Should.Throw<ArgumentNullException>(() => new MongoStore(Substitute.For<IMongoClient>(), null!, NullLogger<MongoStore>.Instance))
-            .ParamName.ShouldBe("options");
-
-    [Fact]
-    public void Constructor_NullLogger_Throws()
-        => Should.Throw<ArgumentNullException>(() => new MongoStore(Substitute.For<IMongoClient>(), Options.Create(new EncinaMongoDbOptions()), null!))
-            .ParamName.ShouldBe("logger");
-}
-
 /// <summary>The dead letter health check rejects a null store and answers for a healthy empty queue.</summary>
 public sealed class DeadLetterHealthCheckGuardTests
 {
     [Fact]
     public void Constructor_NullStore_ThrowsArgumentNullException()
-        => Should.Throw<ArgumentNullException>(() => new DeadLetterHealthCheck(null!));
+        => Should.Throw<ArgumentNullException>(() => new DeadLetterHealthCheck(null!)).ParamName.ShouldBe("store");
 
     [Fact]
     public async Task CheckHealthAsync_EmptyQueue_IsHealthy()
