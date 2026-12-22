@@ -290,6 +290,25 @@ public class FunctionContextExtensionsTests
         TenantOf(result).ShouldBe(NoTenant);
     }
 
+    [Theory]
+    [InlineData(true, "t-header")]
+    [InlineData(false, NoTenant)]
+    public void ResolveTenantId_ClaimOnlyOnUnauthenticatedIdentityWithHeader_AppliesTheNoClaimHeaderRule(
+        bool trustHeader,
+        string expected)
+    {
+        // Arrange
+        var httpRequest = RequestWith(new ClaimsIdentity([new Claim("tenant_id", "t2")]));
+        httpRequest.Headers.Returns(new HttpHeadersCollection { { "X-Tenant-ID", "t-header" } });
+        var options = new EncinaAzureFunctionsOptions { TrustTenantIdHeader = trustHeader };
+
+        // Act
+        var result = _context.ResolveTenantId(httpRequest, options, NullLogger.Instance);
+
+        // Assert
+        TenantOf(result).ShouldBe(expected);
+    }
+
     [Fact]
     public void GetUserId_ClaimOnlyOnUnauthenticatedIdentity_ReturnsNull()
     {
