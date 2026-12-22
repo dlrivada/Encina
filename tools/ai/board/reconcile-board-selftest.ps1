@@ -112,6 +112,10 @@ Save-Doc 'work' '411' $planCard
 Save-Doc 'work' '412' (New-Card @(412) 'pr-open' 234 'w412')
 Save-Doc 'work' '114' (New-Card @(114) 'blocked' 236 'w114')
 Save-Doc 'work' '115' (New-Card @(115) 'queued' 237 'w115')
+# A card and a front whose pr field holds text instead of a number: warned about, skipped, never a crash.
+$textPr = New-Card @(120) 'pr-open' '#3802 (merged), #3848 (merged), #3901 (open)' 'w120'
+Save-Doc 'work' '120' $textPr
+Save-Doc 'flow' '420' @{ issue = 420; lane = 'urgent'; note = 'n'; pr = '#3802 (merged), #3848 (merged)'; stage = 'implementation'; status = 'in-progress'; title = 'Flow with text in pr'; updatedUtc = '2026-10-03T00:00:00Z' }
 Save-Doc 'flow' '412' @{ issue = 412; lane = 'urgent'; note = 'plan merged'; pr = 230; stage = 'implementation'; status = 'ready'; title = 'Flow after plan, impl open'; updatedUtc = '2026-10-03T00:00:00Z' }
 Save-Doc 'flow' '413' @{ issue = 413; lane = 'urgent'; note = 'plan merged'; pr = 230; stage = 'implementation'; status = 'ready'; title = 'Flow after plan, impl merged'; updatedUtc = '2026-10-03T00:00:00Z' }
 Save-Doc 'flow' '404' @{ issue = 404; lane = 'pilot'; note = 'n'; pr = $null; stage = 'intake'; status = 'ready'; title = 'Flow old not-planned'; updatedUtc = '2026-05-01T00:00:00Z' }
@@ -135,8 +139,15 @@ New-Item -ItemType Directory -Force (Join-Path $main 'artifacts' 'knowledge' 'op
 
 $now = [datetime]::Parse('2026-10-05T11:00:00Z').ToUniversalTime()
 $docs = Read-BoardExport $export
-$facts = Get-BoardFacts $docs 'o/r' $main $now 14
-$changes = Get-BoardChanges $docs $facts $now
+# Regression: a text pr field made [int] throw InvalidArgument and ended the whole run; the warning goes to stderr.
+$errCapture = [IO.StringWriter]::new()
+$origErr = [Console]::Error
+[Console]::SetError($errCapture)
+try {
+    $facts = Get-BoardFacts $docs 'o/r' $main $now 14
+    $changes = Get-BoardChanges $docs $facts $now
+}
+finally { [Console]::SetError($origErr) }
 function Find-Change([string]$Key) { $changes | Where-Object { "$($_.Collection)/$($_.Id)" -eq $Key } | Select-Object -First 1 }
 
 try {
@@ -179,6 +190,8 @@ try {
     Assert-That ($c.Data.status -eq 'merged' -and $c.Data.endedUtc -eq '2026-09-20T09:00:00Z') 'plan card is finished by its own merged plan PR'
     Assert-That ($null -eq (Find-Change 'work/114')) 'hand-set blocked card is not overwritten by an open PR'
     Assert-That ((Find-Change 'work/115').Data.status -eq 'running') 'queued card with a draft PR becomes running, not pr-open'
+    Assert-That ($null -eq (Find-Change 'work/120') -and $null -eq (Find-Change 'flow/420')) 'card and front with text in the pr field are skipped unchanged'
+    Assert-That ($errCapture.ToString() -match 'work/120' -and $errCapture.ToString() -match 'flow/420') 'the skipped card and front are named in a warning'
     # ---- audits
     Assert-That ((Find-Change 'audits/5').Data.status -eq 'closed') 'audit done in progress.csv: closed'
     Assert-That ($null -eq (Find-Change 'audits/6')) 'closed audit unchanged: no write'

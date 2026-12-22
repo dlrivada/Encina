@@ -153,6 +153,19 @@ function Read-BoardExport([string]$Dir) {
 
 function Test-CardTerminal($Card) { [string]$Card.status -in 'merged', 'done' }
 
+# The pr field of a card or front is a number, or empty. Hand-written text such as "#3802 (merged), #3848 (merged)" is
+# not: ConvertTo-PrNumber then returns $null and Test-PrFieldText is true, so the document is warned about and left alone.
+function ConvertTo-PrNumber($Value) {
+    $n = 0
+    if ($null -ne $Value -and [int]::TryParse([string]$Value, [ref]$n)) { return $n }
+    return $null
+}
+
+function Test-PrFieldText($Data) {
+    $pr = $Data.pr
+    return $pr -and $null -eq (ConvertTo-PrNumber $pr)
+}
+
 # ---------------------------------------------------------------- gathering facts (gh, git, audit files)
 
 function Get-BoardFacts($Docs, [string]$Repo, [string]$MainRoot, [datetime]$Now, [int]$MergedDays) {
@@ -186,6 +199,10 @@ function Get-BoardFacts($Docs, [string]$Repo, [string]$MainRoot, [datetime]$Now,
         if ($d.Collection -notin 'work', 'flow' -or -not $d.Data.pr) { continue }
         if ($d.Collection -eq 'work' -and (Test-CardTerminal $d.Data)) { continue }
         if ($d.Collection -eq 'flow' -and [string]$d.Data.status -in 'merged', 'closed') { continue }
+        if (Test-PrFieldText $d.Data) {
+            [Console]::Error.WriteLine("reconcile-board: skipped $($d.Collection)/$($d.Id): its pr field is text, not a PR number ('$([string]$d.Data.pr)').")
+            continue
+        }
         if ([int]$d.Data.pr -notin $known) { [void]$wanted.Add([int]$d.Data.pr) }
     }
     foreach ($n in $wanted) {
@@ -294,6 +311,7 @@ function Update-WorkCard($Data, $Facts, [string]$NowText) {
     $Now = ([datetime]$NowText).ToUniversalTime()
     $c = Copy-Data $Data
     if (Test-CardTerminal $c) { return $c }
+    if (Test-PrFieldText $c) { return $c }   # warned about in Get-BoardFacts
     $issues = @($c.issues | ForEach-Object { [int]$_ })
     $pr = Find-PrFor $Facts $c.pr $issues (Test-PlanCard $c)
     $wt = $null
@@ -339,6 +357,7 @@ function Update-WorkCard($Data, $Facts, [string]$NowText) {
 function Update-FlowFront($Data, $Facts, [string]$NowText) {
     $f = Copy-Data $Data
     if ([string]$f.status -in 'merged', 'closed') { return $f }
+    if (Test-PrFieldText $f) { return $f }   # warned about in Get-BoardFacts
     $pr = Find-PrFor $Facts $f.pr @([int]$f.issue)
     $closed = $Facts.ClosedIssues[[string]$f.issue]
     if ($pr -and $pr.state -eq 'MERGED') {
@@ -441,7 +460,7 @@ function Get-BoardChanges($Docs, $Facts, [datetime]$Now) {
     # New cards: open, non-bot PRs that close an issue and no card covers.
     foreach ($pr in ($Facts.OpenPrs | Sort-Object { $_.number })) {
         if ($pr.isBot -or $pr.closes.Count -eq 0) { continue }
-        $covered = $cards.Values | Where-Object { [int]$_.pr -eq $pr.number -or (@($_.issues | ForEach-Object { [int]$_ }) | Where-Object { $_ -in $pr.closes }) }
+        $covered = $cards.Values | Where-Object { (ConvertTo-PrNumber $_.pr) -eq $pr.number -or (@($_.issues | ForEach-Object { [int]$_ }) | Where-Object { $_ -in $pr.closes }) }
         if ($covered) { continue }
         $id = [string]$pr.closes[0]
         if ($Docs.ContainsKey("work/$id") -or $cards.ContainsKey($id)) { $id = "pr-$($pr.number)" }
