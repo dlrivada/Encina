@@ -30,6 +30,9 @@ public static class CryptoShreddingErrors
     /// <summary>Error code when attempting to operate on a forgotten subject.</summary>
     public const string SubjectForgottenCode = "crypto.subject_forgotten";
 
+    /// <summary>Error code when the keys of a subject that has none are to be deleted.</summary>
+    public const string SubjectHasNoKeysCode = "crypto.subject_has_no_keys";
+
     /// <summary>Error code when PII field encryption fails during serialization.</summary>
     public const string EncryptionFailedCode = "crypto.encryption_failed";
 
@@ -142,6 +145,22 @@ public static class CryptoShreddingErrors
             category: ErrorCategory.Conflict,
             message: "The specified data subject has been cryptographically forgotten. "
                 + "PII is permanently unreadable.",
+            details: new Dictionary<string, object?>
+            {
+                [MetadataKeyStage] = MetadataStageCryptoShredding
+            });
+
+    /// <summary>
+    /// Creates an error when the keys of a subject that has none are to be deleted: nothing was erased, and the
+    /// subject is not marked as forgotten (#5404).
+    /// </summary>
+    /// <param name="subjectId">The identifier of the data subject.</param>
+    /// <returns>An error indicating that the subject has no encryption keys.</returns>
+    public static EncinaError SubjectHasNoKeys(string subjectId) =>
+        EncinaErrors.Create(
+            code: SubjectHasNoKeysCode,
+            category: ErrorCategory.NotFound,
+            message: $"No encryption key exists for {SubjectDescription}. Nothing was erased.",
             details: new Dictionary<string, object?>
             {
                 [MetadataKeyStage] = MetadataStageCryptoShredding
