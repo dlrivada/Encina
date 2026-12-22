@@ -1,0 +1,1 @@
+- `SimulateOutboxMessageFailure` and `SimulateInboxMessageFailure` in `Encina.Aspire.Testing` now store a `Local` retry instant as its UTC equivalent and take an `Unspecified` one as UTC, like the fake stores, instead of keeping the caller's kind (#5390).

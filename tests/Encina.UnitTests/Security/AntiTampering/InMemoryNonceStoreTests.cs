@@ -187,10 +187,10 @@ public sealed class InMemoryNonceStoreTests : IDisposable
         Should.NotThrow(() => clock.Advance(TimeSpan.FromMinutes(5)));
         clock.ThrowOnRead = false;
 
-        // Assert: logged once, as an error with EventId 9108, exception type kept, message redacted
+        // Assert: logged once, as an error with EventId 51658, exception type kept, message redacted
         var record = logger.Collector.GetSnapshot().ShouldHaveSingleItem();
         record.Level.ShouldBe(LogLevel.Error);
-        record.Id.Id.ShouldBe(9108);
+        record.Id.Id.ShouldBe(51658);
         var logged = record.Exception.ShouldBeOfType<RedactedException>();
         logged.ToString().ShouldContain(nameof(InvalidOperationException));
         logged.ToString().ShouldNotContain(secret);

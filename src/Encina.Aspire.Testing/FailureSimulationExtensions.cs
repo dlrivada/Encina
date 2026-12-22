@@ -96,7 +96,7 @@ public static class FailureSimulationExtensions
 
         message.ErrorMessage = errorMessage;
         message.RetryCount++;
-        message.NextRetryAtUtc = nextRetryAtUtc ?? TimeProvider.System.GetUtcNow().UtcDateTime.AddMinutes(1);
+        message.NextRetryAtUtc = ResolveRetryAtUtc(nextRetryAtUtc);
     }
 
     /// <summary>
@@ -153,8 +153,21 @@ public static class FailureSimulationExtensions
 
         message.ErrorMessage = errorMessage;
         message.RetryCount++;
-        message.NextRetryAtUtc = nextRetryAtUtc ?? TimeProvider.System.GetUtcNow().UtcDateTime.AddMinutes(1);
+        message.NextRetryAtUtc = ResolveRetryAtUtc(nextRetryAtUtc);
     }
+
+    /// <summary>
+    /// Applies the rule the fake stores use for every instant they keep: a <see cref="DateTimeKind.Local"/> instant
+    /// becomes its UTC equivalent and an <see cref="DateTimeKind.Unspecified"/> one is taken as UTC. Without a value,
+    /// the retry is one minute from now.
+    /// </summary>
+    private static DateTime ResolveRetryAtUtc(DateTime? nextRetryAtUtc) => nextRetryAtUtc switch
+    {
+        null => TimeProvider.System.GetUtcNow().UtcDateTime.AddMinutes(1),
+        { Kind: DateTimeKind.Local } local => local.ToUniversalTime(),
+        { Kind: DateTimeKind.Utc } utc => utc,
+        { } unspecified => DateTime.SpecifyKind(unspecified, DateTimeKind.Utc)
+    };
 
     /// <summary>
     /// Simulates expiration of an inbox message.
