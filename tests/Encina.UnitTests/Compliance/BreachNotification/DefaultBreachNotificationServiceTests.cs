@@ -1,3 +1,4 @@
+using Encina.Caching;
 using Encina.Compliance.BreachNotification;
 using Encina.Compliance.BreachNotification.Abstractions;
 using Encina.Compliance.BreachNotification.Aggregates;
@@ -7,6 +8,7 @@ using Encina.Compliance.BreachNotification.Services;
 using Encina.Marten;
 using Encina.Marten.Projections;
 using LanguageExt;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -331,9 +333,25 @@ public sealed class DefaultBreachNotificationServiceTests
     }
 
     [Fact]
-    public async Task GetBreachAsync_AfterClose_ReturnsClosedState()
+    public async Task GetBreachAsync_AfterCloseWithFailingCacheRegistered_ReturnsClosedState()
     {
-        // Regression for #5413: a read after a command reflects the read model, never an earlier copy.
+        // Regression for #5413: an application cache that keeps its entries and cannot remove them.
+        var entries = new Dictionary<string, BreachReadModel>(StringComparer.Ordinal);
+        var cache = Substitute.For<ICacheProvider>();
+        cache
+            .GetAsync<BreachReadModel>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult(entries.GetValueOrDefault(call.ArgAt<string>(0))));
+        cache
+            .SetAsync(Arg.Any<string>(), Arg.Any<BreachReadModel>(), Arg.Any<TimeSpan?>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                entries[call.ArgAt<string>(0)] = call.ArgAt<BreachReadModel>(1);
+                return Task.CompletedTask;
+            });
+        cache
+            .RemoveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new InvalidOperationException("cache unavailable")));
+
         var breachId = Guid.NewGuid();
         var status = BreachStatus.Detected;
         _readModelRepository
@@ -355,9 +373,21 @@ public sealed class DefaultBreachNotificationServiceTests
                 return Right<EncinaError, Unit>(Unit.Default);
             });
 
-        var before = await _sut.GetBreachAsync(breachId);
-        var close = await _sut.CloseBreachAsync(breachId, "Resolved", "user-42");
-        var after = await _sut.GetBreachAsync(breachId);
+        // Built through DI, so the test does not depend on the constructor's shape.
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<TimeProvider>(_timeProvider);
+        services.AddSingleton(_repository);
+        services.AddSingleton(_readModelRepository);
+        services.AddSingleton(cache);
+        services.AddEncinaBreachNotification();
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var sut = scope.ServiceProvider.GetRequiredService<IBreachNotificationService>();
+
+        var before = await sut.GetBreachAsync(breachId);
+        var close = await sut.CloseBreachAsync(breachId, "Resolved", "user-42");
+        var after = await sut.GetBreachAsync(breachId);
 
         before.Match(m => m.Status, _ => throw new ShouldAssertException("Expected Right")).ShouldBe(BreachStatus.Detected);
         close.IsRight.ShouldBeTrue();
