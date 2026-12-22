@@ -84,6 +84,7 @@ public sealed class InboxPipelineBehavior<TRequest, TResponse> : IPipelineBehavi
         {
             CorrelationId = context.CorrelationId,
             UserId = context.UserId,
+            IdentityKind = context.Identity.Kind,
             TenantId = context.TenantId,
             Timestamp = context.Timestamp
         };

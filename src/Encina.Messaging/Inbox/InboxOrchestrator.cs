@@ -42,6 +42,7 @@ public sealed class InboxOrchestrator
     private readonly IMessageSerializer _messageSerializer;
     private readonly TimeProvider _timeProvider;
     private readonly DeadLetterSourceCapture? _deadLetterCapture;
+    private readonly MultiTenancyMarker? _tenancy;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="InboxOrchestrator"/> class.
@@ -58,6 +59,11 @@ public sealed class InboxOrchestrator
     /// <see cref="InboxOptions.MaxRetries"/> captures the request (keyed by the inbox message id), and a
     /// redelivery rejected afterwards captures it again idempotently, so a failed capture is repaired.
     /// </param>
+    /// <param name="tenancy">
+    /// The multi-tenancy marker, present when <c>AddEncinaTenancy</c> ran; when it is, a request with no tenant is
+    /// refused with <see cref="InboxErrorCodes.TenantRequired"/>. Without it the fixed
+    /// <see cref="InboxMessageKey.DefaultTenant"/> scopes the key.
+    /// </param>
     public InboxOrchestrator(
         IInboxStore store,
         InboxOptions options,
@@ -65,9 +71,11 @@ public sealed class InboxOrchestrator
         IInboxMessageFactory messageFactory,
         IMessageSerializer messageSerializer,
         TimeProvider? timeProvider = null,
-        DeadLetterSourceCapture? deadLetterCapture = null)
+        DeadLetterSourceCapture? deadLetterCapture = null,
+        MultiTenancyMarker? tenancy = null)
     {
         _deadLetterCapture = deadLetterCapture;
+        _tenancy = tenancy;
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(logger);
@@ -89,15 +97,22 @@ public sealed class InboxOrchestrator
     /// <param name="request">
     /// The request being processed; it is what the dead letter queue stores when the message uses up its retries.
     /// </param>
-    /// <param name="messageId">The message ID (idempotency key).</param>
-    /// <param name="requestType">The type of the request.</param>
+    /// <param name="messageId">
+    /// The idempotency key the client sent. The store keeps the message under the key composed from it, the
+    /// tenant, the runtime type of <paramref name="request"/> and, for a user identity, the user (see
+    /// <see cref="InboxMessageKey"/>), not under this value.
+    /// </param>
+    /// <param name="requestType">The type of the request, stored as given.</param>
     /// <param name="correlationId">The correlation ID for logging.</param>
-    /// <param name="metadata">Additional metadata to store.</param>
+    /// <param name="metadata">
+    /// Additional metadata to store; its tenant and, when its identity kind is a user, its user id scope the key.
+    /// </param>
     /// <param name="processCallback">The callback to process the request.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
-    /// The result of processing or the cached response. When the dead letter capture of a message that used
-    /// up its retries fails, its <c>Left</c> is returned instead of the processing error.
+    /// The result of processing or the cached response. When multi-tenancy is on and the request has no tenant,
+    /// a <c>Left</c> with <see cref="InboxErrorCodes.TenantRequired"/>. When the dead letter capture of a message
+    /// that used up its retries fails, its <c>Left</c> is returned instead of the processing error.
     /// </returns>
     public ValueTask<Either<EncinaError, TResponse>> ProcessAsync<TResponse>(
         object request,
@@ -113,9 +128,38 @@ public sealed class InboxOrchestrator
         ArgumentException.ThrowIfNullOrWhiteSpace(requestType);
         ArgumentNullException.ThrowIfNull(processCallback);
 
-        Log.ProcessingIdempotentRequest(_logger, requestType, messageId, correlationId);
+        var composed = ComposeMessageId(request, messageId, metadata);
+        if (composed.IsLeft)
+            return ValueTask.FromResult<Either<EncinaError, TResponse>>(composed.LeftToArray()[0]);
 
-        return ProcessCoreAsync(request, messageId, requestType, correlationId, metadata, processCallback, cancellationToken);
+        Log.ProcessingIdempotentRequest(_logger, requestType, correlationId);
+
+        return ProcessCoreAsync(
+            request, composed.RightToArray()[0], requestType, correlationId, metadata, processCallback, cancellationToken);
+    }
+
+    // The one place the key is composed: the tenant (the fixed default when multi-tenancy is off, a refusal when
+    // it is on and the request has none), the runtime type of the request and the user id of a user identity only.
+    private Either<EncinaError, string> ComposeMessageId(object request, string clientKey, InboxMetadata? metadata)
+    {
+        var tenantId = metadata?.TenantId;
+        if (string.IsNullOrWhiteSpace(tenantId))
+        {
+            if (_tenancy is not null)
+            {
+                return EncinaErrors.Create(
+                    InboxErrorCodes.TenantRequired, ErrorCategory.InvalidRequest,
+                    "A tenant is required to process an idempotent request when multi-tenancy is enabled");
+            }
+
+            tenantId = InboxMessageKey.DefaultTenant;
+        }
+
+        var userId = metadata is { IdentityKind: IdentityKind.User } && !string.IsNullOrWhiteSpace(metadata.UserId)
+            ? metadata.UserId
+            : null;
+
+        return InboxMessageKey.Create(tenantId, request.GetType(), clientKey, userId);
     }
 
     private async ValueTask<Either<EncinaError, TResponse>> ProcessCoreAsync<TResponse>(
@@ -421,6 +465,12 @@ public sealed class InboxMetadata
     public string? TenantId { get; set; }
 
     /// <summary>
+    /// Gets or sets the kind of caller. Only a <see cref="Encina.IdentityKind.User"/> adds its
+    /// <see cref="UserId"/> to the idempotency key; the default is <see cref="Encina.IdentityKind.Anonymous"/>.
+    /// </summary>
+    public IdentityKind IdentityKind { get; set; }
+
+    /// <summary>
     /// Gets or sets the timestamp.
     /// </summary>
     public DateTimeOffset Timestamp { get; set; }
@@ -475,6 +525,11 @@ public static class InboxErrorCodes
     /// Cached error from previous processing.
     /// </summary>
     public const string CachedError = "inbox.cached_error";
+
+    /// <summary>
+    /// Multi-tenancy is enabled and the request has no tenant.
+    /// </summary>
+    public const string TenantRequired = "inbox.tenant_required";
 }
 
 /// <summary>
@@ -492,8 +547,8 @@ internal static partial class Log
     [LoggerMessage(
         EventId = 11563,
         Level = LogLevel.Debug,
-        Message = "Processing idempotent request {RequestType} with MessageId {MessageId} (correlation: {CorrelationId})")]
-    public static partial void ProcessingIdempotentRequest(ILogger logger, string requestType, string messageId, string correlationId);
+        Message = "Processing idempotent request {RequestType} (correlation: {CorrelationId})")]
+    public static partial void ProcessingIdempotentRequest(ILogger logger, string requestType, string correlationId);
 
     [LoggerMessage(
         EventId = 11564,
