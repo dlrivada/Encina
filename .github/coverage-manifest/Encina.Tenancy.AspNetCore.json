@@ -13,7 +13,12 @@
         "guard"
       ],
       "defaultRule": "*Extensions.cs",
-      "reason": "ServiceCollection extensions with conditional registration"
+      "reason": "ServiceCollection extensions with conditional registration",
+      "targets": { "unit": 100, "guard": 50 },
+      "justifications": {
+        "unit": "The TestServer pipeline tests call UseTenantResolution, which runs both lines of the method (measured 100%).",
+        "guard": "Guard tests reach the null check of the builder; the middleware registration line needs a built pipeline, which the unit flag covers (measured 50%)."
+      }
     },
     "Configuration/TenancyAspNetCoreOptions.cs": {
       "defaultTests": [
@@ -79,11 +84,11 @@
         "guard"
       ],
       "defaultRule": "*Middleware.cs",
-      "reason": "Middleware with mockeable HttpContext; guards are covered by unit tests",
-      "targets": { "unit": 95, "guard": 20 },
+      "reason": "Middleware with a mockable HttpContext and scope factory",
+      "targets": { "unit": 100, "guard": 30 },
       "justifications": {
-        "unit": "Resolution, mismatch 403, the opt-out log and every pipeline branch are unit-tested with a fake logger.",
-        "guard": "Guard tests cover the three null checks of InvokeAsync."
+        "unit": "Resolution, mismatch 403, the opt-out log, the request-lifetime scope and its refusal paths are unit-tested (measured 100%).",
+        "guard": "Guard tests cover the seven constructor null checks and the three InvokeAsync null checks (measured 34.44%)."
       }
     },
     "Resolution/ITenantResolver.cs": {
@@ -175,10 +180,10 @@
       ],
       "defaultRule": "*Extensions.cs",
       "reason": "ServiceCollection extensions with conditional registration",
-      "targets": { "unit": 95, "guard": 60 },
+      "targets": { "unit": 100, "guard": 70 },
       "justifications": {
-        "unit": "Registration tests including the TimeProvider registration (measured 100%).",
-        "guard": "Null guards and registration into an empty collection (measured 67%)."
+        "unit": "Registration tests, including the TimeProvider and scope factory registrations under ValidateOnBuild (measured 100%).",
+        "guard": "Null guards and registration into an empty collection (measured 70.83%)."
       }
     }
   }
