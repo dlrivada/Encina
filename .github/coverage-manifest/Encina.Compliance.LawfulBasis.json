@@ -225,17 +225,20 @@
     "Services/DefaultLawfulBasisService.cs": {
       "defaultTests": [
         "unit",
-        "guard"
+        "guard",
+        "contract"
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 90,
-        "guard": 12
+        "guard": 12,
+        "contract": 98
       },
       "justifications": {
         "unit": "Mocked repositories, read models and cache reach every command, query and failure path.",
-        "guard": "Guard tests reach the constructor null checks and the blank-argument rejection of the register and create commands."
+        "guard": "Guard tests reach the constructor null checks and the blank-argument rejection of the register and create commands.",
+        "contract": "The contract tests run all 14 service members against NSubstitute substitutes of the repositories and cache, covering every success, not-found, store-error and cache path; measured 430/430 lines."
       }
     }
   }

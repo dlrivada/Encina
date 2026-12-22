@@ -12,7 +12,7 @@ namespace Encina.Compliance.BreachNotification.Abstractions;
 /// Provides a clean API for recording, assessing, notifying, containing, and querying breaches.
 /// The implementation wraps the event-sourced <c>BreachAggregate</c> via
 /// <c>IAggregateRepository&lt;BreachAggregate&gt;</c>, handling aggregate loading,
-/// command execution, persistence, and cache management.
+/// command execution and persistence.
 /// </para>
 /// <para>
 /// This service replaces the legacy <c>IBreachHandler</c>, <c>IBreachRecordStore</c>, and

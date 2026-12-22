@@ -48,8 +48,9 @@ namespace Encina.Marten.GDPR;
 /// <para>
 /// When a data subject exercises their right to be forgotten, all key documents for that
 /// subject are hard-deleted from PostgreSQL, ensuring no key material remains in the database.
-/// Erasure is idempotent: a repeated call deletes any key document that is still present, writes the
-/// forgotten marker if it is missing, and returns <c>crypto.subject_forgotten</c> when the subject had
+/// A subject that has no key and was never forgotten is not marked: the call returns
+/// <c>crypto.subject_has_no_keys</c> and writes nothing. Erasure is idempotent: a repeated call deletes any
+/// key document that is still present and returns <c>crypto.subject_forgotten</c> when the subject had
 /// already been forgotten.
 /// </para>
 /// </remarks>
@@ -421,8 +422,8 @@ public sealed class PostgreSqlSubjectKeyProvider : ISubjectKeyProvider
     }
 
     /// <summary>
-    /// Deletes every key document of the subject and writes the forgotten marker if it is missing, under
-    /// the subject lock and in one transaction.
+    /// Deletes every key document of the subject and writes the forgotten marker if it is missing and at least
+    /// one key was deleted, under the subject lock and in one transaction.
     /// </summary>
     private async Task<Either<EncinaError, CryptoShreddingResult>> EraseUnderLockAsync(
         string subjectId,
@@ -434,6 +435,14 @@ public sealed class PostgreSqlSubjectKeyProvider : ISubjectKeyProvider
         var alreadyForgotten = await IsForgottenAsync(session, subjectId, cancellationToken).ConfigureAwait(false);
         var allKeys = await QueryAllKeysAsync(session, subjectId, cancellationToken).ConfigureAwait(false);
         var keysDeleted = allKeys.Count;
+
+        // Nothing to erase and nothing erased before: the transaction is discarded without a marker (#5404).
+        if (!alreadyForgotten && keysDeleted == 0)
+        {
+            CryptoShreddingDiagnostics.RecordFailed(activity, CryptoShreddingErrors.SubjectHasNoKeysCode);
+            return Left(CryptoShreddingErrors.SubjectHasNoKeys(subjectId));
+        }
+
         var now = _timeProvider.GetUtcNow();
 
         foreach (var key in allKeys)
@@ -454,17 +463,33 @@ public sealed class PostgreSqlSubjectKeyProvider : ISubjectKeyProvider
 
         await session.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        if (alreadyForgotten)
-        {
-            // Idempotent erasure: key documents left behind are deleted, the outcome stays "already forgotten".
-            if (keysDeleted > 0)
-            {
-                _logger.LeftoverKeysErased(keysDeleted);
-            }
+        return alreadyForgotten
+            ? AlreadyForgotten(subjectId, keysDeleted)
+            : Erased(subjectId, keysDeleted, now, activity);
+    }
 
-            return Left(CryptoShreddingErrors.SubjectForgotten(subjectId));
+    /// <summary>
+    /// The outcome of a repeated erasure: leftover key documents were deleted, the subject stays forgotten.
+    /// </summary>
+    private Either<EncinaError, CryptoShreddingResult> AlreadyForgotten(string subjectId, int leftoverKeys)
+    {
+        if (leftoverKeys > 0)
+        {
+            _logger.LeftoverKeysErased(leftoverKeys);
         }
 
+        return Left(CryptoShreddingErrors.SubjectForgotten(subjectId));
+    }
+
+    /// <summary>
+    /// Records and returns a completed first erasure.
+    /// </summary>
+    private Either<EncinaError, CryptoShreddingResult> Erased(
+        string subjectId,
+        int keysDeleted,
+        DateTimeOffset erasedAtUtc,
+        Activity? activity)
+    {
         CryptoShreddingDiagnostics.ForgetTotal.Add(1);
         CryptoShreddingDiagnostics.RecordSuccess(activity);
         _logger.SubjectForgotten(keysDeleted);
@@ -474,7 +499,7 @@ public sealed class PostgreSqlSubjectKeyProvider : ISubjectKeyProvider
             SubjectId = subjectId,
             KeysDeleted = keysDeleted,
             FieldsAffected = 0, // Field count is determined by the caller
-            ShreddedAtUtc = now
+            ShreddedAtUtc = erasedAtUtc
         });
     }
 

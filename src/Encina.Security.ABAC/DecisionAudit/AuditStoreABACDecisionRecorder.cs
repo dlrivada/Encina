@@ -34,7 +34,7 @@ namespace Encina.Security.ABAC.DecisionAudit;
 /// treats a committed entry with that id as written. On stores whose reads lag behind writes (Marten's
 /// asynchronous projection) the entry may not be visible yet; the failure then stands, so the result
 /// is never a false success. A lookup that fails (a <c>Left</c>, an exception or its own timeout) is
-/// logged (Debug 9099, codes and exception types only) so an unconfirmed write can be told from a
+/// logged (Debug 51649, codes and exception types only) so an unconfirmed write can be told from a
 /// plain failure.
 /// </para>
 /// <para>
