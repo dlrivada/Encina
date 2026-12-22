@@ -142,7 +142,9 @@ foreach (var fileEntry in files.EnumerateObject())
         }
     }
 
-    if (fileCounts.TotalConsidered > 0 || fileCounts.CompileErrors > 0)
+    // A file whose measured mutants are all Ignored still counts as measured in this run, so a previous
+    // entry of the same file is not carried forward on top of the Ignored counts already registered above.
+    if (fileCounts.TotalConsidered > 0 || fileCounts.CompileErrors > 0 || fileCounts.Ignored > 0)
     {
         pc.Files.Add(new FileEntry(relativePath, fileCounts));
     }
@@ -478,12 +480,17 @@ if (selfTest)
     Expect("package detected", fooPkg["detected"], 7);
     Expect("package runtimeErrors", fooPkg["runtimeErrors"], 2);
     Expect("package compileErrors", fooPkg["compileErrors"], 3);
-    Expect("package ignored", fooPkg["ignored"], 4);
+    // C.cs is measured with only Ignored mutants (3): the new run wins over the previous C.cs (1 killed, 2 ignored),
+    // so its ignored mutants are counted once: 4 (A) + 3 (C) = 7.
+    var fileC = fooPkg["files"]!.AsArray().FirstOrDefault(f => f!["path"]!.GetValue<string>() == "C.cs");
+    Expect("C.cs ignored", fileC?["ignored"], 3);
+    Expect("C.cs total", fileC?["total"], 0);
+    Expect("package ignored", fooPkg["ignored"], 7);
     Expect("overall total", latest["overall"]!["total"], 8);
     Expect("overall detected", latest["overall"]!["detected"], 7);
     Expect("overall runtimeErrors", latest["overall"]!["runtimeErrors"], 2);
     Expect("overall compileErrors", latest["overall"]!["compileErrors"], 3);
-    Expect("overall ignored", latest["overall"]!["ignored"], 4);
+    Expect("overall ignored", latest["overall"]!["ignored"], 7);
     if (overallScore != 87.5) failures.Add($"overall score: expected 87.5, got {overallScore}");
 
     Directory.Delete(selfTestDir, true);
