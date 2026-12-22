@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using Encina.Security.Encryption;
+using Encina.Security.Encryption.Abstractions;
 using Encina.Security.Encryption.Algorithms;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Shouldly;
 
@@ -122,17 +124,15 @@ public sealed class AesGcmFieldEncryptorIsolationTests
     [InlineData(false)]
     public async Task AddEncinaEncryption_RequireTenant_ResolvedEncryptorHonorsOption(bool requireTenant)
     {
-        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
-        Microsoft.Extensions.DependencyInjection.ServiceCollectionExtensions.AddLogging(services);
+        var services = new ServiceCollection();
         services.AddEncinaEncryption(o => o.RequireTenant = requireTenant);
         await using var provider = services.BuildServiceProvider(
-            new Microsoft.Extensions.DependencyInjection.ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
-        var keys = (InMemoryKeyProvider)provider.GetService(typeof(Encina.Security.Encryption.Abstractions.IKeyProvider))!;
+            new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        var keys = (InMemoryKeyProvider)provider.GetRequiredService<IKeyProvider>();
         keys.AddKey("k1", new byte[32]);
         keys.SetCurrentKey("k1");
 
-        var encryptor = (Encina.Security.Encryption.Abstractions.IFieldEncryptor)provider.GetService(
-            typeof(Encina.Security.Encryption.Abstractions.IFieldEncryptor))!;
+        var encryptor = provider.GetRequiredService<IFieldEncryptor>();
         var result = await encryptor.EncryptStringAsync("x", new EncryptionContext());
 
         result.IsRight.ShouldBe(!requireTenant);

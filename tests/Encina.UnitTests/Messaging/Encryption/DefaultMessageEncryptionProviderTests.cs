@@ -5,6 +5,7 @@ using Encina.Messaging.Encryption;
 using Encina.Messaging.Encryption.Model;
 using Encina.Security.Encryption;
 using Encina.Security.Encryption.Abstractions;
+using Encina.Security.Encryption.Algorithms;
 using LanguageExt;
 using Shouldly;
 using static LanguageExt.Prelude;
@@ -181,8 +182,7 @@ public class DefaultMessageEncryptionProviderTests
         System.Security.Cryptography.RandomNumberGenerator.Fill(key);
         keys.AddKey("k1", key);
         keys.SetCurrentKey("k1");
-        return new DefaultMessageEncryptionProvider(
-            new Encina.Security.Encryption.Algorithms.AesGcmFieldEncryptor(keys), keys);
+        return new DefaultMessageEncryptionProvider(new AesGcmFieldEncryptor(keys), keys);
     }
 
     [Fact]
