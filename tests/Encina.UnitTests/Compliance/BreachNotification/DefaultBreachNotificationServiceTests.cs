@@ -371,6 +371,55 @@ public sealed class DefaultBreachNotificationServiceTests
         result.Match(_ => { }, error => error.Message.ShouldContain("not found"));
     }
 
+    [Fact]
+    public async Task GetBreachAsync_AfterCloseWithFailingCacheRemoval_ReturnsClosedState()
+    {
+        // Regression for #5413: a cache that keeps its entries and cannot remove them.
+        var breachId = Guid.NewGuid();
+        var entries = new Dictionary<string, BreachReadModel>(StringComparer.Ordinal);
+        _cache
+            .GetAsync<BreachReadModel>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult(entries.GetValueOrDefault(call.ArgAt<string>(0))));
+        _cache
+            .SetAsync(Arg.Any<string>(), Arg.Any<BreachReadModel>(), Arg.Any<TimeSpan?>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                entries[call.ArgAt<string>(0)] = call.ArgAt<BreachReadModel>(1);
+                return Task.CompletedTask;
+            });
+        _cache
+            .RemoveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new InvalidOperationException("cache unavailable")));
+
+        var status = BreachStatus.Detected;
+        _readModelRepository
+            .GetByIdAsync(breachId, Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                var model = CreateBreachReadModel(breachId);
+                model.Status = status;
+                return Right<EncinaError, BreachReadModel>(model);
+            });
+        _repository
+            .LoadAsync(breachId, Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, BreachAggregate>(CreateAcceptingAggregate(breachId, "Close")));
+        _repository
+            .SaveAsync(Arg.Any<BreachAggregate>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                status = BreachStatus.Closed;
+                return Right<EncinaError, Unit>(Unit.Default);
+            });
+
+        var before = await _sut.GetBreachAsync(breachId);
+        var close = await _sut.CloseBreachAsync(breachId, "Resolved", "user-42");
+        var after = await _sut.GetBreachAsync(breachId);
+
+        before.Match(m => m.Status, _ => throw new ShouldAssertException("Expected Right")).ShouldBe(BreachStatus.Detected);
+        close.IsRight.ShouldBeTrue();
+        after.Match(m => m.Status, _ => throw new ShouldAssertException("Expected Right")).ShouldBe(BreachStatus.Closed);
+    }
+
     #endregion
 
     // ========================================================================
