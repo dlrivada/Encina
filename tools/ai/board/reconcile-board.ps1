@@ -155,7 +155,12 @@ function Get-UnusableReason($Doc) {
     return $null
 }
 
+# The "<collection>/<id>" of every exported document Read-BoardExport skipped: they stay reserved, so a new card never
+# takes the id of a card that exists (an unpinned set would replace it).
+$script:SkippedDocKeys = [System.Collections.Generic.HashSet[string]]::new()
+
 function Read-BoardExport([string]$Dir) {
+    $script:SkippedDocKeys.Clear()
     $docs = @{}
     foreach ($c in 'work', 'flow', 'audits') {
         $d = Join-Path $Dir $c
@@ -163,7 +168,7 @@ function Read-BoardExport([string]$Dir) {
         foreach ($f in Get-ChildItem -LiteralPath $d -Filter *.json -File) {
             $doc = @{ Collection = $c; Id = $f.BaseName; Data = (Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json -AsHashtable) }
             $why = Get-UnusableReason $doc
-            if ($why) { [Console]::Error.WriteLine("reconcile-board: skipped $c/$($f.BaseName): $why."); continue }
+            if ($why) { [Console]::Error.WriteLine("reconcile-board: skipped $c/$($f.BaseName): $why."); [void]$script:SkippedDocKeys.Add("$c/$($f.BaseName)"); continue }
             $docs["$c/$($f.BaseName)"] = $doc
         }
     }
@@ -484,7 +489,8 @@ function Get-BoardChanges($Docs, $Facts, [datetime]$Now) {
         $covered = $cards.Values | Where-Object { (ConvertTo-PrNumber $_.pr) -eq $pr.number -or (@($_.issues | ForEach-Object { [int]$_ }) | Where-Object { $_ -in $pr.closes }) }
         if ($covered) { continue }
         $id = [string]$pr.closes[0]
-        if ($Docs.ContainsKey("work/$id") -or $cards.ContainsKey($id)) { $id = "pr-$($pr.number)" }
+        if ($Docs.ContainsKey("work/$id") -or $cards.ContainsKey($id) -or $script:SkippedDocKeys.Contains("work/$id")) { $id = "pr-$($pr.number)" }
+        if ($Docs.ContainsKey("work/$id") -or $cards.ContainsKey($id) -or $script:SkippedDocKeys.Contains("work/$id")) { continue }   # the fallback id exists too: never replace a card
         $card = New-WorkCard $pr $Facts
         $cards[$id] = $card
         & $add 'work' $id $card $null
