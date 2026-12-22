@@ -771,7 +771,7 @@ This section is for a contributor whose local coverage run passed every test but
 
 **Margin.** The last published history (`docs/coverage/data/history.json`, the dashboard data, 2026-03-30 to 2026-04-04) has per-flag coverage of unit between about 61% and 62% and guard between about 6% and 17%, so the 0.5% threshold has a margin of at least 10 times on guard and over 100 times on unit. Those figures predate this check and date from March and April 2026, so read the first full CI report after it merges for the warning.
 
-**Limit.** The check judges only the flag total. A partial dropout is not detected: some assemblies at 0, or a lost unit shard hidden by the per-line maximum merge, while the flag stays at 0.5% or more. A per-package rule is tracked as a follow-up; a follow-up issue is being opened.
+**Limit.** The check judges only the flag total. A partial dropout is not detected: some assemblies at 0, or a lost unit shard hidden by the per-line maximum merge, while the flag stays at 0.5% or more. A per-package rule is tracked in [#5514](https://github.com/dlrivada/Encina/issues/5514).
 
 ## How to read the dashboard
 
