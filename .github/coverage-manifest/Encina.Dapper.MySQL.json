@@ -306,14 +306,14 @@
       "defaultRule": "*RepositoryDapper.cs",
       "reason": "Dapper repository — needs real database",
       "targets": {
-        "unit": 69,
-        "guard": 7,
-        "integration": 80
+        "unit": 29,
+        "guard": 1,
+        "integration": 40
       },
       "justifications": {
-        "unit": "Unit tests drive the insert paths and the duplicate-key mapping through a fake connection (measured about 69%); the remaining SQL paths need a real database.",
-        "guard": "Guard tests cover the constructor and public argument checks (measured about 7%), a few lines in a large file.",
-        "integration": "Existing MySQL repository integration tests run CRUD and specification paths against a real MySQL server (measured about 82%)."
+        "unit": "Unit tests run the Add and AddRange insert paths and the duplicate-key mapping through a fake connection (measured about 29%); the other SQL paths need a real database.",
+        "guard": "Guard tests cover the constructor and public argument checks (measured about 1.9%), a few lines in a large file.",
+        "integration": "MySQL integration tests run CRUD, specification and duplicate-key paths against a real server (measured about 42%)."
       }
     },
     "Repository/IEntityMapping.cs": {
@@ -330,13 +330,13 @@
       "reason": "Internal static helper, pure logic",
       "targets": {
         "unit": 100,
-        "guard": 20,
-        "integration": 0
+        "guard": 12,
+        "integration": 80
       },
       "justifications": {
         "unit": "Unit tests cover every branch: direct, nested-aggregate, other error number and message-only exceptions.",
-        "guard": "Guard tests cover the null-argument check of IsUniqueViolation (measured about 20%); the rest is the exception-chain walk covered by unit tests.",
-        "integration": "Provoking a real duplicate-key error through this helper is covered by the unit tests with a real MySqlException; no integration test exercises the helper directly."
+        "guard": "Guard tests cover the null-argument check of IsUniqueViolation (CI measured 12.5%); the rest is the exception-chain walk covered by unit tests.",
+        "integration": "The real-MySQL duplicate-key integration tests of the three Dapper repositories run the helper against a MySqlException raised by the server (measured about 90%)."
       }
     },
     "Repository/SpecificationSqlBuilder.cs": {
@@ -630,14 +630,14 @@
       "defaultRule": "*RepositoryDapper.cs",
       "reason": "Dapper repository — needs real database",
       "targets": {
-        "unit": 45,
-        "guard": 8,
-        "integration": 60
+        "unit": 18,
+        "guard": 2,
+        "integration": 38
       },
       "justifications": {
-        "unit": "Unit tests drive the tenant-aware insert paths and the duplicate-key mapping through a fake connection (measured about 45%); the remaining SQL paths need a real database.",
-        "guard": "Guard tests cover the constructor and public argument checks (measured about 8%).",
-        "integration": "Existing tenancy integration tests run the tenant-scoped CRUD paths against a real MySQL server (measured about 62%)."
+        "unit": "Unit tests run the Add and AddRange insert paths and the duplicate-key mapping through a fake connection (measured about 18.9%); the other SQL paths need a real database.",
+        "guard": "Guard tests cover the constructor and public argument checks (measured about 2.1%), a few lines in a large file.",
+        "integration": "MySQL integration tests run CRUD, specification and duplicate-key paths against a real server (measured about 38.6%)."
       }
     },
     "Tenancy/TenantAwareSpecificationSqlBuilder.cs": {
@@ -750,14 +750,14 @@
       "defaultRule": "*RepositoryDapper.cs",
       "reason": "Dapper repository — needs real database",
       "targets": {
-        "unit": 62,
-        "guard": 7,
-        "integration": 60
+        "unit": 23,
+        "guard": 1,
+        "integration": 22
       },
       "justifications": {
-        "unit": "Unit tests drive the insert paths and the duplicate-key mapping through a fake connection (measured about 62%); the remaining SQL paths need a real database.",
-        "guard": "Guard tests cover the constructor and public argument checks (measured about 7%), a few lines in a large file.",
-        "integration": "Existing unit-of-work integration tests run the repository paths inside real transactions on MySQL (measured about 62%)."
+        "unit": "Unit tests run the Add and AddRange insert paths and the duplicate-key mapping through a fake connection (measured about 23.3%); the other SQL paths need a real database.",
+        "guard": "Guard tests cover the constructor and public argument checks (measured about 1.9%), a few lines in a large file.",
+        "integration": "MySQL integration tests run CRUD, specification and duplicate-key paths against a real server (measured about 22.4%)."
       }
     }
   }
