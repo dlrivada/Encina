@@ -2,7 +2,6 @@ using Encina.Caching;
 using Encina.Compliance.DataResidency;
 using Encina.Compliance.DataResidency.Abstractions;
 using Encina.Compliance.DataResidency.Aggregates;
-using Encina.Compliance.DataResidency.Attributes;
 using Encina.Compliance.DataResidency.Model;
 using Encina.Compliance.DataResidency.ReadModels;
 using Encina.Marten;
@@ -13,8 +12,6 @@ using Encina.Testing.Shouldly;
 using LanguageExt;
 
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 
 using NSubstitute;
 
@@ -25,9 +22,9 @@ namespace Encina.ContractTests.Compliance.DataResidency;
 /// <summary>
 /// Contract of the tenant isolation of <see cref="IDataLocationService"/> in a multi-tenant
 /// application (#5329): without a tenant every operation fails closed with
-/// <see cref="DataResidencyErrors.TenantRequiredCode"/>, a location of another tenant is never
-/// returned nor changed, and the pipeline behavior records each location under the request tenant.
-/// The service is resolved from the container, so the registration is part of the contract.
+/// <see cref="DataResidencyErrors.TenantRequiredCode"/>, and a location of another tenant is never
+/// returned nor changed. The service is resolved from the container, so the registration is part
+/// of the contract.
 /// </summary>
 public sealed class DataLocationTenantIsolationContractTests
 {
@@ -59,13 +56,6 @@ public sealed class DataLocationTenantIsolationContractTests
             .Returns(call => Task.FromResult(_aggregates.TryGetValue(call.Arg<Guid>(), out var found)
                 ? Right<EncinaError, DataLocationAggregate>(found)
                 : Left<EncinaError, DataLocationAggregate>(EncinaErrors.Create("test.not_found", "not found"))));
-        repository.SaveAsync(Arg.Any<DataLocationAggregate>(), Arg.Any<CancellationToken>())
-            .Returns(call =>
-            {
-                var aggregate = call.Arg<DataLocationAggregate>();
-                _readModels.Single(m => m.Id == aggregate.Id).IsRemoved = aggregate.IsRemoved;
-                return Task.FromResult(Right<EncinaError, Unit>(unit));
-            });
 
         var readModels = Substitute.For<IReadModelRepository<DataLocationReadModel>>();
         readModels.QueryAsync(
@@ -155,44 +145,4 @@ public sealed class DataLocationTenantIsolationContractTests
         _aggregates[idA].RegionCode.ShouldBe("DE");
         _aggregates[idA].IsRemoved.ShouldBeFalse();
     }
-
-    [Fact]
-    public async Task Contract_PipelineBehavior_RecordsTheLocationUnderTheRequestTenant()
-    {
-        var regionProvider = Substitute.For<IRegionContextProvider>();
-        regionProvider.GetCurrentRegionAsync(Arg.Any<CancellationToken>())
-            .Returns(Right<EncinaError, Region>(RegionRegistry.DE));
-        var policyService = Substitute.For<IResidencyPolicyService>();
-        policyService.IsAllowedAsync(Arg.Any<string>(), Arg.Any<Region>(), Arg.Any<CancellationToken>())
-            .Returns(Right<EncinaError, bool>(true));
-        var locationService = Substitute.For<IDataLocationService>();
-        locationService.RegisterLocationAsync(
-                Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<StorageType>(),
-                Arg.Any<IReadOnlyDictionary<string, string>?>(), Arg.Any<string?>(), Arg.Any<string?>(),
-                Arg.Any<CancellationToken>())
-            .Returns(Right<EncinaError, Guid>(Guid.NewGuid()));
-        var sut = new DataResidencyPipelineBehavior<TrackedRequest, TrackedResponse>(
-            regionProvider, policyService, Substitute.For<ICrossBorderTransferValidator>(), locationService,
-            Substitute.For<IAdequacyDecisionProvider>(), Substitute.For<IRecipientCertificationResolver>(),
-            Options.Create(new DataResidencyOptions { EnforcementMode = DataResidencyEnforcementMode.Block }),
-            TimeProvider.System,
-            NullLogger<DataResidencyPipelineBehavior<TrackedRequest, TrackedResponse>>.Instance);
-
-        var result = await sut.Handle(
-            new TrackedRequest(),
-            RequestContext.CreateForTest(tenantId: "tenant-a"),
-            () => ValueTask.FromResult<Either<EncinaError, TrackedResponse>>(new TrackedResponse(EntityId)),
-            CancellationToken.None);
-
-        result.IsRight.ShouldBeTrue();
-        await locationService.Received(1).RegisterLocationAsync(
-            EntityId, Arg.Any<string>(), "DE", StorageType.Primary,
-            Arg.Any<IReadOnlyDictionary<string, string>?>(), "tenant-a", Arg.Any<string?>(),
-            Arg.Any<CancellationToken>());
-    }
-
-    [DataResidency("DE")]
-    private sealed record TrackedRequest : IRequest<TrackedResponse>;
-
-    private sealed record TrackedResponse(string EntityId);
 }

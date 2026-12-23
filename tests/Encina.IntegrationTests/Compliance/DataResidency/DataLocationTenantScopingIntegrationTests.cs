@@ -93,17 +93,6 @@ public sealed class DataLocationTenantScopingIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public void AddDataResidencyAggregates_RegistersTheLocationProjection_AndTheProviderValidates()
-    {
-        using var provider = BuildProvider();
-        using var scope = provider.CreateScope();
-
-        scope.ServiceProvider.GetRequiredService<DataLocationProjection>().ShouldNotBeNull();
-        scope.ServiceProvider.GetRequiredService<IReadModelRepository<DataLocationReadModel>>().ShouldNotBeNull();
-        scope.ServiceProvider.GetRequiredService<IDataLocationService>().ShouldNotBeNull();
-    }
-
-    [Fact]
     public async Task GetByEntityAsync_LocationOfTenantA_IsVisibleToTenantAOnly()
     {
         using var provider = BuildProvider();

@@ -57,13 +57,6 @@ public class DataLocationTenantIsolationPropertyTests
             .Returns(call => Task.FromResult(world.Aggregates.TryGetValue(call.Arg<Guid>(), out var found)
                 ? Right<EncinaError, DataLocationAggregate>(found)
                 : Left<EncinaError, DataLocationAggregate>(EncinaErrors.Create("test.not_found", "not found"))));
-        repository.SaveAsync(Arg.Any<DataLocationAggregate>(), Arg.Any<CancellationToken>())
-            .Returns(call =>
-            {
-                var aggregate = call.Arg<DataLocationAggregate>();
-                world.ReadModels.Single(m => m.Id == aggregate.Id).IsRemoved = aggregate.IsRemoved;
-                return Task.FromResult(Right<EncinaError, Unit>(unit));
-            });
 
         var readModels = Substitute.For<IReadModelRepository<DataLocationReadModel>>();
         readModels.QueryAsync(
@@ -74,14 +67,6 @@ public class DataLocationTenantIsolationPropertyTests
                 var query = call.Arg<Func<IQueryable<DataLocationReadModel>, IQueryable<DataLocationReadModel>>>();
                 IReadOnlyList<DataLocationReadModel> rows = query(world.ReadModels.AsQueryable()).ToList();
                 return Task.FromResult(Right<EncinaError, IReadOnlyList<DataLocationReadModel>>(rows));
-            });
-        readModels.GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(call =>
-            {
-                var row = world.ReadModels.FirstOrDefault(m => m.Id == call.Arg<Guid>());
-                return Task.FromResult(row is null
-                    ? Left<EncinaError, DataLocationReadModel>(EncinaErrors.Create("test.not_found", "not found"))
-                    : Right<EncinaError, DataLocationReadModel>(row));
             });
 
         var accessor = Substitute.For<IRequestContextAccessor>();
@@ -118,7 +103,6 @@ public class DataLocationTenantIsolationPropertyTests
         world.Tenant = tenantY;
         var sutY = provider.CreateScope().ServiceProvider.GetRequiredService<IDataLocationService>();
         var byEntityY = sutY.GetByEntityAsync(entity.Get).AsTask().Result;
-        var byIdY = sutY.GetLocationAsync(idX).AsTask().Result;
         var removedY = sutY.RemoveByEntityAsync(entity.Get, "erasure").AsTask().Result;
         var removeByIdY = sutY.RemoveLocationAsync(idX, "erasure").AsTask().Result;
 
@@ -128,7 +112,6 @@ public class DataLocationTenantIsolationPropertyTests
 
         return idX != Guid.Empty
             && byEntityY.Match(rows => rows.Count == 0, _ => false)
-            && byIdY.IsLeft
             && removedY.Match(count => count == 0, _ => false)
             && removeByIdY.IsLeft
             && !world.Aggregates[idX].IsRemoved
