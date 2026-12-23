@@ -47,11 +47,8 @@ namespace Encina.EntityFrameworkCore.Auditing;
 ///     config.UseAuditing = true;
 /// });
 ///
-/// // In your DbContext configuration
-/// protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
-/// {
-///     // The interceptor is added via AddInterceptors
-/// }
+/// // Nothing else to wire: the registration attaches the interceptor to the context registered with
+/// // AddDbContext, AddDbContextPool or AddDbContextFactory, in any registration order.
 ///
 /// // Entities implementing IAuditableEntity get automatic population
 /// public class Order : AuditedAggregateRoot&lt;OrderId&gt;

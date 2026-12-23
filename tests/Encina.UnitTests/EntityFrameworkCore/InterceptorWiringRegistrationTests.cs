@@ -92,27 +92,45 @@ public sealed class InterceptorWiringRegistrationTests : IDisposable
     }
 
     [Fact]
-    public void ApplicationAddsTheSameInterceptor_TheContextHasItOnce()
+    public void ApplicationAlreadyAttachedTheInterceptor_TheContextHasItOnce()
     {
         // Arrange
         var services = NewServices();
         services.AddDbContext<WiringDbContext>((sp, options) => options
             .UseSqlite(_connection)
             .AddInterceptors(sp.GetRequiredService<SoftDeleteInterceptor>()));
-        services.AddEncinaEntityFrameworkCore<WiringDbContext>(config => config.UseSoftDelete = true);
 
         // Act
-        using var provider = Build(services);
-        using var scope = provider.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<WiringDbContext>();
-        var interceptors = ((IInfrastructure<IServiceProvider>)context).Instance
-            .GetRequiredService<IDbContextOptions>()
-            .FindExtension<CoreOptionsExtension>()!
-            .Interceptors!
-            .OfType<SoftDeleteInterceptor>();
+        services.AddEncinaEntityFrameworkCore<WiringDbContext>(config => config.UseSoftDelete = true);
 
         // Assert
-        interceptors.Count().ShouldBe(1);
+        CountInterceptors<SoftDeleteInterceptor>(services).ShouldBe(1);
+    }
+
+    [Fact]
+    public void EncinaRegisteredTwice_TheContextHasEachInterceptorOnce()
+    {
+        // Arrange
+        var services = NewServices();
+        services.AddDbContext<WiringDbContext>(options => options.UseSqlite(_connection));
+
+        // Act
+        services.AddEncinaEntityFrameworkCore<WiringDbContext>(config => config.UseSoftDelete = true);
+        services.AddEncinaEntityFrameworkCore<WiringDbContext>(config => config.UseSoftDelete = true);
+
+        // Assert
+        CountInterceptors<SoftDeleteInterceptor>(services).ShouldBe(1);
+    }
+
+    private static int CountInterceptors<TInterceptor>(IServiceCollection services)
+    {
+        using var provider = Build(services);
+        using var scope = provider.CreateScope();
+        return scope.ServiceProvider.GetRequiredService<DbContextOptions<WiringDbContext>>()
+            .FindExtension<CoreOptionsExtension>()!
+            .Interceptors!
+            .OfType<TInterceptor>()
+            .Count();
     }
 
     private static ServiceCollection NewServices()
