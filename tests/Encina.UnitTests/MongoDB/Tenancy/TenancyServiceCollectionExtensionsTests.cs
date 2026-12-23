@@ -112,7 +112,7 @@ public sealed class TenancyServiceCollectionExtensionsTests
         mockDatabase.GetCollection<MongoTenantTestEntity>(Arg.Any<string>()).Returns(mockCollection);
 
         services.AddSingleton(mockMongoClient);
-        services.AddSingleton(Substitute.For<ITenantProvider>());
+        services.AddSingleton(TenantProvider("acme"));
         services.AddSingleton(Substitute.For<ITenantStore>());
         services.AddSingleton(Options.Create(new EncinaMongoDbOptions { DatabaseName = "TestDb" }));
         services.AddSingleton(Options.Create(new MongoDbTenancyOptions()));
@@ -152,7 +152,7 @@ public sealed class TenancyServiceCollectionExtensionsTests
         mockDatabase.GetCollection<MongoTenantTestEntity>(Arg.Any<string>()).Returns(mockCollection);
 
         services.AddSingleton(mockMongoClient);
-        services.AddSingleton(Substitute.For<ITenantProvider>());
+        services.AddSingleton(TenantProvider("acme"));
         services.AddSingleton(Substitute.For<ITenantStore>());
         services.AddSingleton(Options.Create(new EncinaMongoDbOptions { DatabaseName = "TestDb" }));
         services.AddSingleton(Options.Create(new MongoDbTenancyOptions()));
@@ -183,7 +183,7 @@ public sealed class TenancyServiceCollectionExtensionsTests
         mockDatabase.GetCollection<MongoTenantTestEntity>(Arg.Any<string>()).Returns(mockCollection);
 
         services.AddSingleton(mockMongoClient);
-        services.AddSingleton(Substitute.For<ITenantProvider>());
+        services.AddSingleton(TenantProvider("acme"));
         services.AddSingleton(Substitute.For<ITenantStore>());
         services.AddSingleton(Options.Create(new EncinaMongoDbOptions { DatabaseName = "TestDb" }));
         services.AddSingleton(Options.Create(new MongoDbTenancyOptions()));
@@ -236,6 +236,140 @@ public sealed class TenancyServiceCollectionExtensionsTests
         var entityMapping = provider.GetRequiredService<ITenantEntityMapping<MongoTenantTestEntity, Guid>>();
         entityMapping.IsTenantEntity.ShouldBeFalse();
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ResolvingRepository_UnknownTenant_ThrowsWithCodeAndNoTenantId(bool readOnly)
+    {
+        var mongoClient = MongoClient();
+        var provider = BuildProvider(
+            mongoClient,
+            TenantProvider("unknown-tenant"),
+            Substitute.For<ITenantStore>(),
+            new MongoDbTenancyOptions { EnableDatabasePerTenant = true },
+            readOnly);
+
+        var exception = Should.Throw<InvalidOperationException>(() => Resolve(provider));
+
+        exception.Message.ShouldContain(TenancyErrors.TenantNotFoundCode);
+        exception.Message.ShouldNotContain("unknown-tenant");
+        mongoClient.DidNotReceiveWithAnyArgs().GetDatabase(default!);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void ResolvingRepository_BlankTenantAndTenantRequired_Throws(string? tenantId)
+    {
+        var mongoClient = MongoClient();
+        var provider = BuildProvider(
+            mongoClient, TenantProvider(tenantId), Substitute.For<ITenantStore>(), new MongoDbTenancyOptions());
+
+        var exception = Should.Throw<InvalidOperationException>(() => Resolve(provider));
+
+        exception.Message.ShouldContain(TenancyErrors.TenantRequiredCode);
+        mongoClient.DidNotReceiveWithAnyArgs().GetDatabase(default!);
+    }
+
+    [Fact]
+    public void ResolvingRepository_BlankTenantAndTenantNotRequired_UsesDefaultDatabase()
+    {
+        var mongoClient = MongoClient();
+        var provider = BuildProvider(
+            mongoClient,
+            TenantProvider(null),
+            Substitute.For<ITenantStore>(),
+            new MongoDbTenancyOptions { EnableDatabasePerTenant = true, RequireTenantContext = false });
+
+        Resolve(provider);
+
+        mongoClient.Received(1).GetDatabase("TestDb");
+    }
+
+    [Theory]
+    [InlineData(TenantIsolationStrategy.DatabasePerTenant, "TestDb_acme")]
+    [InlineData(TenantIsolationStrategy.SharedSchema, "TestDb")]
+    public void ResolvingRepository_KnownTenant_UsesItsDatabase(TenantIsolationStrategy strategy, string expected)
+    {
+        var mongoClient = MongoClient();
+        var store = Substitute.For<ITenantStore>();
+        store.GetTenantAsync("acme", Arg.Any<CancellationToken>())
+            .Returns(new TenantInfo(TenantId: "acme", Name: "Acme", Strategy: strategy));
+        var provider = BuildProvider(
+            mongoClient, TenantProvider("acme"), store, new MongoDbTenancyOptions { EnableDatabasePerTenant = true });
+
+        Resolve(provider);
+
+        mongoClient.Received(1).GetDatabase(expected);
+    }
+
+    [Fact]
+    public async Task ResolvingRepository_DatabasePerTenantDisabled_DoesNotConsultTheStore()
+    {
+        var mongoClient = MongoClient();
+        var store = Substitute.For<ITenantStore>();
+        var provider = BuildProvider(
+            mongoClient, TenantProvider("unknown-tenant"), store, new MongoDbTenancyOptions());
+
+        Resolve(provider);
+
+        mongoClient.Received(1).GetDatabase("TestDb");
+        await store.DidNotReceiveWithAnyArgs().GetTenantAsync(default!, default);
+    }
+
+    private static IMongoClient MongoClient()
+    {
+        var database = Substitute.For<IMongoDatabase>();
+        database.GetCollection<MongoTenantTestEntity>(Arg.Any<string>())
+            .Returns(Substitute.For<IMongoCollection<MongoTenantTestEntity>>());
+        var client = Substitute.For<IMongoClient>();
+        client.GetDatabase(Arg.Any<string>()).Returns(database);
+        return client;
+    }
+
+    private static ITenantProvider TenantProvider(string? tenantId)
+    {
+        var tenantProvider = Substitute.For<ITenantProvider>();
+        tenantProvider.GetCurrentTenantId().Returns(tenantId);
+        return tenantProvider;
+    }
+
+    private static ServiceProvider BuildProvider(
+        IMongoClient mongoClient,
+        ITenantProvider tenantProvider,
+        ITenantStore tenantStore,
+        MongoDbTenancyOptions tenancyOptions,
+        bool readOnly = false)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(mongoClient);
+        services.AddSingleton(tenantProvider);
+        services.AddSingleton(tenantStore);
+        services.AddSingleton(Options.Create(new EncinaMongoDbOptions { DatabaseName = "TestDb" }));
+        services.AddSingleton(Options.Create(tenancyOptions));
+
+        if (readOnly)
+        {
+            services.AddTenantAwareReadRepository<MongoTenantTestEntity, Guid>(Map);
+        }
+        else
+        {
+            services.AddTenantAwareRepository<MongoTenantTestEntity, Guid>(Map);
+        }
+
+        return services.BuildServiceProvider();
+    }
+
+    private static void Map(TenantEntityMappingBuilder<MongoTenantTestEntity, Guid> mapping)
+        => mapping.ToCollection("entities")
+            .HasId(e => e.Id)
+            .HasTenantId(e => e.TenantId)
+            .MapField(e => e.Name);
+
+    private static void Resolve(IServiceProvider provider)
+        => provider.GetRequiredService<IFunctionalReadRepository<MongoTenantTestEntity, Guid>>();
 
     [Fact]
     public void AddEncinaMongoDBWithTenancy_NullServices_ThrowsArgumentNullException()

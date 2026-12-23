@@ -106,6 +106,12 @@ public static class TenancyServiceCollectionExtensions
     /// <para>
     /// Requires <see cref="AddEncinaMongoDBWithTenancy"/> to be called first.
     /// </para>
+    /// <para>
+    /// Resolving the repository throws <see cref="InvalidOperationException"/> when the current tenant is not
+    /// known to the tenant store, or when there is no tenant and
+    /// <see cref="MongoDbTenancyOptions.RequireTenantContext"/> is <c>true</c>. The message carries the error
+    /// code (<c>TenancyErrors</c>) and never the tenant identifier.
+    /// </para>
     /// </remarks>
     /// <example>
     /// <code>
@@ -196,6 +202,10 @@ public static class TenancyServiceCollectionExtensions
     /// Only registers <see cref="IFunctionalReadRepository{TEntity, TId}"/> with scoped lifetime.
     /// Use this for read-only scenarios where write operations are not needed.
     /// </para>
+    /// <para>
+    /// Resolving the repository throws <see cref="InvalidOperationException"/> under the same conditions as
+    /// <see cref="AddTenantAwareRepository{TEntity, TId}"/>.
+    /// </para>
     /// </remarks>
     /// <example>
     /// <code>
@@ -265,6 +275,12 @@ public static class TenancyServiceCollectionExtensions
         return services;
     }
 
+    /// <summary>
+    /// Resolves the database name while the dependency injection container builds the collection, with the
+    /// same rules as <see cref="TenantAwareMongoCollectionFactory"/>. A factory registration cannot return an
+    /// <c>Either</c>, so a <c>Left</c> becomes an <see cref="InvalidOperationException"/> whose message carries
+    /// the error code and never the tenant identifier.
+    /// </summary>
     private static string GetDatabaseNameSync(
         ITenantProvider tenantProvider,
         ITenantStore tenantStore,
@@ -273,8 +289,16 @@ public static class TenancyServiceCollectionExtensions
     {
         var tenantId = tenantProvider.GetCurrentTenantId();
 
-        // No tenant context or database-per-tenant disabled - use default
-        if (string.IsNullOrEmpty(tenantId) || !tenancyOptions.EnableDatabasePerTenant)
+        // A blank identifier means there is no tenant
+        if (string.IsNullOrWhiteSpace(tenantId))
+        {
+            return tenancyOptions.RequireTenantContext
+                ? throw UnresolvedTenant(TenancyErrors.TenantRequired())
+                : mongoOptions.DatabaseName;
+        }
+
+        // Without database-per-tenant every tenant shares the default database; the store is not consulted
+        if (!tenancyOptions.EnableDatabasePerTenant)
         {
             return mongoOptions.DatabaseName;
         }
@@ -283,15 +307,17 @@ public static class TenancyServiceCollectionExtensions
         var tenant = tenantStore.GetTenantAsync(tenantId, CancellationToken.None)
             .AsTask()
             .GetAwaiter()
-            .GetResult();
+            .GetResult()
+            ?? throw UnresolvedTenant(TenancyErrors.TenantNotFound());
 
-        if (tenant is null || tenant.Strategy != TenantIsolationStrategy.DatabasePerTenant)
-        {
-            return mongoOptions.DatabaseName;
-        }
-
-        return tenancyOptions.GetDatabaseName(mongoOptions.DatabaseName, tenantId);
+        return tenant.Strategy == TenantIsolationStrategy.DatabasePerTenant
+            ? tenancyOptions.GetDatabaseName(mongoOptions.DatabaseName, tenantId)
+            : mongoOptions.DatabaseName;
     }
+
+    // ROP boundary: a DI factory can only signal a Left by throwing.
+    private static InvalidOperationException UnresolvedTenant(EncinaError error) =>
+        new($"The tenant database cannot be resolved (error code '{error.GetCode().IfNone("unknown")}').");
 
     private static System.Linq.Expressions.Expression<Func<TEntity, TId>> CreateIdSelector<TEntity, TId>(
         ITenantEntityMapping<TEntity, TId> mapping)
