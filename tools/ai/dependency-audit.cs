@@ -1,6 +1,6 @@
 // dependency-audit.cs — daily audit of the packages Encina resolves (#1451, PR 1: the .NET SDK source).
 //
-// What it does: restores the solution once with the NuGetAudit warnings relaxed (so the audit can still
+// What it does: restores the solution (and, with --extras, the generated solution of the extras) with the NuGetAudit warnings relaxed (so the audit can still
 // read a repository whose restore the reviewed advisories already break, Directory.Build.props:28), builds
 // the inventory of every resolved package from each project's obj/project.assets.json, asks the SDK
 // (`dotnet list package --vulnerable --include-transitive --format json --no-restore`) which of them have
@@ -10,7 +10,7 @@
 //
 // Usage:
 //   dotnet run --file tools/ai/dependency-audit.cs -- [--solution Encina.slnx] [--out artifacts/dependency-audit]
-//                                                     [--fail-on high] [--outdated] [--no-restore]
+//                                                     [--fail-on high] [--outdated] [--no-restore] [--extras]
 //   dotnet run --file tools/ai/dependency-audit.cs -- --self-test
 //
 // Exit codes: 0 nothing at or above --fail-on (low|moderate|high|critical, default high);
@@ -19,8 +19,20 @@
 //             assets file or a package dropped by the allow-lists. A failure is never reported as clean: the
 //             report says INCOMPLETE and still lists what was found. Exit 2 wins over 1.
 //
-// Scope: the projects of the given solution (Encina.slnx) only. Benchmark projects outside the solution and the
-// `#:package` references of the file-based apps under tools/ and .github/scripts are NOT audited (follow-up issue).
+// Scope: the projects of the given solution (Encina.slnx). With --extras (the workflow passes it) it also audits what
+// the solution does not list (#5516): every .csproj/.fsproj/.vbproj found under the solution folder that the solution
+// does not reference (the benchmark projects) and the `#:package Id[@Version]` directives of every file-based app
+// (.cs files whose leading directive block has one). Both go through one generated solution under
+// artifacts/dependency-audit-extras/ (a file-based app becomes a generated project that carries only its #:package
+// references, so Directory.Packages.props still supplies a version that has none), restored and listed with the same
+// calls as the main one; the report names the extras and shows the original path of a file-based app.
+// Not covered, and named in the report: folders skipped by the scan (.git, .claude, .backup, artifacts, bin, obj,
+// node_modules), `#:sdk`/`#:project`/`#:property` directives, the .NET tools (.config/dotnet-tools.json: reportgenerator,
+// dotnet-stryker, docfx; `dotnet tool install --global dotnet-sonarscanner` in sonarcloud.yml and dotnet-stryker in the
+// full CI template), which are NuGet packages that no project lists, and the non-NuGet sources (Docker images, GitHub
+// Actions).
+// A #:package directive or a project that cannot be read is exit 2. --extras needs the restore: with --no-restore the
+// generated projects have no assets file and the run is exit 2.
 //
 // Rules this file keeps:
 //   - `dotnet list package` does not accept -p: (it prints its help text), so the property goes to
@@ -47,7 +59,7 @@ if (args.Contains("--self-test")) return SelfTest.Run();
 var parsed = Options.Parse(args);
 if (parsed is null)
 {
-    Console.Error.WriteLine("Usage: dependency-audit.cs [--solution Encina.slnx] [--out dir] [--fail-on low|moderate|high|critical] [--outdated] [--no-restore] | --self-test");
+    Console.Error.WriteLine("Usage: dependency-audit.cs [--solution Encina.slnx] [--out dir] [--fail-on low|moderate|high|critical] [--outdated] [--no-restore] [--extras] | --self-test");
     return 2;
 }
 
@@ -75,7 +87,8 @@ static class Cli
                 Now: now,
                 Log: Console.WriteLine);
 
-            audited = Auditor.Run(options, solutionFull, projects, env);
+            var extra = options.Extras ? Extras.Prepare(baseDir, projects) : null;
+            audited = Auditor.Run(options, solutionFull, projects, env, extra);
             Report.LogSummary(audited, env.Log);
             Write(options.Out, audited);
             return audited.ExitCode;
@@ -108,12 +121,12 @@ static class Cli
 
 // ---------------------------------------------------------------------------------------------------------------
 
-sealed record Options(string Solution, string Out, string FailOn, bool Outdated, bool NoRestore)
+sealed record Options(string Solution, string Out, string FailOn, bool Outdated, bool NoRestore, bool Extras = false)
 {
     public static Options? Parse(string[] a)
     {
         string solution = "Encina.slnx", outDir = Path.Combine("artifacts", "dependency-audit"), failOn = "high";
-        bool outdated = false, noRestore = false;
+        bool outdated = false, noRestore = false, extras = false;
         for (var i = 0; i < a.Length; i++)
         {
             switch (a[i])
@@ -123,11 +136,12 @@ sealed record Options(string Solution, string Out, string FailOn, bool Outdated,
                 case "--fail-on" when i + 1 < a.Length: failOn = a[++i].ToLowerInvariant(); break;
                 case "--outdated": outdated = true; break;
                 case "--no-restore": noRestore = true; break;
+                case "--extras": extras = true; break;
                 default: return null;
             }
         }
         if (failOn == "medium") failOn = "moderate";
-        return Severity.IsKnown(failOn) ? new Options(solution, outDir, failOn, outdated, noRestore) : null;
+        return Severity.IsKnown(failOn) ? new Options(solution, outDir, failOn, outdated, noRestore, extras) : null;
     }
 }
 
@@ -140,6 +154,19 @@ sealed record Failure(string Source, string Reason);
 sealed record Problem(string Level, string Text, bool Nu1900 = false);
 
 sealed record Vuln(string Severity, string? AdvisoryId);
+
+// What --extras adds: a generated solution, its projects (full paths), the display names of the extras and the map from a
+// generated project path (relative to the solution folder) to the file-based app it stands for; Failures are the
+// sources that could not be read while discovering them.
+sealed class ExtraTarget
+{
+    public string SolutionFull { get; init; } = "";
+    public List<string> Projects { get; } = [];
+    public List<string> ProjectDisplays { get; } = [];
+    public List<string> FileAppDisplays { get; } = [];
+    public Dictionary<string, string> Rename { get; } = new(StringComparer.Ordinal);
+    public List<Failure> Failures { get; } = [];
+}
 
 sealed record Pkg(string Id, string Version, bool Direct, string Project, string? Latest, IReadOnlyList<Vuln> Vulns);
 
@@ -173,6 +200,9 @@ sealed class AuditReport
     public string FailOn { get; init; } = "high";
     public bool OutdatedRequested { get; init; }
     public int ProjectCount { get; set; }
+    public bool ExtrasRequested { get; set; }
+    public List<string> ExtraProjects { get; } = [];
+    public List<string> ExtraFileApps { get; } = [];
     public List<string> InventoryPackages { get; } = [];
     public List<Finding> Findings { get; } = [];
     public List<OutdatedRow>? Outdated { get; set; }
@@ -371,6 +401,141 @@ static class Inventory
     }
 }
 
+// --extras (#5516): the projects the solution does not list and the `#:package` directives of file-based apps.
+static partial class Extras
+{
+    static readonly string[] SkippedDirs = [".git", ".claude", ".backup", "artifacts", "bin", "obj", "node_modules"];
+    const string GeneratedDir = "dependency-audit-extras";
+
+    [GeneratedRegex(@"\A#:package[ \t]+(?<id>[^\s@]+)(@(?<version>\S+))?[ \t]*\z", RegexOptions.CultureInvariant)] private static partial Regex DirectiveRx();
+
+    static bool IsProject(string file) =>
+        Path.GetExtension(file) is var e && (e.Equals(".csproj", StringComparison.OrdinalIgnoreCase) || e.Equals(".fsproj", StringComparison.OrdinalIgnoreCase) || e.Equals(".vbproj", StringComparison.OrdinalIgnoreCase));
+
+    // A folder that cannot be listed is a failure of the extras source, and the walk goes on with the others.
+    static void Walk(string dir, string baseDir, List<string> found, List<Failure> failures, Func<string, string[]> listFiles, Func<string, string[]> listDirs)
+    {
+        string[] files, subs;
+        try { files = listFiles(dir); subs = listDirs(dir); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            failures.Add(new Failure("extras", Text.NormalisePath(dir, baseDir) + ": folder not readable (" + e.GetType().Name + ")"));
+            return;
+        }
+        found.AddRange(files);
+        foreach (var sub in subs)
+        {
+            if (SkippedDirs.Contains(Path.GetFileName(sub), StringComparer.OrdinalIgnoreCase)) continue;
+            Walk(sub, baseDir, found, failures, listFiles, listDirs);
+        }
+    }
+
+    // The directive block of a file-based app is the run of blank, comment and `#` lines before the first code line.
+    // Returns the packages, or null with a reason when a `#:package` line cannot be read.
+    public static (List<(string Id, string? Version)> Packages, string? Error) ReadDirectives(IEnumerable<string> lines)
+    {
+        var packages = new List<(string, string?)>();
+        var inBlock = false;
+        foreach (var raw in lines)
+        {
+            var line = raw.Trim().TrimStart('\uFEFF');
+            while (true) // strip every block comment of the line, however many
+            {
+                if (inBlock)
+                {
+                    var close = line.IndexOf("*/", StringComparison.Ordinal);
+                    if (close < 0) { line = ""; break; }
+                    inBlock = false;
+                    line = line[(close + 2)..].Trim();
+                }
+                if (!line.StartsWith("/*", StringComparison.Ordinal)) break;
+                var end = line.IndexOf("*/", 2, StringComparison.Ordinal);
+                if (end < 0) { inBlock = true; line = ""; break; }
+                line = line[(end + 2)..].Trim();
+            }
+            if (line.Length == 0 || line.StartsWith("//", StringComparison.Ordinal)) continue;
+            if (!line.StartsWith('#')) break;
+            if (!line.StartsWith("#:package", StringComparison.Ordinal)) continue;
+            var m = DirectiveRx().Match(line);
+            var id = m.Success ? m.Groups["id"].Value : null;
+            var version = m.Success && m.Groups["version"].Success ? m.Groups["version"].Value : null;
+            if (!Ids.IsPackageId(id) || (version is not null && !Ids.IsVersion(version)))
+                return (packages, "unreadable #:package directive (id and version must be plain; a floating version is not auditable)");
+            packages.Add((id!, version));
+        }
+        // A comment that never closes before the file ends hides everything after it: not auditable, so an error.
+        return inBlock ? (packages, "unclosed block comment before the directives") : (packages, null);
+    }
+
+    public static ExtraTarget? Prepare(string baseDir, IReadOnlyList<string> solutionProjects, Func<string, string[]>? listFiles = null, Func<string, string[]>? listDirs = null)
+    {
+        var generated = Path.Combine(baseDir, "artifacts", GeneratedDir);
+        var target = new ExtraTarget { SolutionFull = Path.Combine(generated, "extras.slnx") };
+        var inSolution = new HashSet<string>(solutionProjects.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
+        var apps = new List<(string Display, List<(string Id, string? Version)> Packages)>();
+
+        var all = new List<string>();
+        Walk(baseDir, baseDir, all, target.Failures, listFiles ?? Directory.GetFiles, listDirs ?? Directory.GetDirectories);
+        foreach (var file in all.OrderBy(f => f, StringComparer.Ordinal))
+        {
+            var display = Text.NormalisePath(file, baseDir);
+            if (IsProject(file))
+            {
+                if (inSolution.Contains(Path.GetFullPath(file))) continue;
+                target.Projects.Add(file);
+                target.ProjectDisplays.Add(display);
+            }
+            else if (file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    var (packages, error) = ReadDirectives(File.ReadLines(file));
+                    if (error is not null) target.Failures.Add(new Failure("extras", display + ": " + error));
+                    else if (packages.Count > 0) apps.Add((display, packages));
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    target.Failures.Add(new Failure("extras", display + ": unreadable (" + e.GetType().Name + ")"));
+                }
+            }
+        }
+        if (target.Projects.Count == 0 && apps.Count == 0) return target.Failures.Count > 0 ? target : null;
+
+        if (Directory.Exists(generated)) Directory.Delete(generated, true);
+        Directory.CreateDirectory(generated);
+        for (var i = 0; i < apps.Count; i++)
+        {
+            var stem = new string(Path.GetFileNameWithoutExtension(apps[i].Display).Select(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' ? c : '_').ToArray());
+            // fileapp-<i>-<stem>: the project name never equals a package id (Serilog.cs with #:package Serilog is NU1108).
+            var name = "fileapp-" + i + "-" + stem;
+            var dir = Path.Combine(generated, "fileapps", name);
+            Directory.CreateDirectory(dir);
+            var project = Path.Combine(dir, name + ".csproj");
+            File.WriteAllText(project, ProjectXml(apps[i].Packages));
+            target.Projects.Add(project);
+            target.ProjectDisplays.Add(apps[i].Display);
+            target.FileAppDisplays.Add(apps[i].Display);
+            target.Rename[Text.NormalisePath(project, baseDir)] = apps[i].Display;
+        }
+        var slnx = new XElement("Solution", target.Projects.Select(p =>
+            new XElement("Project", new XAttribute("Path", Path.GetRelativePath(generated, p).Replace('\\', '/')))));
+        File.WriteAllText(target.SolutionFull, new XDocument(slnx).ToString());
+        return target;
+    }
+
+    // A version-less PackageReference takes its version from Directory.Packages.props, as the file-based app does. A
+    // pinned one is a VersionOverride: with central package management (on in this repository) a Version attribute is
+    // NU1008. The target framework comes from Directory.Build.props, the same one the file-based app builds with.
+    public static string ProjectXml(IEnumerable<(string Id, string? Version)> packages) =>
+        new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
+            new XElement("ItemGroup", packages.Select(p =>
+            {
+                var e = new XElement("PackageReference", new XAttribute("Include", p.Id));
+                if (p.Version is not null) e.Add(new XAttribute("VersionOverride", p.Version));
+                return e;
+            })))).ToString();
+}
+
 static class Parser
 {
     // A string scalar or null: a number, object or array in a string field is ignored, never an exception.
@@ -447,7 +612,10 @@ static class Auditor
 {
     const string RestoreProperty = "-p:WarningsNotAsErrors=NU1901%3BNU1902%3BNU1903%3BNU1904";
 
-    public static AuditReport Run(Options o, string solutionFull, IReadOnlyList<string> projects, AuditEnv env)
+    // One audit target: the solution, plus the generated solution of --extras. Failures of the extras say so.
+    sealed record Target(string Prefix, string Solution, IReadOnlyList<string> Projects, IReadOnlyDictionary<string, string> Rename);
+
+    public static AuditReport Run(Options o, string solutionFull, IReadOnlyList<string> projects, AuditEnv env, ExtraTarget? extra = null)
     {
         var baseDir = Path.GetDirectoryName(solutionFull)!.Replace('\\', '/');
         var report = new AuditReport
@@ -456,79 +624,96 @@ static class Auditor
             Solution = Path.GetFileName(solutionFull),
             FailOn = o.FailOn,
             OutdatedRequested = o.Outdated,
+            ExtrasRequested = o.Extras,
         };
-        report.ProjectCount = projects.Count;
+        var targets = new List<Target> { new("", solutionFull, projects, new Dictionary<string, string>()) };
+        if (extra is not null)
+        {
+            report.Failures.AddRange(extra.Failures);
+            report.ExtraProjects.AddRange(extra.ProjectDisplays.Except(extra.FileAppDisplays));
+            report.ExtraFileApps.AddRange(extra.FileAppDisplays);
+            if (extra.Projects.Count > 0) targets.Add(new("extras: ", extra.SolutionFull, extra.Projects, extra.Rename));
+        }
+        var allProjects = targets.SelectMany(t => t.Projects).ToList();
+        report.ProjectCount = allProjects.Count;
 
         if (!o.NoRestore)
         {
-            var restore = env.Dotnet(["restore", solutionFull, RestoreProperty]);
-            if (restore.ExitCode != 0)
+            foreach (var t in targets)
             {
-                report.Failures.Add(new Failure("restore", "dotnet restore exited " + restore.ExitCode + ": " + FirstLine(restore)));
-                return Finish(report);
+                var restore = env.Dotnet(["restore", t.Solution, RestoreProperty]);
+                if (restore.ExitCode != 0)
+                    report.Failures.Add(new Failure("restore", t.Prefix + "dotnet restore exited " + restore.ExitCode + ": " + FirstLine(restore)));
             }
+            if (report.Failures.Any(f => f.Source == "restore")) return Finish(report);
         }
 
-        var (packages, missing) = Inventory.Read(projects, env.ReadText);
+        var (packages, missing) = Inventory.Read(allProjects, env.ReadText);
         report.InventoryPackages.AddRange(packages);
         if (missing > 0) report.Failures.Add(new Failure("inventory", missing + " project(s) without a readable obj/project.assets.json (restore first)"));
-        if (projects.Count > 0 && packages.Count == 0 && missing == 0) report.Failures.Add(new Failure("inventory", "no resolved package found for a solution with projects"));
+        if (allProjects.Count > 0 && packages.Count == 0 && missing == 0) report.Failures.Add(new Failure("inventory", "no resolved package found for a solution with projects"));
 
-        var vulnerable = List(env, solutionFull, "--vulnerable", "--include-transitive");
-        var parsed = Evaluate(vulnerable, projects.Count, baseDir, "dotnet-list-vulnerable", report);
-        if (parsed is not null)
+        var vulnerablePackages = new List<Pkg>();
+        var outdatedPackages = new List<Pkg>();
+        var outdatedOk = true;
+        foreach (var t in targets)
         {
-            report.Problems.AddRange(parsed.Problems);
-            report.DroppedPackages += parsed.DroppedPackages;
-            report.RejectedFields += parsed.RejectedFields;
-            if (parsed.DroppedPackages > 0) report.Failures.Add(new Failure("dotnet-list-vulnerable", parsed.DroppedPackages + " package(s) dropped by the id and version allow-lists"));
-            report.Findings.AddRange(Group(parsed.Packages));
-        }
-
-        if (report.OutdatedRequested)
-        {
-            var outdated = Evaluate(List(env, solutionFull, "--outdated"), projects.Count, baseDir, "dotnet-list-outdated", report);
-            if (outdated is not null)
+            var parsed = Evaluate(List(env, t.Solution, "--vulnerable", "--include-transitive"), t.Projects.Count, baseDir, "dotnet-list-vulnerable", report, t.Prefix);
+            if (parsed is not null)
             {
-                report.DroppedPackages += outdated.DroppedPackages;
-                report.RejectedFields += outdated.RejectedFields;
-                if (outdated.DroppedPackages > 0) report.Failures.Add(new Failure("dotnet-list-outdated", outdated.DroppedPackages + " package(s) dropped by the id and version allow-lists"));
-                report.Outdated = Table(outdated.Packages);
+                report.Problems.AddRange(parsed.Problems);
+                report.DroppedPackages += parsed.DroppedPackages;
+                report.RejectedFields += parsed.RejectedFields;
+                if (parsed.DroppedPackages > 0) report.Failures.Add(new Failure("dotnet-list-vulnerable", t.Prefix + parsed.DroppedPackages + " package(s) dropped by the id and version allow-lists"));
+                vulnerablePackages.AddRange(parsed.Packages.Select(p => Renamed(p, t)));
             }
+
+            if (!report.OutdatedRequested) continue;
+            var outdated = Evaluate(List(env, t.Solution, "--outdated"), t.Projects.Count, baseDir, "dotnet-list-outdated", report, t.Prefix);
+            if (outdated is null) { outdatedOk = false; continue; }
+            report.DroppedPackages += outdated.DroppedPackages;
+            report.RejectedFields += outdated.RejectedFields;
+            if (outdated.DroppedPackages > 0) report.Failures.Add(new Failure("dotnet-list-outdated", t.Prefix + outdated.DroppedPackages + " package(s) dropped by the id and version allow-lists"));
+            outdatedPackages.AddRange(outdated.Packages.Select(p => Renamed(p, t)));
         }
+        report.Findings.AddRange(Group(vulnerablePackages));
+        if (report.OutdatedRequested && outdatedOk) report.Outdated = Table(outdatedPackages);
         return Finish(report);
     }
+
+    // A generated project stands for the file-based app it was made from.
+    static Pkg Renamed(Pkg p, Target t) => t.Rename.TryGetValue(p.Project, out var shown) ? p with { Project = shown } : p;
 
     // `dotnet list package` never gets -p: (it prints its help text); the property belongs to restore only.
     static Proc List(AuditEnv env, string solution, params string[] mode) =>
         env.Dotnet(["list", solution, "package", .. mode, "--format", "json", "--no-restore"]);
 
-    static ListResult? Evaluate(Proc proc, int projectCount, string baseDir, string source, AuditReport report)
+    static ListResult? Evaluate(Proc proc, int projectCount, string baseDir, string source, AuditReport report, string prefix = "")
     {
         if (proc.ExitCode != 0)
         {
-            report.Failures.Add(new Failure(source, "dotnet list exited " + proc.ExitCode + ": " + FirstLine(proc)));
+            report.Failures.Add(new Failure(source, prefix + "dotnet list exited " + proc.ExitCode + ": " + FirstLine(proc)));
             return null;
         }
         if (string.IsNullOrWhiteSpace(proc.Stdout))
         {
-            report.Failures.Add(new Failure(source, "empty output"));
+            report.Failures.Add(new Failure(source, prefix + "empty output"));
             return null;
         }
         ListResult parsed;
         try { parsed = Parser.Parse(proc.Stdout, baseDir); }
         catch (FormatException e)
         {
-            report.Failures.Add(new Failure(source, e.Message));
+            report.Failures.Add(new Failure(source, prefix + e.Message));
             return null;
         }
         // Fail closed: only an explicit warning is a note, and NU1900 (the vulnerability source could not be read)
         // is a failure whatever its level.
         foreach (var problem in parsed.Problems.Where(p => p.Level != "warning" || p.Nu1900))
-            report.Failures.Add(new Failure(source, "problem of level " + (problem.Level.Length == 0 ? "unknown" : Text.Neutralise(problem.Level)) + ": " + problem.Text));
+            report.Failures.Add(new Failure(source, prefix + "problem of level " + (problem.Level.Length == 0 ? "unknown" : Text.Neutralise(problem.Level)) + ": " + problem.Text));
         // The SDK lists every project, also one with no packages (checked on SDK 11.0.101), so a shortfall is a failure.
         if (parsed.ProjectsListed < projectCount)
-            report.Failures.Add(new Failure(source, parsed.ProjectsListed + " of " + projectCount + " projects listed"));
+            report.Failures.Add(new Failure(source, prefix + parsed.ProjectsListed + " of " + projectCount + " projects listed"));
         return parsed;
     }
 
@@ -594,6 +779,9 @@ static class Report
             ["inventory"] = new JsonObject
             {
                 ["projects"] = r.ProjectCount,
+                ["extrasRequested"] = r.ExtrasRequested,
+                ["extraProjects"] = new JsonArray(r.ExtraProjects.Select(p => (JsonNode)JsonValue.Create(p)!).ToArray()),
+                ["extraFileApps"] = new JsonArray(r.ExtraFileApps.Select(p => (JsonNode)JsonValue.Create(p)!).ToArray()),
                 ["packages"] = new JsonArray(r.InventoryPackages.Select(p => (JsonNode)JsonValue.Create(p)!).ToArray()),
             },
             ["findings"] = new JsonArray(r.Findings.Select(f => (JsonNode)new JsonObject
@@ -622,10 +810,12 @@ static class Report
     {
         var names = new List<string> { "restore", "inventory", "dotnet-list-vulnerable" };
         if (r.OutdatedRequested) names.Add("dotnet-list-outdated");
+        if (r.ExtrasRequested) names.Add("extras");
         names.AddRange(r.Failures.Select(f => f.Source).Where(s => !names.Contains(s)).Distinct(StringComparer.Ordinal));
         foreach (var n in names)
         {
-            var failures = r.Failures.Where(f => f.Source == n).Select(f => f.Reason).ToList();
+            // The extras source also fails when a restore or list of the extras failed (their reasons start with "extras: ").
+            var failures = r.Failures.Where(f => f.Source == n || (n == "extras" && f.Reason.StartsWith("extras: ", StringComparison.Ordinal))).Select(f => f.Reason).ToList();
             yield return (n, failures.Count == 0 ? "ok" : "failed", string.Join("; ", failures));
         }
     }
@@ -643,6 +833,17 @@ static class Report
         foreach (var f in r.Failures)
             sb.Append("- INCOMPLETE: ").Append(Text.Md(f.Source)).Append(" - ").Append(Text.Md(f.Reason)).Append('\n');
         if (r.Failures.Count > 0) sb.Append('\n');
+
+        sb.Append("## Coverage\n\n");
+        if (r.ExtrasRequested)
+        {
+            sb.Append("Also audited, outside the solution: ").Append(r.ExtraProjects.Count).Append(" project(s) and ")
+                .Append(r.ExtraFileApps.Count).Append(" file-based app(s) with `#:package` references");
+            var extras = r.ExtraProjects.Concat(r.ExtraFileApps).Select(Text.Md).ToList();
+            sb.Append(extras.Count == 0 ? ".\n" : ": " + string.Join(", ", extras) + ".\n");
+            sb.Append("Not covered: folders the scan skips (.git, .claude, .backup, artifacts, bin, obj, node_modules), `#:sdk`, `#:project` and `#:property` directives, the .NET tools (`.config/dotnet-tools.json` and the `dotnet tool install` steps of the workflows), which are NuGet packages no project lists, and the non-NuGet sources (Docker images, GitHub Actions).\n\n");
+        }
+        else sb.Append("Not covered: projects outside the solution and the `#:package` references of file-based apps (run with `--extras`).\n\n");
 
         sb.Append("## Vulnerable packages\n\n");
         if (r.Findings.Count == 0) sb.Append(r.Failures.Count > 0 ? "None read (the audit is incomplete).\n\n" : "None.\n\n");
@@ -730,12 +931,12 @@ static class SelfTest
 
     static bool Reason(Outcome o, string prefix) => o.Report.Failures.Any(f => f.Reason.StartsWith(prefix, StringComparison.Ordinal));
 
-    static Outcome Execute(Options o, Func<IReadOnlyList<string>, Proc> dotnet, IReadOnlyList<string>? projects = null, Func<string, string?>? read = null)
+    static Outcome Execute(Options o, Func<IReadOnlyList<string>, Proc> dotnet, IReadOnlyList<string>? projects = null, Func<string, string?>? read = null, ExtraTarget? extra = null)
     {
         var calls = new List<IReadOnlyList<string>>();
         var log = new List<string>();
         var env = new AuditEnv(a => { calls.Add(a); return dotnet(a); }, read ?? (_ => Assets), Fixed, log.Add);
-        var report = Auditor.Run(o, "C:/repo/Encina.slnx", projects ?? Projects, env);
+        var report = Auditor.Run(o, "C:/repo/Encina.slnx", projects ?? Projects, env, extra);
         Report.LogSummary(report, log.Add);
         return new Outcome(report, calls, log);
     }
@@ -798,6 +999,122 @@ static class SelfTest
         {
             try { Directory.Delete(tmp, true); } catch (IOException) { }
         }
+    }
+
+    const string ExtraSolution = "C:/repo/artifacts/dependency-audit-extras/extras.slnx";
+    const string GeneratedProject = "C:/repo/artifacts/dependency-audit-extras/fileapps/0-x/x.csproj";
+    const string CleanMain = "{\"version\":1,\"projects\":[{\"path\":\"C:/repo/src/A/A.csproj\"},{\"path\":\"C:/repo/tests/B/B.csproj\"}]}";
+    const string VulnerableExtra = "{\"version\":1,\"projects\":[{\"path\":\"" + GeneratedProject + "\",\"frameworks\":[{\"topLevelPackages\":[{\"id\":\"Newtonsoft.Json\",\"resolvedVersion\":\"12.0.1\",\"vulnerabilities\":[{\"severity\":\"High\",\"advisoryurl\":\"https://github.com/advisories/GHSA-5crp-9r3c-p9vr\"}]}]}]}]}";
+
+    static ExtraTarget AppExtra()
+    {
+        var extra = new ExtraTarget { SolutionFull = ExtraSolution };
+        extra.Projects.Add(GeneratedProject);
+        extra.ProjectDisplays.Add("tools/x.cs");
+        extra.FileAppDisplays.Add("tools/x.cs");
+        extra.Rename["artifacts/dependency-audit-extras/fileapps/0-x/x.csproj"] = "tools/x.cs";
+        return extra;
+    }
+
+    // The main solution is clean; the extras solution answers `extraList` (or the given Proc for restore/list).
+    static Func<IReadOnlyList<string>, Proc> ExtraFake(string extraList, int extraRestoreExit = 0) => a =>
+    {
+        var isExtra = a.Contains(ExtraSolution);
+        if (a[0] == "restore") return new Proc(isExtra ? extraRestoreExit : 0, "", isExtra && extraRestoreExit != 0 ? "error: boom" : "");
+        return new Proc(0, isExtra ? extraList : CleanMain, "");
+    };
+
+    // --extras (#5516): projects outside the solution and `#:package` directives are audited, and an unreadable source is exit 2.
+    static void ExtrasChecks()
+    {
+        Check("Options: --extras is parsed and off by default", Options.Parse(["--extras"])!.Extras && !Options.Parse([])!.Extras);
+
+        var (packages, error) = Extras.ReadDirectives(["#!/usr/bin/env dotnet", "// c", "#:package A.B@1.2.3", "", "#:package C", "#pragma warning disable X", "using System;", "#:package Late@1.0.0"]);
+        Check("#:package directives are read from the leading block only, with and without a version",
+            error is null && packages.Count == 2 && packages[0] == ("A.B", "1.2.3") && packages[1] == ("C", null));
+        var block = Extras.ReadDirectives(["/* a", "multi-line */", "#:package A@1.0.0"]);
+        var blockTail = Extras.ReadDirectives(["/* c */ #:package B@2.0.0"]);
+        Check("a block comment before the directives is skipped, and an unclosed one is an error",
+            block.Error is null && block.Packages.Count == 1 && blockTail.Packages.Count == 1 && Extras.ReadDirectives(["/* never closed", "#:package A@1.0.0"]).Error is not null);
+        Check("several block comments on one line are all stripped",
+            Extras.ReadDirectives(["/* a */ /* b */ #:package X@1.0.0"]) is { Error: null, Packages.Count: 1 });
+        Check("an unreadable #:package directive is an error, never skipped",
+            new[] { "#:package A@*", "#:package", "#:package a;b@1", "#:package A@1 x" }.All(l => Extras.ReadDirectives([l]).Error is not null));
+        Check("the generated project carries the references and leaves a missing version to Directory.Packages.props",
+            Extras.ProjectXml([("A.B", "1.2.3"), ("C", null)]) is var xml && xml.Contains("Include=\"A.B\" VersionOverride=\"1.2.3\"") && !xml.Contains(" Version=") && xml.Contains("<PackageReference Include=\"C\" />"));
+
+        var tmp = Path.Combine(Path.GetTempPath(), "dependency-audit-selftest-extras-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            void Put(string rel, string text)
+            {
+                var p = Path.Combine(tmp, rel);
+                Directory.CreateDirectory(Path.GetDirectoryName(p)!);
+                File.WriteAllText(p, text);
+            }
+            Put("src/A/A.csproj", "<Project />");
+            Put("bench/B/B.csproj", "<Project />");
+            Put("tools/x.cs", "#:package Newtonsoft.Json@12.0.1\nusing System;\n");
+            Put("tools/plain.cs", "using System;\n");
+            Put("src/late.cs", "using System;\n#:package Late@1.0.0\n");
+            Put("artifacts/skip.cs", "#:package Skipped@1.0.0\n");
+            Put(".claude/wt/y.cs", "#:package Skipped@1.0.0\n");
+            Put(".backup/old/old.csproj", "<Project />");
+            var extra = Extras.Prepare(tmp, [Path.Combine(tmp, "src", "A", "A.csproj")])!;
+            Check("Prepare finds the project outside the solution and the file-based app, and skips excluded folders and late directives",
+                extra.ProjectDisplays.SequenceEqual(["bench/B/B.csproj", "tools/x.cs"]) && extra.FileAppDisplays.SequenceEqual(["tools/x.cs"]) && extra.Failures.Count == 0);
+            var slnx = File.ReadAllText(extra.SolutionFull);
+            Check("Prepare writes the generated solution with both projects and maps the generated project to the app",
+                slnx.Contains("../../bench/B/B.csproj") && slnx.Contains("fileapps/fileapp-0-x/fileapp-0-x.csproj") && extra.Rename.Values.SequenceEqual(["tools/x.cs"])
+                && File.ReadAllText(extra.Projects[1]).Contains("Newtonsoft.Json"));
+            Check("a pinned version goes through the generated project as VersionOverride, and the project name is not the package id",
+                File.ReadAllText(extra.Projects[1]).Contains("Include=\"Newtonsoft.Json\" VersionOverride=\"12.0.1\"") && Path.GetFileName(extra.Projects[1]).StartsWith("fileapp-", StringComparison.Ordinal));
+
+            // A folder that cannot be listed is a failure of the extras, and the rest of the scan goes on.
+            var sub = Path.Combine(tmp, "tools");
+            var unlistable = Extras.Prepare(tmp, [Path.Combine(tmp, "src", "A", "A.csproj")],
+                listDirs: d => d == sub ? throw new UnauthorizedAccessException("denied") : Directory.GetDirectories(d));
+            Check("an unreadable folder is a failure of the extras source and the scan continues",
+                unlistable is not null && unlistable.Failures.Count == 1 && unlistable.Failures[0].Source == "extras" && unlistable.Failures[0].Reason == "tools: folder not readable (UnauthorizedAccessException)"
+                && unlistable.ProjectDisplays.Contains("bench/B/B.csproj"));
+
+            Put("tools/bad.cs", "#:package Bad@*\n");
+            var bad = Extras.Prepare(tmp, [Path.Combine(tmp, "src", "A", "A.csproj")])!;
+            Check("an unreadable directive in a file-based app is a failure of the extras source",
+                bad.Failures.Count == 1 && bad.Failures[0].Source == "extras" && bad.Failures[0].Reason.StartsWith("tools/bad.cs: unreadable #:package"));
+            var empty = Path.Combine(tmp, "empty");
+            Directory.CreateDirectory(empty);
+            Check("a folder with no extras gives no target", Extras.Prepare(empty, []) is null);
+        }
+        finally
+        {
+            try { Directory.Delete(tmp, true); } catch (IOException) { }
+        }
+
+        var found = Execute(Opts() with { Extras = true }, ExtraFake(VulnerableExtra), extra: AppExtra());
+        Check("a vulnerable #:package reference makes the run red and names the app",
+            found.Report.ExitCode == 1 && found.Report.Findings.Count == 1 && found.Report.Findings[0].Projects.SequenceEqual(["tools/x.cs"]));
+        Check("extras are restored and listed as a second solution, and counted",
+            found.Calls.Count(c => c[0] == "restore") == 2 && found.Calls.Count(c => c[0] == "list" && c.Contains(ExtraSolution)) == 1 && found.Report.ProjectCount == 3);
+        var blind = Execute(Opts(), ExtraFake(VulnerableExtra));
+        Check("without the extras the same advisory is not seen (the gap this closes)", blind.Report.ExitCode == 0 && blind.Report.Findings.Count == 0);
+        var md = Report.ToMarkdown(found.Report);
+        Check("the report names what is audited and what is not covered",
+            md.Contains("tools/x\\.cs") && md.Contains("Not covered: folders the scan skips") && Report.ToMarkdown(blind.Report).Contains("run with `--extras`")
+            && JsonNode.Parse(Report.ToJson(found.Report))!["inventory"]!["extraFileApps"]!.AsArray().Count == 1);
+        var shortfall = Execute(Opts() with { Extras = true }, ExtraFake("{\"version\":1,\"projects\":[]}"), extra: AppExtra());
+        Check("a shortfall in the extras listing exits 2 and says it is the extras", shortfall.Report.ExitCode == 2 && Reason(shortfall, "extras: 0 of 1 projects listed"));
+        var restoreFailed = Execute(Opts() with { Extras = true }, ExtraFake(VulnerableExtra, 1), extra: AppExtra());
+        Check("a failed restore of the extras exits 2", restoreFailed.Report.ExitCode == 2 && Reason(restoreFailed, "extras: dotnet restore exited 1"));
+        Check("a failed restore of the extras marks the extras source failed in the report",
+            JsonNode.Parse(Report.ToJson(restoreFailed.Report))!["sources"]!.AsArray().Any(s => (string)s!["name"]! == "extras" && (string)s["status"]! == "failed"));
+        // --no-restore: the generated projects have no assets file, so the run cannot read them and is exit 2.
+        var noRestore = Execute(Opts() with { Extras = true, NoRestore = true }, ExtraFake(CleanMain), read: p => p.Contains("dependency-audit-extras") ? null : Assets, extra: AppExtra());
+        Check("--extras with --no-restore exits 2", noRestore.Report.ExitCode == 2 && Reason(noRestore, "1 project(s) without a readable obj/project.assets.json"));
+        var unreadable = AppExtra();
+        unreadable.Failures.Add(new Failure("extras", "tools/bad.cs: unreadable #:package directive"));
+        var withFailure = Execute(Opts() with { Extras = true }, ExtraFake(VulnerableExtra), extra: unreadable);
+        Check("an unreadable extras source exits 2 even when everything else is clean", withFailure.Report.ExitCode == 2 && Reason(withFailure, "tools/bad.cs: unreadable"));
     }
 
     public static int Run()
@@ -922,6 +1239,8 @@ static class SelfTest
         var again = Execute(Opts(outdated: true), Fake(dir, "vulnerable.json", "outdated.json"), projects: [.. Projects.Reverse()]);
         Check("report is stable across runs", Report.ToJson(outdated.Report) == Report.ToJson(again.Report) && Report.ToMarkdown(outdated.Report) == Report.ToMarkdown(again.Report));
         Check("report JSON parses and has the schema fields", JsonNode.Parse(Report.ToJson(vuln.Report)) is JsonObject o && (int)o["schemaVersion"]! == 1 && (string)o["status"]! == "findings" && o["findings"]!.AsArray().Count == 3);
+
+        ExtrasChecks();
 
         Console.WriteLine(failed == 0 ? "dependency-audit self-test: OK (" + checks + " checks)" : "dependency-audit self-test: FAILED (" + failed + " of " + checks + " checks)");
         return failed == 0 ? 0 : 1;
