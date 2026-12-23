@@ -1,6 +1,7 @@
 #pragma warning disable CA2012
 
 using Encina.Caching;
+using Encina.Compliance.DataResidency;
 using Encina.Compliance.DataResidency.Aggregates;
 using Encina.Compliance.DataResidency.Model;
 using Encina.Compliance.DataResidency.ReadModels;
@@ -30,6 +31,8 @@ public class DefaultDataLocationServiceTests
 
         _sut = new DefaultDataLocationService(
             _repository, _readModelRepository, _cache, TimeProvider.System,
+            Substitute.For<IRequestContextAccessor>(),
+            Microsoft.Extensions.Options.Options.Create(new DataResidencyOptions()),
             NullLogger<DefaultDataLocationService>.Instance);
     }
 
