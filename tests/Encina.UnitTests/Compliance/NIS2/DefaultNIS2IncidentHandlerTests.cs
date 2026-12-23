@@ -2,6 +2,7 @@
 
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using Encina.Compliance.BreachNotification.Abstractions;
 using Encina.Compliance.BreachNotification.Model;
 using Encina.Compliance.NIS2;
@@ -430,11 +431,13 @@ public class DefaultNIS2IncidentHandlerTests
             cts.Cancel();
             throw new OperationCanceledException(token);
         });
-        var sut = CreateSut(serviceProvider: ProviderWith(breachService));
+        var logger = new FakeLogger<DefaultNIS2IncidentHandler>();
+        var sut = CreateSut(serviceProvider: ProviderWith(breachService), logger: logger);
 
         // Act & Assert
         await Should.ThrowAsync<OperationCanceledException>(
             async () => await sut.ReportIncidentAsync(CreateIncident(), cts.Token));
+        AssertCancellationLogged(logger);
     }
 
     [Fact]
@@ -448,11 +451,77 @@ public class DefaultNIS2IncidentHandlerTests
             return new ValueTask<Either<EncinaError, Guid>>(
                 Left<EncinaError, Guid>(EncinaErrors.Create("marten.create_failed", "cancelled")));
         });
-        var sut = CreateSut(serviceProvider: ProviderWith(breachService));
+        var logger = new FakeLogger<DefaultNIS2IncidentHandler>();
+        var sut = CreateSut(serviceProvider: ProviderWith(breachService), logger: logger);
 
         // Act & Assert
         await Should.ThrowAsync<OperationCanceledException>(
             async () => await sut.ReportIncidentAsync(CreateIncident(), cts.Token));
+        AssertCancellationLogged(logger);
+        logger.Collector.GetSnapshot().Single(r => r.Id.Id == 9281)
+            .Message.ShouldContain("marten.create_failed");
+    }
+
+    [Fact]
+    public async Task ReportIncidentAsync_PutsTheDetectionTimeInTheBreachDescription()
+    {
+        // Arrange — the breach clock starts at recording, so the detection time has to be in the text
+        var breachService = BreachServiceReturning(_ => new ValueTask<Either<EncinaError, Guid>>(
+            Right<EncinaError, Guid>(Guid.NewGuid())));
+        var sut = CreateSut(serviceProvider: ProviderWith(breachService));
+        var detectedAt = new DateTimeOffset(2026, 2, 27, 14, 30, 0, TimeSpan.FromHours(2));
+
+        // Act
+        await sut.ReportIncidentAsync(CreateIncident(detectedAt: detectedAt));
+
+        // Assert
+        await breachService.Received(1).RecordBreachAsync(
+            Arg.Any<string>(), Arg.Any<BreachSeverity>(), Arg.Any<string>(),
+            Arg.Any<int>(), Arg.Is<string>(d => d.Contains("detected at 2026-02-27T12:30:00.0000000+00:00")),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ReportIncidentAsync_FailedForward_CountsTheErrorOutcome()
+    {
+        // Arrange — the counter is shared by parallel tests, so only measurements of this flow count
+        var breachService = BreachServiceReturning(_ => new ValueTask<Either<EncinaError, Guid>>(
+            Left<EncinaError, Guid>(EncinaErrors.Create("breach.store_error", "store unavailable"))));
+        var sut = CreateSut(serviceProvider: ProviderWith(breachService));
+        var marker = new AsyncLocal<bool>();
+        var outcomes = new ConcurrentQueue<string?>();
+        using var listener = new MeterListener
+        {
+            InstrumentPublished = (instrument, meterListener) =>
+            {
+                if (instrument.Meter.Name == "Encina.Compliance.NIS2"
+                    && instrument.Name == "nis2.incident.reports.total")
+                {
+                    meterListener.EnableMeasurementEvents(instrument);
+                }
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((_, _, tags, _) =>
+        {
+            if (marker.Value)
+            {
+                outcomes.Enqueue(tags.ToArray().Single(t => t.Key == "nis2.outcome").Value as string);
+            }
+        });
+        listener.Start();
+        marker.Value = true;
+
+        // Act
+        await sut.ReportIncidentAsync(CreateIncident());
+
+        // Assert
+        outcomes.ShouldBe(["error"]);
+    }
+
+    private static void AssertCancellationLogged(FakeLogger<DefaultNIS2IncidentHandler> logger)
+    {
+        var record = logger.Collector.GetSnapshot().Single(r => r.Id.Id == 9289);
+        record.Level.ShouldBe(LogLevel.Warning);
     }
 
     [Theory]

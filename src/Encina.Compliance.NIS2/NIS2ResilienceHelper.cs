@@ -53,6 +53,9 @@ internal static class NIS2ResilienceHelper
         TimeSpan timeout,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(serviceProvider);
+        ArgumentNullException.ThrowIfNull(operation);
+
         // Option 1: Use registered resilience pipeline if available
         var pipelineProvider = serviceProvider.GetService<ResiliencePipelineProvider<string>>();
         if (pipelineProvider is not null)
@@ -103,6 +106,9 @@ internal static class NIS2ResilienceHelper
         TimeSpan timeout,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(serviceProvider);
+        ArgumentNullException.ThrowIfNull(operation);
+
         // Option 1: Use registered resilience pipeline if available
         var pipelineProvider = serviceProvider.GetService<ResiliencePipelineProvider<string>>();
         if (pipelineProvider is not null)

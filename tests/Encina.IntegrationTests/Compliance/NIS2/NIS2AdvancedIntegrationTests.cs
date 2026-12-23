@@ -433,7 +433,6 @@ public sealed class NIS2AdvancedIntegrationTests
         services.AddEncinaMarten();
         services.AddEncinaBreachNotification(o => o.AddHealthCheck = false);
         services.AddBreachNotificationAggregates();
-        services.AddSingleton<ICacheProvider>(new FakeCacheProvider());
         services.AddScoped<IRequestContext>(_ => RequestContext.CreateForTest());
         services.AddEncinaNIS2(o =>
         {
@@ -442,7 +441,11 @@ public sealed class NIS2AdvancedIntegrationTests
             o.EnforceEncryption = false;
         });
 
-        await using var provider = services.BuildServiceProvider();
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateOnBuild = true,
+            ValidateScopes = true
+        });
         foreach (var hosted in provider.GetServices<IHostedService>())
         {
             await hosted.StartAsync(CancellationToken.None);

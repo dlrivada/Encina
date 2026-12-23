@@ -102,13 +102,13 @@ public class ServiceCollectionExtensionsTests
         AssertNamesTheRequirement(exception);
         var record = logger.Collector.GetSnapshot().Single();
         record.Id.Id.ShouldBe(9288);
-        record.Level.ShouldBe(LogLevel.Error);
+        record.Level.ShouldBe(LogLevel.Critical);
     }
 
     [Fact]
     public async Task StartupCheck_BreachServiceWithMissingDependency_FailsTheStart()
     {
-        // Arrange — AddEncinaBreachNotification without aggregates, Marten or a cache
+        // Arrange — AddEncinaBreachNotification without aggregates or Marten
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddEncinaBreachNotification(o => o.AddHealthCheck = false);

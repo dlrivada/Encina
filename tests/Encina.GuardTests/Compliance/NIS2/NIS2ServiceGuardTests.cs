@@ -149,6 +149,92 @@ public sealed class NIS2BreachForwardingStartupCheckGuardTests
 
 #endregion
 
+#region NIS2ResilienceHelper
+
+/// <summary>
+/// Guard clause tests for both <c>NIS2ResilienceHelper.ExecuteAsync</c> overloads.
+/// </summary>
+public sealed class NIS2ResilienceHelperGuardTests
+{
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
+
+    [Fact]
+    public async Task ExecuteAsyncWithResult_NullServiceProvider_ThrowsArgumentNullException()
+    {
+        var exception = await Should.ThrowAsync<ArgumentNullException>(async () =>
+            await NIS2ResilienceHelper.ExecuteAsync(
+                null!, _ => ValueTask.FromResult(1), 0, Timeout, CancellationToken.None));
+
+        exception.ParamName.ShouldBe("serviceProvider");
+    }
+
+    [Fact]
+    public async Task ExecuteAsyncWithResult_NullOperation_ThrowsArgumentNullException()
+    {
+        using var provider = new ServiceCollection().BuildServiceProvider();
+
+        var exception = await Should.ThrowAsync<ArgumentNullException>(async () =>
+            await NIS2ResilienceHelper.ExecuteAsync<int>(
+                provider, null!, 0, Timeout, CancellationToken.None));
+
+        exception.ParamName.ShouldBe("operation");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_NullServiceProvider_ThrowsArgumentNullException()
+    {
+        var exception = await Should.ThrowAsync<ArgumentNullException>(async () =>
+            await NIS2ResilienceHelper.ExecuteAsync(
+                null!, _ => ValueTask.CompletedTask, Timeout, CancellationToken.None));
+
+        exception.ParamName.ShouldBe("serviceProvider");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_NullOperation_ThrowsArgumentNullException()
+    {
+        using var provider = new ServiceCollection().BuildServiceProvider();
+
+        var exception = await Should.ThrowAsync<ArgumentNullException>(async () =>
+            await NIS2ResilienceHelper.ExecuteAsync(
+                provider, null!, Timeout, CancellationToken.None));
+
+        exception.ParamName.ShouldBe("operation");
+    }
+
+    [Fact]
+    public async Task ExecuteAsyncWithResult_ValidArguments_ReturnsTheOperationResult()
+    {
+        using var provider = new ServiceCollection().BuildServiceProvider();
+
+        var result = await NIS2ResilienceHelper.ExecuteAsync(
+            provider, _ => ValueTask.FromResult(1), 0, Timeout, CancellationToken.None);
+
+        result.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ValidArguments_RunsTheOperation()
+    {
+        using var provider = new ServiceCollection().BuildServiceProvider();
+        var ran = false;
+
+        await NIS2ResilienceHelper.ExecuteAsync(
+            provider,
+            _ =>
+            {
+                ran = true;
+                return ValueTask.CompletedTask;
+            },
+            Timeout,
+            CancellationToken.None);
+
+        ran.ShouldBeTrue();
+    }
+}
+
+#endregion
+
 #region NIS2Errors
 
 /// <summary>
