@@ -1,1 +1,1 @@
-- `PIIMasker.MaskObject` and `MaskForAudit` no longer throw for a property that is masked by its `[PII]` attribute and also matches a default sensitive field pattern (for example `[PII(PIIType.CreditCard)] CreditCard`); the field pattern wins and the value is `[REDACTED]` (#5636).
+- `PIIMasker.MaskObject`, `MaskForAudit` and `MaskForLog` no longer throw for a property that is masked by its `[PII]` attribute and also matches a default sensitive field pattern (for example `[PII(PIIType.CreditCard)] CreditCard`); the field pattern wins and the value is `[REDACTED]` (#5636).
