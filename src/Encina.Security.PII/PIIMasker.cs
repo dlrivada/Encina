@@ -600,7 +600,7 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
         MaskSensitiveFieldsInNode(jsonObj);
 
         var result = node.Deserialize(type, _jsonOptions) ?? obj;
-        EnsureMasked(result, type, applied);
+        EnsureMasked(result, type, ExpectAfterFieldPatterns(applied));
         return result;
     }
 
