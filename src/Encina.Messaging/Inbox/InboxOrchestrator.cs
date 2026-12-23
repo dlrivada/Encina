@@ -163,19 +163,30 @@ public sealed class InboxOrchestrator
     // (service:<name>), which is deliberately not part of the key.
     private static Either<EncinaError, Option<string>> ResolveUser(InboxMetadata? metadata)
     {
-        var hasUserId = !string.IsNullOrWhiteSpace(metadata?.UserId);
+        if (metadata is null)
+            return Option<string>.None;
 
-        return metadata?.IdentityKind switch
+        var hasUserId = !string.IsNullOrWhiteSpace(metadata.UserId);
+        var isUser = metadata.IdentityKind == IdentityKind.User;
+
+        if (isUser && hasUserId)
+            return Some(metadata.UserId!);
+
+        if (isUser)
         {
-            IdentityKind.User when hasUserId => Some(metadata.UserId!),
-            IdentityKind.User => EncinaErrors.Create(
+            return EncinaErrors.Create(
                 InboxErrorCodes.UserRequired, ErrorCategory.InvalidRequest,
-                "A user identity requires a user id to process an idempotent request"),
-            IdentityKind.Anonymous when hasUserId => EncinaErrors.Create(
+                "A user identity requires a user id to process an idempotent request");
+        }
+
+        if (hasUserId && metadata.IdentityKind == IdentityKind.Anonymous)
+        {
+            return EncinaErrors.Create(
                 InboxErrorCodes.IdentityInvalid, ErrorCategory.InvalidRequest,
-                "An anonymous identity cannot carry a user id"),
-            _ => Option<string>.None
-        };
+                "An anonymous identity cannot carry a user id");
+        }
+
+        return Option<string>.None;
     }
 
     // The request's tenant; the fixed default when multi-tenancy is off; a refusal when it is on and there is none.
