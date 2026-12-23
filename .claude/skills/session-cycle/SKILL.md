@@ -27,6 +27,7 @@ pwsh tools/ai/session/session-start-check.ps1
    | `priority-data` | `artifacts/priority/scores.json` `generatedAtUtc` | never (`WARN` older than 24 h) |
    | `board-snapshots` | newest `artifacts/site-health/board-refresh-*` snapshot | never (`WARN` older than 24 h) |
    | `board-drift` | `reconcile-board.ps1 -DryRun`, only when given `-BoardCurrentDir` and `-BoardVersions` (an `ArtifactData` export; `tools/ai/board/README.md`) | never (`WARN` on `DRIFT` lines, `UNKNOWN` without an export) |
+   | `board-check` | `tools/ai/board/check-board.ps1` on the same export: every tab fresh against the session start, every recommendation with one destination, closed issues, repeated recommendations, `needs-decision` agreement, reconciler drift (#5477) | never (`WARN` listing the first three `STALE` tabs; `UNKNOWN` without an export) |
    | `unpushed-branches` | local branches with commits that are neither on the remote nor in a merged pull request | never (`WARN`) |
    | `merged-worktrees` | the reaper dry run | never (`WARN` when something can be reaped, or when a worktree with a merged pull request at its tip is kept for dirty files, a stash, issue files or ledger rows; the row lists the reasons; recently active worktrees are only mentioned) |
 
@@ -42,6 +43,7 @@ A prompt generator is planned as a later addition (#5170); it does not exist yet
 
 ## 2. During the session
 
+- Board check (#5477): export the board (`tools/ai/board/README.md`, "The export"), then run `pwsh -NoProfile -File tools/ai/board/check-board.ps1 -ExportDir <export> -SessionStartUtc <session start>` at the start, after every change of the board that you report as complete, and at the close (section 4). Refresh each `STALE` tab, export again and rerun. Say "the board is up to date" only with exit code 0, and quote the output. Never paste this output into a pull request or an issue: it is board data.
 - One issue, one worker, one worktree under `.claude/worktrees/<name>` (`worker-brief` skill). Keep `artifacts/issues/*.md` follow-up drafts until the orchestrator opens them: the reaper keeps a worktree that holds any.
 - Merge through the `pr-cycle` skill; its section 4 removes the worktree of the PR it just merged by hand.
 
@@ -67,5 +69,7 @@ Each deletion is logged to `artifacts/session/reaper.log` with the branch, head 
 Never run `-Execute` from a worker or from inside a worktree. The script's own tests (`pwsh tools/ai/session/reap-merged-selftest.ps1`) run `-Execute` only against throwaway repositories under the temp folder.
 
 ## 4. Handoff
+
+Run the board check one last time (section 2) before the note says the board is current.
 
 Generate the next prompt and note from the template and a state file instead of editing the previous prompt: see `tools/ai/handoff/README.md`. The note (`artifacts/handoff/next-session-<date>.md`) holds: open pull requests and what each waits for, worktrees kept by the reaper and why, issues opened, and the next fronts.
