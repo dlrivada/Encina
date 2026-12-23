@@ -555,6 +555,43 @@ public sealed class RoutingSlipBuilderTests
             .Message.ShouldContain("'forgotten'");
     }
 
+    [Fact]
+    public void Step_FromAStepBuilderWithoutExecute_ThrowsNamingTheStep()
+    {
+        var stepBuilder = RoutingSlipBuilder.Create<TestData>("Test").Step("forgotten");
+
+        Should.Throw<InvalidOperationException>(() => stepBuilder.Step("next"))
+            .Message.ShouldContain("'forgotten'");
+    }
+
+    [Fact]
+    public void OnCompletion_FromAStepBuilderWithoutExecute_ThrowsNamingTheStep()
+    {
+        var stepBuilder = RoutingSlipBuilder.Create<TestData>("Test").Step("forgotten");
+
+        Should.Throw<InvalidOperationException>(() => stepBuilder.OnCompletion((_, _, _) => Task.CompletedTask))
+            .Message.ShouldContain("'forgotten'");
+    }
+
+    [Fact]
+    public void WithTimeout_FromAStepBuilderWithoutExecute_ThrowsNamingTheStep()
+    {
+        var stepBuilder = RoutingSlipBuilder.Create<TestData>("Test").Step("forgotten");
+
+        Should.Throw<InvalidOperationException>(() => stepBuilder.WithTimeout(TimeSpan.FromMinutes(1)))
+            .Message.ShouldContain("'forgotten'");
+    }
+
+    [Fact]
+    public void Build_WithABlankStepName_ThrowsArgumentException()
+    {
+        var builder = RoutingSlipBuilder.Create<TestData>("Test");
+        builder.Step("").Execute(data => Right<EncinaError, TestData>(data));
+
+        Should.Throw<ArgumentException>(() => builder.Build())
+            .ParamName.ShouldBe("name");
+    }
+
     #endregion
 
     #region BuiltRoutingSlipDefinition Tests

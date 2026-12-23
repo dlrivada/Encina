@@ -158,6 +158,7 @@ public sealed class RoutingSlipStepBuilder<TData>
     /// </summary>
     /// <returns>The built routing slip definition.</returns>
     /// <exception cref="InvalidOperationException">Thrown when a step has no Execute function.</exception>
+    /// <exception cref="ArgumentException">Thrown when a step has a blank name.</exception>
     public BuiltRoutingSlipDefinition<TData> Build() => _parent.Build();
 
     /// <summary>
