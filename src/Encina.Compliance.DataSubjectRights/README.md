@@ -288,6 +288,9 @@ Two components follow the same rule:
 | `dsr.erasure_failed` | The erasure executor itself failed (Article 17) |
 | `dsr.erasure_incomplete` | The erasure ran and at least one field could not be erased (`DSRErrors.ErasureIncompleteCode`). Details: `fieldsErased`, `fieldsRetained`, `fieldsFailed`, `retentionReasons` |
 | `dsr.erasure_strategy_not_configured` | Per-field error of the default strategy (`DSRErrors.ErasureStrategyNotConfiguredCode`), seen in the logs; the caller gets `dsr.erasure_incomplete`. Register your own `IDataErasureStrategy` |
+| `dsr.location_subject_mismatch` | Per-field erasure error: the location belongs to another subject, or names none (`DSRErrors.LocationSubjectMismatchCode`); the caller gets `dsr.erasure_incomplete` |
+| `dsr.location_origin_unknown` | Per-field erasure error: `PersonalDataLocation.Origin` is not a defined value (`DSRErrors.LocationOriginUnknownCode`); the caller gets `dsr.erasure_incomplete` |
+| `dsr.location_origin_not_event_store` | Crypto-shredding was asked to erase a location that is not from the event store, so no key was destroyed (`DSRErrors.LocationOriginNotEventStoreCode`) |
 | `dsr.export_failed` | Data export operation failed (Article 20) |
 | `dsr.format_not_supported` | Requested export format has no registered writer |
 | `dsr.exemption_applies` | An Article 17(3) exemption prevents the operation |
@@ -321,6 +324,8 @@ services.AddEncinaDataSubjectRights(options =>
     options.AutoRegisterFromAttributes = false;
 });
 ```
+
+A custom `IPersonalDataLocator` must set `SubjectId` (the subject it was asked for) and `Origin` (`PersonalDataOrigin.EventStore` or `PersonalDataOrigin.ApplicationStore`) on every `PersonalDataLocation` it returns. Erasure does not erase a location of another subject or of an undefined origin; it counts it in `FieldsFailed`. See [what a locator must set](../../docs/features/data-subject-rights.md#what-a-locator-must-set).
 
 ## Testing
 

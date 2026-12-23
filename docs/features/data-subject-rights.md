@@ -385,7 +385,7 @@ result.Match(
     Left: error => Console.WriteLine($"Access request failed: {error.GetCode().IfNone("encina.unknown")}"));
 ```
 
-The handler uses `IPersonalDataLocator` to discover all personal data fields decorated with `[PersonalData]` and returns their locations and current values.
+The handler uses `IPersonalDataLocator` to discover all personal data fields decorated with `[PersonalData]` and returns their locations and current values. Each `PersonalDataLocation` also says whose data it is and which store holds it (see [what a locator must set](#what-a-locator-must-set)).
 
 ---
 
@@ -420,6 +420,17 @@ Erasure needs an `IDataErasureStrategy` of your own ([Custom Erasure Strategies]
 | The executor itself failed | `Left` with `dsr.erasure_failed`; no `DataErasedNotification` is published |
 | At least one field could not be erased (`FieldsFailed > 0`) | `Left` with `dsr.erasure_incomplete`. If `FieldsErased > 0`, the Article 19 `DataErasedNotification` for the erased fields is published first. The error details carry the counts `fieldsErased`, `fieldsRetained` and `fieldsFailed`, and `retentionReasons` (one `Type.Field: reason` text per retained field), never a value or an identifier. `DefaultDSRService` records the request as failed (the `RequestsTotal` outcome, the request activity status and the `DSRRequestFailed` log with `dsr.erasure_incomplete`). The executor's own erasure span and its `Erasure completed` log line still use the "completed" wording and carry `FieldsFailed=N`, so read `FieldsFailed` or the `Left` code, not that line |
 | Every field erased or retained | `Right`; fields retained with a reason are a reasoned refusal, not a failure |
+
+### What a Locator Must Set
+
+Every `IPersonalDataLocator` sets two required properties on each `PersonalDataLocation`:
+
+| Property | Value |
+|----------|-------|
+| `SubjectId` | The data subject the locator was asked for. It is personal data: never log it |
+| `Origin` | `PersonalDataOrigin.EventStore` for the Marten event store, `PersonalDataOrigin.ApplicationStore` for your own tables or collections |
+
+On erasure, `DefaultDataErasureExecutor` refuses a location whose `SubjectId` is not ordinal-equal to the requested subject (`dsr.location_subject_mismatch`) or whose `Origin` is not a defined value (`dsr.location_origin_unknown`). A refused field is neither erased nor listed as retained: it counts in `FieldsFailed`. Access and portability do not apply this check. With `Encina.Marten.GDPR`, `Origin` also decides how a field is erased ([ADR-034](../architecture/adr/034-crypto-shredding-through-the-stj-contract.md)).
 
 ### Erasure Reasons (Article 17(1))
 
@@ -817,6 +828,9 @@ result.Match(
 | `dsr.erasure_failed` | The erasure executor itself failed |
 | `dsr.erasure_incomplete` | The erasure ran and at least one field could not be erased (`FieldsFailed > 0`). Details: `fieldsErased`, `fieldsRetained`, `fieldsFailed`, `retentionReasons` |
 | `dsr.erasure_strategy_not_configured` | Per-field error of the default strategy, seen in the logs; the caller gets `dsr.erasure_incomplete`. Register your own `IDataErasureStrategy` |
+| `dsr.location_subject_mismatch` | Per-field error: the location belongs to another subject, or names none; the caller gets `dsr.erasure_incomplete` |
+| `dsr.location_origin_unknown` | Per-field error: `PersonalDataLocation.Origin` is not a defined value; the caller gets `dsr.erasure_incomplete` |
+| `dsr.location_origin_not_event_store` | Per-field error of `CryptoShredErasureStrategy`: the location is not from the event store, so no key was destroyed |
 | `dsr.export_failed` | Data export failed |
 | `dsr.format_not_supported` | No `IExportFormatWriter` for the requested format |
 | `dsr.deadline_expired` | DSR request deadline exceeded (Article 12(3)) |

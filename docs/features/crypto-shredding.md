@@ -180,8 +180,8 @@ flowchart TD
     A["IDataErasureExecutor<br/>.EraseAsync"] --> B["MartenEventPersonalDataLocator<br/>.LocateAllDataAsync"]
     B --> B1["Reads the stream, decrypts only the requested<br/>subject's fields, reports nested paths"]
     A --> C["CryptoShredRoutingErasureStrategy"]
-    C -- "Location from the Marten locator" --> C1["CryptoShredErasureStrategy<br/>ISubjectKeyProvider.DeleteSubjectKeysAsync"]
-    C -- "Any other location" --> C2["The IDataErasureStrategy registered<br/>before AddEncinaMartenGdpr"]
+    C -- "Origin = EventStore" --> C1["CryptoShredErasureStrategy<br/>ISubjectKeyProvider.DeleteSubjectKeysAsync"]
+    C -- "Origin = ApplicationStore" --> C2["The IDataErasureStrategy registered<br/>before AddEncinaMartenGdpr"]
     A --> D["Returns ErasureResult<br/>with per-location status"]
 ```
 
@@ -564,15 +564,15 @@ services.AddEncinaMartenGdpr(options =>
 });
 ```
 
-- **`MartenEventPersonalDataLocator`** (`IPersonalDataLocator`, added to the registrations): reads the event store and returns one `PersonalDataLocation` per non-null crypto field of the requested subject. `FieldName` is the path of the field: a top-level property keeps its bare name, nested members use dots, sequence elements `[]`, dictionary values `{}` (`Email`, `Contact.Email`, `Items[].Note`, `Notes{}.Text`). A path never contains an index or a key. `ErasureScope.SpecificFields` matches the full path. The locator decrypts only the fields of the requested subject, so an unreadable event of another subject does not block access, portability or erasure. It returns `Left(crypto.serializer_unsupported)` when the store serializer is not the crypto-shredding serializer, and `Left(crypto.key_store_error)` when reading the requested subject's data fails; it never reports a partial inventory.
-- **`CryptoShredErasureStrategy`**: deletes the subject's keys. It is idempotent: a `crypto.subject_forgotten` result counts as success (EventId 8480), so several locations of one subject do not report failures. A `crypto.subject_has_no_keys` result fails the field, which is not counted as erased.
-- **`CryptoShredRoutingErasureStrategy`** (internal, registered as `IDataErasureStrategy`): the DSR executor applies one strategy to every location, so this router sends the locations produced by the Marten locator to `CryptoShredErasureStrategy` and every other location to the strategy that was registered before `AddEncinaMartenGdpr`, or fails with `crypto.erasure_strategy_missing` when there is none. The router recognises Marten locations first by the marker the Marten locator puts on each `PersonalDataLocation` instance; a location without the marker (copied or rehydrated between locate and erase) whose `EntityType` is, or reaches, a `[CryptoShredded]` owner is still crypto-shredded, and one whose entity type cannot be classified fails instead of reaching the inner strategy.
+- **`MartenEventPersonalDataLocator`** (`IPersonalDataLocator`, added to the registrations): reads the event store and returns one `PersonalDataLocation` per non-null crypto field of the requested subject, with `SubjectId` set to that subject and `Origin` set to `PersonalDataOrigin.EventStore`. `FieldName` is the path of the field: a top-level property keeps its bare name, nested members use dots, sequence elements `[]`, dictionary values `{}` (`Email`, `Contact.Email`, `Items[].Note`, `Notes{}.Text`). A path never contains an index or a key. `ErasureScope.SpecificFields` matches the full path. The locator decrypts only the fields of the requested subject, so an unreadable event of another subject does not block access, portability or erasure. It returns `Left(crypto.serializer_unsupported)` when the store serializer is not the crypto-shredding serializer, and `Left(crypto.key_store_error)` when reading the requested subject's data fails; it never reports a partial inventory.
+- **`CryptoShredErasureStrategy`**: deletes the keys of `PersonalDataLocation.SubjectId` (never of `EntityId`). A location whose `Origin` is not `EventStore` fails with `dsr.location_origin_not_event_store` and no key is destroyed. It is idempotent: a `crypto.subject_forgotten` result counts as success (EventId 8480), so several locations of one subject do not report failures. A `crypto.subject_has_no_keys` result fails the field, which is not counted as erased.
+- **`CryptoShredRoutingErasureStrategy`** (internal, registered as `IDataErasureStrategy`): the DSR executor applies one strategy to every location, so this router decides by `PersonalDataLocation.Origin` alone. `EventStore` goes to `CryptoShredErasureStrategy`. `ApplicationStore` goes to the strategy that was registered before `AddEncinaMartenGdpr`, or fails with `crypto.erasure_strategy_missing` when there is none. Any other value fails with `dsr.location_origin_unknown`. The entity type plays no part, and copies of a location keep their route. Every `IPersonalDataLocator` of your own must therefore set `Origin`, and `SubjectId` too: see [what a locator must set](data-subject-rights.md#what-a-locator-must-set). The design reason is in [ADR-034](../architecture/adr/034-crypto-shredding-through-the-stj-contract.md).
 
 Registration order:
 
 | You register | Before `AddEncinaMartenGdpr` | After `AddEncinaMartenGdpr` |
 |--------------|------------------------------|-----------------------------|
-| A custom `IDataErasureStrategy` | It becomes the router's inner strategy and receives only locations of other locators | It bypasses the router: startup stops with `ErasureStrategyBypassed` |
+| A custom `IDataErasureStrategy` | It becomes the router's inner strategy and receives only `ApplicationStore` locations | It bypasses the router: startup stops with `ErasureStrategyBypassed` |
 | Another `IPersonalDataLocator` | The Marten locator, registered later, shadows it: startup stops with `PersonalDataLocatorBypassed` unless a composite registered last reaches both | It shadows the Marten locator: same failure unless a composite registered last reaches both |
 | `AddEncinaDataSubjectRights` | Its default strategy becomes the inner strategy | Its `TryAdd` is a no-op |
 
@@ -759,7 +759,7 @@ Key providers and the DSR strategies follow the Railway Oriented Programming pat
 | `crypto.envelope_malformed` | A stored value is neither a `cs2` token nor the tombstone |
 | `crypto.integrity_check_failed` | Authentication tag or associated data did not match |
 | `crypto.serializer_unsupported` | The Marten store serializer is not the crypto-shredding serializer |
-| `crypto.erasure_strategy_missing` | A non-Marten location reached the erasure router and no other strategy is registered |
+| `crypto.erasure_strategy_missing` | An `ApplicationStore` location reached the erasure router and no other strategy is registered |
 
 Serialization and deserialization do not return these as `Either` values: they throw the exceptions described in [The three exceptions](#the-three-exceptions), which carry the key-provider error code in `ErrorCode`.
 
