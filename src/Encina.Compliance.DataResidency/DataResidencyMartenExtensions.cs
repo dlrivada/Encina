@@ -1,5 +1,7 @@
 using Encina.Compliance.DataResidency.Aggregates;
+using Encina.Compliance.DataResidency.ReadModels;
 using Encina.Marten;
+using Encina.Marten.Projections;
 
 using Microsoft.Extensions.DependencyInjection;
 
@@ -22,6 +24,8 @@ public static class DataResidencyMartenExtensions
     /// <item><see cref="ResidencyPolicyAggregate"/> — Residency policy lifecycle</item>
     /// <item><see cref="DataLocationAggregate"/> — Data location lifecycle</item>
     /// </list>
+    /// and registers <see cref="DataLocationProjection"/> for <see cref="DataLocationReadModel"/>,
+    /// the read model every data location query filters by tenant (#5329).
     /// </para>
     /// <para>
     /// This method should be called alongside <see cref="ServiceCollectionExtensions.AddEncinaDataResidency"/>
@@ -48,6 +52,10 @@ public static class DataResidencyMartenExtensions
 
         services.AddAggregateRepository<ResidencyPolicyAggregate>();
         services.AddAggregateRepository<DataLocationAggregate>();
+
+        // The data location read model is queried by tenant (#5329), so its projection must run
+        // for the tenant filter to find anything.
+        services.AddProjection<DataLocationProjection, DataLocationReadModel>();
 
         return services;
     }

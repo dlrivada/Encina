@@ -378,11 +378,11 @@ internal static partial class DataResidencyLogMessages
         Message = "Residency cache invalidated. CacheKey={CacheKey}")]
     internal static partial void ResidencyCacheInvalidated(this ILogger logger, string cacheKey);
 
-    /// <summary>Policy query refused because tenant isolation is required and no tenant is present (#5246).</summary>
+    /// <summary>Operation refused because tenant isolation is required and no tenant is present (#5246, #5329).</summary>
     [LoggerMessage(
         EventId = 8693,
         Level = LogLevel.Warning,
-        Message = "Residency policy query rejected: no tenant in the ambient request context. Operation={Operation}")]
+        Message = "Residency operation rejected: no tenant in the ambient request context. Operation={Operation}")]
     internal static partial void ResidencyTenantContextMissing(this ILogger logger, string operation);
 
     /// <summary>A multi-tenant application explicitly opted out of residency tenant-context enforcement (#5246).</summary>
@@ -391,4 +391,11 @@ internal static partial class DataResidencyLogMessages
         Level = LogLevel.Warning,
         Message = "Residency tenant context enforcement explicitly disabled (RequireTenantContext=false) while Encina.Tenancy is registered. A missing ambient tenant will query only tenantless residency policies instead of failing closed.")]
     internal static partial void ResidencyTenantEnforcementOptedOut(this ILogger logger);
+
+    /// <summary>A data location operation passed a tenant that contradicts the ambient tenant (#5329).</summary>
+    [LoggerMessage(
+        EventId = 8695,
+        Level = LogLevel.Warning,
+        Message = "Residency operation refused: the explicit tenant does not match the ambient tenant. Operation={Operation}")]
+    internal static partial void ResidencyTenantMismatch(this ILogger logger, string operation);
 }

@@ -170,7 +170,7 @@ public sealed class DataResidencyPipelineBehavior<TRequest, TResponse> : IPipeli
         }
 
         return await ExecuteInRegionAsync(
-            (Region)regionResult, dataCategory, requestTypeName, nextStep, cancellationToken)
+            (Region)regionResult, dataCategory, requestTypeName, context.TenantId, nextStep, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -192,6 +192,7 @@ public sealed class DataResidencyPipelineBehavior<TRequest, TResponse> : IPipeli
         Region currentRegion,
         string dataCategory,
         string requestTypeName,
+        string? tenantId,
         RequestHandlerCallback<TResponse> nextStep,
         CancellationToken cancellationToken)
     {
@@ -212,7 +213,7 @@ public sealed class DataResidencyPipelineBehavior<TRequest, TResponse> : IPipeli
         var result = await nextStep().ConfigureAwait(false);
 
         // Step 7: Record data location (on success, if tracking enabled)
-        await TryRecordDataLocationOnSuccessAsync(result, currentRegion, dataCategory, cancellationToken)
+        await TryRecordDataLocationOnSuccessAsync(result, currentRegion, dataCategory, tenantId, cancellationToken)
             .ConfigureAwait(false);
 
         return result;
@@ -273,12 +274,13 @@ public sealed class DataResidencyPipelineBehavior<TRequest, TResponse> : IPipeli
         Either<EncinaError, TResponse> result,
         Region currentRegion,
         string dataCategory,
+        string? tenantId,
         CancellationToken cancellationToken)
     {
         if (result.IsRight && _options.TrackDataLocations)
         {
             await TryRecordDataLocationAsync(
-                (TResponse)result, currentRegion, dataCategory, cancellationToken)
+                (TResponse)result, currentRegion, dataCategory, tenantId, cancellationToken)
                 .ConfigureAwait(false);
         }
     }
@@ -414,6 +416,7 @@ public sealed class DataResidencyPipelineBehavior<TRequest, TResponse> : IPipeli
         TResponse response,
         Region region,
         string dataCategory,
+        string? tenantId,
         CancellationToken cancellationToken)
     {
         var entityId = ResolveEntityId(response);
@@ -425,7 +428,7 @@ public sealed class DataResidencyPipelineBehavior<TRequest, TResponse> : IPipeli
 
         var registerResult = await _dataLocationService.RegisterLocationAsync(
             entityId, dataCategory, region.Code, StorageType.Primary,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
+            tenantId: tenantId, cancellationToken: cancellationToken).ConfigureAwait(false);
 
         if (registerResult.IsLeft)
         {
