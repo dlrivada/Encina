@@ -152,7 +152,8 @@ function Get-LaunchArguments($Tokens, $FileToken) {
 function Get-NamedArgument($Tokens, [int]$From, [string[]]$Names) {
     for ($i = $From; $i -lt $Tokens.Count; $i++) {
         $t = $Tokens[$i]
-        if ($t.Quoted -or -not $t.Value.StartsWith('-')) { continue }
+        # pwsh accepts `/wd` for `-wd`; a `/` token only matches a name that is spelled with `/` (#5518).
+        if ($t.Quoted -or -not ($t.Value.StartsWith('-') -or $t.Value.StartsWith('/'))) { continue }
         $name = $t.Value.ToLowerInvariant()
         $inline = $null
         $colon = $name.IndexOf(':')
@@ -396,7 +397,9 @@ function Test-ScriptWritesAreSafe {
     function SwInvokeValue($Ast) {
         if (-not (SwKind $Ast.Member 'StringConstantExpressionAst')) { return $null }
         $member = ([string]$Ast.Member.Value).ToLowerInvariant()
-        $argAsts = @($Ast.Arguments)
+        # A call without arguments has a null Arguments collection: @($null) would be one null argument and no
+        # zero-argument call (`[IO.Path]::GetTempPath()`) would resolve (#5518).
+        $argAsts = @($Ast.Arguments | Where-Object { $null -ne $_ })
         $type = SwTypeName $Ast.Expression
         if ($Ast.Static -and $type -in 'io.path', 'path') {
             $values = @(foreach ($a in $argAsts) { $r = SwEval $a; if ($null -eq $r) { return $null }; , @($r.V) })
@@ -700,7 +703,13 @@ function Test-ScriptWritesAreSafe {
         if (@($nodes | Where-Object { $_.GetType().Name -in 'UsingStatementAst', 'TypeDefinitionAst' }).Count -gt 0) { $opaque.Add('a using statement or a class') }
         if ($Text -match '(?i)\bCurrentDirectory\b') { $state.CwdChanged = $true }
         # $env:NAME resolves from the hook's own environment, so a script that changes the environment is not analysable.
-        if ($Text -match '(?i)SetEnvironmentVariable|\$env:\w+\s*[-+*/.]?=|\b(Set-Item|si|New-Item|ni|Set-Variable|sv|New-Variable|nv)\b[^\r\n]*\benv:') { $opaque.Add('a script that changes the environment') }
+        # [IO.Path]::GetTempPath() reads TMP/TEMP the same way (#5518). A change is any assignment to $env:X or ${env:X} (also
+        # `+=`, `??=`, ...), SetEnvironmentVariable, or a reference to the env: drive (a bare `env:NAME`, `Set-Location env:`)
+        # anywhere in a script that has an item or content cmdlet that can set or remove: a splat over several lines, a
+        # variable holding the path or a line continuation cannot hide it. Short aliases (sc, sp, ac) are not counted, since
+        # they match ordinary words; the full cmdlet names and `si`/`ni`/`ri` are.
+        if ($Text -match '(?i)SetEnvironmentVariable|\$\{?env:\w+\}?\s*(?:[-+*/.%]|\?\?)?=|\[(?:System\.)?Environment\]::\w*Set\w*' -or
+            ($Text -match '(?i)(?<![\w$])\{?env:' -and $Text -match '(?i)(?<![\w.-])(Set-Item|si|New-Item|ni|Set-Variable|sv|New-Variable|nv|Set-Content|Add-Content|Set-ItemProperty|New-ItemProperty|Clear-Item|Remove-Item|ri|Rename-Item|Copy-Item|Move-Item)(?![\w-])')) { $opaque.Add('a script that changes the environment') }
         # A function that shadows a command the analysis models (Join-Path) makes its value rules wrong.
         if ($functions.ContainsKey('join-path')) { $opaque.Add('a function named Join-Path') }
         if ($functions.Keys | Where-Object { $_ -in $aliases.Keys -or $_ -in $specs.Keys }) { $opaque.Add('a function that shadows a cmdlet') }
@@ -1474,7 +1483,7 @@ function Get-ShellWrites {
                 $fileAt = $tokens.Count
                 for ($fi = 0; $fi -lt $tokens.Count; $fi++) { if ([object]::ReferenceEquals($tokens[$fi], $fileToken)) { $fileAt = $fi; break } }
                 $hostTokens = @($tokens | Select-Object -First $fileAt)
-                $wdToken = Get-NamedArgument $hostTokens ($k + 1) @('-workingdirectory', '-wd')
+                $wdToken = Get-NamedArgument $hostTokens ($k + 1) @(foreach ($lead in '-', '/') { "${lead}wd"; foreach ($n in 2..16) { $lead + 'workingdirectory'.Substring(0, $n) } })
                 if ($null -ne $wdToken) { $scriptBase = Resolve-TargetPath $wdToken $current $Bash }
                 $scripts.Add([pscustomobject]@{ Full = (Resolve-TargetPath $fileToken $current $Bash); Raw = $fileToken.Value; Kind = 'pwsh -File'; Base = $scriptBase; LaunchArgs = (Get-LaunchArguments $tokens $fileToken) })
             }
