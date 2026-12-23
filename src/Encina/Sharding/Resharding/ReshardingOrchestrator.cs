@@ -189,6 +189,7 @@ internal sealed class ReshardingOrchestrator : IReshardingOrchestrator
             return Either<EncinaError, Unit>.Left(
                 EncinaErrors.Create(
                     ReshardingErrorCodes.RollbackNotAvailable,
+                    ErrorCategory.Conflict,
                     $"No rollback metadata available for resharding operation '{result.Id}'."));
         }
 
