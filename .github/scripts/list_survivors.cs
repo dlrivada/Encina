@@ -49,9 +49,9 @@ static string ResolveDefaultReportPath()
     return Path.Combine(mutationOutputPath, "latest", "reports", "mutation-report.json");
 }
 
-static (List<(string Path, int Line, string Mutator, string Replacement)> Survivors, Dictionary<string, MutationSummary> Summaries) Analyze(JsonElement filesElement)
+static (List<(string Path, int Line, string Mutator, string Replacement, string Id)> Survivors, Dictionary<string, MutationSummary> Summaries) Analyze(JsonElement filesElement)
 {
-    var survivors = new List<(string Path, int Line, string Mutator, string Replacement)>();
+    var survivors = new List<(string Path, int Line, string Mutator, string Replacement, string Id)>();
     var summaries = new Dictionary<string, MutationSummary>(StringComparer.OrdinalIgnoreCase);
 
     foreach (var fileProperty in filesElement.EnumerateObject())
@@ -96,7 +96,11 @@ static (List<(string Path, int Line, string Mutator, string Replacement)> Surviv
                 ? replacementElement.GetString() ?? string.Empty
                 : string.Empty;
 
-            survivors.Add((filePath, line, mutator, replacement));
+            var id = mutant.TryGetProperty("id", out var idElement)
+                ? idElement.ValueKind == JsonValueKind.String ? idElement.GetString() ?? string.Empty : idElement.ToString()
+                : string.Empty;
+
+            survivors.Add((filePath, line, mutator, replacement, id));
         }
 
         summaries[filePath] = summary;
@@ -110,6 +114,9 @@ static IEnumerable<(string Path, MutationSummary Stats)> ScoredFiles(Dictionary<
         .Select(pair => (Path: pair.Key, Stats: pair.Value))
         .Where(item => item.Stats.TotalConsidered > 0)
         .OrderBy(item => item.Stats.Score);
+
+static string FormatSurvivor(string path, int line, string mutator, string replacement, string id) =>
+    string.Create(CultureInfo.InvariantCulture, $"{path}:{line} | id={id} | {mutator} -> {replacement}");
 
 static string FormatLine(string path, MutationSummary stats) =>
     string.Create(
@@ -164,6 +171,14 @@ static int RunSelfTest()
         CultureInfo.CurrentCulture = previous;
     }
 
+    using var survivorDoc = JsonDocument.Parse(
+        "{\"files\":{\"S.cs\":{\"mutants\":[" +
+        "{\"id\":\"42\",\"status\":\"Survived\",\"mutatorName\":\"Math\",\"replacement\":\"-\",\"location\":{\"start\":{\"line\":3}}}," +
+        "{\"status\":\"Survived\",\"mutatorName\":\"Eq\",\"replacement\":\"!=\",\"location\":{\"start\":{\"line\":9}}}]}}}");
+    var (found, _) = Analyze(survivorDoc.RootElement.GetProperty("files"));
+    Check("survivor with id prints its id", found.Count == 2 && FormatSurvivor(found[0].Path, found[0].Line, found[0].Mutator, found[0].Replacement, found[0].Id) == "S.cs:3 | id=42 | Math -> -");
+    Check("survivor without id prints an empty id", found.Count == 2 && FormatSurvivor(found[1].Path, found[1].Line, found[1].Mutator, found[1].Replacement, found[1].Id) == "S.cs:9 | id= | Eq -> !=");
+
     var listed = ScoredFiles(summaries).Select(item => item.Path).ToList();
     Check("all-timeout file is listed", listed.Contains("AllTimeout.cs"));
     Check("file without tested mutants is not listed", !listed.Contains("Empty.cs"));
@@ -195,7 +210,7 @@ survivors.Sort((a, b) =>
 
 foreach (var survivor in survivors)
 {
-    Console.WriteLine($"{survivor.Path}:{survivor.Line} | {survivor.Mutator} -> {survivor.Replacement}");
+    Console.WriteLine(FormatSurvivor(survivor.Path, survivor.Line, survivor.Mutator, survivor.Replacement, survivor.Id));
 }
 
 Console.WriteLine($"Total survivors: {survivors.Count}\n");
