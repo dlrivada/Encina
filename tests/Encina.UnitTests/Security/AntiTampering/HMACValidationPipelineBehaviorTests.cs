@@ -135,10 +135,10 @@ public sealed class HMACValidationPipelineBehaviorTests
         var error = (EncinaError)result;
         error.GetCode().IfNone("").ShouldBe(AntiTamperingErrors.NoHttpContextCode);
 
-        // EventId 9107 (RejectedNoHttpContext) must be logged for this fail-closed path.
+        // EventId 51657 (RejectedNoHttpContext) must be logged for this fail-closed path.
         _logger.Received(1).Log(
             LogLevel.Warning,
-            Arg.Is<EventId>(e => e.Id == 9107),
+            Arg.Is<EventId>(e => e.Id == 51657),
             Arg.Any<object>(),
             Arg.Any<Exception?>(),
             Arg.Any<Func<object, Exception?, string>>());
@@ -169,10 +169,10 @@ public sealed class HMACValidationPipelineBehaviorTests
         await requestSigner.DidNotReceiveWithAnyArgs().VerifyAsync(default, default!, default!, default);
         await nonceStore.DidNotReceiveWithAnyArgs().TryAddAsync(default!, default, default);
 
-        // EventId 9106 (SkippedNoHttpContext) must be logged, naming the attribute as the source.
+        // EventId 51656 (SkippedNoHttpContext) must be logged, naming the attribute as the source.
         logger.Received(1).Log(
             LogLevel.Warning,
-            Arg.Is<EventId>(e => e.Id == 9106),
+            Arg.Is<EventId>(e => e.Id == 51656),
             Arg.Any<object>(),
             Arg.Any<Exception?>(),
             Arg.Any<Func<object, Exception?, string>>());

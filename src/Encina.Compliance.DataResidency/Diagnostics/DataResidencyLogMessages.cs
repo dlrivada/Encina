@@ -363,4 +363,18 @@ internal static partial class DataResidencyLogMessages
         Level = LogLevel.Debug,
         Message = "Residency cache invalidated. CacheKey={CacheKey}")]
     internal static partial void ResidencyCacheInvalidated(this ILogger logger, string cacheKey);
+
+    /// <summary>Policy query refused because tenant isolation is required and no tenant is present (#5246).</summary>
+    [LoggerMessage(
+        EventId = 8693,
+        Level = LogLevel.Warning,
+        Message = "Residency policy query rejected: no tenant in the ambient request context. Operation={Operation}")]
+    internal static partial void ResidencyTenantContextMissing(this ILogger logger, string operation);
+
+    /// <summary>A multi-tenant application explicitly opted out of residency tenant-context enforcement (#5246).</summary>
+    [LoggerMessage(
+        EventId = 8694,
+        Level = LogLevel.Warning,
+        Message = "Residency tenant context enforcement explicitly disabled (RequireTenantContext=false) while Encina.Tenancy is registered. A missing ambient tenant will query only tenantless residency policies instead of failing closed.")]
+    internal static partial void ResidencyTenantEnforcementOptedOut(this ILogger logger);
 }

@@ -103,6 +103,14 @@ public sealed class HangfireGuardTests
     // ─── HangfireHealthCheck ───
 
     [Fact]
+    public void HangfireHealthCheck_NullServiceProvider_Throws()
+    {
+        var ex = Should.Throw<ArgumentNullException>(() =>
+            new HangfireHealthCheck(null!, null));
+        ex.ParamName.ShouldBe("serviceProvider");
+    }
+
+    [Fact]
     public void HangfireHealthCheck_Constructs()
     {
         using var sp = new ServiceCollection().BuildServiceProvider();

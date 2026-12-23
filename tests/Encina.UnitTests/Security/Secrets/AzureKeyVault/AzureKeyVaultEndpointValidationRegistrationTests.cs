@@ -60,7 +60,7 @@ public sealed class AzureKeyVaultEndpointValidationRegistrationTests
         _ = provider.GetRequiredService<IOptions<AzureKeyVaultOptions>>().Value;
         _ = provider.GetRequiredService<IOptionsMonitor<AzureKeyVaultOptions>>().CurrentValue;
 
-        logs.Count(5209, LogLevel.Warning).ShouldBe(1);
+        logs.Count(50409, LogLevel.Warning).ShouldBe(1);
     }
 
     [Fact]

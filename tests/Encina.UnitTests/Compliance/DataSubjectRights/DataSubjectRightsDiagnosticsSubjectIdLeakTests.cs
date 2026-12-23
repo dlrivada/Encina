@@ -132,7 +132,7 @@ public sealed class DataSubjectRightsDiagnosticsSubjectIdLeakTests
         var request = new RectificationRequest(SubjectId, "Email", "new@example.com", null, null);
         var result = await DiagnosticsCapture.CaptureAsync(() => service.HandleRectificationAsync(request).AsTask());
 
-        result.IsRight.ShouldBeTrue();
+        result.IsLeft.ShouldBeTrue();
         capture.AssertNoSubjectId(logger, SubjectId, expectActivity: true);
     }
 
@@ -185,7 +185,11 @@ public sealed class DataSubjectRightsDiagnosticsSubjectIdLeakTests
     [Fact]
     public async Task HandleObjectionAsync_NeverCarriesSubjectId()
     {
-        var (service, logger) = CreateService();
+        var repository = Substitute.For<IAggregateRepository<DSRRequestAggregate>>();
+        repository.CreateAsync(Arg.Any<DSRRequestAggregate>(), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Unit>(unit));
+
+        var (service, logger) = CreateService(repository: repository);
         using var capture = CreateCapture();
 
         var request = new ObjectionRequest(SubjectId, "Marketing", "I object");

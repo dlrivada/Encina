@@ -3,6 +3,7 @@ using Encina.EntityFrameworkCore.DeadLetter;
 using Encina.Messaging.DeadLetter;
 using Encina.Testing.Shouldly;
 using Encina.UnitTests.Messaging.DeadLetter;
+using Encina.UnitTests.Support;
 using LanguageExt;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -20,6 +21,7 @@ namespace Encina.UnitTests.EntityFrameworkCore.DeadLetter;
 /// does not reproduce (SQL Server, PostgreSQL and MySQL translation, collations, transactions) stays with the
 /// EF integration collections. Argument checks are covered by <c>EntityFrameworkDeadLetterStoreGuardTests</c>.
 /// </summary>
+[Collection(ProcessTimeZoneIsolation.Name)]
 public sealed class DeadLetterStoreEFTests : IDisposable
 {
     private static readonly DateTime Now = new(2026, 3, 15, 12, 0, 0, DateTimeKind.Utc);
@@ -448,13 +450,15 @@ public sealed class DeadLetterStoreEFTests : IDisposable
     [Fact]
     public async Task GetMessagesAsync_FilterWithLocalKind_IsConvertedToUtc()
     {
+        // On a UTC machine (CI) a local instant equals the UTC one, so the process moves to a non-UTC zone.
+        using var zone = new ProcessTimeZoneOverride();
+        ProcessTimeZoneOverride.SkipWhenLocalIsUtc(Now);
         await SeedCatalogAsync();
         var local = Now.AddHours(-3).ToLocalTime();
         var filter = new DeadLetterFilter { DeadLetteredAfterUtc = local };
 
         (await SourcesAsync(filter)).ShouldBe(["c", "d", "e"]);
 
-        // On a UTC machine (CI) the instant is the same either way, so the Kind sent to the database is what shows it.
         var sent = await SentInstantsAsync(store => store.GetMessagesAsync(filter));
         sent.ShouldBe([Now.AddHours(-3)]);
         sent.ShouldAllBe(instant => instant.Kind == DateTimeKind.Utc);
@@ -608,13 +612,15 @@ public sealed class DeadLetterStoreEFTests : IDisposable
     [Fact]
     public async Task TryClaimForReplayAsync_ExpiryOfLocalKind_IsConvertedToUtc()
     {
+        // On a UTC machine (CI) a local instant equals the UTC one, so the process moves to a non-UTC zone.
+        using var zone = new ProcessTimeZoneOverride();
+        ProcessTimeZoneOverride.SkipWhenLocalIsUtc(Now);
         var message = (await SeedAsync(NewMessage(customize: m => m.ReplayClaimedAtUtc = Now.AddMinutes(-10))))[0];
         var local = Now.AddMinutes(-5).ToLocalTime();
 
         var sent = await SentInstantsAsync(async store =>
             (await store.TryClaimForReplayAsync(message.Id, local)).ShouldBeRight().ShouldBeTrue());
 
-        // On a UTC machine (CI) the instant is the same either way, so the Kind sent to the database is what shows it.
         sent.ShouldContain(Now.AddMinutes(-5));
         sent.ShouldAllBe(instant => instant.Kind == DateTimeKind.Utc);
     }
