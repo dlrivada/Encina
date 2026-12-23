@@ -370,6 +370,22 @@ public sealed class InstrumentedShardRouterDiagnosticsTests
     // ───────────────────────── InstrumentedShardRouter<TEntity> ─────────────────────────
 
     [Fact]
+    public void EntityRouter_NullInner_ThrowsArgumentNullException()
+    {
+        var baseRouter = Create(new FakeRouter(), UniqueRouterType());
+
+        Should.Throw<ArgumentNullException>(() => new InstrumentedShardRouter<SampleEntity>(null!, baseRouter))
+            .ParamName.ShouldBe("inner");
+    }
+
+    [Fact]
+    public void EntityRouter_NullInstrumentedBase_ThrowsArgumentNullException()
+    {
+        Should.Throw<ArgumentNullException>(() => new InstrumentedShardRouter<SampleEntity>(new FakeEntityRouter(), null!))
+            .ParamName.ShouldBe("instrumentedBase");
+    }
+
+    [Fact]
     public void EntityRouter_DelegatesEntityRoutingToInnerWithoutInstrumenting()
     {
         var routerType = UniqueRouterType();

@@ -68,6 +68,15 @@ public sealed class ModuleIsolationViolationExceptionTests
     }
 
     [Fact]
+    public void Constructor_SeveralSchemas_JoinsThemWithCommaAndSpaceInTheMessage()
+    {
+        var ex = new ModuleIsolationViolationException("Orders", ["a", "b", "c"], ["x", "y"]);
+
+        ex.Message.ShouldBe(
+            "Module 'Orders' attempted to access unauthorized schemas. Unauthorized: [a, b, c]. Allowed: [x, y].");
+    }
+
+    [Fact]
     public void Constructor_NoUnauthorizedSchema_HasEmptyUnauthorizedSet()
     {
         var ex = new ModuleIsolationViolationException("Orders", ["orders"], ["orders", "shared"]);

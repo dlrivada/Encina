@@ -301,6 +301,32 @@ public sealed class InMemoryTierStoreTests
         (await store.GetShardsDueForTransitionAsync(ShardTier.Hot, TimeSpan.Zero)).Count.ShouldBe(1);
     }
 
+    // ───────────────────────── Argument checks ─────────────────────────
+
+    [Fact]
+    public async Task GetTierInfoAsync_NullShardId_Throws()
+    {
+        var (store, _) = CreateStore();
+
+        (await Should.ThrowAsync<ArgumentNullException>(() => store.GetTierInfoAsync(null!))).ParamName.ShouldBe("shardId");
+    }
+
+    [Fact]
+    public async Task UpdateTierAsync_NullShardId_Throws()
+    {
+        var (store, _) = CreateStore();
+
+        (await Should.ThrowAsync<ArgumentNullException>(() => store.UpdateTierAsync(null!, ShardTier.Warm))).ParamName.ShouldBe("shardId");
+    }
+
+    [Fact]
+    public async Task AddShardAsync_NullTierInfo_Throws()
+    {
+        var (store, _) = CreateStore();
+
+        (await Should.ThrowAsync<ArgumentNullException>(() => store.AddShardAsync(null!))).ParamName.ShouldBe("tierInfo");
+    }
+
     // ───────────────────────── Constructor ─────────────────────────
 
     [Fact]
