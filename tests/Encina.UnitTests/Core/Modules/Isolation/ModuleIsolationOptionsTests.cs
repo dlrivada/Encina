@@ -1,4 +1,7 @@
+using Encina.EntityFrameworkCore;
 using Encina.Modules.Isolation;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Encina.UnitTests.Core.Modules.Isolation;
 
@@ -55,6 +58,107 @@ public class ModuleIsolationOptionsTests
 
         // Assert
         options.PermissionScriptsOutputPath.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(ModuleIsolationStrategy.SchemaWithPermissions)]
+    [InlineData(ModuleIsolationStrategy.ConnectionPerModule)]
+    [InlineData((ModuleIsolationStrategy)42)]
+    public void Strategy_UnsupportedValue_ThrowsInvalidOperationException(ModuleIsolationStrategy strategy)
+    {
+        // Arrange
+        var options = new ModuleIsolationOptions();
+
+        // Act
+        var ex = Should.Throw<InvalidOperationException>(() => options.Strategy = strategy);
+
+        // Assert
+        ex.Message.ShouldContain(nameof(ModuleIsolationOptions.Strategy));
+        ex.Message.ShouldContain(strategy.ToString());
+        ex.Message.ShouldContain(nameof(ModuleIsolationStrategy.DevelopmentValidationOnly));
+        ex.Message.ShouldContain("not implemented");
+        options.Strategy.ShouldBe(ModuleIsolationStrategy.DevelopmentValidationOnly);
+    }
+
+    [Fact]
+    public void Strategy_DevelopmentValidationOnly_IsAccepted()
+    {
+        // Arrange
+        var options = new ModuleIsolationOptions { Strategy = ModuleIsolationStrategy.DevelopmentValidationOnly };
+
+        // Assert
+        options.Strategy.ShouldBe(ModuleIsolationStrategy.DevelopmentValidationOnly);
+    }
+
+    [Fact]
+    public void GeneratePermissionScripts_True_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        var options = new ModuleIsolationOptions();
+
+        // Act
+        var ex = Should.Throw<InvalidOperationException>(() => options.GeneratePermissionScripts = true);
+
+        // Assert
+        ex.Message.ShouldContain(nameof(ModuleIsolationOptions.GeneratePermissionScripts));
+        options.GeneratePermissionScripts.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void GeneratePermissionScripts_False_IsAccepted()
+    {
+        // Arrange
+        var options = new ModuleIsolationOptions { GeneratePermissionScripts = false };
+
+        // Assert
+        options.GeneratePermissionScripts.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("./scripts")]
+    [InlineData("")]
+    public void PermissionScriptsOutputPath_NonNull_ThrowsInvalidOperationException(string path)
+    {
+        // Arrange
+        var options = new ModuleIsolationOptions();
+
+        // Act
+        var ex = Should.Throw<InvalidOperationException>(() => options.PermissionScriptsOutputPath = path);
+
+        // Assert
+        ex.Message.ShouldContain(nameof(ModuleIsolationOptions.PermissionScriptsOutputPath));
+        options.PermissionScriptsOutputPath.ShouldBeNull();
+    }
+
+    [Fact]
+    public void PermissionScriptsOutputPath_Null_IsAccepted()
+    {
+        // Arrange
+        var options = new ModuleIsolationOptions { PermissionScriptsOutputPath = null };
+
+        // Assert
+        options.PermissionScriptsOutputPath.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(ModuleIsolationStrategy.SchemaWithPermissions)]
+    [InlineData(ModuleIsolationStrategy.ConnectionPerModule)]
+    public void AddEncinaEntityFrameworkCore_ModuleIsolationWithUnsupportedStrategy_Throws(ModuleIsolationStrategy strategy)
+    {
+        // Arrange
+        var services = new ServiceCollection();
+
+        // Act & Assert
+        Should.Throw<InvalidOperationException>(() =>
+        {
+            services.AddEncinaEntityFrameworkCore<DbContext>(config =>
+            {
+                config.UseModuleIsolation = true;
+                config.ModuleIsolationOptions.Strategy = strategy;
+            });
+
+            using var provider = services.BuildServiceProvider();
+        });
     }
 
     [Fact]
