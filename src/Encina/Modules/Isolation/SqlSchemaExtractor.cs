@@ -16,7 +16,10 @@ namespace Encina.Modules.Isolation;
 /// The extractor handles common SQL patterns including:
 /// <list type="bullet">
 /// <item><description>Schema-qualified table names: <c>schema.Table</c>, <c>[schema].[Table]</c></description></item>
-/// <item><description>Quoted identifiers: <c>"schema"."Table"</c></description></item>
+/// <item><description>Quoted identifiers: <c>"schema"."Table"</c> and the MySQL <c>`schema`.`Table`</c>,
+/// with the doubled closing character (<c>]]</c>, <c>""</c>, <c>``</c>) as the escape</description></item>
+/// <item><description>Whitespace and <c>/* */</c> comments on either side of the dot, after
+/// FROM, JOIN, INTO, UPDATE, DELETE FROM and MERGE INTO</description></item>
 /// <item><description>Multiple table references in JOINs, subqueries, CTEs</description></item>
 /// <item><description>INSERT, UPDATE, DELETE, SELECT, MERGE statements</description></item>
 /// </list>
@@ -44,29 +47,48 @@ public static partial class SqlSchemaExtractor
     /// </summary>
     public const string DefaultSchema = "dbo";
 
+    // First of the four capture groups of the schema and of the table name.
+    private const int SchemaGroup = 1;
+    private const int TableGroup = 5;
+
     // Regex patterns for extracting schema-qualified table names
     // Pattern explanation:
     // - (?:FROM|JOIN|INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO)\s+ - SQL keywords that precede table names
-    // - (?:\[([^\]]+)\]|"([^"]+)"|(\w+)) - schema name (bracketed, quoted, or plain)
-    // - \. - literal dot separator
-    // - (?:\[([^\]]+)\]|"([^"]+)"|(\w+)) - table name (bracketed, quoted, or plain)
+    // - an identifier: [bracketed] (]] escapes ]), "double quoted" ("" escapes "),
+    //   `backtick quoted` (`` escapes `) or plain
+    // - the dot, with optional whitespace and /* */ comments on either side
+    // Each identifier captures four groups in that order. The repetitions are atomic, so no
+    // pattern can backtrack through them.
+
+    private const string QuotedAlternatives =
+        @"\[((?>[^\]]+|\]\])+)\]|""((?>[^""]+|"""")+)""|`((?>[^`]+|``)+)`";
+
+    private const string Identifier = "(?:" + QuotedAlternatives + @"|(\w+))";
+
+    private const string Separator = @"(?>\s+|/\*(?>[^*]+|\*(?!/))*\*/)*";
+
+    private const string QualifiedName = Identifier + Separator + @"\." + Separator + Identifier;
+
+    // Without a keyword to anchor it, a plain name must start with a letter or underscore (so that
+    // numbers are not names) and nothing may surround the dot (so that sentences are not names).
+    private const string UnanchoredIdentifier = "(?:" + QuotedAlternatives + @"|([A-Za-z_]\w*\b))";
 
     [GeneratedRegex(
-        @"(?:FROM|JOIN|INTO|UPDATE|MERGE\s+INTO)\s+(?:\[([^\]]+)\]|""([^""]+)""|(\w+))\.(?:\[([^\]]+)\]|""([^""]+)""|(\w+))",
+        @"(?:FROM|JOIN|INTO|UPDATE|MERGE\s+INTO)\s+" + QualifiedName,
         RegexOptions.IgnoreCase | RegexOptions.Compiled,
         matchTimeoutMilliseconds: 1000)]
     private static partial Regex SchemaTablePatternRegex();
 
     // Pattern for DELETE FROM schema.table
     [GeneratedRegex(
-        @"DELETE\s+FROM\s+(?:\[([^\]]+)\]|""([^""]+)""|(\w+))\.(?:\[([^\]]+)\]|""([^""]+)""|(\w+))",
+        @"DELETE\s+FROM\s+" + QualifiedName,
         RegexOptions.IgnoreCase | RegexOptions.Compiled,
         matchTimeoutMilliseconds: 1000)]
     private static partial Regex DeleteFromPatternRegex();
 
     // Pattern for schema.table references without preceding keyword (e.g., in SET clauses, expressions)
     [GeneratedRegex(
-        @"(?<![.\w])(?:\[([^\]]+)\]|""([^""]+)""|([A-Za-z_]\w*))\.(?:\[([^\]]+)\]|""([^""]+)""|([A-Za-z_]\w*))\b",
+        @"(?<![.\w])" + UnanchoredIdentifier + @"\." + UnanchoredIdentifier,
         RegexOptions.IgnoreCase | RegexOptions.Compiled,
         matchTimeoutMilliseconds: 1000)]
     private static partial Regex GenericSchemaTablePatternRegex();
@@ -106,6 +128,11 @@ public static partial class SqlSchemaExtractor
     /// The method does not include the default schema (dbo) unless explicitly referenced.
     /// Tables without schema qualification are assumed to be in the default schema
     /// and are not extracted.
+    /// </para>
+    /// <para>
+    /// Known limit: a session schema change (<c>USE billing</c> or
+    /// <c>SET search_path TO billing</c>) followed by an unqualified table name cannot be seen by
+    /// these patterns. This check is a development aid; database permissions give the real isolation.
     /// </para>
     /// </remarks>
     /// <example>
@@ -152,8 +179,7 @@ public static partial class SqlSchemaExtractor
     {
         foreach (Match match in matches)
         {
-            // Groups 1, 2, 3 are for bracketed, quoted, and plain schema names
-            var schema = GetFirstNonEmptyGroup(match, 1, 2, 3);
+            var schema = ReadIdentifier(match, SchemaGroup);
             if (!string.IsNullOrWhiteSpace(schema) && !IsReservedKeyword(schema))
             {
                 schemas.Add(schema.ToLowerInvariant());
@@ -181,22 +207,29 @@ public static partial class SqlSchemaExtractor
     }
 
     /// <summary>
-    /// Gets the first non-empty group value from the specified group indices.
+    /// Reads the identifier captured from <paramref name="firstGroup"/> onwards (bracketed, double
+    /// quoted, backtick quoted or plain), with its escaped closing characters unescaped.
     /// </summary>
-    private static string? GetFirstNonEmptyGroup(Match match, params int[] groupIndices)
+    private static string ReadIdentifier(Match match, int firstGroup)
     {
-        foreach (var index in groupIndices)
+        var groups = match.Groups;
+
+        if (groups[firstGroup].Success)
         {
-            if (index < match.Groups.Count && match.Groups[index].Success)
-            {
-                var value = match.Groups[index].Value;
-                if (!string.IsNullOrWhiteSpace(value))
-                {
-                    return value;
-                }
-            }
+            return groups[firstGroup].Value.Replace("]]", "]", StringComparison.Ordinal);
         }
-        return null;
+
+        if (groups[firstGroup + 1].Success)
+        {
+            return groups[firstGroup + 1].Value.Replace("\"\"", "\"", StringComparison.Ordinal);
+        }
+
+        if (groups[firstGroup + 2].Success)
+        {
+            return groups[firstGroup + 2].Value.Replace("``", "`", StringComparison.Ordinal);
+        }
+
+        return groups[firstGroup + 3].Value;
     }
 
     /// <summary>
@@ -288,8 +321,8 @@ public static partial class SqlSchemaExtractor
     {
         foreach (Match match in matches)
         {
-            var schema = GetFirstNonEmptyGroup(match, 1, 2, 3);
-            var table = GetFirstNonEmptyGroup(match, 4, 5, 6);
+            var schema = ReadIdentifier(match, SchemaGroup);
+            var table = ReadIdentifier(match, TableGroup);
 
             if (!string.IsNullOrWhiteSpace(schema) &&
                 !string.IsNullOrWhiteSpace(table) &&
