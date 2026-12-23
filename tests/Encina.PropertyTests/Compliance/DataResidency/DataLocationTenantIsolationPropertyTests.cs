@@ -101,8 +101,9 @@ public class DataLocationTenantIsolationPropertyTests
     }
 
     [Property(MaxTest = 40)]
-    public bool LocationOfTenantX_IsNeverVisibleToNorRemovableByTenantY(NonEmptyString tenant, NonEmptyString entity)
+    public bool LocationOfTenantX_IsNeverVisibleToNorRemovableByTenantY(NonEmptyString tenant, NonEmptyString entityName)
     {
+        var entity = new { Get = $"e-{entityName.Get}" }; // a blank entity id is refused by the aggregate, not the subject here
         var tenantX = $"x-{tenant.Get}";
         var tenantY = $"y-{tenant.Get}";
         var world = new World();
