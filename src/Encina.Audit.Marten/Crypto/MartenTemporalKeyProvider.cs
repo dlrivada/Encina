@@ -116,6 +116,10 @@ public sealed class MartenTemporalKeyProvider : ITemporalKeyProvider
 
             return Right(MapToKeyInfo(doc));
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             return Left(MartenAuditErrors.StoreUnavailable("GetOrCreateKey", ex));
@@ -169,6 +173,10 @@ public sealed class MartenTemporalKeyProvider : ITemporalKeyProvider
             var activeKey = activeKeys.OrderByDescending(k => k.Version).First();
             return Right(MapToKeyInfo(activeKey));
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             return Left(MartenAuditErrors.StoreUnavailable("GetKey", ex));
@@ -189,22 +197,28 @@ public sealed class MartenTemporalKeyProvider : ITemporalKeyProvider
 
         try
         {
-            // Find all key documents with periods that predate the cutoff
             var allKeys = await _session.Query<TemporalKeyDocument>()
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-            // Group by period and filter those whose period date is before the cutoff
+            // Group by period and keep those that have ended at or before the cutoff
             var periodsToDestroy = SelectPeriodsBefore(allKeys, olderThanUtc, granularity);
 
-            var destroyedCount = await StageDestructionsAsync(periodsToDestroy, allKeys, reference, cancellationToken)
-                .ConfigureAwait(false);
+            // Every marker query runs before anything is staged, so a cancellation or a failure here leaves no
+            // half-staged deletion in the session that a later save could commit.
+            var pending = await FindNotYetDestroyedAsync(periodsToDestroy, cancellationToken).ConfigureAwait(false);
 
-            if (destroyedCount > 0)
+            if (pending.Count > 0)
             {
+                StageDestructions(pending, allKeys, reference);
                 await _session.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                LogDestructions(pending, allKeys);
             }
 
-            return Right(destroyedCount);
+            return Right(pending.Count);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -213,65 +227,66 @@ public sealed class MartenTemporalKeyProvider : ITemporalKeyProvider
     }
 
     /// <summary>
-    /// Stages the destruction of every selected period and returns how many were staged (periods already destroyed
-    /// are skipped).
+    /// Returns the selected periods that have no destroyed marker yet.
     /// </summary>
-    private async Task<int> StageDestructionsAsync(
+    private async Task<List<string>> FindNotYetDestroyedAsync(List<string> periods, CancellationToken cancellationToken)
+    {
+        var pending = new List<string>();
+
+        foreach (var period in periods)
+        {
+            var existingMarker = await _session.LoadAsync<TemporalKeyDestroyedMarker>(
+                TemporalPeriodHelper.FormatDestroyedMarkerId(period), cancellationToken).ConfigureAwait(false);
+
+            if (existingMarker is null)
+            {
+                pending.Add(period);
+            }
+        }
+
+        return pending;
+    }
+
+    /// <summary>
+    /// Stages the hard-delete of each period's keys and its destroyed marker.
+    /// </summary>
+    private void StageDestructions(
         List<string> periods,
         IReadOnlyList<TemporalKeyDocument> allKeys,
-        KeyDestructionReference? reference,
-        CancellationToken cancellationToken)
+        KeyDestructionReference? reference)
     {
-        var destroyedCount = 0;
         var now = _timeProvider.GetUtcNow();
 
         foreach (var period in periods)
         {
             var periodKeys = allKeys.Where(k => k.Period == period).ToList();
-            if (await StageDestructionAsync(period, periodKeys, now, reference, cancellationToken).ConfigureAwait(false))
+
+            foreach (var key in periodKeys)
             {
-                destroyedCount++;
+                _session.Delete(key);
             }
-        }
 
-        return destroyedCount;
+            _session.Store(BuildMarker(
+                TemporalPeriodHelper.FormatDestroyedMarkerId(period), period, now, periodKeys.Count, reference));
+        }
     }
 
     /// <summary>
-    /// Stages the hard-delete of a period's keys and its destroyed marker; skips a period already destroyed.
+    /// Records the destructions that were saved; never called for a staged but unsaved destruction.
     /// </summary>
-    private async Task<bool> StageDestructionAsync(
-        string period,
-        List<TemporalKeyDocument> periodKeys,
-        DateTimeOffset now,
-        KeyDestructionReference? reference,
-        CancellationToken cancellationToken)
+    private void LogDestructions(List<string> periods, IReadOnlyList<TemporalKeyDocument> allKeys)
     {
-        var markerId = TemporalPeriodHelper.FormatDestroyedMarkerId(period);
-        var existingMarker = await _session.LoadAsync<TemporalKeyDestroyedMarker>(
-            markerId, cancellationToken).ConfigureAwait(false);
-
-        if (existingMarker is not null)
+        foreach (var period in periods)
         {
-            return false;
+            _logger.LogInformation(
+                "Destroyed temporal keys for period {Period}: {KeyVersionsDestroyed} key version(s) deleted",
+                period,
+                allKeys.Count(k => k.Period == period));
         }
-
-        foreach (var key in periodKeys)
-        {
-            _session.Delete(key);
-        }
-
-        _session.Store(BuildMarker(markerId, period, now, periodKeys.Count, reference));
-
-        _logger.LogInformation(
-            "Destroyed temporal keys for period {Period}: {KeyVersionsDestroyed} key version(s) deleted",
-            period,
-            periodKeys.Count);
-        return true;
     }
 
     /// <summary>
-    /// Returns the periods whose start predates the cutoff.
+    /// Returns the periods that ended at or before the cutoff.
     /// </summary>
     internal static List<string> SelectPeriodsBefore(
         IEnumerable<TemporalKeyDocument> keys,
@@ -281,8 +296,8 @@ public sealed class MartenTemporalKeyProvider : ITemporalKeyProvider
         var cutoff = new DateTimeOffset(olderThanUtc, TimeSpan.Zero);
         return keys
             .GroupBy(k => k.Period)
-            .Where(g => TemporalPeriodHelper.TryParsePeriodToDate(g.Key, granularity, out var periodDate)
-                        && periodDate < cutoff)
+            .Where(g => TemporalPeriodHelper.TryParsePeriodEnd(g.Key, granularity, out var periodEnd)
+                        && periodEnd <= cutoff)
             .Select(g => g.Key)
             .ToList();
     }
@@ -338,6 +353,10 @@ public sealed class MartenTemporalKeyProvider : ITemporalKeyProvider
 
             return Right(destroyedDoc is not null);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             return Left(MartenAuditErrors.StoreUnavailable("IsKeyDestroyed", ex));
@@ -361,6 +380,10 @@ public sealed class MartenTemporalKeyProvider : ITemporalKeyProvider
                 .ToList();
 
             return Right<IReadOnlyList<TemporalKeyInfo>>(result);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
