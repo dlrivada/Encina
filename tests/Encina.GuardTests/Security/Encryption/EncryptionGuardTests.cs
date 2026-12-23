@@ -124,10 +124,11 @@ public class EncryptionGuardTests
     {
         var keyProvider = new InMemoryKeyProvider();
         keyProvider.AddKey("k1", new byte[32]);
-        var logger = Substitute.For<ILogger<AesGcmFieldEncryptor>>();
+        var logger = Substitute.For<ILogger>();
         logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
         var encryptor = new AesGcmFieldEncryptor(
             keyProvider,
+            fillNonce: null,
             Options.Create(new EncryptionOptions { RequireTenant = true }),
             logger: logger);
         var message = new EncryptionContext { KeyId = "k1", IsMessagePayload = true };
@@ -146,11 +147,12 @@ public class EncryptionGuardTests
         var keyProvider = new InMemoryKeyProvider();
         var isService = Substitute.For<IServiceProviderIsService>();
         isService.IsService(typeof(global::Encina.Tenancy.ITenantProvider)).Returns(true);
-        var logger = Substitute.For<ILogger<AesGcmFieldEncryptor>>();
+        var logger = Substitute.For<ILogger>();
         logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
 
         _ = new AesGcmFieldEncryptor(
             keyProvider,
+            fillNonce: null,
             Options.Create(new EncryptionOptions { RequireTenant = false }),
             isService,
             logger);
