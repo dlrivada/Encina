@@ -19,7 +19,8 @@ public static class ServiceCollectionExtensions
     /// <returns>The service collection for chaining.</returns>
     /// <exception cref="ArgumentException">
     /// <see cref="EncinaKafkaOptions.Acks"/> is not <c>all</c>, <c>none</c> or <c>leader</c>, or it is not
-    /// <c>all</c> while <see cref="EncinaKafkaOptions.EnableIdempotence"/> is on.
+    /// <c>all</c> while <see cref="EncinaKafkaOptions.EnableIdempotence"/> is on, or
+    /// <see cref="EncinaKafkaOptions.SaslMechanism"/> is <c>OAuthBearer</c>.
     /// </exception>
     public static IServiceCollection AddEncinaKafka(
         this IServiceCollection services,
@@ -30,6 +31,7 @@ public static class ServiceCollectionExtensions
         var options = new EncinaKafkaOptions();
         configure?.Invoke(options);
         ValidateAcks(options, nameof(configure));
+        RejectOAuthBearer(options, nameof(configure));
 
         services.Configure<EncinaKafkaOptions>(opt =>
         {
@@ -98,6 +100,17 @@ public static class ServiceCollectionExtensions
             throw new ArgumentException(
                 $"{nameof(EncinaKafkaOptions)}.{nameof(EncinaKafkaOptions.EnableIdempotence)} requires "
                 + $"{nameof(EncinaKafkaOptions)}.{nameof(EncinaKafkaOptions.Acks)} to be 'all'.",
+                parameterName);
+        }
+    }
+
+    // OAUTHBEARER needs a token refresh handler that this package does not offer.
+    private static void RejectOAuthBearer(EncinaKafkaOptions options, string parameterName)
+    {
+        if (options.SaslMechanism == SaslMechanism.OAuthBearer)
+        {
+            throw new ArgumentException(
+                $"{nameof(EncinaKafkaOptions)}.{nameof(EncinaKafkaOptions.SaslMechanism)} does not support OAuthBearer.",
                 parameterName);
         }
     }

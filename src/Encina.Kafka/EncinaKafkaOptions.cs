@@ -48,7 +48,8 @@ public sealed class EncinaKafkaOptions
     /// The accepted values are <c>all</c> (default), <c>none</c> and <c>leader</c>, compared ignoring case.
     /// Any other value, including an empty or whitespace-only one, makes <c>AddEncinaKafka</c> throw
     /// <see cref="ArgumentException"/>. <c>none</c> and <c>leader</c> require
-    /// <see cref="EnableIdempotence"/> to be <see langword="false"/>.
+    /// <see cref="EnableIdempotence"/> to be <see langword="false"/>. With <c>none</c> or <c>leader</c>, fewer
+    /// acknowledgements mean messages can be lost when a broker fails.
     /// </remarks>
     public string Acks { get; set; } = "all";
 
@@ -66,25 +67,43 @@ public sealed class EncinaKafkaOptions
     /// <summary>
     /// Gets or sets the protocol used to talk to the brokers (<c>security.protocol</c>).
     /// </summary>
-    /// <remarks><see langword="null"/> leaves the client default, which is plaintext.</remarks>
+    /// <remarks>
+    /// <see langword="null"/> leaves the client default, which is plaintext. Encina does not reject a protocol
+    /// that does not use the other settings: SASL credentials without a protocol travel over a plaintext
+    /// connection and are not used; <c>SaslPlaintext</c> with the <c>Plain</c> mechanism sends the password
+    /// unencrypted; <c>Ssl</c> with SASL credentials uses TLS without SASL authentication.
+    /// </remarks>
     /// <example><code>options.SecurityProtocol = SecurityProtocol.SaslSsl;</code></example>
     public SecurityProtocol? SecurityProtocol { get; set; }
 
     /// <summary>
     /// Gets or sets the SASL mechanism (<c>sasl.mechanism</c>).
     /// </summary>
-    /// <remarks><see langword="null"/> leaves the client default.</remarks>
+    /// <remarks>
+    /// <see langword="null"/> leaves the client default, GSSAPI, which does not use
+    /// <see cref="SaslUsername"/> or <see cref="SaslPassword"/>; Encina does not reject that combination.
+    /// <c>OAuthBearer</c> is not supported and makes <c>AddEncinaKafka</c> throw <see cref="ArgumentException"/>.
+    /// </remarks>
     public SaslMechanism? SaslMechanism { get; set; }
 
     /// <summary>
     /// Gets or sets the SASL user name (<c>sasl.username</c>).
     /// </summary>
+    /// <remarks>
+    /// <c>System.Text.Json</c> and <see cref="ToString"/> omit it. It is used only with a SASL
+    /// <see cref="SecurityProtocol"/> and a <c>Plain</c> or SCRAM <see cref="SaslMechanism"/>; Encina does not
+    /// reject other combinations.
+    /// </remarks>
+    [JsonIgnore]
     public string? SaslUsername { get; set; }
 
     /// <summary>
     /// Gets or sets the SASL password (<c>sasl.password</c>).
     /// </summary>
-    /// <remarks>Read it from a secret store or configuration; <c>System.Text.Json</c> and <see cref="ToString"/> omit it.</remarks>
+    /// <remarks>
+    /// Read it from a secret store or configuration; <c>System.Text.Json</c> and <see cref="ToString"/> omit it.
+    /// It is used only as described for <see cref="SaslUsername"/>.
+    /// </remarks>
     [JsonIgnore]
     public string? SaslPassword { get; set; }
 

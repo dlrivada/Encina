@@ -175,6 +175,13 @@ public sealed class KafkaGuardTests
     }
 
     [Fact]
+    public void AddEncinaKafka_OAuthBearerMechanism_Throws()
+    {
+        Should.Throw<ArgumentException>(() =>
+            new ServiceCollection().AddEncinaKafka(o => o.SaslMechanism = SaslMechanism.OAuthBearer));
+    }
+
+    [Fact]
     public void AddEncinaKafka_ValidServices_RegistersExpectedServices()
     {
         var services = new ServiceCollection();

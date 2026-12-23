@@ -171,6 +171,18 @@ public sealed class EncinaKafkaOptionsTests
     }
 
     [Fact]
+    public void Serialization_OmitsTheSaslUsername()
+    {
+        var options = new EncinaKafkaOptions { SaslUsername = "svc-orders" };
+
+        var json = System.Text.Json.JsonSerializer.Serialize(options);
+
+        json.ShouldNotContain("svc-orders");
+        json.ShouldNotContain("SaslUsername");
+        options.ToString().ShouldNotContain("svc-orders");
+    }
+
+    [Fact]
     public void ToString_PrintsConnectionSettingsAndNoSecret()
     {
         var options = new EncinaKafkaOptions

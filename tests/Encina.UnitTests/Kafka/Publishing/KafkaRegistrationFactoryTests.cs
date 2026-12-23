@@ -67,6 +67,34 @@ public sealed class KafkaRegistrationFactoryTests
     }
 
     [Fact]
+    public void AddEncinaKafka_WithOAuthBearer_ThrowsAtRegistrationNamingTheProperty()
+    {
+        var services = new ServiceCollection();
+
+        var exception = Should.Throw<ArgumentException>(() => services.AddEncinaKafka(o =>
+            o.SaslMechanism = SaslMechanism.OAuthBearer));
+
+        exception.Message.ShouldContain("SaslMechanism");
+        exception.Message.ShouldContain("OAuthBearer");
+        services.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AddEncinaKafka_WithAMissingCaFile_FailsWhenTheProducerIsBuilt()
+    {
+        var services = new ServiceCollection();
+        services.AddEncinaKafka(o =>
+        {
+            o.BootstrapServers = "localhost:1";
+            o.SecurityProtocol = SecurityProtocol.Ssl;
+            o.SslCaLocation = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName(), "missing-ca.pem");
+        });
+        using var provider = services.BuildServiceProvider();
+
+        Should.Throw<InvalidOperationException>(() => provider.GetRequiredService<IProducer<string, byte[]>>());
+    }
+
+    [Fact]
     public void AddEncinaKafka_WithRealProducerFactory_BuildsWithScopeAndBuildValidation()
     {
         var services = new ServiceCollection();

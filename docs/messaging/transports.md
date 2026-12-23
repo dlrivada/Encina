@@ -289,7 +289,7 @@ result.Match(
     Left: error => logger.LogWarning("Publish failed: {Code}", error.GetCode().IfNone("Encina.unknown")));
 ```
 
-`Acks` accepts `all` (default), `none` or `leader`, ignoring case. `AddEncinaKafka` throws `ArgumentException` for any other value, and for `none` or `leader` while `EnableIdempotence` is `true` (the default).
+`Acks` accepts `all` (default), `none` or `leader`, ignoring case. `AddEncinaKafka` throws `ArgumentException` for any other value, and for `none` or `leader` while `EnableIdempotence` is `true` (the default). With `none` or `leader`, fewer acknowledgements mean messages can be lost when a broker fails.
 
 #### TLS and SASL
 
@@ -312,7 +312,17 @@ builder.Services.AddEncinaKafka(options =>
 
 - The security options are `SecurityProtocol`, `SaslMechanism`, `SaslUsername`, `SaslPassword`, `SslCaLocation`, `SslCertificateLocation`, `SslKeyLocation` and `SslKeyPassword`. All are nullable. `null` leaves the Kafka client default, and the default security protocol is plaintext.
 - `SaslPassword` and `SslKeyPassword` are excluded from `System.Text.Json` serialization, and `ToString()` omits secrets.
-- Encina does not validate combinations of security settings.
+- `AddEncinaKafka` throws `ArgumentException` when `SaslMechanism` is `SaslMechanism.OAuthBearer`.
+- The producer is built from the values set in the `AddEncinaKafka` delegate. Settings applied through `services.Configure` or `PostConfigure`, before or after that call, do not reach it, and a second `AddEncinaKafka` call keeps the producer of the first registration, so the producer ignores the second configuration, including its TLS settings ([#5619](https://github.com/dlrivada/Encina/issues/5619)).
+
+Encina does not reject these combinations at registration:
+
+| Settings | What happens |
+| --- | --- |
+| SASL credentials, no `SecurityProtocol` | The connection is plaintext and the credentials are not used. |
+| `SecurityProtocol.SaslPlaintext` with `SaslMechanism.Plain` | The password travels unencrypted. |
+| `SecurityProtocol.SaslSsl` or `SaslPlaintext`, no `SaslMechanism` | The client falls back to GSSAPI and does not use the user name and password. |
+| `SecurityProtocol.Ssl` with SASL credentials | The connection uses TLS with no SASL authentication, and the credentials are not used. |
 
 ---
 
