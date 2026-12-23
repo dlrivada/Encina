@@ -18,7 +18,8 @@ public class QueryCachingGuardTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void SqlTableExtractor_ExtractTableNames_NullOrBlankSql_ReturnsNoTables(string? sql)
+    [InlineData("SELECT 1")]
+    public void SqlTableExtractor_ExtractTableNames_SqlNamingNoTable_ReturnsNoTables(string? sql)
     {
         // Act & Assert
         SqlTableExtractor.ExtractTableNames(sql).ShouldBeEmpty();
