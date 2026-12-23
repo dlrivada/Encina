@@ -374,6 +374,43 @@ public sealed class CoreErrorCategoryTests
             () => EitherHelpers.TryAsync(() => Task.FromException<int>(cancelled), HelperCode, "context"));
     }
 
+    [Fact]
+    public async Task TryAsync_NullOperation_ThrowsInsteadOfBecomingAnError()
+    {
+        await Should.ThrowAsync<ArgumentNullException>(
+            () => EitherHelpers.TryAsync((Func<Task>)null!, HelperCode));
+        await Should.ThrowAsync<ArgumentNullException>(
+            () => EitherHelpers.TryAsync((Func<Task>)null!, HelperCode, "context"));
+        await Should.ThrowAsync<ArgumentNullException>(
+            () => EitherHelpers.TryAsync((Func<Task<int>>)null!, HelperCode));
+        await Should.ThrowAsync<ArgumentNullException>(
+            () => EitherHelpers.TryAsync((Func<Task<int>>)null!, HelperCode, "context"));
+    }
+
+    // Only the argument check throws: a guard exception raised inside the operation is still captured.
+    [Fact]
+    public async Task TryAsync_GuardExceptionInsideTheOperation_BecomesAnInternalLeft()
+    {
+        var failure = new ArgumentNullException("inner");
+
+        AssertLeft(
+            await EitherHelpers.TryAsync(() => Task.FromException(failure), HelperCode),
+            HelperCode,
+            ErrorCategory.Internal);
+        AssertLeft(
+            await EitherHelpers.TryAsync(() => Task.FromException(failure), HelperCode, "context"),
+            HelperCode,
+            ErrorCategory.Internal);
+        AssertLeft(
+            await EitherHelpers.TryAsync(() => Task.FromException<int>(failure), HelperCode),
+            HelperCode,
+            ErrorCategory.Internal);
+        AssertLeft(
+            await EitherHelpers.TryAsync(() => Task.FromException<int>(failure), HelperCode, "context"),
+            HelperCode,
+            ErrorCategory.Internal);
+    }
+
     #endregion
 
     #region Dispatchers
