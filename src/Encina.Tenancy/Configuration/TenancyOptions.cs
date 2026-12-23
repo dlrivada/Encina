@@ -81,8 +81,9 @@ public sealed class TenancyOptions
     /// </para>
     /// <para>
     /// A <see cref="TenantIsolationStrategy.DatabasePerTenant"/> tenant needs its own connection string in
-    /// <see cref="TenantInfo"/>: this default is never used for it. When that string is null, empty or whitespace,
-    /// resolution fails with <see cref="TenancyErrors.TenantDatabaseNotConfigured"/>.
+    /// <see cref="TenantInfo"/>. When that string is null, empty or whitespace,
+    /// <see cref="TenantConnectionFactoryBase{TConnection}"/> does not use a default for it: resolution fails with
+    /// <see cref="TenancyErrors.TenantDatabaseNotConfigured"/>.
     /// </para>
     /// </remarks>
     [JsonIgnore]

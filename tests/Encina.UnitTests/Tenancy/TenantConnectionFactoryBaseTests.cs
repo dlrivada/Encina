@@ -205,6 +205,19 @@ public sealed class TenantConnectionFactoryBaseTests
         result.ShouldBe(Prelude.Right<EncinaError, string>(DefaultConnectionString));
     }
 
+    [Fact]
+    public async Task GetConnectionStringAsync_SharedSchemaTenantAndNoDefault_ReturnsLeft()
+    {
+        _tenantStore.GetTenantAsync("acme", Arg.Any<CancellationToken>())
+            .Returns(new TenantInfo("acme", "Acme", TenantIsolationStrategy.SharedSchema, TenantConnectionString));
+        var factory = CreateFactory(requireTenant: true, defaultConnectionString: null);
+
+        var result = await factory.GetConnectionStringAsync("acme");
+
+        result.IsLeft.ShouldBeTrue();
+        result.LeftToSeq().Single().Message.ShouldStartWith("No default connection string configured.");
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

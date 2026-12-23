@@ -87,7 +87,7 @@ namespace Encina.Tenancy;
 ///         if (!string.IsNullOrWhiteSpace(_options.DefaultConnectionString))
 ///             return _options.DefaultConnectionString;
 ///
-///         return EncinaError.New("No tenant context and no default connection string");
+///         return EncinaError.New("No default connection string configured");
 ///     }
 /// }
 /// </code>

@@ -185,8 +185,7 @@ public abstract class TenantConnectionFactoryBase<TConnection> : ITenantConnecti
         }
 
         return EncinaError.New(
-            "No tenant context and no default connection string configured. " +
-            "Either provide a tenant ID, ensure a tenant context is available, " +
-            "or configure TenantConnectionOptions.DefaultConnectionString.");
+            "No default connection string configured. " +
+            "Set TenantConnectionOptions.DefaultConnectionString.");
     }
 }
