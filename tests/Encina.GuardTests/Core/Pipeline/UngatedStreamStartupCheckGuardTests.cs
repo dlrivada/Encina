@@ -40,6 +40,88 @@ public class UngatedStreamStartupCheckGuardTests
         await check.StopAsync(TestContext.Current.CancellationToken);
     }
 
+    private sealed record Feed : IStreamRequest<int>;
+
+    private sealed class FeedHandler : IStreamRequestHandler<Feed, int>
+    {
+        public async IAsyncEnumerable<Either<EncinaError, int>> Handle(
+            Feed request,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            await Task.Yield();
+            yield return LanguageExt.Prelude.Right<EncinaError, int>(1);
+        }
+    }
+
+    // Stands for an open generic stream handler: the check reads registrations only
+    private sealed class OpenHandler<TRequest, TItem>;
+
+    private sealed class Step<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+        where TRequest : IRequest<TResponse>
+    {
+        public ValueTask<Either<EncinaError, TResponse>> Handle(
+            TRequest request,
+            IRequestContext context,
+            RequestHandlerCallback<TResponse> nextStep,
+            CancellationToken cancellationToken) => nextStep();
+    }
+
+    [StreamNeutral("Only observes for the test.")]
+    private sealed class NeutralStep<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+        where TRequest : IRequest<TResponse>
+    {
+        public ValueTask<Either<EncinaError, TResponse>> Handle(
+            TRequest request,
+            IRequestContext context,
+            RequestHandlerCallback<TResponse> nextStep,
+            CancellationToken cancellationToken) => nextStep();
+    }
+
+    private static UngatedStreamStartupCheck CreateCheck(bool open, Type? step, bool allowAll = false)
+    {
+        var services = new ServiceCollection();
+        if (open)
+        {
+            services.AddScoped(typeof(IStreamRequestHandler<,>), typeof(OpenHandler<,>));
+        }
+        else
+        {
+            services.AddScoped<IStreamRequestHandler<Feed, int>, FeedHandler>();
+        }
+
+        if (step is not null)
+        {
+            services.AddScoped(typeof(IPipelineBehavior<,>), step);
+        }
+
+        var settings = new UngatedStreamGuardSettings(services) { AllowUngatedStreams = allowAll };
+        return new UngatedStreamStartupCheck(new UngatedStreamGuard(settings), settings);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StartAsync_UngatedStep_ThrowsNamingTheStep(bool open)
+    {
+        var check = CreateCheck(open, typeof(Step<,>));
+
+        var failure = await Should.ThrowAsync<InvalidOperationException>(() => check.StartAsync(TestContext.Current.CancellationToken));
+
+        failure.Message.ShouldContain("Step");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StartAsync_NeutralStep_Starts(bool open)
+        => await CreateCheck(open, typeof(NeutralStep<,>)).StartAsync(TestContext.Current.CancellationToken);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StartAsync_GlobalSwitch_StartsDespiteAnUngatedStep(bool open)
+        => await CreateCheck(open, typeof(Step<,>), allowAll: true).StartAsync(TestContext.Current.CancellationToken);
+
     [Fact]
     public async Task StartAsync_CancelledToken_ThrowsOperationCanceledException()
     {

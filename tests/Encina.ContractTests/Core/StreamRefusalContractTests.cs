@@ -108,6 +108,35 @@ public sealed class StreamRefusalContractTests
         failure.Message.ShouldContain("ContractGate");
     }
 
+    // Stands for an open generic stream handler; the check reads registrations only
+    private sealed class ContractOpenHandler<TRequest, TItem>;
+
+    private static async Task StartOpenAsync(Type stepType, bool allowAll)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddEncina(configuration => configuration.AllowUngatedStreams = allowAll);
+        services.AddScoped(typeof(IStreamRequestHandler<,>), typeof(ContractOpenHandler<,>));
+        services.AddScoped(typeof(IPipelineBehavior<,>), stepType);
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        foreach (var hosted in provider.GetServices<Microsoft.Extensions.Hosting.IHostedService>())
+        {
+            await hosted.StartAsync(TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task Startup_WithAnOpenGenericHandlerAndAnUngatedStep_Fails()
+    {
+        var failure = await Should.ThrowAsync<InvalidOperationException>(() => StartOpenAsync(typeof(ContractGate<,>), allowAll: false));
+
+        failure.Message.ShouldContain("open generic stream handlers");
+    }
+
+    [Fact]
+    public async Task Startup_WithAnOpenGenericHandlerAndTheGlobalSwitch_Succeeds()
+        => await StartOpenAsync(typeof(ContractGate<,>), allowAll: true);
+
     [Fact]
     public async Task Startup_WithANeutralStep_Succeeds()
         => await StartAsync(typeof(ContractObserver<,>));
