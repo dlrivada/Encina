@@ -26,7 +26,7 @@ public class AzureFunctionsErrorCategoriesTests
         var request = Substitute.For<HttpRequestData>(context);
         var headers = new HttpHeadersCollection { { "X-Tenant-ID", "tenant-b" } };
         request.Headers.Returns(headers);
-        request.Identities.Returns([new ClaimsIdentity([new Claim("tenant_id", "tenant-a")])]);
+        request.Identities.Returns([new ClaimsIdentity([new Claim("tenant_id", "tenant-a")], "test")]);
 
         // Act
         var error = LeftOf(context.ResolveTenantId(request, new EncinaAzureFunctionsOptions(), new FakeLogger()));
@@ -44,7 +44,7 @@ public class AzureFunctionsErrorCategoriesTests
         var context = Substitute.For<FunctionContext>();
         var request = Substitute.For<HttpRequestData>(context);
         request.Headers.Returns(new HttpHeadersCollection());
-        request.Identities.Returns([new ClaimsIdentity([new Claim("tenant_id", string.Empty)])]);
+        request.Identities.Returns([new ClaimsIdentity([new Claim("tenant_id", string.Empty)], "test")]);
 
         // Act
         var error = LeftOf(context.ResolveTenantId(request, new EncinaAzureFunctionsOptions(), new FakeLogger()));

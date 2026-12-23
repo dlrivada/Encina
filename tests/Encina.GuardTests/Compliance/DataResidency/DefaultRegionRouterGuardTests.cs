@@ -71,6 +71,40 @@ public class DefaultRegionRouterGuardTests
             .ShouldBe(DataResidencyErrors.RegionNotAllowedCode);
     }
 
+    [Fact]
+    public async Task DetermineTargetRegionAsync_NullRequestOfAnAllowedType_ShouldRouteToTheCurrentRegion()
+    {
+        _contextProvider.GetCurrentRegionAsync(Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<Either<EncinaError, Region>>(RegionRegistry.DE));
+        _policyService.IsAllowedAsync(typeof(UncategorizedRequest).FullName!, RegionRegistry.DE, Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<Either<EncinaError, bool>>(true));
+        var sut = new DefaultRegionRouter(_policyService, _contextProvider, _logger);
+
+        var result = await sut.DetermineTargetRegionAsync<UncategorizedRequest>(null!);
+
+        result.Match(Right: r => r, Left: _ => null!).ShouldBe(RegionRegistry.DE);
+    }
+
+    [Fact]
+    public async Task DetermineTargetRegionAsync_NullRequestNotAllowedInCurrentRegion_ShouldRouteToTheFirstAllowedRegion()
+    {
+        _contextProvider.GetCurrentRegionAsync(Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<Either<EncinaError, Region>>(RegionRegistry.US));
+        _policyService.IsAllowedAsync(typeof(UncategorizedRequest).FullName!, RegionRegistry.US, Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<Either<EncinaError, bool>>(false));
+        _policyService.GetAllowedRegionsAsync(typeof(UncategorizedRequest).FullName!, Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<Either<EncinaError, IReadOnlyList<Region>>>(
+                LanguageExt.Prelude.Right<EncinaError, IReadOnlyList<Region>>([RegionRegistry.DE])));
+        var sut = new DefaultRegionRouter(_policyService, _contextProvider, _logger);
+
+        var result = await sut.DetermineTargetRegionAsync<UncategorizedRequest>(null!);
+
+        result.Match(Right: r => r, Left: _ => null!).ShouldBe(RegionRegistry.DE);
+    }
+
+    [DataResidency("DE")]
+    private sealed class UncategorizedRequest;
+
     [DataResidency("DE")]
     [NoCrossBorderTransfer(DataCategory = "health-data")]
     private sealed class RestrictedRequest;

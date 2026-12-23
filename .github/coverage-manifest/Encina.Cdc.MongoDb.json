@@ -4,6 +4,7 @@
   "totalFiles": 5,
   "targets": {
     "guard": 15,
+    "integration": 84,
     "property": 10,
     "unit": 50
   },
@@ -18,27 +19,48 @@
     },
     "MongoCdcConnector.cs": {
       "defaultTests": [
-        "unit"
+        "unit",
+        "integration"
       ],
       "defaultRule": "*CdcConnector.cs",
-      "reason": "CDC connector requires MongoDB replica set for Change Streams — integration tests not feasible with standard Docker (see tests/Encina.IntegrationTests/Cdc/MongoDb/MongoDb.md). Unit tests cover DI and configuration paths."
+      "reason": "CDC connector: GetCurrentPositionAsync, the change stream (insert, update, delete, resume, collection filter), the refused-port failures and cancellation run against a real single-node MongoDB replica set in the integration tests (#2862); unit tests cover DI and configuration paths.",
+      "targets": {
+        "integration": 85
+      },
+      "justifications": {
+        "integration": "Integration tests on a real MongoDB replica set run the position read, the stream open, event mapping of insert, update and delete, resume from a saved token, the collection filter, the refused-port errors and cancellation (measured 88.7%); the stream-interrupted error branch and the mapping failure branch need a server that fails mid-stream."
+      }
     },
     "MongoCdcOptions.cs": {
       "defaultTests": [
         "unit",
-        "guard"
+        "guard",
+        "integration"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO with defaults and guard clauses"
+      "reason": "Configuration POCO with defaults and guard clauses",
+      "targets": {
+        "integration": 85
+      },
+      "justifications": {
+        "integration": "The integration tests build the options (connection string, database, collection names) and the connector reads them to open the change stream (measured 85.7%); the uncovered line is ToString(), which the connector never calls."
+      }
     },
     "MongoCdcPosition.cs": {
       "defaultTests": [
         "unit",
         "guard",
-        "property"
+        "property",
+        "integration"
       ],
       "defaultRule": "*CdcPosition.cs",
-      "reason": "Position with ToBytes/FromBytes serialization round-trip invariant and CompareTo antisymmetry"
+      "reason": "Position with ToBytes/FromBytes serialization round-trip invariant and CompareTo antisymmetry",
+      "targets": {
+        "integration": 65
+      },
+      "justifications": {
+        "integration": "The resume test saves a received position as bytes and restores it with FromBytes, and the connector reads the token (measured 66.7%); CompareTo and ToString are covered by the unit and property flags."
+      }
     },
     "ServiceCollectionExtensions.cs": {
       "defaultTests": [
