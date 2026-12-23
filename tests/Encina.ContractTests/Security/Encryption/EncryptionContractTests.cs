@@ -361,10 +361,10 @@ public sealed class EncryptionContractTests
             .ToList();
 
         // Assert
-        constants.Count.ShouldBe(6,
-            "EncryptionErrors must define exactly 6 error code constants: " +
+        constants.Count.ShouldBe(7,
+            "EncryptionErrors must define exactly 7 error code constants: " +
             "KeyNotFoundCode, EncryptionFailedCode, InvalidCiphertextCode, " +
-            "AlgorithmNotSupportedCode, KeyRotationFailedCode, TenantRequiredCode");
+            "AlgorithmNotSupportedCode, KeyRotationFailedCode, TenantRequiredCode, ReservedPurposeCode");
 
         var names = constants.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
         names.ShouldContain(nameof(EncryptionErrors.KeyNotFoundCode));
@@ -373,6 +373,17 @@ public sealed class EncryptionContractTests
         names.ShouldContain(nameof(EncryptionErrors.AlgorithmNotSupportedCode));
         names.ShouldContain(nameof(EncryptionErrors.KeyRotationFailedCode));
         names.ShouldContain(nameof(EncryptionErrors.TenantRequiredCode));
+        names.ShouldContain(nameof(EncryptionErrors.ReservedPurposeCode));
+    }
+
+    [Fact]
+    public void ReservedPurpose_ShouldCarry_ReservedPurposeCode()
+    {
+        var error = EncryptionErrors.ReservedPurpose();
+
+        error.GetCode().IfNone(string.Empty).ShouldBe("encryption.reserved_purpose");
+        error.GetCode().IfNone(string.Empty).ShouldBe(EncryptionErrors.ReservedPurposeCode);
+        error.Message.ShouldNotBeNullOrWhiteSpace();
     }
 
     [Fact]

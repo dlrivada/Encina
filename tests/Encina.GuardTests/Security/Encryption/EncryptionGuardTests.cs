@@ -45,6 +45,35 @@ public class EncryptionGuardTests
         result.IsRight.ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task AesGcmFieldEncryptor_Constructor_NullServiceProviderIsServiceAndLogger_AreValid()
+    {
+        // Arrange: both are optional; the tenant detection then finds no tenancy and requires no tenant
+        var keyProvider = new InMemoryKeyProvider();
+        keyProvider.AddKey("k1", new byte[32]);
+        var encryptor = new AesGcmFieldEncryptor(keyProvider, options: null, serviceProviderIsService: null, logger: null);
+
+        // Act
+        var result = await encryptor.EncryptStringAsync("test", new EncryptionContext { KeyId = "k1" });
+
+        // Assert
+        result.IsRight.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task AesGcmFieldEncryptor_ReservedMessagePurpose_ReturnsReservedPurposeInsteadOfThrowing()
+    {
+        var keyProvider = new InMemoryKeyProvider();
+        keyProvider.AddKey("k1", new byte[32]);
+        var encryptor = new AesGcmFieldEncryptor(keyProvider);
+
+        var result = await encryptor.EncryptStringAsync(
+            "test", new EncryptionContext { KeyId = "k1", Purpose = "Encina.Messaging.Payload.v1" });
+
+        result.Match(Right: _ => string.Empty, Left: e => e.GetCode().IfNone(string.Empty))
+            .ShouldBe(EncryptionErrors.ReservedPurposeCode);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]
