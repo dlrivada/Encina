@@ -17,6 +17,10 @@ namespace Encina;
 /// Every other exception raised by the operation, guard clause exceptions such as
 /// <see cref="ArgumentNullException"/> included, becomes a <c>Left</c> with <see cref="ErrorCategory.Internal"/>.
 /// </para>
+/// <para>
+/// The error code is checked only when a failure is turned into an error: if the operation fails and the code is
+/// <see langword="null"/>, empty or blank, the returned task fails with <see cref="ArgumentException"/>.
+/// </para>
 /// </remarks>
 public static class EitherHelpers
 {
