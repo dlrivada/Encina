@@ -1,0 +1,2 @@
+- **Audit.Marten propagates a cancellation requested by the caller** (#5509). The audit stores and temporal key providers now throw `OperationCanceledException` when the caller's `CancellationToken` cancels an operation, including a retention purge, instead of logging it and returning a failure.
+- **Audit.Marten health check propagates a cancelled probe** (#5560). `MartenOperationAuditHealthCheck` now rethrows a cancellation requested by the caller instead of reporting `Unhealthy`.
