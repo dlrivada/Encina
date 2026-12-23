@@ -10,6 +10,7 @@ using Encina.Diagnostics;
 using LanguageExt;
 
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 using static LanguageExt.Prelude;
 
@@ -44,6 +45,7 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
     private readonly IPurposeRegistry _purposeRegistry;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<DefaultPrivacyByDesignValidator> _logger;
+    private readonly bool _allowAttributeFallback;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DefaultPrivacyByDesignValidator"/> class.
@@ -52,11 +54,15 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
     /// <param name="purposeRegistry">The purpose registry for purpose definition lookup.</param>
     /// <param name="timeProvider">Time provider for deterministic timestamps.</param>
     /// <param name="logger">Logger for diagnostic output.</param>
+    /// <param name="options">
+    /// Privacy by Design options; when <see langword="null"/> the defaults apply (an unregistered purpose fails).
+    /// </param>
     public DefaultPrivacyByDesignValidator(
         IDataMinimizationAnalyzer analyzer,
         IPurposeRegistry purposeRegistry,
         TimeProvider timeProvider,
-        ILogger<DefaultPrivacyByDesignValidator> logger)
+        ILogger<DefaultPrivacyByDesignValidator> logger,
+        IOptions<PrivacyByDesignOptions>? options = null)
     {
         ArgumentNullException.ThrowIfNull(analyzer);
         ArgumentNullException.ThrowIfNull(purposeRegistry);
@@ -67,6 +73,7 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
         _purposeRegistry = purposeRegistry;
         _timeProvider = timeProvider;
         _logger = logger;
+        _allowAttributeFallback = options?.Value.AllowUnregisteredPurposeAttributeFallback ?? false;
     }
 
     /// <inheritdoc />
@@ -99,23 +106,34 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
             var purposeCheck = await CheckDeclaredPurposeAsync(
                 request, moduleId, violations, requestTypeName, cancellationToken).ConfigureAwait(false);
 
-            if (purposeCheck.IsLeft)
-            {
-                return (EncinaError)purposeCheck;
-            }
-
-            var purposeValidation = ((Option<PurposeValidationResult>)purposeCheck)
-                .IfNoneUnsafe((PurposeValidationResult?)null);
-
-            // Step 3: Default privacy checks.
+            // Step 3: Default privacy checks. They run even when the purpose check failed, so every
+            // violation is collected and a failing defaults inspection is still logged.
             var defaultsResult = await _analyzer.InspectDefaultsAsync(request, cancellationToken).ConfigureAwait(false);
 
             var defaults = CollectDefaultViolations(defaultsResult, violations, requestTypeName);
+
+            if (purposeCheck.IsLeft)
+            {
+                // The validation fails closed, but the violations collected so far are kept in the log.
+                if (violations.Count > 0)
+                {
+                    _logger.PbDValidationFailedWithViolations(requestTypeName, violations.Count, moduleId);
+                }
+                else
+                {
+                    _logger.PbDValidationCompleted(requestTypeName, false, 0, moduleId);
+                }
+
+                return (EncinaError)purposeCheck;
+            }
 
             if (defaults.IsLeft)
             {
                 return (EncinaError)defaults;
             }
+
+            var purposeValidation = ((Option<PurposeValidationResult>)purposeCheck)
+                .IfNoneUnsafe((PurposeValidationResult?)null);
 
             var result = new PrivacyValidationResult
             {
@@ -178,7 +196,7 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
                 return (EncinaError)purposeResult;
             }
 
-            // Determine allowed fields: from PurposeDefinition if registered, otherwise from attributes.
+            // Allowed fields come from the registered PurposeDefinition.
             var allowedFieldsSet = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
             var violatingFields = new List<string>();
 
@@ -191,6 +209,14 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
             }
             else
             {
+                // An unregistered purpose is a failure whatever the attributes say, unless the
+                // application opted in explicitly to attribute-only validation.
+                var denial = DenyUnregisteredPurpose(requestType, purpose, moduleId);
+                if (denial is not null)
+                {
+                    return denial;
+                }
+
                 CollectViolationsFromAttributes(cache, request, purpose, allowedFieldsSet, violatingFields);
             }
 
@@ -208,6 +234,24 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
             return Left<EncinaError, PurposeValidationResult>(
                 PrivacyByDesignErrors.StoreError("ValidatePurposeLimitation", ex.Message, ex));
         }
+    }
+
+    // Returns the PurposeNotRegistered error for an unregistered purpose, or null when the explicit opt-out
+    // allows attribute-only validation. Both outcomes are logged by error code, never by purpose text.
+    private EncinaError? DenyUnregisteredPurpose(Type requestType, string purpose, string? moduleId)
+    {
+        var notRegistered = PrivacyByDesignErrors.PurposeNotRegistered(purpose, moduleId);
+        var requestTypeName = requestType.FullName ?? requestType.Name;
+        var code = notRegistered.GetCode().IfNone("encina.unknown");
+
+        if (_allowAttributeFallback)
+        {
+            _logger.PbDPurposeAttributeFallbackUsed(requestTypeName, code);
+            return null;
+        }
+
+        _logger.PbDPurposeNotRegistered(requestTypeName, code);
+        return notRegistered;
     }
 
     // Runs purpose limitation when the request type declares a purpose; None when it declares none.
@@ -384,7 +428,7 @@ internal sealed class DefaultPrivacyByDesignValidator : IPrivacyByDesignValidato
         }
     }
 
-    // Fallback: use PurposeLimitation attributes on properties.
+    // Explicit opt-out only (AllowUnregisteredPurposeAttributeFallback): use PurposeLimitation attributes on properties.
     private static void CollectViolationsFromAttributes(
         FieldMetadataCache cache,
         object request,
