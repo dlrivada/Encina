@@ -1,7 +1,10 @@
 using System.Collections.Immutable;
 using System.Reflection;
+using System.Security.Cryptography;
 using Encina.Security.Encryption;
 using Encina.Security.Encryption.Abstractions;
+using Encina.Security.Encryption.Algorithms;
+using Microsoft.Extensions.Options;
 
 namespace Encina.ContractTests.Security.Encryption;
 
@@ -535,6 +538,53 @@ public sealed class EncryptionContractTests
         options.EnableTracing.ShouldBeFalse();
         options.EnableMetrics.ShouldBeFalse();
         options.AddHealthCheck.ShouldBeFalse();
+        options.RequireTenant.ShouldBeNull();
+    }
+
+    #endregion
+
+    #region Tenant and Purpose Behavior
+
+    private static AesGcmFieldEncryptor CreateEncryptor(bool? requireTenant)
+    {
+        var keys = new InMemoryKeyProvider();
+        var key = new byte[32];
+        RandomNumberGenerator.Fill(key);
+        keys.AddKey("contract-key", key);
+        keys.SetCurrentKey("contract-key");
+        return new AesGcmFieldEncryptor(keys, Options.Create(new EncryptionOptions { RequireTenant = requireTenant }));
+    }
+
+    private static string CodeOf<T>(LanguageExt.Either<EncinaError, T> result) =>
+        result.Match(Right: _ => "", Left: e => e.GetCode().IfNone(""));
+
+    [Fact]
+    public async Task FieldEncryptor_RequireTenant_DeniesEncryptionAndDecryptionWithoutTenant()
+    {
+        var strict = CreateEncryptor(requireTenant: true);
+        var open = CreateEncryptor(requireTenant: false);
+        var withoutTenant = new EncryptionContext { Purpose = "p" };
+
+        var encryptedWithoutTenant = await strict.EncryptStringAsync("hello", withoutTenant);
+        var stored = await open.EncryptStringAsync("hello", withoutTenant);
+        stored.IsRight.ShouldBeTrue();
+        var decryptedWithoutTenant = await strict.DecryptStringAsync(
+            stored.Match(Right: v => v, Left: _ => default), withoutTenant);
+        var encryptedWithTenant = await strict.EncryptStringAsync("hello", new EncryptionContext { TenantId = "tenant-1", Purpose = "p" });
+
+        CodeOf(encryptedWithoutTenant).ShouldBe(EncryptionErrors.TenantRequiredCode);
+        CodeOf(decryptedWithoutTenant).ShouldBe(EncryptionErrors.TenantRequiredCode);
+        encryptedWithTenant.IsRight.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task FieldEncryptor_ReservedMessagePurpose_IsRejectedOnAField()
+    {
+        var reserved = new EncryptionContext { TenantId = "tenant-1", Purpose = "Encina.Messaging.Payload.v1" };
+
+        var result = await CreateEncryptor(requireTenant: false).EncryptBytesAsync(new byte[] { 1 }, reserved);
+
+        CodeOf(result).ShouldBe(EncryptionErrors.ReservedPurposeCode);
     }
 
     #endregion
