@@ -812,7 +812,14 @@
         "integration"
       ],
       "defaultRule": "*StoreEF.cs",
-      "reason": "EF Core store — needs real DbContext"
+      "reason": "EF Core store — needs real DbContext",
+      "targets": { "unit": 95, "guard": 90, "contract": 70, "integration": 85 },
+      "justifications": {
+        "unit": "Unit tests run every saga store method on an in-memory context, including both invalid-type paths of #3725, measured 100 percent.",
+        "guard": "The guard tests run the argument checks and the store methods over a context, measured 100 percent.",
+        "contract": "The saga store contract tests drive the real store over a context, measured 77.9 percent; the stuck query is covered by the contract tests; the expiry query stays with the unit, guard and integration flags.",
+        "integration": "Real SQL Server, PostgreSQL and MySQL runs cover the saga queries, measured 90.9 percent; the invalid-type guards are reachable there, but the integration tests do not exercise them."
+      }
     },
     "Scheduling/IMessageScheduler.cs": {
       "defaultTests": [
@@ -856,7 +863,14 @@
         "integration"
       ],
       "defaultRule": "*StoreEF.cs",
-      "reason": "EF Core store — needs real DbContext"
+      "reason": "EF Core store — needs real DbContext",
+      "targets": { "unit": 95, "guard": 90, "contract": 90, "integration": 75 },
+      "justifications": {
+        "unit": "Unit tests run every scheduled message store method on an in-memory context, including the invalid-type path of #3725, measured 100 percent.",
+        "guard": "The guard tests run the argument checks and the store methods over a context, measured 100 percent.",
+        "contract": "The store contract tests drive the real store over a context, measured 97 percent.",
+        "integration": "Real SQL Server, PostgreSQL and MySQL runs cover the due-message queries and the scheduler cycle scenarios, measured 81.8 percent; the invalid-type guard is reachable there, but the integration tests do not exercise it."
+      }
     },
     "DeadLetter/DeadLetterMessage.cs": {
       "defaultTests": [

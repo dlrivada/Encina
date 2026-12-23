@@ -65,7 +65,7 @@ namespace Encina.Security.ABAC.Administration;
 /// change is ever committed without its audit record. When the change itself is then rejected by
 /// the policy store, a second entry with outcome <see cref="AuditOutcome.Error"/> records that
 /// the announced change did not happen. With no <see cref="IOperationAuditStore"/> registered, policy
-/// change auditing is not configured and mutations are applied without a record, and a Warning (EventId 9097) says so once per instance. This supports
+/// change auditing is not configured and mutations are applied without a record, and a Warning (EventId 51647) says so once per instance. This supports
 /// NIS2 Art. 10 and SOX §404 compliance requirements.
 /// </para>
 /// <para>
@@ -861,7 +861,7 @@ public sealed partial class PersistentPolicyAdministrationPoint : IPolicyAdminis
     }
 
     [LoggerMessage(
-        EventId = 9094,
+        EventId = 51644,
         Level = LogLevel.Error,
         Message = "Audit write failed for policy change {Action} on {EntityType} '{EntityId}': {ErrorCode}")]
     private static partial void LogAuditWriteFailed(
@@ -872,7 +872,7 @@ public sealed partial class PersistentPolicyAdministrationPoint : IPolicyAdminis
         string errorCode);
 
     [LoggerMessage(
-        EventId = 9095,
+        EventId = 51645,
         Level = LogLevel.Error,
         Message = "Exception during the audit write for policy change {Action} on {EntityType} '{EntityId}'")]
     private static partial void LogAuditWriteException(
@@ -883,7 +883,7 @@ public sealed partial class PersistentPolicyAdministrationPoint : IPolicyAdminis
         Exception exception);
 
     [LoggerMessage(
-        EventId = 9097,
+        EventId = 51647,
         Level = LogLevel.Warning,
         Message = "ABAC policy changes are being applied without an audit record: {Condition}")]
     private static partial void LogChangesUnaudited(ILogger logger, string condition);

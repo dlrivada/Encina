@@ -118,7 +118,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 85,
+        "guard": 25
+      },
+      "justifications": {
+        "unit": "Unit tests drive the stream loop through a fake consumer and every option-value mapping, including rejection of unrecognized text (measured 88.3%); the real consumer build handlers need a broker.",
+        "guard": "Guard tests assert the constructor null checks and the option-value rejection while building the consumer configuration (measured 29.1%); the stream loop is covered by the unit tests."
+      }
     },
     "Kafka/DebeziumKafkaHealthCheck.cs": {
       "defaultTests": [
@@ -141,7 +149,15 @@
         "unit"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO with defaults and validation"
+      "reason": "Configuration POCO with defaults and validation",
+      "targets": {
+        "unit": 100,
+        "guard": 65
+      },
+      "justifications": {
+        "unit": "Unit tests set every property and register the options through the public method (measured 100%).",
+        "guard": "The file has no guarded parameters; guard registration and connector tests reach the settable properties they use (measured 69.2%)."
+      }
     },
     "Kafka/DebeziumKafkaPosition.cs": {
       "defaultTests": [

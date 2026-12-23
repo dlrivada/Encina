@@ -44,7 +44,8 @@ public sealed class DebeziumKafkaOptions
 
     /// <summary>
     /// Gets or sets the auto offset reset behavior when no committed offset is found.
-    /// Valid values: "earliest", "latest". Defaults to "earliest" to process all events.
+    /// Valid values: "earliest", "latest" (case-insensitive). Defaults to "earliest" to process all events.
+    /// Any other non-empty value makes <c>AddEncinaCdcDebeziumKafka</c> throw <see cref="ArgumentException"/>.
     /// </summary>
     public string AutoOffsetReset { get; set; } = "earliest";
 
@@ -69,13 +70,18 @@ public sealed class DebeziumKafkaOptions
 
     /// <summary>
     /// Gets or sets the security protocol for connecting to Kafka brokers.
-    /// Examples: "PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL".
+    /// Valid values: "PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL" (case-insensitive; "-" and "_" are
+    /// interchangeable). <c>null</c> or empty leaves the Kafka client default, which is plaintext, with no
+    /// encryption and no authentication; any other value makes <c>AddEncinaCdcDebeziumKafka</c> throw
+    /// <see cref="ArgumentException"/>.
     /// </summary>
     public string? SecurityProtocol { get; set; }
 
     /// <summary>
     /// Gets or sets the SASL authentication mechanism.
-    /// Examples: "PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512", "GSSAPI".
+    /// Valid values: "PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512", "GSSAPI" (case-insensitive; "-" and "_" are
+    /// interchangeable); "OAUTHBEARER" is not supported. <c>null</c> or empty leaves the Kafka client default;
+    /// any other value makes <c>AddEncinaCdcDebeziumKafka</c> throw <see cref="ArgumentException"/>.
     /// </summary>
     public string? SaslMechanism { get; set; }
 

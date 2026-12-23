@@ -108,6 +108,10 @@ public static class ServiceCollectionExtensions
     /// </list>
     /// </para>
     /// </remarks>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <see cref="DebeziumKafkaOptions.SecurityProtocol"/>, <see cref="DebeziumKafkaOptions.SaslMechanism"/>
+    /// or <see cref="DebeziumKafkaOptions.AutoOffsetReset"/> holds an unrecognized value.
+    /// </exception>
     public static IServiceCollection AddEncinaCdcDebeziumKafka(
         this IServiceCollection services,
         Action<DebeziumKafkaOptions> configure)
@@ -119,6 +123,7 @@ public static class ServiceCollectionExtensions
 
         var options = new DebeziumKafkaOptions();
         configure(options);
+        DebeziumKafkaOptionValues.Validate(options);
 
         services.AddSingleton(options);
 
