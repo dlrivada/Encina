@@ -8,8 +8,8 @@ namespace Encina.Benchmarks.Infrastructure;
 /// error message (AGENTS.md section 3).
 /// </summary>
 /// <remarks>
-/// The same helper exists as <c>BenchmarkResult</c> in <c>Encina.Refit.Benchmarks</c> (#5626); the two can share one
-/// file once that project is allowed to reference this one.
+/// A <c>BenchmarkResult.Unwrap</c> with the same contract is added to <c>Encina.Refit.Benchmarks</c> by #5626; the
+/// two can be de-duplicated once both are on main.
 /// </remarks>
 internal static class BenchmarkResult
 {
@@ -28,14 +28,20 @@ internal static class BenchmarkResult
     /// <paramref name="expectedCode"/> when given) and throws for a <c>Right</c> or a different code.
     /// </summary>
     /// <returns>Always 0: a denial carries no value, the denial itself is what is measured.</returns>
-    public static int ExpectDenied<T>(Either<EncinaError, T> result, string? expectedCode = null) =>
-        result.Match(
-            Right: _ => throw new InvalidOperationException(
-                "The benchmarked request was expected to be denied but succeeded."),
-            Left: error => expectedCode is null || string.Equals(CodeOf(error), expectedCode, StringComparison.Ordinal)
-                ? 0
-                : throw new InvalidOperationException(
-                    $"The benchmarked request was denied with error code '{CodeOf(error)}', expected '{expectedCode}'."));
+    public static int ExpectDenied<T>(Either<EncinaError, T> result, string? expectedCode = null)
+    {
+        // No lambdas: a capturing closure would allocate inside the measured body.
+        if (result.IsRight)
+        {
+            throw new InvalidOperationException("The benchmarked request was expected to be denied but succeeded.");
+        }
+
+        var code = CodeOf((EncinaError)result);
+        return expectedCode is null || string.Equals(code, expectedCode, StringComparison.Ordinal)
+            ? 0
+            : throw new InvalidOperationException(
+                $"The benchmarked request was denied with error code '{code}', expected '{expectedCode}'.");
+    }
 
     private static string CodeOf(EncinaError error) => error.GetCode().IfNone("unknown");
 }

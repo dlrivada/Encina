@@ -46,7 +46,9 @@ public class GDPRPipelineBenchmarks
     {
         _enforceRegisteredProvider = BuildProvider(GDPREnforcementMode.Enforce, registerActivity: true);
         _enforceUnregisteredProvider = BuildProvider(GDPREnforcementMode.Enforce, registerActivity: false, blockUnregistered: true);
-        _warnOnlyProvider = BuildProvider(GDPREnforcementMode.WarnOnly, registerActivity: true);
+        // Unregistered activity with blocking off: the pipeline logs the violation and proceeds (the warn path),
+        // instead of the compliant pass-through a registered activity would measure.
+        _warnOnlyProvider = BuildProvider(GDPREnforcementMode.WarnOnly, registerActivity: false, blockUnregistered: false);
         _noAttributeProvider = BuildProvider(GDPREnforcementMode.Enforce, registerActivity: true);
 
         AssertExpectedBranch();
