@@ -504,17 +504,21 @@ public sealed class RoutingSlipBuilderTests
     public void Configuration_AfterAStepIsClosed_IsApplied()
     {
         var builder = RoutingSlipBuilder.Create<TestData>("Test");
-        var stepBuilder = builder.Step("a").Execute(data => Right<EncinaError, TestData>(data));
+        var stepBuilder = builder.Step("a")
+            .Execute(data => Right<EncinaError, TestData>(data))
+            .WithMetadata("key", "original");
         var earlier = stepBuilder.Build();
 
-        stepBuilder.Compensate(data => { }).WithMetadata("late", true);
+        stepBuilder.Compensate(data => { }).WithMetadata("key", "overwritten").WithMetadata("late", true);
         var later = builder.Build();
 
         later.Steps.Count.ShouldBe(1);
         later.Steps[0].Compensate.ShouldNotBeNull();
+        later.Steps[0].Metadata["key"].ShouldBe("overwritten");
         later.Steps[0].Metadata["late"].ShouldBe(true);
         earlier.Steps[0].Compensate.ShouldBeNull();
-        earlier.Steps[0].Metadata.ShouldBeEmpty();
+        earlier.Steps[0].Metadata.Count.ShouldBe(1);
+        earlier.Steps[0].Metadata["key"].ShouldBe("original");
     }
 
     [Fact]
