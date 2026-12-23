@@ -47,6 +47,14 @@ public sealed class PIIMaskerFieldPatternPrecedenceTests
         public string Contact { get; } = "[REDACTED]";
     }
 
+    private sealed class GetOnlyPatternDto
+    {
+        // Get-only: the copy keeps the initializer, so the predicted "[REDACTED]" is not met on the copy
+        // and masking must fail closed instead of returning the clear value.
+        [PII(PIIType.CreditCard)]
+        public string CreditCard { get; } = "4111-1111-1111-1111";
+    }
+
     private static PIIMasker CreateSut()
     {
         var sp = new ServiceCollection().BuildServiceProvider();
@@ -87,6 +95,12 @@ public sealed class PIIMaskerFieldPatternPrecedenceTests
         result.Email.ShouldNotBe("user@example.com");
         result.Email.ShouldNotBe("[REDACTED]");
         result.Name.ShouldBe("visible");
+    }
+
+    [Fact]
+    public void MaskObject_GetOnlyPropertyMatchingAFieldPattern_StillThrows()
+    {
+        Should.Throw<InvalidOperationException>(() => CreateSut().MaskObject(new GetOnlyPatternDto()));
     }
 
     [Fact]
