@@ -725,7 +725,7 @@ The `SqlSchemaExtractor` class parses SQL statements to identify schema-qualifie
 // Extracts schemas from various SQL patterns
 var sql = "SELECT * FROM orders.Orders o JOIN shared.Statuses s ON o.StatusId = s.Id";
 var schemas = SqlSchemaExtractor.ExtractSchemas(sql);
-// Returns: ["orders", "shared"]
+// Returns: ["orders", "shared", "o", "s"] (unquoted aliases are reported too, see Limitations)
 
 // Handles bracketed and quoted identifiers
 var sql2 = "INSERT INTO [payments].[Payments] (Id, Amount) VALUES (@Id, @Amount)";
@@ -747,7 +747,7 @@ Each part of a `schema.table` name can take any of these forms:
 | Double quoted | `"orders"` | `""` for `"` |
 | Backtick quoted (MySQL) | `` `orders` `` | ``` `` ``` for `` ` `` |
 
-After `FROM`, `JOIN`, `INTO`, `UPDATE`, `DELETE FROM` and `MERGE INTO`, whitespace and `/* */` comments are allowed on either side of the dot. A comment between the keyword and the name, combined with space around the dot (`FROM /* c */ billing . Invoices`), is not detected.
+After `FROM`, `JOIN`, `INTO`, `UPDATE`, `DELETE FROM` and `MERGE INTO`, whitespace and `/* */` comments are allowed on either side of the dot. A comment between the keyword and the name hides it from these keyword rules. It is then detected only by the rules below, so not with space around the dot (`FROM /* c */ billing . Invoices`) or with a quoted second name (`FROM /* c */ [billing].[Invoices]`).
 
 `ExtractSchemas` also finds references without one of these keywords, such as the second table in a comma-separated list. Nothing may surround the dot, and a plain name must start with a letter or underscore. Without a keyword, a quoted second name followed by a space, a comma or `=` is not detected, so quoted `alias.column` references such as `[o].[Id]` are not read as schemas. The second table of a list is therefore found when its name is plain, not when it is quoted. `ExtractTableReferences` returns only references that follow a keyword.
 
