@@ -1,6 +1,14 @@
 using Encina.Dispatchers.Strategies;
+using Encina.IdGeneration;
+using Encina.IdGeneration.Configuration;
+using Encina.IdGeneration.Generators;
 using Encina.Modules.Isolation;
+using Encina.Sharding;
+using Encina.Sharding.Resharding;
+using Encina.Sharding.Resharding.Phases;
+using Encina.Sharding.Routing;
 using Encina.UnitTests.Core.Identity;
+using Encina.UnitTests.Sharding.Resharding;
 using LanguageExt;
 using Microsoft.Extensions.DependencyInjection;
 using static LanguageExt.Prelude;
@@ -13,10 +21,11 @@ namespace Encina.UnitTests.Core;
 /// (#3718, ADR-062).
 /// </summary>
 /// <remarks>
-/// The producers of the id generation errors live in <c>Encina.IdGeneration</c>, which this project does not
-/// reference, and the identity refusals are produced by the public factories of <c>RequestIdentityErrors</c>
-/// (the scope factory calls them with fixed arguments): those codes are asserted through the real public
-/// factory. Every other code is reached through its dispatcher or helper.
+/// The identity refusals are produced by the public factories of <c>RequestIdentityErrors</c> (the scope factory
+/// calls them with fixed arguments), and <c>SequenceExhausted</c> has no caller: those codes are asserted through
+/// the real public factory. Every other code is reached through its producer, including the id types, the
+/// Snowflake generator and the resharding phases and orchestrator (#5296), which also assert the HTTP status and
+/// headers of <see cref="ErrorCategoryHttp"/>.
 /// </remarks>
 public sealed class CoreErrorCategoryTests
 {
@@ -56,29 +65,156 @@ public sealed class CoreErrorCategoryTests
 
     #region IdGenerationErrors
 
-    [Fact]
-    public void ClockDriftDetected_IsHeldAtInternal() =>
-        AssertError(IdGenerationErrors.ClockDriftDetected(10), IdGenerationErrorCodes.ClockDriftDetected, ErrorCategory.Internal);
+    private static string? Header(EncinaError error, string name) =>
+        ErrorCategoryHttp.GetResponseHeaders(error, error.GetStatusCode())
+            .Where(header => header.Key == name)
+            .Select(header => header.Value)
+            .SingleOrDefault();
+
+    private static void AssertMapped(EncinaError error, string code, ErrorCategory category, int status)
+    {
+        AssertError(error, code, category);
+        error.GetStatusCode().ShouldBe(status);
+    }
+
+    /// <summary>A clock that answers the given instants in order and then repeats the last one.</summary>
+    private sealed class ScriptedClock(params DateTimeOffset[] instants) : TimeProvider
+    {
+        private int _next;
+
+        public override DateTimeOffset GetUtcNow() => instants[Math.Min(_next++, instants.Length - 1)];
+    }
+
+    private static readonly DateTimeOffset Now = new(2025, 6, 1, 12, 0, 0, TimeSpan.Zero);
+
+    private static Either<EncinaError, SnowflakeId> GenerateAfterDrift(long driftMs, long toleranceMs)
+    {
+        var clock = new ScriptedClock(Now, Now.AddMilliseconds(-driftMs), Now);
+        var generator = new SnowflakeIdGenerator(new SnowflakeOptions { ClockDriftToleranceMs = toleranceMs }, clock);
+        generator.Generate().IsRight.ShouldBeTrue();
+        return generator.Generate();
+    }
+
+    [Theory]
+    [InlineData(100, 5, 95, "1")]
+    [InlineData(1500, 500, 1000, "1")]
+    [InlineData(61_005, 5, 61_000, "61")]
+    [InlineData(1006, 5, 1001, "2")]
+    [InlineData(6, 5, 1, "1")]
+    public void Snowflake_DriftBeyondTolerance_IsUnavailableWithTheRemainingWait(
+        long driftMs, long toleranceMs, long expectedWaitMs, string expectedHeader)
+    {
+        var error = LeftOf(GenerateAfterDrift(driftMs, toleranceMs));
+
+        AssertMapped(error, IdGenerationErrorCodes.ClockDriftDetected, ErrorCategory.Unavailable, 503);
+        error.GetDetails()[EncinaErrorMetadataKeys.RetryAfter].ShouldBe(TimeSpan.FromMilliseconds(expectedWaitMs));
+        Header(error, "Retry-After").ShouldBe(expectedHeader);
+    }
 
     [Fact]
-    public void SequenceExhausted_IsHeldAtInternal() =>
-        AssertError(IdGenerationErrors.SequenceExhausted(4095), IdGenerationErrorCodes.SequenceExhausted, ErrorCategory.Internal);
+    public void Snowflake_DriftEqualToTolerance_IsAbsorbed() =>
+        GenerateAfterDrift(5, 5).IsRight.ShouldBeTrue();
+
+    [Theory]
+    [InlineData(5, 5)]
+    [InlineData(3, 5)]
+    public void ClockDriftDetected_WithinTolerance_NeverAsksForANegativeWait(long driftMs, long toleranceMs)
+    {
+        var error = IdGenerationErrors.ClockDriftDetected(driftMs, toleranceMs);
+
+        error.GetDetails()[EncinaErrorMetadataKeys.RetryAfter].ShouldBe(TimeSpan.Zero);
+        Header(error, "Retry-After").ShouldBe("0");
+    }
+
+    [Fact]
+    public void SequenceExhausted_IsUnavailableWithoutRetryAfter()
+    {
+        var error = IdGenerationErrors.SequenceExhausted(4095);
+
+        AssertMapped(error, IdGenerationErrorCodes.SequenceExhausted, ErrorCategory.Unavailable, 503);
+        error.GetDetails().ContainsKey(EncinaErrorMetadataKeys.RetryAfter).ShouldBeFalse();
+        Header(error, "Retry-After").ShouldBeNull();
+    }
 
     [Fact]
     public void InvalidShardId_IsInternal() =>
         AssertError(IdGenerationErrors.InvalidShardId("x", "bad"), IdGenerationErrorCodes.InvalidShardId, ErrorCategory.Internal);
 
-    [Fact]
-    public void IdParseFailure_IsHeldAtInternal() =>
-        AssertError(IdGenerationErrors.IdParseFailure("x", "SnowflakeId"), IdGenerationErrorCodes.IdParseFailure, ErrorCategory.Internal);
+    public static TheoryData<string> IdTypes => ["Snowflake", "Ulid", "UuidV7", "ShardPrefixed"];
+
+    private static EncinaError ParseError(string idType) => idType switch
+    {
+        "Snowflake" => LeftOf(SnowflakeId.TryParseEither("abc")),
+        "Ulid" => LeftOf(UlidId.TryParseEither("abc")),
+        "UuidV7" => LeftOf(UuidV7Id.TryParseEither("abc")),
+        "ShardPrefixed" => LeftOf(ShardPrefixedId.TryParseEither("abc")),
+        _ => throw new ArgumentOutOfRangeException(nameof(idType), idType, null),
+    };
+
+    [Theory]
+    [MemberData(nameof(IdTypes))]
+    public void TryParseEither_OfAnInvalidString_IsValidation(string idType) =>
+        AssertMapped(ParseError(idType), IdGenerationErrorCodes.IdParseFailure, ErrorCategory.Validation, 400);
 
     [Fact]
-    public void IdParseFailure_WithException_IsHeldAtInternal()
+    public void IdParseFailure_WithException_IsValidation()
     {
         var error = IdGenerationErrors.IdParseFailure("x", "SnowflakeId", new FormatException("bad"));
 
-        AssertError(error, IdGenerationErrorCodes.IdParseFailure, ErrorCategory.Internal);
+        AssertMapped(error, IdGenerationErrorCodes.IdParseFailure, ErrorCategory.Validation, 400);
         error.Message.ShouldBe("Failed to parse 'x' as SnowflakeId: bad");
+    }
+
+    #endregion
+
+    #region Resharding
+
+    [Fact]
+    public async Task Planning_WithIdenticalTopologies_IsValidation()
+    {
+        var rebalancer = Substitute.For<IShardRebalancer>();
+        rebalancer.CalculateAffectedKeyRanges(Arg.Any<ShardTopology>(), Arg.Any<ShardTopology>())
+            .Returns(new List<AffectedKeyRange>());
+        var phase = new PlanningPhase(rebalancer, Substitute.For<IReshardingServices>());
+        var topology = ReshardingTestBuilders.CreateTopology();
+
+        var error = LeftOf(await phase.GeneratePlanAsync(new ReshardingRequest(topology, topology)));
+
+        AssertMapped(error, ReshardingErrorCodes.TopologiesIdentical, ErrorCategory.Validation, 400);
+    }
+
+    [Fact]
+    public async Task Cutover_VetoedByThePredicate_IsConflict()
+    {
+        var logger = Substitute.For<ILogger>();
+        var executor = new ReshardingPhaseExecutor(Substitute.For<IReshardingStateStore>(), logger);
+        var options = new ReshardingOptions { OnCutoverStarting = (_, _) => Task.FromResult(false) };
+        var state = ReshardingTestBuilders.CreateState() with { LastCompletedPhase = ReshardingPhase.Verifying };
+        var context = ReshardingTestBuilders.CreatePhaseContext(state.Id) with { Options = options };
+        var phases = new Dictionary<ReshardingPhase, IReshardingPhase>
+        {
+            [ReshardingPhase.CuttingOver] = new CuttingOverPhase(logger, Substitute.For<IShardTopologyProvider>()),
+        };
+
+        var error = LeftOf(await executor.ExecuteAllPhasesAsync(state, phases, context, options));
+
+        AssertMapped(error, ReshardingErrorCodes.CutoverAborted, ErrorCategory.Conflict, 409);
+    }
+
+    [Fact]
+    public async Task Rollback_WithoutMetadata_IsConflict()
+    {
+        var orchestrator = new ReshardingOrchestrator(
+            Substitute.For<IShardRebalancer>(),
+            Substitute.For<IShardTopologyProvider>(),
+            Substitute.For<IReshardingStateStore>(),
+            Substitute.For<IReshardingServices>(),
+            new ReshardingOptions(),
+            Substitute.For<ILogger<ReshardingOrchestrator>>());
+
+        var error = LeftOf(await orchestrator.RollbackAsync(ReshardingTestBuilders.CreateResult()));
+
+        AssertMapped(error, ReshardingErrorCodes.RollbackNotAvailable, ErrorCategory.Conflict, 409);
     }
 
     #endregion
