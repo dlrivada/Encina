@@ -1,0 +1,1 @@
+- `AddEncinaKafka` now throws `ArgumentException` for an `Acks` value other than `all`, `none` or `leader` (case-insensitive), and for `none` or `leader` while `EnableIdempotence` is on; an unrecognized value used to fall back to `all`. (#5463)
