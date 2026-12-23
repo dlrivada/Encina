@@ -1,0 +1,1 @@
+- `Encina.EntityFrameworkCore` query cache: a statement whose table extraction hits the regex timeout now runs uncached and logs a warning (EventId 20106), instead of building a cache key from a partial table list that writes might not invalidate (#5507).
