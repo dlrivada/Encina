@@ -234,8 +234,30 @@ public sealed class KafkaGuardTests
             SslKeyPassword = null
         };
 
-        new ServiceCollection().AddEncinaKafka(o => o.SecurityProtocol = options.SecurityProtocol).ShouldNotBeNull();
-        options.ToString().ShouldContain("SecurityProtocol = ,");
+        var services = new ServiceCollection();
+        services.AddEncinaKafka(o =>
+        {
+            o.SecurityProtocol = options.SecurityProtocol;
+            o.SaslMechanism = options.SaslMechanism;
+            o.SaslUsername = options.SaslUsername;
+            o.SaslPassword = options.SaslPassword;
+            o.SslCaLocation = options.SslCaLocation;
+            o.SslCertificateLocation = options.SslCertificateLocation;
+            o.SslKeyLocation = options.SslKeyLocation;
+            o.SslKeyPassword = options.SslKeyPassword;
+        });
+        using var provider = services.BuildServiceProvider();
+        var registered = provider.GetRequiredService<IOptions<EncinaKafkaOptions>>().Value;
+
+        registered.SecurityProtocol.ShouldBeNull();
+        registered.SaslMechanism.ShouldBeNull();
+        registered.SaslUsername.ShouldBeNull();
+        registered.SaslPassword.ShouldBeNull();
+        registered.SslCaLocation.ShouldBeNull();
+        registered.SslCertificateLocation.ShouldBeNull();
+        registered.SslKeyLocation.ShouldBeNull();
+        registered.SslKeyPassword.ShouldBeNull();
+        options.ToString().ShouldContain(nameof(EncinaKafkaOptions.BootstrapServers));
     }
 
     // ─── KafkaDeliveryResult record ───
