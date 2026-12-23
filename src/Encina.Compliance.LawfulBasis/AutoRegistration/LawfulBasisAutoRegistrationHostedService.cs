@@ -54,49 +54,8 @@ internal sealed class LawfulBasisAutoRegistrationHostedService : IHostedService
         await using var scope = _scopeFactory.CreateAsyncScope();
         var service = scope.ServiceProvider.GetRequiredService<ILawfulBasisService>();
 
-        var count = 0;
-
-        // 1. Auto-register from attributes
-        foreach (var assembly in _descriptor.Assemblies)
-        {
-            var types = GetTypesWithLawfulBasisAttribute(assembly);
-
-            foreach (var (requestType, attr) in types)
-            {
-                var requestTypeName = requestType.AssemblyQualifiedName ?? requestType.FullName ?? requestType.Name;
-
-                await service.RegisterAsync(
-                    Guid.NewGuid(),
-                    requestTypeName,
-                    attr.Basis,
-                    attr.Purpose,
-                    attr.LIAReference,
-                    attr.LegalReference,
-                    attr.ContractReference,
-                    cancellationToken: cancellationToken).ConfigureAwait(false);
-
-                count++;
-            }
-        }
-
-        // 2. Register programmatic default bases
-        var defaultCount = 0;
-        foreach (var (requestType, basis) in _descriptor.DefaultBases)
-        {
-            var requestTypeName = requestType.AssemblyQualifiedName ?? requestType.FullName ?? requestType.Name;
-
-            await service.RegisterAsync(
-                Guid.NewGuid(),
-                requestTypeName,
-                basis,
-                $"Default basis from {nameof(LawfulBasisOptions)}.{nameof(LawfulBasisOptions.DefaultBases)}",
-                liaReference: null,
-                legalReference: null,
-                contractReference: null,
-                cancellationToken: cancellationToken).ConfigureAwait(false);
-
-            defaultCount++;
-        }
+        var count = await RegisterAttributedTypesAsync(service, cancellationToken).ConfigureAwait(false);
+        var defaultCount = await RegisterDefaultBasesAsync(service, cancellationToken).ConfigureAwait(false);
 
         _logger.LawfulBasisAutoRegistrationCompleted(
             count + defaultCount,
@@ -105,6 +64,53 @@ internal sealed class LawfulBasisAutoRegistrationHostedService : IHostedService
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    private async Task<int> RegisterAttributedTypesAsync(ILawfulBasisService service, CancellationToken cancellationToken)
+    {
+        var count = 0;
+
+        foreach (var (requestType, attr) in _descriptor.Assemblies.SelectMany(GetTypesWithLawfulBasisAttribute))
+        {
+            await service.RegisterAsync(
+                Guid.NewGuid(),
+                GetRequestTypeName(requestType),
+                attr.Basis,
+                attr.Purpose,
+                attr.LIAReference,
+                attr.LegalReference,
+                attr.ContractReference,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+
+            count++;
+        }
+
+        return count;
+    }
+
+    private async Task<int> RegisterDefaultBasesAsync(ILawfulBasisService service, CancellationToken cancellationToken)
+    {
+        var count = 0;
+
+        foreach (var (requestType, basis) in _descriptor.DefaultBases)
+        {
+            await service.RegisterAsync(
+                Guid.NewGuid(),
+                GetRequestTypeName(requestType),
+                basis,
+                $"Default basis from {nameof(LawfulBasisOptions)}.{nameof(LawfulBasisOptions.DefaultBases)}",
+                liaReference: null,
+                legalReference: null,
+                contractReference: null,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+
+            count++;
+        }
+
+        return count;
+    }
+
+    private static string GetRequestTypeName(Type requestType) =>
+        requestType.AssemblyQualifiedName ?? requestType.FullName ?? requestType.Name;
 
     private static IEnumerable<(Type RequestType, LawfulBasisAttribute Attribute)> GetTypesWithLawfulBasisAttribute(
         Assembly assembly)
