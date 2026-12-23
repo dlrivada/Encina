@@ -1,0 +1,1 @@
+- A release check, `.github/scripts/check-packed.cs`, fails when a packable project (everything under `src/` plus the `encina-eel` tool) has no NuGet package in `artifacts/`, or when the folder holds an unexpected one. (#2858)

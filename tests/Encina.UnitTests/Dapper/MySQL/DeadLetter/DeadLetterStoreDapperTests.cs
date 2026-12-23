@@ -3,6 +3,8 @@ using System.Data.Common;
 using Encina.Dapper.MySQL.DeadLetter;
 using Encina.Messaging.DeadLetter;
 using Encina.Testing.Shouldly;
+using Encina.UnitTests.Security.Audit.Relational;
+using Encina.UnitTests.Support;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Time.Testing;
 using static Encina.UnitTests.Messaging.DeadLetter.DeadLetterStoreAssertions;
@@ -18,6 +20,7 @@ namespace Encina.UnitTests.Dapper.MySQL.DeadLetter;
 /// (<c>LIMIT/OFFSET</c>); no provider claim is made. The MySQL duplicate key error (1062), the
 /// <c>utf8mb4_bin</c> collation and <c>DATETIME(6)</c> behaviour are covered by the integration tests.
 /// </remarks>
+[Collection(ProcessTimeZoneIsolation.Name)]
 public sealed class DeadLetterStoreDapperTests : IAsyncDisposable
 {
     private static readonly DateTime Start = new(2026, 11, 24, 10, 0, 0, DateTimeKind.Utc);
@@ -266,6 +269,42 @@ public sealed class DeadLetterStoreDapperTests : IAsyncDisposable
 
         (await store.DeleteExpiredAsync()).ShouldBeRight().ShouldBe(1);
         (await store.GetCountAsync()).ShouldBeRight().ShouldBe(2);
+    }
+
+    // Regression test for #5059. The Kind assertion makes it fail without the fix even on a UTC machine.
+    [Fact]
+    public async Task Writes_LocalInstants_AreBoundAsTheEquivalentUtcInstants()
+    {
+        // On a UTC machine (CI) a local instant equals its UTC one, so the process zone is moved off UTC.
+        using var zone = new ProcessTimeZoneOverride();
+        ProcessTimeZoneOverride.SkipWhenLocalIsUtc(Start);
+        var local = Start.ToLocalTime();
+        var connection = new RecordingDbConnection();
+        var store = new DeadLetterStoreDapper(connection, timeProvider: _clock);
+        var message = NewMessage(expiresAtUtc: local, deadLetteredAtUtc: local);
+        message.FirstFailedAtUtc = local;
+        message.ReplayClaimedAtUtc = local;
+        message.ReplayedAtUtc = local;
+
+        (await store.AddAsync(message)).ShouldBeRight().ShouldBeTrue();
+        (await store.TryClaimForReplayAsync(message.Id, local)).ShouldBeRight().ShouldBeTrue();
+        await store.GetCountAsync(new DeadLetterFilter
+        {
+            DeadLetteredAfterUtc = local,
+            DeadLetteredBeforeUtc = local,
+            ExpiresAtOrBeforeUtc = local
+        });
+
+        var instants = connection.BoundParameters.Where(p => p.Value is DateTime).ToList();
+        instants.Select(p => p.Name).ShouldBe(
+            [
+                "FirstFailedAtUtc", "DeadLetteredAtUtc", "ExpiresAtUtc", "ReplayClaimedAtUtc", "ReplayedAtUtc",
+                "NowUtc", "ClaimExpiredBeforeUtc",
+                "DeadLetteredAfterUtc", "DeadLetteredBeforeUtc", "ExpiresAtOrBeforeUtc"
+            ],
+            ignoreOrder: true);
+        instants.Select(p => (p.Name, ((DateTime)p.Value!).Kind, (DateTime)p.Value!))
+            .ShouldAllBe(p => p.Kind == DateTimeKind.Utc && p.Item3 == Start);
     }
 
     [Fact]

@@ -93,25 +93,26 @@ try {
     # Bash command substitution ($( ... ) and backticks) outside single quotes, and process substitution
     # (<( ... ), >( ... )) outside any quotes. Comments are removed first.
     if ($bash) {
-        $text = Remove-CommandComments -Text $command -Bash
-        $single = $false
-        $double = $false
-        for ($i = 0; $i -lt $text.Length; $i++) {
-            $c = $text[$i]
-            $next = if ($i + 1 -lt $text.Length) { $text[$i + 1] } else { [char]0 }
-            if ($single) { if ($c -eq "'") { $single = $false }; continue }
-            if ($c -eq '\') { $i++; continue }
-            if (-not $double -and $c -eq '$' -and $next -eq "'") { $i = (Read-AnsiCString $text $i).End - 1; continue }
-            if ($c -eq "'" -and -not $double) { $single = $true; continue }
-            if ($c -eq '"') { $double = -not $double; continue }
-            if ($c -eq '$' -and $next -eq '(') {
-                Write-Block 'Bash command substitution $( ... )' 'the PowerShell tool (a variable assignment, or a here-string for multi-line text)'
-            }
-            if ($c -eq '`') {
-                Write-Block 'Bash command substitution with backticks' 'the PowerShell tool (a variable assignment)'
-            }
-            if (-not $double -and $c -in '<', '>' -and $next -eq '(') {
-                Write-Block "Bash process substitution $c( ... )" 'the PowerShell tool (save each output to a variable or a file under artifacts/ first)'
+        foreach ($text in (Get-CommandCommentViews $command -Bash)) {
+            $single = $false
+            $double = $false
+            for ($i = 0; $i -lt $text.Length; $i++) {
+                $c = $text[$i]
+                $next = if ($i + 1 -lt $text.Length) { $text[$i + 1] } else { [char]0 }
+                if ($single) { if ($c -eq "'") { $single = $false }; continue }
+                if ($c -eq '\') { $i++; continue }
+                if (-not $double -and $c -eq '$' -and $next -eq "'") { $i = (Read-AnsiCString $text $i).End - 1; continue }
+                if ($c -eq "'" -and -not $double) { $single = $true; continue }
+                if ($c -eq '"') { $double = -not $double; continue }
+                if ($c -eq '$' -and $next -eq '(') {
+                    Write-Block 'Bash command substitution $( ... )' 'the PowerShell tool (a variable assignment, or a here-string for multi-line text)'
+                }
+                if ($c -eq '`') {
+                    Write-Block 'Bash command substitution with backticks' 'the PowerShell tool (a variable assignment)'
+                }
+                if (-not $double -and $c -in '<', '>' -and $next -eq '(') {
+                    Write-Block "Bash process substitution $c( ... )" 'the PowerShell tool (save each output to a variable or a file under artifacts/ first)'
+                }
             }
         }
     }

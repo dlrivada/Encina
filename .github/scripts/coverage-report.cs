@@ -31,8 +31,15 @@
 // where it is required (the flag ran but has no data for the file; with --require-all-flags, every flag
 // is required, as in the nightly run, otherwise only flags that have a Cobertura file in the run are); (c) a
 // Cobertura file could not be parsed (recorded in every mode); (d) with --files-from, a touched src/ file that
-// still exists has no per-file target in its package manifest, or a touched src/ C# path has characters the
-// check cannot read (dropped-path). --enforce and --require-all-flags need --check-targets.
+// still exists has no per-file target in its package manifest, or a touched src/ C# path is in a form the
+// check cannot read (dropped-path, reported by line number). A manifest that does not parse, or has no "package"
+// or "files", is a no-manifest finding. --enforce and --require-all-flags need --check-targets.
+//
+// Dropout check (#4917): every mode that reads coverage data prints a WARNING when the unit or guard flag has at
+// least 10000 coverable src/ lines and fewer than 0.5% of them covered (a lost-hit-data run, not a measurement);
+// --check-targets reports it as a "probable-dropout" finding (listed first in check-targets.json), so --enforce
+// fails it. It judges the flag total only: a partial dropout (some assemblies or a lost shard at 0 while the flag
+// stays above the threshold) is not detected; see docs/testing/coverage-measurement-methodology.md.
 //
 // --files-from (#3289) reads a list of repository paths, one per line (the files a pull request touches, from
 // the GitHub API), and also writes <output>/pr-coverage-comment.md: the "Per-file targets" rows of those files
@@ -103,8 +110,9 @@ for (int i = 0; i < args.Length; i++)
     }
     if (args[i] == "--files-from")
     {
-        // A missing value must never silently disable the touched-file check of --enforce (#3860).
-        if (i + 1 >= args.Length)
+        // A missing value must never silently disable the touched-file check of --enforce (#3860), and the next
+        // flag is never taken as the value (#3898).
+        if (i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal))
         {
             Console.WriteLine("\nERROR: --files-from needs a file path.");
             Environment.Exit(1);
@@ -120,7 +128,8 @@ for (int i = 0; i < args.Length; i++)
     if (args[i] == "--check-justifications") checkJustifications = true;
     if (args[i] == "--self-test") selfTest = true;
     // A value-taking flag with no value is an argument error, never a silent fall back to the default (#2890).
-    if (args[i] is "--output" or "--input" or "--manifest" && i + 1 >= args.Length)
+    // Taking the next flag as the value would swallow it, so "--input --enforce" must not run report-only (#3898).
+    if (args[i] is "--output" or "--input" or "--manifest" && (i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal)))
     {
         Console.WriteLine($"\nERROR: {args[i]} needs a value.");
         Environment.Exit(1);
@@ -210,7 +219,13 @@ if (Directory.Exists(manifestDir))
         try
         {
             var mJson = JsonSerializer.Deserialize<ManifestFile>(File.ReadAllText(mFile), manifestJsonOpts);
-            if (mJson?.Package is null || mJson.Files is null) continue;
+            // A null shape would drop the package's targets from every check without a trace (#3898).
+            if (mJson?.Package is null || mJson.Files is null)
+            {
+                Console.WriteLine($"  WARNING: Failed to parse manifest {Path.GetFileName(mFile)}: \"package\" or \"files\" is missing or null.");
+                manifestParseFailures.Add(Path.GetFileName(mFile));
+                continue;
+            }
 
             var pkgFiles = new Dictionary<string, TestType>(StringComparer.OrdinalIgnoreCase);
             var pkgExpected = new Dictionary<string, Dictionary<string, int>>(StringComparer.OrdinalIgnoreCase);
@@ -599,7 +614,7 @@ static TargetFinding? CheckTargetRow(FileTargetRow row, IReadOnlyCollection<Test
 static List<TargetFinding> FindTargetProblems(
     IReadOnlyList<FileTargetRow> rows, IReadOnlyCollection<TestType> flagsInRun, bool requireAllFlags,
     IReadOnlyList<string> coverageParseFailures, IReadOnlySet<string>? touched, Func<string, bool> sourceExists,
-    int droppedSrcPaths = 0)
+    IReadOnlyList<int>? droppedSrcLines = null)
 {
     var findings = coverageParseFailures.Order(StringComparer.Ordinal)
         .Select(f => new TargetFinding("parse-error", f, "the Cobertura report could not be parsed, so its flag cannot be vouched for"))
@@ -621,13 +636,43 @@ static List<TargetFinding> FindTargetProblems(
             .Select(t => new TargetFinding("no-targets", t, "a touched src/ file has no per-file target in its package manifest")));
     }
 
-    // The path itself is not echoed: it is the very text the character filter refused.
-    if (droppedSrcPaths > 0)
+    // The path itself is not echoed: it is the very text the filter refused. The line number locates it (#3898).
+    if (droppedSrcLines is { Count: > 0 })
         findings.Add(new TargetFinding("dropped-path", "touched-files",
-            $"{droppedSrcPaths} touched src/ C# path(s) have characters the check cannot read (only ASCII letters, digits and . / - _ + are accepted), so their targets were not checked"));
+            $"{droppedSrcLines.Count} touched src/ C# path(s), on line(s) {string.Join(", ", droppedSrcLines)} of the touched-file list, cannot be read (a path must start with src/, end in .cs and use only ASCII letters, digits and . / - _ +, with no \"..\"), so their targets were not checked"));
 
     return findings;
 }
+
+// ─── Dropout sanity check (#4917) ────────────────────────────────────────────────────────────────────
+// A local run can pass every test and still record almost no hits (coverlet lost the hit data when the test
+// host exited, or could not restore its instrumented DLLs). The check is deterministic and reads only the
+// loaded line sets: a broad flag (unit, guard) whose src/ lines number at least DropoutMinCoverableLines
+// but whose covered lines are below DropoutMinCoveredPercent of them is reported as a probable dropout, never
+// as a real measurement. contract, property and integration are narrow by design and are not judged.
+const int DropoutMinCoverableLines = 10000;
+const double DropoutMinCoveredPercent = 0.5;
+
+static List<TargetFinding> FindDropouts(Dictionary<TestType, Dictionary<string, Dictionary<int, int>>> coverageByFlag)
+{
+    var findings = new List<TargetFinding>();
+    foreach (var flag in new[] { TestType.Unit, TestType.Guard })
+    {
+        if (!coverageByFlag.TryGetValue(flag, out var files)) continue;
+        var coverable = files.Values.Sum(l => l.Count);
+        var covered = files.Values.Sum(l => l.Values.Count(h => h > 0));
+        if (coverable < DropoutMinCoverableLines || covered * 100.0 / coverable >= DropoutMinCoveredPercent) continue;
+        var name = flag.ToString().ToLowerInvariant();
+        findings.Add(new TargetFinding("probable-dropout", name,
+            $"{covered} of {coverable} lines covered ({(covered * 100.0 / coverable).ToString("0.00", CultureInfo.InvariantCulture)}%), below {DropoutMinCoveredPercent.ToString("0.0", CultureInfo.InvariantCulture)}% of the coverable lines: the hit data was probably lost although the tests passed; rerun this flag on its own with the Include setting of docs/testing/coverage-measurement-methodology.md"));
+    }
+    return findings;
+}
+
+// The dropout findings come first: the workflows show only the first 50 findings of check-targets.json, and a
+// dropout makes nearly every target a finding, so appended last the warning would never be shown.
+static List<TargetFinding> WithDropoutsFirst(List<TargetFinding> findings, List<TargetFinding> dropouts)
+    => [.. dropouts, .. findings];
 
 // Prints the findings, writes <outputDir>/check-targets.json and returns true (failed) only when enforcing
 // with at least one finding.
@@ -895,15 +940,27 @@ static HashSet<string> ParseTouchedFiles(IEnumerable<string> lines)
     return touched;
 }
 
-// How many lines name a src/ C# file that ParseTouchedFiles drops (a space, "$", "(", a non-ASCII letter, ".."
-// ...). Under --check-targets each one is a finding: a file the check cannot read must never escape it (#3860).
-static int CountDroppedSrcPaths(IEnumerable<string> lines)
-    => lines.Select(NormalizeTouchedLine).Count(path => IsSrcCSharpPath(path) && !IsPlainPath(path));
+// The 1-based numbers of the lines that name a src/ C# file in some form but that ParseTouchedFiles drops (a
+// space, "$", a non-ASCII letter, "..", quotes, a leading "./" or "/", an upper-case ".CS" ...). Under
+// --check-targets they are a finding: a file the check cannot read must never escape it (#3860, #3898).
+static List<int> FindDroppedSrcPathLines(IEnumerable<string> lines)
+    => lines.Select((raw, index) => (Path: NormalizeTouchedLine(raw), Number: index + 1))
+        .Where(l => LooksLikeSrcCSharpPath(l.Path) && !(IsSrcCSharpPath(l.Path) && IsPlainPath(l.Path)))
+        .Select(l => l.Number)
+        .ToList();
 
 static string NormalizeTouchedLine(string raw) => raw.Trim().Replace('\\', '/');
 
 static bool IsSrcCSharpPath(string path)
     => path.StartsWith("src/", StringComparison.Ordinal) && path.EndsWith(".cs", StringComparison.Ordinal);
+
+// Wider than IsSrcCSharpPath on purpose: only the start of the line is cleaned, so a "src" folder deeper in the
+// repository (tests/.../src/X.cs) is not mistaken for the root one.
+static bool LooksLikeSrcCSharpPath(string path)
+{
+    var bare = path.TrimStart('"', '\'', '.', '/').TrimEnd('"', '\'');
+    return bare.StartsWith("src/", StringComparison.OrdinalIgnoreCase) && bare.EndsWith(".cs", StringComparison.OrdinalIgnoreCase);
+}
 
 static bool IsPlainPath(string path)
     => !path.Contains("..", StringComparison.Ordinal) &&
@@ -1327,11 +1384,14 @@ int RunSelfTest()
 
     // A src/ C# path the character filter drops is a finding, never a silent escape (#3860).
     string[] oddLines = ["src/Pkg/My File.cs", "src/Pkg/A$.cs", "src/Pkg/../x.cs", "src/Pkg/Ok.cs", "docs/My File.md", "tests/My File.cs", "src/Pkg/Readme.md", ""];
-    Check(CountDroppedSrcPaths(oddLines) == 3, "only src/ C# paths the filter refuses are counted as dropped");
-    Check(CountDroppedSrcPaths(["src/Pkg/A.cs"]) == 0, "a plain path is not counted as dropped");
-    var droppedFindings = FindTargetProblems(targetedRows, unitRan, false, [], touchedSet, _ => true, droppedSrcPaths: 2);
-    Check(droppedFindings.Any(f => f.Kind == "dropped-path" && !f.Message.Contains("My File", StringComparison.Ordinal)),
-        "dropped src paths are a dropped-path finding that does not echo the path");
+    Check(string.Join(",", FindDroppedSrcPathLines(oddLines)) == "1,2,3", "only src/ C# paths the filter refuses are dropped, by 1-based line number");
+    Check(FindDroppedSrcPathLines(["src/Pkg/A.cs", " src\\Pkg\\B.cs "]).Count == 0, "a plain path is not dropped");
+    string[] otherForms = ["\"src/Pkg/\\303\\251.cs\"", "./src/Pkg/A.cs", "/src/Pkg/A.cs", "src/Pkg/A.CS", ".\\src\\Pkg\\A.cs", "SRC/Pkg/A.cs", "'src/Pkg/A.cs'"];
+    Check(FindDroppedSrcPathLines(otherForms).Count == otherForms.Length, "quoted, ./, /, upper-case and backslash forms of a src/ C# path are dropped, never ignored");
+    Check(FindDroppedSrcPathLines([".github/scripts/testdata/src/Pkg/A.cs", "tests/src/A.cs", "a/src/A.cs"]).Count == 0, "a src folder below the root is not a src/ path");
+    var droppedFindings = FindTargetProblems(targetedRows, unitRan, false, [], touchedSet, _ => true, droppedSrcLines: [2, 5]);
+    Check(droppedFindings.Any(f => f.Kind == "dropped-path" && f.Message.Contains("line(s) 2, 5", StringComparison.Ordinal)),
+        "the dropped-path finding gives the line numbers");
     Check(FindTargetProblems(targetedRows, unitRan, false, [], touchedSet, _ => true).All(f => f.Kind != "dropped-path"),
         "no dropped path, no dropped-path finding");
 
@@ -1349,6 +1409,51 @@ int RunSelfTest()
     finally
     {
         if (Directory.Exists(reportDir)) Directory.Delete(reportDir, true);
+    }
+
+    // --- dropout sanity check (#4917) ---
+    static Dictionary<string, Dictionary<int, int>> SpreadLines(int files, int linesPerFile, int coveredTotal)
+    {
+        var data = new Dictionary<string, Dictionary<int, int>>(StringComparer.OrdinalIgnoreCase);
+        var remaining = coveredTotal;
+        for (var f = 0; f < files; f++)
+        {
+            var lines = new Dictionary<int, int>();
+            for (var n = 1; n <= linesPerFile; n++) lines[n] = remaining-- > 0 ? 1 : 0;
+            data[$"src/Pkg/F{f}.cs"] = lines;
+        }
+        return data;
+    }
+    var dropoutData = new Dictionary<TestType, Dictionary<string, Dictionary<int, int>>>
+    {
+        [TestType.Unit] = SpreadLines(200, 100, 300),            // 20000 lines, 300 covered = 1.5%
+        [TestType.Guard] = SpreadLines(200, 100, 40),            // 20000 lines, 40 covered = 0.2%
+        [TestType.Contract] = SpreadLines(200, 100, 0),          // narrow flag, never judged
+        [TestType.Property] = SpreadLines(2, 100, 0)
+    };
+    var dropouts = FindDropouts(dropoutData);
+    Check(dropouts.Count == 1 && dropouts[0] is { Kind: "probable-dropout", Subject: "guard" } && dropouts[0].Message.Contains("40 of 20000", StringComparison.Ordinal),
+        "a broad flag far below the covered share of its coverable lines is a probable dropout; a healthy flag and narrow flags are not");
+    dropoutData[TestType.Unit] = SpreadLines(200, 100, 0);
+    Check(string.Join(",", FindDropouts(dropoutData).Select(f => f.Subject)) == "unit,guard", "a flag with no hit at all is a probable dropout");
+    Check(FindDropouts(new() { [TestType.Unit] = SpreadLines(10, 100, 0) }).Count == 0, "a flag with fewer than the minimum coverable lines is never judged");
+    Check(FindDropouts(new() { [TestType.Unit] = SpreadLines(200, 100, 100) }).Count == 0, "a flag at exactly the threshold (0.5%) is not a dropout");
+    Check(FindDropouts(new() { [TestType.Unit] = SpreadLines(200, 100, 99) }).Count == 1, "a flag just below the threshold is a dropout");
+    Check(FindDropouts(new()).Count == 0, "no data judges nothing");
+    var manyFindings = Enumerable.Range(0, 80).Select(n => new TargetFinding("below-target", $"Pkg/F{n}.cs unit", "x")).ToList();
+    var ordered = WithDropoutsFirst(manyFindings, FindDropouts(dropoutData));
+    Check(ordered.Count == 82 && ordered[0].Kind == "probable-dropout" && ordered[1].Kind == "probable-dropout" && ordered[2].Kind == "below-target"
+            && ordered.Take(50).Count(f => f.Kind == "probable-dropout") == 2,
+        "probable-dropout findings come before 80 other findings, inside the first 50 the workflows print");
+    var dropoutDir = Path.Combine(Path.GetTempPath(), "coverage-report-selftest-dropout-" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        Check(RunCheckTargets(FindDropouts(dropoutData), [], [TestType.Unit], enforce: true, requireAllFlags: false, dropoutDir), "--enforce fails the run on a probable dropout");
+        Check(!RunCheckTargets(FindDropouts(dropoutData), [], [TestType.Unit], enforce: false, requireAllFlags: false, dropoutDir), "report-only mode only warns on a probable dropout");
+    }
+    finally
+    {
+        if (Directory.Exists(dropoutDir)) Directory.Delete(dropoutDir, true);
     }
 
     // --- flag assignment (#2932) ---
@@ -1645,6 +1750,11 @@ var methodsByFlag = new Dictionary<TestType, Dictionary<string, MethodRaw>>();
 
 Console.WriteLine($"Scanning {inputDir} for coverage reports...");
 
+// With --files-from, only this run may leave a pull request comment: a file of an earlier run is removed before
+// the input is read, so it does not survive a missing input directory or a list with no src/ file (#3898).
+if (filesFrom is not null && File.Exists(Path.Combine(outputDir, "pr-coverage-comment.md")))
+    File.Delete(Path.Combine(outputDir, "pr-coverage-comment.md"));
+
 if (!Directory.Exists(inputDir))
 {
     Console.WriteLine($"WARNING: Input directory '{inputDir}' not found. Generating empty report.");
@@ -1773,6 +1883,11 @@ foreach (var xmlFile in xmlFiles)
 }
 
 Console.WriteLine($"\nLoaded data from {coverageByFlag.Count} test type(s): {string.Join(", ", coverageByFlag.Keys)}");
+
+// Dropout sanity check (#4917): loud in every mode that reads coverage data; --check-targets --enforce fails on it.
+var dropoutFindings = FindDropouts(coverageByFlag);
+foreach (var dropout in dropoutFindings)
+    Console.WriteLine($"\n  WARNING: probable coverage dropout in the {dropout.Subject} flag: {dropout.Message}");
 
 // --check-flag-assignment (#2932): needs only the coverage data and the manifest, so it runs here and stops.
 // It cannot pass vacuously: no manifest, an unparsed manifest or no coverage data is an error.
@@ -2152,10 +2267,11 @@ if (checkTargets)
     var repoRootForTargets = Path.GetFullPath(Path.Combine(manifestDir, "..", ".."));
     var touchedLines = filesFrom is not null ? File.ReadAllLines(filesFrom) : null;
     var touchedForTargets = touchedLines is not null ? ParseTouchedFiles(touchedLines) : null;
-    var droppedForTargets = touchedLines is not null ? CountDroppedSrcPaths(touchedLines) : 0;
+    var droppedForTargets = touchedLines is not null ? FindDroppedSrcPathLines(touchedLines) : null;
     var flagsInRunForTargets = coverageByFlag.Keys.Where(f => f != TestType.None).ToList();
     var targetFindings = FindTargetProblems(fileTargetRows, flagsInRunForTargets, requireAllFlags, coverageParseFailureFiles,
         touchedForTargets, path => File.Exists(Path.Combine(repoRootForTargets, path)), droppedForTargets);
+    targetFindings = WithDropoutsFirst(targetFindings, dropoutFindings);
     // A manifest that is missing or did not parse cannot vouch for anything: never a vacuous pass.
     if (manifest.Count == 0 || manifestParseFailures.Count > 0)
         targetFindings.Add(new TargetFinding("no-manifest", manifestDir,

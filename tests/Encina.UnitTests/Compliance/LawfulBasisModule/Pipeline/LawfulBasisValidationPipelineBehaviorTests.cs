@@ -257,6 +257,22 @@ public class LawfulBasisValidationPipelineBehaviorTests
         var result = await behavior.Handle(new ConsentRequest(), _context, SuccessCallback(), CancellationToken.None);
 
         result.IsLeft.ShouldBeTrue();
+        var error = (EncinaError)result;
+        error.GetCode().IfNone(string.Empty).ShouldBe(GDPRErrors.SubjectIdMissingCode);
+        error.GetCategory().ShouldBe(ErrorCategory.InvalidRequest);
+    }
+
+    [Fact]
+    public async Task Handle_ConsentBasisNoSubjectId_WarnModeCallsNext()
+    {
+        _subjectIdExtractor.ExtractSubjectId(Arg.Any<ConsentRequest>(), _context).Returns((string?)null);
+
+        var behavior = CreateBehavior<ConsentRequest>(
+            consentProvider: _consentProvider,
+            options: new LawfulBasisOptions { EnforcementMode = LawfulBasisEnforcementMode.Warn });
+        var result = await behavior.Handle(new ConsentRequest(), _context, SuccessCallback("warn-sid"), CancellationToken.None);
+
+        GetRight(result).ShouldBe("warn-sid");
     }
 
     [Fact]

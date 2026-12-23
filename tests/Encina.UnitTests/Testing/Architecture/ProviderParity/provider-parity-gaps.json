@@ -1,0 +1,107 @@
+{
+  "description": "Known structural gaps of the provider parity matrix (issue #5167). A row lists a gap with the open issue that tracks it. The test fails for a gap that is not listed and for a listed gap that no longer exists: when the issue is fixed, delete its row.",
+  "behaviouralDefects": "QuerySpecification ordering and paging dropped by the tenant-aware, MongoDB and EF Core repositories (#4842, #4843, #4829, #4830) is behaviour, not structure: this matrix cannot see it. A shared ListAsync specification contract run against every provider is the way to catch that class.",
+  "gaps": [
+    {
+      "store": "IBulkOperations",
+      "providers": ["ADO.PostgreSQL", "ADO.MySQL", "Dapper.PostgreSQL", "Dapper.MySQL"],
+      "kind": "registration",
+      "issue": 5032,
+      "note": "These packages have no AddEncinaBulkOperations method."
+    },
+    {
+      "store": "IEntityMapping",
+      "providers": ["ADO.SqlServer", "ADO.MySQL"],
+      "kind": "registration",
+      "issue": 4788,
+      "note": "AddEncinaRepository does not register the mapping, so UnitOfWork.Repository<T> cannot resolve it."
+    },
+    {
+      "store": "IShardedConnectionFactory",
+      "providers": ["Dapper.SqlServer", "Dapper.PostgreSQL", "Dapper.MySQL"],
+      "kind": "implementation",
+      "issue": 4789,
+      "note": "The Dapper packages resolve IShardedConnectionFactory in AddEncinaDapperSharding but ship no implementation."
+    },
+    {
+      "store": "IShardedConnectionFactory",
+      "providers": ["Dapper.SqlServer", "Dapper.PostgreSQL", "Dapper.MySQL"],
+      "kind": "registration",
+      "issue": 4789
+    },
+    {
+      "store": "IShardedDatabaseHealthMonitor",
+      "providers": ["ADO.SqlServer", "ADO.PostgreSQL", "ADO.MySQL", "Dapper.SqlServer", "Dapper.PostgreSQL", "Dapper.MySQL", "EFCore"],
+      "kind": "implementation",
+      "issue": 5052,
+      "note": "Only MongoDB implements it; EFCore stands for its three databases."
+    },
+    {
+      "store": "IShardedDatabaseHealthMonitor",
+      "providers": ["ADO.SqlServer", "ADO.PostgreSQL", "ADO.MySQL", "Dapper.SqlServer", "Dapper.PostgreSQL", "Dapper.MySQL", "EFCore"],
+      "kind": "registration",
+      "issue": 5052
+    },
+    {
+      "store": "IRoutingSlipStore",
+      "providers": ["ADO.SqlServer", "ADO.PostgreSQL", "ADO.MySQL", "Dapper.SqlServer", "Dapper.PostgreSQL", "Dapper.MySQL", "EFCore", "MongoDB"],
+      "kind": "implementation",
+      "issue": 590,
+      "note": "The interface has no implementing class in src."
+    },
+    {
+      "store": "IRoutingSlipStore",
+      "providers": ["ADO.SqlServer", "ADO.PostgreSQL", "ADO.MySQL", "Dapper.SqlServer", "Dapper.PostgreSQL", "Dapper.MySQL", "EFCore", "MongoDB"],
+      "kind": "registration",
+      "issue": 590
+    },
+    {
+      "store": "IRoutingSlipStore",
+      "providers": ["ADO.SqlServer", "ADO.PostgreSQL", "ADO.MySQL", "Dapper.SqlServer", "Dapper.PostgreSQL", "Dapper.MySQL", "EFCore", "MongoDB"],
+      "kind": "contract",
+      "issue": 590,
+      "note": "Moot until there is an implementation; add a contract base with the stores."
+    },
+    {
+      "store": "IChoreographyStateStore",
+      "providers": ["ADO.SqlServer", "ADO.PostgreSQL", "ADO.MySQL", "Dapper.SqlServer", "Dapper.PostgreSQL", "Dapper.MySQL", "EFCore", "MongoDB"],
+      "kind": "implementation",
+      "issue": 592,
+      "note": "The interface has no implementing class in src; #1467 tracks the missing registration."
+    },
+    {
+      "store": "IChoreographyStateStore",
+      "providers": ["ADO.SqlServer", "ADO.PostgreSQL", "ADO.MySQL", "Dapper.SqlServer", "Dapper.PostgreSQL", "Dapper.MySQL", "EFCore", "MongoDB"],
+      "kind": "registration",
+      "issue": 592
+    },
+    {
+      "store": "IChoreographyStateStore",
+      "providers": ["ADO.SqlServer", "ADO.PostgreSQL", "ADO.MySQL", "Dapper.SqlServer", "Dapper.PostgreSQL", "Dapper.MySQL", "EFCore", "MongoDB"],
+      "kind": "contract",
+      "issue": 592,
+      "note": "Moot until there is an implementation; add a contract base with the stores."
+    },
+    {
+      "store": "IInboxStore",
+      "providers": ["ADO.SqlServer", "ADO.PostgreSQL", "ADO.MySQL", "Dapper.SqlServer", "Dapper.PostgreSQL", "Dapper.MySQL", "EFCore", "MongoDB"],
+      "kind": "contract",
+      "issue": 5181,
+      "note": "No shared contract base exists; #5181 adds the inbox, saga and scheduled message store contract bases."
+    },
+    {
+      "store": "ISagaStore",
+      "providers": ["ADO.SqlServer", "ADO.PostgreSQL", "ADO.MySQL", "Dapper.SqlServer", "Dapper.PostgreSQL", "Dapper.MySQL", "EFCore", "MongoDB"],
+      "kind": "contract",
+      "issue": 5181,
+      "note": "No shared contract base exists; #5181 adds the inbox, saga and scheduled message store contract bases."
+    },
+    {
+      "store": "IScheduledMessageStore",
+      "providers": ["ADO.SqlServer", "ADO.PostgreSQL", "ADO.MySQL", "Dapper.SqlServer", "Dapper.PostgreSQL", "Dapper.MySQL", "EFCore", "MongoDB"],
+      "kind": "contract",
+      "issue": 5181,
+      "note": "No shared contract base exists; #5181 adds the inbox, saga and scheduled message store contract bases."
+    }
+  ]
+}

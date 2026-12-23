@@ -170,7 +170,10 @@ public sealed class DebeziumKafkaConnectorStreamTests
     [Theory]
     [InlineData("SSL", Confluent.Kafka.SecurityProtocol.Ssl)]
     [InlineData("SASL_PLAINTEXT", Confluent.Kafka.SecurityProtocol.SaslPlaintext)]
-    [InlineData("other", Confluent.Kafka.SecurityProtocol.Plaintext)]
+    [InlineData("PLAINTEXT", Confluent.Kafka.SecurityProtocol.Plaintext)]
+    [InlineData("ssl", Confluent.Kafka.SecurityProtocol.Ssl)]
+    [InlineData("SASL-SSL", Confluent.Kafka.SecurityProtocol.SaslSsl)]
+    [InlineData("Sasl_Plaintext", Confluent.Kafka.SecurityProtocol.SaslPlaintext)]
     public void BuildConfig_MapsTheSecurityProtocol(string value, Confluent.Kafka.SecurityProtocol expected) =>
         DebeziumKafkaConnector.BuildConfig(new DebeziumKafkaOptions { SecurityProtocol = value })
             .SecurityProtocol.ShouldBe(expected);
@@ -179,18 +182,34 @@ public sealed class DebeziumKafkaConnectorStreamTests
     [InlineData("PLAIN", Confluent.Kafka.SaslMechanism.Plain)]
     [InlineData("SCRAM-SHA-256", Confluent.Kafka.SaslMechanism.ScramSha256)]
     [InlineData("GSSAPI", Confluent.Kafka.SaslMechanism.Gssapi)]
-    [InlineData("other", Confluent.Kafka.SaslMechanism.Plain)]
+    [InlineData("SCRAM-SHA-512", Confluent.Kafka.SaslMechanism.ScramSha512)]
+    [InlineData("scram_sha_256", Confluent.Kafka.SaslMechanism.ScramSha256)]
+    [InlineData("gssapi", Confluent.Kafka.SaslMechanism.Gssapi)]
     public void BuildConfig_MapsTheSaslMechanism(string value, Confluent.Kafka.SaslMechanism expected) =>
         DebeziumKafkaConnector.BuildConfig(new DebeziumKafkaOptions { SaslMechanism = value })
             .SaslMechanism.ShouldBe(expected);
 
-    [Fact]
-    public void BuildConfig_DefaultsToEarliestAndLeavesSecurityUnset()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void BuildConfig_UnconfiguredValues_DefaultToEarliestAndLeaveSecurityUnset(string? value)
     {
-        var config = DebeziumKafkaConnector.BuildConfig(new DebeziumKafkaOptions { AutoOffsetReset = "bogus" });
+        var config = DebeziumKafkaConnector.BuildConfig(new DebeziumKafkaOptions
+        {
+            AutoOffsetReset = value!,
+            SecurityProtocol = value,
+            SaslMechanism = value
+        });
 
         config.AutoOffsetReset.ShouldBe(Confluent.Kafka.AutoOffsetReset.Earliest);
         config.SecurityProtocol.ShouldBeNull();
+        config.SaslMechanism.ShouldBeNull();
         config.SaslUsername.ShouldBeNull();
     }
+
+    [Fact]
+    public void BuildConfig_UnrecognizedValue_Throws() =>
+        Should.Throw<ArgumentException>(() =>
+                DebeziumKafkaConnector.BuildConfig(new DebeziumKafkaOptions { SecurityProtocol = "other" }))
+            .ParamName.ShouldBe(nameof(DebeziumKafkaOptions.SecurityProtocol));
 }
