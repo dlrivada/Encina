@@ -368,8 +368,10 @@ internal sealed class TransferExpirationMonitor : BackgroundService
         {
             call = encina.Publish(notification, handler.Token).AsTask();
 
-            // The wait has its own timer, which runs no application code
-            var result = await call.WaitAsync(PublishTimeout, _timeProvider, cancellationToken).ConfigureAwait(false);
+            // The wait has its own timer. ForceYielding keeps what follows (the next publish, the scope disposal)
+            // off the thread that ended the wait, the timer's or the one that stops the host
+            var result = await call.WaitAsync(PublishTimeout, _timeProvider, cancellationToken)
+                .ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
 
             // On shutdown the dispatcher returns a Left (encina.notification.cancelled) instead of throwing:
             // that is the stop, not a failed publish

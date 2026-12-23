@@ -472,6 +472,42 @@ public sealed class TransferExpirationMonitorHostTests : IDisposable
     }
 
     [Fact]
+    public async Task Cycle_PublishAbandonedAtTheBound_NextPublishDoesNotRunOnTheTimerThread()
+    {
+        SetupQueries(expiring: () => Right(Transfer(), Transfer(10)));
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var never = new TaskCompletionSource<Either<EncinaError, Unit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        var nextPublishThread = 0;
+        SetupExpiringPublish(_ =>
+        {
+            if (Interlocked.Increment(ref calls) > 1)
+            {
+                nextPublishThread = Environment.CurrentManagedThreadId;
+                return Ok();
+            }
+
+            started.TrySetResult();
+            return new ValueTask<Either<EncinaError, Unit>>(never.Task);
+        });
+
+        using var host = BuildHost();
+        await host.StartAsync();
+        await started.Task.WaitAsync(SafetyTimeout);
+        await _time.BoundArmed.WaitAsync(SafetyTimeout);
+
+        // A dedicated thread is never a pool thread: a publish running on it ran inside the timer callback
+        var timerThread = new Thread(() => _time.Advance(TimeSpan.FromSeconds(31)));
+        timerThread.Start();
+        timerThread.Join(SafetyTimeout).ShouldBeTrue();
+        await WaitForCyclesAsync(1);
+        await host.StopAsync();
+
+        nextPublishThread.ShouldNotBe(0);
+        nextPublishThread.ShouldNotBe(timerThread.ManagedThreadId);
+    }
+
+    [Fact]
     public async Task Cycle_PublishThrowsItsOwnTimeoutException_IsLoggedAsAFailureNotAsTheBound()
     {
         SetupQueries(expiring: () => Right(Transfer()));
