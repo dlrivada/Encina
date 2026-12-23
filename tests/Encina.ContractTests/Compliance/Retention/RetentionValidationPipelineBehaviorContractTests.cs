@@ -288,6 +288,40 @@ public class RetentionValidationPipelineBehaviorContractTests
 
     #endregion
 
+    #region Required Tenant
+
+    /// <summary>
+    /// Contract: when a tenant is required and the request has none, a tracked request is refused with
+    /// <c>tenancy.tenant_required</c> before the handler runs, in Block and in Warn mode.
+    /// </summary>
+    [Theory]
+    [InlineData(RetentionEnforcementMode.Block)]
+    [InlineData(RetentionEnforcementMode.Warn)]
+    public async Task Handle_RequiredTenantMissing_RefusesBeforeTheHandler(RetentionEnforcementMode mode)
+    {
+        var sut = CreateBehavior<DecoratedCommand, DecoratedResponse>(
+            new RetentionOptions { EnforcementMode = mode, RequireTenantContext = true });
+        var context = Substitute.For<IRequestContext>();
+        context.TenantId.Returns((string?)null);
+        var handled = false;
+
+        var result = await sut.Handle(
+            new DecoratedCommand(),
+            context,
+            () =>
+            {
+                handled = true;
+                return new ValueTask<Either<EncinaError, DecoratedResponse>>(
+                    Right<EncinaError, DecoratedResponse>(new DecoratedResponse { Id = "entity-1" }));
+            },
+            CancellationToken.None);
+
+        handled.ShouldBeFalse();
+        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe("tenancy.tenant_required");
+    }
+
+    #endregion
+
     #region Warn Mode With Exception
 
     /// <summary>

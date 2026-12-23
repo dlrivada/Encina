@@ -1,6 +1,8 @@
 using Encina.Compliance.Retention;
 using Encina.Compliance.Retention.Abstractions;
 
+using LanguageExt;
+
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -78,7 +80,37 @@ public sealed class RetentionValidationPipelineBehaviorGuardTests
         sut.Clock.ShouldBeSameAs(clock);
     }
 
+    [Fact]
+    public async Task Constructor_NullTenancySignals_DoesNotRequireATenant()
+    {
+        var sut = new RetentionValidationPipelineBehavior<TrackedRequest, TrackedResponse>(
+            _recordService,
+            _policyService,
+            Options.Create(new RetentionOptions { EnforcementMode = RetentionEnforcementMode.Block }),
+            NullLogger<RetentionValidationPipelineBehavior<TrackedRequest, TrackedResponse>>.Instance,
+            timeProvider: null,
+            tenantProvider: null,
+            multiTenancy: null);
+        var handled = false;
+
+        await sut.Handle(
+            new TrackedRequest(),
+            Substitute.For<IRequestContext>(),
+            () =>
+            {
+                handled = true;
+                return new ValueTask<Either<EncinaError, TrackedResponse>>(
+                    Prelude.Left<EncinaError, TrackedResponse>(EncinaErrors.Create("test.stop", "stop")));
+            },
+            CancellationToken.None);
+
+        handled.ShouldBeTrue();
+    }
+
     // Test types for guard tests
+    [RetentionPeriod(Days = 365, DataCategory = "test-category", Reason = "Test")]
+    public sealed record TrackedResponse;
+    public sealed record TrackedRequest : IRequest<TrackedResponse>;
     public sealed record TestRequest : IRequest<TestResponse>;
     public sealed record TestResponse;
 }
