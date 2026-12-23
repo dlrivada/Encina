@@ -103,10 +103,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 100, "guard": 25 },
+      "targets": { "unit": 100, "guard": 40 },
       "justifications": {
-        "unit": "Every claim lookup and tenant-id extraction rule is unit-tested.",
-        "guard": "Guard tests cover only the null checks of the public constructor and resolve parameters."
+        "unit": "The authenticated-identity, conflict, disabled and claim-type rules are unit-tested (measured 100%).",
+        "guard": "Guard tests cover the two constructor null checks, the valid construction and the resolve context null check (measured 43.75%); the claim rules are behaviour, covered by the unit flag."
       }
     },
     "Resolution/Resolvers/HeaderTenantResolver.cs": {
@@ -169,8 +169,8 @@
       "reason": "Default: assume testable with mocks",
       "targets": { "unit": 100, "guard": 60 },
       "justifications": {
-        "unit": "Every resolver ordering and first-match outcome of the chain is unit-tested.",
-        "guard": "Guard tests run the constructor and ResolveAsync null checks and the empty-chain outcome (63.33% measured); the authoritative/mismatch resolution paths are covered by the unit flag."
+        "unit": "Every resolver ordering, first-match and mismatch outcome, including conflicting tenant claims, is unit-tested (measured 100%).",
+        "guard": "Guard tests run the constructor and ResolveAsync null checks and the empty-chain outcome (63.89% measured); the authoritative, conflict and mismatch paths are covered by the unit flag."
       }
     },
     "ServiceCollectionExtensions.cs": {
