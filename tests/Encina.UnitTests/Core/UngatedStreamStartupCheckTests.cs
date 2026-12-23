@@ -99,8 +99,35 @@ public sealed class UngatedStreamStartupCheckTests
             CancellationToken cancellationToken) => nextStep();
     }
 
+    /// <summary>A marker that only some stream requests carry, used as an extra generic constraint.</summary>
+    public interface IScopedMarker;
+
+    // The extra constraint makes dispatch skip this counterpart for every stream request without the marker, so at
+    // startup it must not count as covering the open generic stream handlers
     [StreamCounterpart(typeof(Gate<,>))]
-    private sealed class ExportOnlyGateStream : IStreamPipelineBehavior<Export, int>
+    private sealed class ScopedGateStream<TRequest, TItem> : IStreamPipelineBehavior<TRequest, TItem>
+        where TRequest : IStreamRequest<TItem>, IScopedMarker
+    {
+        public IAsyncEnumerable<Either<EncinaError, TItem>> Handle(
+            TRequest request,
+            IRequestContext context,
+            StreamHandlerCallback<TItem> nextStep,
+            CancellationToken cancellationToken) => nextStep();
+    }
+
+    [StreamCounterpart(typeof(Gate<,>))]
+    private sealed class ClassGateStream<TRequest, TItem> : IStreamPipelineBehavior<TRequest, TItem>
+        where TRequest : class, IStreamRequest<TItem>
+    {
+        public IAsyncEnumerable<Either<EncinaError, TItem>> Handle(
+            TRequest request,
+            IRequestContext context,
+            StreamHandlerCallback<TItem> nextStep,
+            CancellationToken cancellationToken) => nextStep();
+    }
+
+    [StreamCounterpart(typeof(Gate<,>))]
+    private sealed class ExportOnlyGateStream: IStreamPipelineBehavior<Export, int>
     {
         public IAsyncEnumerable<Either<EncinaError, int>> Handle(
             Export request,
@@ -239,6 +266,21 @@ public sealed class UngatedStreamStartupCheckTests
         {
             AddGate(services);
             services.AddScoped<IStreamPipelineBehavior<Export, int>, ExportOnlyGateStream>();
+            AddOpenHandler(services);
+        });
+
+        message.ShouldContain("Gate`2");
+    }
+
+    [Theory]
+    [InlineData(typeof(ScopedGateStream<,>))]
+    [InlineData(typeof(ClassGateStream<,>))]
+    public async Task Start_OpenGenericStreamHandlerWithAnOpenCounterpartHavingAnExtraConstraint_Fails(Type counterpart)
+    {
+        var message = await StartupFailureAsync(services =>
+        {
+            AddGate(services);
+            services.AddScoped(typeof(IStreamPipelineBehavior<,>), counterpart);
             AddOpenHandler(services);
         });
 

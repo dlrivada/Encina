@@ -340,7 +340,51 @@ internal sealed partial class UngatedStreamGuard
         => ReadCounterparts(_settings.Services
             .ToArray()
             .Where(static d => !d.IsKeyedService && d.ServiceType == typeof(IStreamPipelineBehavior<,>))
-            .Select(GetImplementationType));
+            .Select(GetImplementationType)
+            .Where(static t => t is null || HasNoExtraConstraint(t)));
+
+    // Dispatch closes an open stream behavior over a request only when the request satisfies every generic constraint of
+    // the behavior and skips it otherwise, so an open behavior with a constraint beyond IStreamRequest<TItem> (another
+    // interface, class, struct or new()) does not cover every stream the open handlers can serve
+    private static bool HasNoExtraConstraint(Type behavior)
+    {
+        if (!behavior.IsGenericTypeDefinition)
+        {
+            return false;
+        }
+
+        var contract = Array.Find(
+            behavior.GetInterfaces(),
+            static i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IStreamPipelineBehavior<,>));
+        if (contract is null)
+        {
+            return false;
+        }
+
+        var arguments = contract.GetGenericArguments();
+        foreach (var parameter in behavior.GetGenericArguments())
+        {
+            if ((parameter.GenericParameterAttributes & GenericParameterAttributes.SpecialConstraintMask) != 0)
+            {
+                return false;
+            }
+
+            var constraints = parameter.GetGenericParameterConstraints();
+            var isRequest = parameter.GenericParameterPosition == arguments[0].GenericParameterPosition;
+            if (!(constraints.Length == 0 || (isRequest && IsOnlyStreamRequestOfItem(constraints, arguments[1]))))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsOnlyStreamRequestOfItem(Type[] constraints, Type item)
+        => constraints.Length == 1
+            && constraints[0].IsGenericType
+            && constraints[0].GetGenericTypeDefinition() == typeof(IStreamRequest<>)
+            && constraints[0].GetGenericArguments()[0].GenericParameterPosition == item.GenericParameterPosition;
 
     private static System.Collections.Generic.HashSet<Type> ReadCounterparts(IEnumerable<Type?> streamBehaviorTypes)
     {
