@@ -149,6 +149,7 @@ internal static class GDPRComplianceLoadTests
     private static async Task Pipeline_EnforceMode_CompliantPath()
     {
         var services = new ServiceCollection();
+        services.AddLogging();
         services.AddEncina(config =>
             config.RegisterServicesFromAssemblyContaining<GDPRLoadTestCommand>());
 
@@ -212,6 +213,7 @@ internal static class GDPRComplianceLoadTests
     private static async Task Pipeline_WarnOnlyMode_NonCompliantPath()
     {
         var services = new ServiceCollection();
+        services.AddLogging();
         services.AddEncina(config =>
             config.RegisterServicesFromAssemblyContaining<GDPRLoadTestCommand>());
 
@@ -282,6 +284,7 @@ internal static class GDPRComplianceLoadTests
     private static async Task Pipeline_NoAttribute_SkipBranch()
     {
         var services = new ServiceCollection();
+        services.AddLogging();
         services.AddEncina(config =>
             config.RegisterServicesFromAssemblyContaining<NoGDPRLoadTestCommand>());
         services.AddEncinaGDPR(options =>
