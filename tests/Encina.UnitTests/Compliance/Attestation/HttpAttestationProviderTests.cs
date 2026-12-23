@@ -624,8 +624,8 @@ public sealed class HttpAttestationProviderTests
     {
         const string Signature = "ext-sig";
         const string Metadata = ",\"proof_metadata\":{\"log_index\":42,\"ledger\":\"main\"}";
-        var id = Guid.NewGuid();
-        (string? RecordId, string? ContentHash) stored = default;
+        // One entry per attestation id: a repeated record_id is a new attestation and overwrites nothing.
+        var attestations = new Dictionary<string, (string RecordId, string ContentHash)>();
 
         return new StubHandler(async (request, ct) =>
         {
@@ -635,11 +635,12 @@ public sealed class HttpAttestationProviderTests
 
             if (request.RequestUri == AttestUrl)
             {
-                stored = (Field("record_id"), Field("content_hash"));
+                var id = Guid.NewGuid();
+                attestations.Add(id.ToString(), (Field("record_id"), Field("content_hash")));
                 return Json(HttpStatusCode.OK, AttestResponse(id, Signature, Metadata));
             }
 
-            var isValid = Field("attestation_id") == id.ToString()
+            var isValid = attestations.TryGetValue(Field("attestation_id"), out var stored)
                 && Field("audit_record_id") == stored.RecordId
                 && Field("content_hash") == stored.ContentHash
                 && Field("signature") == Signature;
@@ -712,6 +713,22 @@ public sealed class HttpAttestationProviderTests
 
         verification.IsValid.ShouldBeTrue();
         verification.FailureReason.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task VerifyAsync_TwoAttestationsOfTheSameRecord_AreBothValidIndependently()
+    {
+        var sut = Create(FourFieldRemote());
+        var record = Record();
+
+        var first = Right(await sut.AttestAsync(record));
+        _time.Advance(TimeSpan.FromSeconds(1));
+        var second = Right(await sut.AttestAsync(record));
+
+        second.AttestationId.ShouldNotBe(first.AttestationId);
+        ReceiptDigest.Compute(second).ShouldNotBe(ReceiptDigest.Compute(first));
+        Right(await sut.VerifyAsync(first)).IsValid.ShouldBeTrue();
+        Right(await sut.VerifyAsync(second)).IsValid.ShouldBeTrue();
     }
 
     [Fact]
