@@ -121,7 +121,7 @@ NIS2 requires `Encina.Compliance.BreachNotification` ([ADR-050](../architecture/
 The breach service has its own prerequisites, which the application registers too:
 
 - Marten: `AddMarten(...)` and `services.AddEncinaMarten()`.
-- An `IRequestContext`. No package registers it, so add it yourself, for example `services.AddScoped<IRequestContext>(_ => ...)`. The startup check resolves it outside any request, so the factory must work there too: for example, return `RequestContext.Create()` (an anonymous context) when there is no `HttpContext`.
+- An `IRequestContext`. No package registers it, so add it yourself, as in the sample below. The sample returns the ambient context from `IRequestContextAccessor` (which `AddEncina` registers) when there is one: `EncinaContextMiddleware` in `Encina.AspNetCore` sets it for HTTP requests when the application calls `app.UseEncinaContext()`, and Encina sets it during a dispatch. Outside them, such as in the startup check, the sample returns an anonymous context.
 
 ### 2. Register Services
 
@@ -132,7 +132,8 @@ services.AddEncina(config =>
 // Prerequisites of the breach service
 services.AddMarten(options => options.Connection(connectionString));
 services.AddEncinaMarten();
-services.AddScoped<IRequestContext>(_ => RequestContext.Create()); // anonymous; in a request, build it from the request
+services.AddScoped<IRequestContext>(sp =>
+    sp.GetRequiredService<IRequestContextAccessor>().RequestContext ?? RequestContext.Create());
 
 // Required by NIS2 (ADR-050)
 services.AddEncinaBreachNotification();
@@ -272,7 +273,8 @@ flowchart LR
 Use `INIS2IncidentHandler` to manage the notification lifecycle:
 
 ```csharp
-// Report new incident
+// Report new incident. Success does not prove the breach is in the read model
+// (see Breach Notification Forwarding below)
 var result = await handler.ReportIncidentAsync(incident);
 
 // Get the next pending notification phase and its deadline
@@ -530,19 +532,23 @@ NIS2 requires `Encina.Compliance.BreachNotification` ([ADR-050](../architecture/
 | `Medium` | `Medium` |
 | `Low` | `Low` |
 
-`ReportIncidentAsync` succeeds only when the breach was recorded:
+`ReportIncidentAsync` returns success only when the breach service reports that it recorded the breach:
 
 | Outcome of the breach write | Result of `ReportIncidentAsync` |
 |-----------------------------|---------------------------------|
 | The breach service returns a `Left`, including a store that reports the `NIS2Options.ExternalCallTimeout` cancellation as a `Left` | That error, unchanged (log EventId 9281, `Error` level, error code only) |
 | It throws, including an `OperationCanceledException` from the timeout | `nis2.incident_report_failed` |
-| The caller cancels | `OperationCanceledException` is thrown |
+| The caller cancels | `OperationCanceledException` is thrown. If the inline projection turns the cancellation into a success ([#2162](https://github.com/dlrivada/Encina/issues/2162)), the report succeeds |
 
 The breach write is not retried and does not go through the `nis2-external` resilience pipeline, because each call creates a new breach and a retry would duplicate it. An error does not guarantee that nothing was stored.
 
+**Any outcome can leave the breach out of the read model.** After a success, an error (including a timeout) or a cancellation, the breach may be missing from it, because the inline projection runs after the breach event is committed and can fail there ([#2153](https://github.com/dlrivada/Encina/issues/2153), [#2162](https://github.com/dlrivada/Encina/issues/2162), [#5411](https://github.com/dlrivada/Encina/issues/5411)); a timeout can also end in success. The deadline query `GetApproachingDeadlineBreachesAsync`, which the opt-in breach deadline monitor and health check use, reads that model, so for a breach missing from it, nobody gets the 72-hour warning.
+
+**When in doubt, report the incident again.** A duplicate breach ([#5571](https://github.com/dlrivada/Encina/issues/5571)) is better than no record. The read model cannot be repaired today, because the projection rebuild fails ([#1906](https://github.com/dlrivada/Encina/issues/1906)).
+
 - **GDPR 72-hour clock**: the breach deadline runs from when the breach is recorded, not from `DetectedAtUtc`, because `RecordBreachAsync` takes no detection time. The handler puts `DetectedAtUtc` (ISO 8601, UTC) in the breach description. Passing it as an argument is tracked in [#5577](https://github.com/dlrivada/Encina/issues/5577).
 - **Repeated reports**: reporting the same incident again (for example at another notification phase) creates another breach with its own deadline ([#5571](https://github.com/dlrivada/Encina/issues/5571)).
-- **Cancellation**: the handler logs EventId 9289 (`Warning`). The breach may already be in the event stream while its read model is never written, so read-model queries (including `GetBreachesByStatusAsync`) cannot confirm it, and the deadline query `GetApproachingDeadlineBreachesAsync` does not cover it until the read model is repaired ([#2153](https://github.com/dlrivada/Encina/issues/2153)). Before reporting again ([#5571](https://github.com/dlrivada/Encina/issues/5571)), query the `BreachDetected` events in Marten (`IQuerySession.Events.QueryRawEventDataOnly<BreachDetected>()`) for a `Description` containing the incident id; if you cannot, treat the state as unknown.
+- **Cancellation**: when the handler throws `OperationCanceledException` for the caller's cancellation, it logs EventId 9289 (`Warning`).
 
 ### Encryption Infrastructure Verification
 

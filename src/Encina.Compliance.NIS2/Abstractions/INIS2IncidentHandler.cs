@@ -31,7 +31,8 @@ public interface INIS2IncidentHandler
     /// <param name="incident">The incident to report.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>
-    /// <see cref="Unit"/> only when the incident was recorded as a breach; otherwise an
+    /// <see cref="Unit"/> only when the breach service reports that it recorded the breach, which does
+    /// not prove the breach is in the read model that the deadline queries use (#2162); otherwise an
     /// <see cref="EncinaError"/>: the breach service's own error (including a timeout that its store
     /// returns as an error), or <c>nis2.incident_report_failed</c> when recording threw.
     /// </returns>
@@ -43,9 +44,10 @@ public interface INIS2IncidentHandler
     /// persisted to the breach notification event stream.
     /// </para>
     /// <para>
-    /// The write is not retried: each attempt creates a new breach. An error does not guarantee that
-    /// nothing was stored (a store can fail after appending the events), so check before reporting
-    /// the same incident again.
+    /// The write is not retried: each attempt creates a new breach. After a success, an error or a
+    /// cancellation the breach can be missing from the read model, and then it gets no 72-hour
+    /// warning (#2162, #5411). When in doubt, report the incident again: a duplicate breach is better
+    /// than no record.
     /// </para>
     /// </remarks>
     ValueTask<Either<EncinaError, Unit>> ReportIncidentAsync(

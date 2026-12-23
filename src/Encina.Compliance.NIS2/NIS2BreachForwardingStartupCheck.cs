@@ -54,7 +54,9 @@ internal sealed class NIS2BreachForwardingStartupCheck : IHostedService
         {
             return serviceProvider.GetRequiredService<IBreachNotificationService>();
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        // No cancellation token reaches this resolution, so an OperationCanceledException from a
+        // factory is a resolution failure like any other and must stop the host with the same message.
+        catch (Exception ex)
         {
             throw new InvalidOperationException(MissingBreachNotificationMessage, ex);
         }

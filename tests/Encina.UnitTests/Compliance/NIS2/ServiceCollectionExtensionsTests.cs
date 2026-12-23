@@ -126,6 +126,24 @@ public class ServiceCollectionExtensionsTests
     }
 
     [Fact]
+    public async Task StartupCheck_BreachServiceFactoryCancels_FailsTheStartAndLogs9288()
+    {
+        // Arrange — a factory that times out while building the breach service
+        var services = new ServiceCollection();
+        services.AddScoped<IBreachNotificationService>(_ => throw new TaskCanceledException("factory timed out"));
+        using var provider = services.BuildServiceProvider();
+        var logger = new FakeLogger<NIS2BreachForwardingStartupCheck>();
+        var check = new NIS2BreachForwardingStartupCheck(
+            provider.GetRequiredService<IServiceScopeFactory>(), logger);
+
+        // Act & Assert
+        var exception = await Should.ThrowAsync<InvalidOperationException>(
+            () => check.StartAsync(CancellationToken.None));
+        exception.InnerException.ShouldBeOfType<TaskCanceledException>();
+        logger.Collector.GetSnapshot().Single().Id.Id.ShouldBe(9288);
+    }
+
+    [Fact]
     public async Task StartupCheck_WithBreachNotification_Starts()
     {
         // Arrange

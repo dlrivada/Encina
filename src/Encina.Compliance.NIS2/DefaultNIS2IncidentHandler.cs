@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 using Encina.Compliance.BreachNotification.Abstractions;
 using Encina.Compliance.BreachNotification.Model;
 using Encina.Compliance.NIS2.Abstractions;
@@ -27,7 +29,9 @@ namespace Encina.Compliance.NIS2;
 /// Every incident report is forwarded to <see cref="IBreachNotificationService"/> from
 /// <c>Encina.Compliance.BreachNotification</c>, which NIS2 requires (ADR-050), for persistent
 /// event-sourced lifecycle tracking. This bridges NIS2 Art. 23 incident notification with GDPR
-/// Art. 33 breach notification. A report succeeds only when the breach was recorded.
+/// Art. 33 breach notification. A report succeeds only when the breach service reports that it
+/// recorded the breach; that does not prove the breach is in the read model that the deadline
+/// queries use (#2162, #5411).
 /// </para>
 /// <para>
 /// The breach write is not retried and does not go through the <c>nis2-external</c> resilience
@@ -98,6 +102,9 @@ internal sealed class DefaultNIS2IncidentHandler : INIS2IncidentHandler
         {
             // Caller cancellation propagates, but the breach may already be stored: leave a trace.
             _logger.IncidentReportCancelled(incidentIdStr, ex.ForLogging());
+            RecordOutcomeMetric(severityName, "cancelled");
+            activity?.SetTag(NIS2Diagnostics.TagOutcome, "cancelled");
+            activity?.SetStatus(ActivityStatusCode.Error, "cancelled");
             throw;
         }
         catch (Exception ex)

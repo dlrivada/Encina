@@ -518,6 +518,62 @@ public class DefaultNIS2IncidentHandlerTests
         outcomes.ShouldBe(["error"]);
     }
 
+    [Fact]
+    public async Task ReportIncidentAsync_CallerCancels_RecordsCancelledOnTheMetricAndTheSpan()
+    {
+        // Arrange — the meter and the activity source are shared by parallel tests, so only this
+        // flow's measurements and this incident's activity count
+        using var cts = new CancellationTokenSource();
+        var breachService = BreachServiceReturning(token =>
+        {
+            cts.Cancel();
+            throw new OperationCanceledException(token);
+        });
+        var sut = CreateSut(serviceProvider: ProviderWith(breachService));
+        var incident = CreateIncident();
+        var marker = new AsyncLocal<bool>();
+        var outcomes = new ConcurrentQueue<string?>();
+        var activities = new ConcurrentQueue<Activity>();
+        using var meterListener = new MeterListener
+        {
+            InstrumentPublished = (instrument, listener) =>
+            {
+                if (instrument.Meter.Name == "Encina.Compliance.NIS2"
+                    && instrument.Name == "nis2.incident.reports.total")
+                {
+                    listener.EnableMeasurementEvents(instrument);
+                }
+            }
+        };
+        meterListener.SetMeasurementEventCallback<long>((_, _, tags, _) =>
+        {
+            if (marker.Value)
+            {
+                outcomes.Enqueue(tags.ToArray().Single(t => t.Key == "nis2.outcome").Value as string);
+            }
+        });
+        meterListener.Start();
+        using var activityListener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "Encina.Compliance.NIS2",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = activities.Enqueue
+        };
+        ActivitySource.AddActivityListener(activityListener);
+        marker.Value = true;
+
+        // Act
+        await Should.ThrowAsync<OperationCanceledException>(
+            async () => await sut.ReportIncidentAsync(incident, cts.Token));
+
+        // Assert
+        outcomes.ShouldBe(["cancelled"]);
+        var activity = activities.Single(
+            a => (string?)a.GetTagItem("nis2.incident_id") == incident.Id.ToString());
+        activity.GetTagItem("nis2.outcome").ShouldBe("cancelled");
+        activity.Status.ShouldBe(ActivityStatusCode.Error);
+    }
+
     private static void AssertCancellationLogged(FakeLogger<DefaultNIS2IncidentHandler> logger)
     {
         var record = logger.Collector.GetSnapshot().Single(r => r.Id.Id == 9289);
