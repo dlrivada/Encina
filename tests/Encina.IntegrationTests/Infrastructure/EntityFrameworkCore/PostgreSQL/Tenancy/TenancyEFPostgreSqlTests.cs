@@ -2,7 +2,6 @@ using Encina.EntityFrameworkCore.Tenancy;
 using Encina.IntegrationTests.Infrastructure.EntityFrameworkCore.Tenancy;
 using Encina.Tenancy;
 using Encina.TestInfrastructure.Fixtures.EntityFrameworkCore;
-using LanguageExt;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -368,7 +367,7 @@ public sealed class TenancyEFPostgreSqlTests : IAsyncLifetime
         var result = explicitTenantId
             ? await factory.CreateDbContextForTenantAsync(unknown)
             : await factory.CreateDbContextAsync();
-        await result.IfRightAsync(context => WriteAsync(context, unknown));
+        await result.Match(context => WriteAsync(context, unknown), _ => Task.CompletedTask);
 
         (await CountRowsAsync(unknown)).ShouldBe(0);
         result.IsLeft.ShouldBeTrue();
@@ -383,7 +382,7 @@ public sealed class TenancyEFPostgreSqlTests : IAsyncLifetime
         var factory = CreateTenantFactory(known);
 
         var result = await factory.CreateDbContextAsync();
-        await result.IfRightAsync(context => WriteAsync(context, known));
+        await result.Match(context => WriteAsync(context, known), _ => Task.CompletedTask);
 
         result.IsRight.ShouldBeTrue();
         (await CountRowsAsync(known)).ShouldBe(1);
