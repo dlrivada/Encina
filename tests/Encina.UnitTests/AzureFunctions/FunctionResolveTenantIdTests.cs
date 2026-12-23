@@ -27,7 +27,7 @@ public class FunctionResolveTenantIdTests
         }
 
         request.Headers.Returns(headers);
-        request.Identities.Returns(claim is null ? [] : [new ClaimsIdentity([new Claim(claimType, claim)])]);
+        request.Identities.Returns(claim is null ? [] : [new ClaimsIdentity([new Claim(claimType, claim)], "test")]);
         return request;
     }
 
@@ -149,7 +149,7 @@ public class FunctionResolveTenantIdTests
     {
         var request = Request(claim: "");
         request.Identities.Returns([new System.Security.Claims.ClaimsIdentity(
-            [new System.Security.Claims.Claim("tenant_id", ""), new System.Security.Claims.Claim("tenant_id", "tenant-a")])]);
+            [new System.Security.Claims.Claim("tenant_id", ""), new System.Security.Claims.Claim("tenant_id", "tenant-a")], "test")]);
 
         Tenant(_context.ResolveTenantId(request, _options, _logger)).ShouldBe("tenant-a");
     }

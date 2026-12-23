@@ -184,7 +184,7 @@ public sealed class ModuleIsolationViolationException : Exception
             details["sqlStatement"] = SqlStatement;
         }
 
-        return EncinaErrors.Create(ErrorCode, Message, this, details);
+        return EncinaErrors.Create(ErrorCode, ErrorCategory.Internal, Message, this, details);
     }
 
     /// <summary>

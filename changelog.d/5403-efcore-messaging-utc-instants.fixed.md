@@ -1,0 +1,1 @@
+- The EF Core outbox, inbox, saga and scheduled message stores now persist every instant as UTC (Local converted, Utc kept, Unspecified taken as UTC), through a shared UTC value converter also used by the dead letter configuration (#5403).

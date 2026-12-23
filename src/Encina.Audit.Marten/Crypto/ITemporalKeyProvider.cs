@@ -61,6 +61,7 @@ public interface ITemporalKeyProvider
     /// <c>Right&lt;TemporalKeyInfo&gt;</c> containing the key information on success, or
     /// <c>Left&lt;EncinaError&gt;</c> if the period has been destroyed or key creation fails.
     /// </returns>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     /// <remarks>
     /// <para>
     /// This is the primary method used during audit entry recording. It is idempotent:
@@ -88,6 +89,7 @@ public interface ITemporalKeyProvider
     /// <c>Right&lt;TemporalKeyInfo&gt;</c> containing the key information on success, or
     /// <c>Left&lt;EncinaError&gt;</c> if the key is not found or the period has been destroyed.
     /// </returns>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     /// <remarks>
     /// Used during audit entry decryption (in projections) to retrieve the specific key version
     /// that encrypted each entry. The key version is embedded in the encrypted field's key identifier
@@ -102,7 +104,8 @@ public interface ITemporalKeyProvider
     /// Destroys ALL encryption key versions for time periods older than the specified cutoff date.
     /// </summary>
     /// <param name="olderThanUtc">
-    /// Periods that ended before this date will have their keys destroyed.
+    /// Periods that ended at or before this date (their exclusive end, the start of the next period) will have their
+    /// keys destroyed.
     /// </param>
     /// <param name="granularity">
     /// The temporal granularity to use when determining which periods are affected.
@@ -120,6 +123,7 @@ public interface ITemporalKeyProvider
     /// <c>Left&lt;EncinaError&gt;</c> if the destruction fails or <paramref name="reference"/> is not valid
     /// (<see cref="KeyDestructionReference.IsValid"/>), in which case nothing is destroyed.
     /// </returns>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     /// <remarks>
     /// <para>
     /// This is the core crypto-shredding operation for audit trails. After calling this method,
@@ -149,6 +153,7 @@ public interface ITemporalKeyProvider
     /// <c>Right&lt;false&gt;</c> if the period has active keys or has never existed, or
     /// <c>Left&lt;EncinaError&gt;</c> if the check fails.
     /// </returns>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     /// <remarks>
     /// Reports destruction only; it does not say why. The audit projections show <c>[SHREDDED]</c> only when the
     /// destroyed marker carries an <see cref="ErasureReference"/> and <c>[EXPIRED]</c> only when it carries a
@@ -166,6 +171,7 @@ public interface ITemporalKeyProvider
     /// <c>Right&lt;IReadOnlyList&lt;TemporalKeyInfo&gt;&gt;</c> with all active keys, or
     /// <c>Left&lt;EncinaError&gt;</c> if the query fails.
     /// </returns>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     /// <remarks>
     /// Useful for health checks and administrative dashboards to monitor the temporal key
     /// landscape: how many periods have active keys, when were they created, etc.

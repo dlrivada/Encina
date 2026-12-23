@@ -59,6 +59,32 @@ public sealed class BreachNotificationOptions
     /// </remarks>
     public BreachDetectionEnforcementMode EnforcementMode { get; set; } = BreachDetectionEnforcementMode.Warn;
 
+    // --- Multi-tenancy ---
+
+    /// <summary>
+    /// Gets or sets whether the application requires a tenant context for breach operations.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Scope today: <c>RecordBreachAsync</c> only; the other operations ignore this option.
+    /// The new breach takes the tenant of the ambient request context. An explicit tenant that
+    /// contradicts it returns <see cref="BreachNotificationErrors.TenantMismatchCode"/> and records
+    /// nothing; with no ambient tenant an explicit tenant is stored as given.
+    /// </para>
+    /// <para>
+    /// A breach with neither an explicit nor an ambient tenant is always recorded, with a null tenant
+    /// (GDPR Article 33(5): a breach is never lost). When a tenant is required, a warning is logged.
+    /// </para>
+    /// <para>
+    /// The default is <c>null</c> (auto-detect): a tenant is required when <c>Encina.Tenancy</c> is
+    /// registered (<c>Encina.Tenancy.ITenantProvider</c> is resolvable). Set <c>true</c> to require
+    /// one without <c>Encina.Tenancy</c>. <c>false</c> is an explicit opt-out that stops the warning;
+    /// in a multi-tenant application the opt-out is logged whenever the service is constructed (once
+    /// per scope), so it is never silent.
+    /// </para>
+    /// </remarks>
+    public bool? RequireTenantContext { get; set; }
+
     // --- Notification ---
 
     /// <summary>

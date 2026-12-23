@@ -7,7 +7,7 @@ Azure Functions integration for Encina with Railway Oriented Programming support
 - ✅ HTTP Trigger integration with automatic result-to-response conversion
 - ✅ Queue Trigger support for message processing
 - ✅ Timer Trigger support for scheduled operations
-- ✅ Request context enrichment (correlation ID, user ID; the tenant is resolved per request with `ResolveTenantId`)
+- ✅ Request context enrichment (correlation ID; the user ID is read with `GetUserId(req, options)` and the tenant with `ResolveTenantId`)
 - ✅ RFC 7807 Problem Details for error responses
 - ✅ Health check for monitoring
 - ✅ Middleware for request context propagation
@@ -246,6 +246,8 @@ public async Task MyFunction(FunctionContext context)
 
 The tenant is never stored on the function context. An HTTP-triggered function resolves it from the request. The claim named by `TenantIdClaimType` wins; a different `TenantIdHeader` value yields a `Left` with the code `tenancy.tenant_mismatch` (`FunctionContextExtensions.TenantMismatchErrorCode`); with no claim, the header is used only when `TrustTenantIdHeader` is `true` (each use logs a Warning), otherwise it is ignored.
 
+`ResolveTenantId` and `context.GetUserId(req, options)` read claims only from identities with `IsAuthenticated == true`. A `ClaimsIdentity` needs an authentication type to count: one built without it is not authenticated. A tenant claim on such an identity counts as no claim, so the header rule above applies: the header is the tenant only when `TrustTenantIdHeader` is `true`, otherwise it is ignored. A user ID claim on such an identity is also ignored, and `GetUserId` falls back to the function context items. The middleware does not put a user ID there, so both that fallback and `context.GetUserId()` normally return `null`.
+
 ```csharp
 // req: HttpRequestData, options: EncinaAzureFunctionsOptions, logger: ILogger (injected)
 // Either<EncinaError, Option<string>>: Left is a tenant mismatch, Right(None) means no tenant
@@ -257,7 +259,7 @@ var tenant = context.ResolveTenantId(req, options, logger);
 The Encina middleware provides:
 
 - **Automatic correlation ID extraction/generation**
-- **User ID extraction from claims**
+- **User ID is not set by the middleware**: HTTP functions call `GetUserId(req, options)`, which reads authenticated identities only (see Context Extraction)
 - **Tenant ID is not set by the middleware**: HTTP functions call `ResolveTenantId` (see Context Extraction)
 - **Structured logging for function execution**
 

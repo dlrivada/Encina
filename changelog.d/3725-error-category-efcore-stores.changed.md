@@ -1,0 +1,2 @@
+- The messaging stores and the transaction pipeline behavior and accessor of `Encina.EntityFrameworkCore` now declare an explicit `ErrorCategory` instead of the inferred one (ADR-062, #3725, part of #3419); the code strings and messages are unchanged.
+- All eight calls declare `Internal` and keep answering 500: the invalid-type errors of the dead letter, inbox, outbox, saga (add and update) and scheduled message stores, `transaction.failed` and `transaction.not_supported`.

@@ -2,6 +2,7 @@ using System.Reflection;
 
 using Encina.Compliance.DataResidency.Abstractions;
 using Encina.Compliance.DataResidency.Attributes;
+using Encina.Compliance.DataResidency.Diagnostics;
 using Encina.Compliance.DataResidency.Model;
 using Encina.Diagnostics;
 
@@ -32,6 +33,8 @@ namespace Encina.Compliance.DataResidency;
 /// </remarks>
 internal sealed class DataResidencyAutoRegistrationHostedService : IHostedService
 {
+    private const string FluentSource = DataResidencyFluentPolicyReconciler.FluentSource;
+
     private readonly DataResidencyAutoRegistrationDescriptor _descriptor;
     private readonly DataResidencyFluentPolicyDescriptor? _fluentDescriptor;
     private readonly DataResidencyOptions _options;
@@ -59,44 +62,9 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        var hasAttributeWork = _options.AutoRegisterFromAttributes && _descriptor.Assemblies.Count > 0;
-        var hasFluentWork = _fluentDescriptor is { Policies.Count: > 0 };
-
-        if (!hasAttributeWork && !hasFluentWork)
-        {
-            _logger.LogDebug("Data residency auto-registration skipped: no assemblies to scan and no fluent policies");
-            return;
-        }
-
-        var discoveredPolicies = hasAttributeWork
-            ? DiscoverResidencyPolicies(_descriptor.Assemblies)
-            : [];
-
-        // Merge fluent-configured policies
-        if (hasFluentWork)
-        {
-            foreach (var fluentPolicy in _fluentDescriptor!.Policies)
-            {
-                var existing = discoveredPolicies.Find(p =>
-                    string.Equals(p.DataCategory, fluentPolicy.DataCategory, StringComparison.OrdinalIgnoreCase));
-
-                if (existing is null)
-                {
-                    discoveredPolicies.Add(new DiscoveredResidencyPolicy(
-                        fluentPolicy.DataCategory,
-                        fluentPolicy.AllowedRegions.Select(r => r.Code).ToList(),
-                        fluentPolicy.RequireAdequacyDecision,
-                        fluentPolicy.AllowedTransferBases.ToList(),
-                        "FluentConfiguration"));
-                }
-            }
-        }
-
+        var discoveredPolicies = CollectPolicies();
         if (discoveredPolicies.Count == 0)
         {
-            _logger.LogDebug(
-                "Data residency auto-registration completed: 0 policies found in {AssemblyCount} assemblies",
-                _descriptor.Assemblies.Count);
             return;
         }
 
@@ -111,48 +79,181 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     /// <summary>
+    /// Collects the policies to seed from attributes and fluent configuration; empty when there is nothing to seed.
+    /// </summary>
+    private List<DiscoveredResidencyPolicy> CollectPolicies()
+    {
+        if (!HasAttributeWork() && !HasFluentWork())
+        {
+            _logger.LogDebug("Data residency auto-registration skipped: no assemblies to scan and no fluent policies");
+            return [];
+        }
+
+        // Fluent policies are reconciled first (the rule the fluent-only service applies too), so a
+        // category whose fluent declarations disagree is excluded from the attribute scan as well.
+        var (fluentPolicies, conflicted) = DataResidencyFluentPolicyReconciler.Reconcile(
+            _fluentDescriptor?.Policies ?? [], _logger);
+        var discoveredPolicies = DiscoverResidencyPolicies(conflicted);
+
+        // Merge fluent-configured policies
+        MergeFluentPolicies(fluentPolicies, discoveredPolicies, conflicted);
+        DropCategoriesWithoutRegions(discoveredPolicies);
+
+        if (discoveredPolicies.Count == 0)
+        {
+            _logger.LogDebug(
+                "Data residency auto-registration completed: 0 policies found in {AssemblyCount} assemblies",
+                _descriptor.Assemblies.Count);
+        }
+
+        return discoveredPolicies;
+    }
+
+    private bool HasAttributeWork() => _options.AutoRegisterFromAttributes && _descriptor.Assemblies.Count > 0;
+
+    private bool HasFluentWork() => _fluentDescriptor is { Policies.Count: > 0 };
+
+    /// <summary>
+    /// Adds the fluent-configured policies whose category was not discovered from attributes.
+    /// A category left unseeded because of a conflict stays unseeded (fail closed).
+    /// </summary>
+    private void MergeFluentPolicies(
+        List<DataResidencyFluentPolicyEntry> fluentPolicies,
+        List<DiscoveredResidencyPolicy> discoveredPolicies,
+        HashSet<string> conflicted)
+    {
+        foreach (var fluentPolicy in fluentPolicies)
+        {
+            if (!conflicted.Contains(fluentPolicy.DataCategory))
+            {
+                MergeFluentPolicy(fluentPolicy, discoveredPolicies, conflicted);
+            }
+        }
+    }
+
+    private void MergeFluentPolicy(
+        DataResidencyFluentPolicyEntry fluentPolicy,
+        List<DiscoveredResidencyPolicy> discoveredPolicies,
+        HashSet<string> conflicted)
+    {
+        var fluentRegionCodes = fluentPolicy.AllowedRegions.Select(r => r.Code).ToList();
+        var attributeIndex = discoveredPolicies.FindIndex(p =>
+            string.Equals(p.DataCategory, fluentPolicy.DataCategory, StringComparison.OrdinalIgnoreCase));
+
+        if (attributeIndex < 0)
+        {
+            discoveredPolicies.Add(new DiscoveredResidencyPolicy(
+                fluentPolicy.DataCategory,
+                fluentRegionCodes,
+                fluentPolicy.RequireAdequacyDecision,
+                fluentPolicy.AllowedTransferBases.ToList(),
+                FluentSource));
+            return;
+        }
+
+        var fromAttribute = discoveredPolicies[attributeIndex];
+        if (!SameDeclaration(fromAttribute, fluentRegionCodes, fluentPolicy.RequireAdequacyDecision))
+        {
+            // Fail closed: seeding either declaration would silently drop the other, and an attribute
+            // policy seeded with fewer regions (or none, which means "all allowed") weakens the fluent one.
+            discoveredPolicies.RemoveAt(attributeIndex);
+            conflicted.Add(fluentPolicy.DataCategory);
+            _logger.ResidencyCategoryConflict(
+                fluentPolicy.DataCategory, fromAttribute.SourceEntityType, FluentSource);
+            return;
+        }
+
+        // Both declarations agree: keep the fluent transfer bases, which the attribute cannot express.
+        discoveredPolicies[attributeIndex] = fromAttribute with
+        {
+            AllowedTransferBases = [.. fluentPolicy.AllowedTransferBases],
+        };
+    }
+
+    /// <summary>
+    /// Removes the categories that declare no allowed region: an empty list reads as "all regions
+    /// allowed" in <c>IsAllowedAsync</c>, so seeding it would open the category instead of closing it.
+    /// </summary>
+    private void DropCategoriesWithoutRegions(List<DiscoveredResidencyPolicy> discoveredPolicies)
+    {
+        foreach (var policy in discoveredPolicies.Where(p => p.AllowedRegionCodes.Count == 0).ToList())
+        {
+            discoveredPolicies.Remove(policy);
+            _logger.ResidencyCategoryWithoutRegions(policy.DataCategory, policy.SourceEntityType);
+        }
+    }
+
+    /// <summary>
     /// Scans assemblies for types decorated with <see cref="DataResidencyAttribute"/>
     /// and collects unique residency policy descriptors.
     /// </summary>
-    private List<DiscoveredResidencyPolicy> DiscoverResidencyPolicies(IReadOnlyList<Assembly> assemblies)
+    private List<DiscoveredResidencyPolicy> DiscoverResidencyPolicies(HashSet<string> conflicted)
     {
         var discovered = new Dictionary<string, DiscoveredResidencyPolicy>(StringComparer.OrdinalIgnoreCase);
+        IReadOnlyList<Assembly> assemblies = HasAttributeWork() ? _descriptor.Assemblies : [];
 
-        foreach (var assembly in assemblies)
+        var attributed = assemblies
+            .SelectMany(a => a.GetTypes())
+            .Select(t => (Type: t, Attribute: t.GetCustomAttribute<DataResidencyAttribute>()))
+            .Where(x => x.Attribute is not null);
+
+        foreach (var (type, attr) in attributed)
         {
-            foreach (var type in assembly.GetTypes())
-            {
-                var attr = type.GetCustomAttribute<DataResidencyAttribute>();
-                if (attr is null)
-                {
-                    continue;
-                }
-
-                var dataCategory = attr.DataCategory ?? type.Name;
-                var entityTypeName = type.FullName ?? type.Name;
-
-                if (!discovered.ContainsKey(dataCategory))
-                {
-                    // Keep region codes as strings for the ES service API
-                    var allowedRegionCodes = attr.AllowedRegionCodes.ToList();
-
-                    discovered[dataCategory] = new DiscoveredResidencyPolicy(
-                        dataCategory,
-                        allowedRegionCodes,
-                        attr.RequireAdequacyDecision,
-                        AllowedTransferBases: [],
-                        entityTypeName);
-
-                    _logger.LogDebug(
-                        "Discovered data residency policy for '{EntityType}': category='{DataCategory}', "
-                        + "regions={RegionCount}, requireAdequacy={RequireAdequacy}",
-                        entityTypeName, dataCategory, allowedRegionCodes.Count, attr.RequireAdequacyDecision);
-                }
-            }
+            RecordDeclaration(type, attr!, discovered, conflicted);
         }
 
         return [.. discovered.Values];
     }
+
+    private void RecordDeclaration(
+        Type type,
+        DataResidencyAttribute attr,
+        Dictionary<string, DiscoveredResidencyPolicy> discovered,
+        HashSet<string> conflicted)
+    {
+        var dataCategory = DataResidencyCategoryResolver.Resolve(type);
+        var entityTypeName = type.FullName ?? type.Name;
+
+        if (conflicted.Contains(dataCategory))
+        {
+            return;
+        }
+
+        // Keep region codes as strings for the ES service API
+        var allowedRegionCodes = attr.AllowedRegionCodes.ToList();
+
+        if (!discovered.TryGetValue(dataCategory, out var first))
+        {
+            discovered[dataCategory] = new DiscoveredResidencyPolicy(
+                dataCategory,
+                allowedRegionCodes,
+                attr.RequireAdequacyDecision,
+                AllowedTransferBases: [],
+                entityTypeName);
+
+            _logger.LogDebug(
+                "Discovered data residency policy for '{EntityType}': category='{DataCategory}', "
+                + "regions={RegionCount}, requireAdequacy={RequireAdequacy}",
+                entityTypeName, dataCategory, allowedRegionCodes.Count, attr.RequireAdequacyDecision);
+        }
+        else if (!SameDeclaration(first, allowedRegionCodes, attr.RequireAdequacyDecision))
+        {
+            // Fail closed: two types share a category but declare different regions or adequacy,
+            // so neither declaration can be chosen over the other; the category is not seeded.
+            discovered.Remove(dataCategory);
+            conflicted.Add(dataCategory);
+
+            _logger.ResidencyCategoryConflict(dataCategory, first.SourceEntityType, entityTypeName);
+        }
+    }
+
+    private static bool SameDeclaration(
+        DiscoveredResidencyPolicy first,
+        List<string> allowedRegionCodes,
+        bool requireAdequacyDecision) =>
+        first.RequireAdequacyDecision == requireAdequacyDecision
+        && first.AllowedRegionCodes.ToHashSet(StringComparer.OrdinalIgnoreCase)
+            .SetEquals(allowedRegionCodes);
 
     /// <summary>
     /// Creates residency policies via the service for discovered data categories
