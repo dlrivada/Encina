@@ -138,8 +138,8 @@
         "guard": 30
       },
       "justifications": {
-        "unit": "Startup discovery, conflict fail-closed seeding between types, between an attribute and a fluent policy and between two fluent policies, the regionless-category drop, the fluent transfer bases kept when agreeing, and the seeding paths (policy-not-found, refused, failed, thrown and cancelled lookup) are driven through a mocked policy service.",
-        "guard": "Guard tests cover the constructor and SeedPolicyAsync argument checks and the three lookup outcomes; assembly scanning is not reachable from guard tests."
+        "unit": "Startup discovery, conflict fail-closed seeding between types, between an attribute and a fluent policy and between two fluent policies, the regionless-category drop, the fluent transfer bases kept when agreeing, and the seeding paths (policy-not-found, refused, failed, thrown and cancelled lookup, ambient tenant) are driven through a mocked policy service.",
+        "guard": "Guard tests cover the constructor and SeedPolicyAsync argument checks and the three lookup outcomes; assembly scanning is not reachable from guard tests. They also cover the ambient-tenant helper's argument checks (measured 34.68%)."
       }
     },
     "DataResidencyCategoryResolver.cs": {
@@ -199,11 +199,11 @@
       "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
       "targets": {
         "unit": 100,
-        "guard": 19
+        "guard": 18
       },
       "justifications": {
         "unit": "Every line runs with a mocked or real policy service: seeding, the reconciled conflict, agreeing duplicates, the regionless policy and the multi-tenant restart case.",
-        "guard": "Guard tests reach only the constructor null checks; StartAsync takes only a cancellation token. (measured 19.44%)"
+        "guard": "Guard tests reach only the constructor null checks; StartAsync takes only a cancellation token. (measured 18.92%)"
       }
     },
     "DataResidencyFluentPolicyReconciler.cs": {
