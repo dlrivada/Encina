@@ -213,10 +213,12 @@ public sealed class RetentionValidationPipelineBehaviorTenantTests
     private RetentionValidationPipelineBehavior<TrackedCommand, TrackedResponse> CreateSut(
         RetentionEnforcementMode mode, TenancySignal? signal, bool? requireTenantContext = null)
     {
+#pragma warning disable CA2012 // NSubstitute mock setup for ValueTask-returning method
         _recordService.TrackEntityAsync(
                 Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<TimeSpan>(),
                 Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<Either<EncinaError, Guid>>(Guid.NewGuid()));
+#pragma warning restore CA2012
 
         var options = new RetentionOptions
         {
