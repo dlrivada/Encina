@@ -219,6 +219,25 @@ public sealed class KafkaGuardTests
         options.MessageTimeoutMs.ShouldBe(30000);
     }
 
+    [Fact]
+    public void EncinaKafkaOptions_NullSecuritySettings_AreAccepted()
+    {
+        var options = new EncinaKafkaOptions
+        {
+            SecurityProtocol = null,
+            SaslMechanism = null,
+            SaslUsername = null,
+            SaslPassword = null,
+            SslCaLocation = null,
+            SslCertificateLocation = null,
+            SslKeyLocation = null,
+            SslKeyPassword = null
+        };
+
+        new ServiceCollection().AddEncinaKafka(o => o.SecurityProtocol = options.SecurityProtocol).ShouldNotBeNull();
+        options.ToString().ShouldContain("SecurityProtocol = ,");
+    }
+
     // ─── KafkaDeliveryResult record ───
 
     [Fact]
