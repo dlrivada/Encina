@@ -31,6 +31,39 @@ public sealed class CryptoShreddingHappyPathGuardTests : IDisposable
         _keyProvider.Clear();
     }
 
+    // ─── MartenEventPersonalDataLocator and AddEncinaMartenGdpr argument checks (#5405) ───
+
+    [Fact]
+    public void MartenLocator_Constructor_NullArguments_Throw()
+    {
+        var session = NSubstitute.Substitute.For<global::Marten.IDocumentSession>();
+
+        Should.Throw<ArgumentNullException>(() => new MartenEventPersonalDataLocator(null!, NullLogger<MartenEventPersonalDataLocator>.Instance))
+            .ParamName.ShouldBe("session");
+        Should.Throw<ArgumentNullException>(() => new MartenEventPersonalDataLocator(session, null!))
+            .ParamName.ShouldBe("logger");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task MartenLocator_LocateAllData_BlankSubjectId_Throws(string? subjectId)
+    {
+        var sut = new MartenEventPersonalDataLocator(
+            NSubstitute.Substitute.For<global::Marten.IDocumentSession>(), NullLogger<MartenEventPersonalDataLocator>.Instance);
+
+        await Should.ThrowAsync<ArgumentException>(() => sut.LocateAllDataAsync(subjectId!).AsTask());
+    }
+
+    [Fact]
+    public void AddEncinaMartenGdpr_NullServices_Throws()
+    {
+        Should.Throw<ArgumentNullException>(() =>
+            global::Encina.Marten.GDPR.ServiceCollectionExtensions.AddEncinaMartenGdpr(null!))
+            .ParamName.ShouldBe("services");
+    }
+
     // ─── CryptoShreddingOptions (public) ───
 
     [Fact]
