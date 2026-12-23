@@ -155,7 +155,7 @@ public class ClaimTenantResolverTests
     }
 
     [Fact]
-    public async Task ResolveAsync_ConflictingAuthenticatedTenants_ReturnsNull()
+    public async Task ResolveAsync_ConflictingAuthenticatedTenants_Throws()
     {
         // Arrange
         var context = new DefaultHttpContext
@@ -167,11 +167,25 @@ public class ClaimTenantResolverTests
             ])
         };
 
-        // Act
-        var result = await _resolver.ResolveAsync(context);
+        // Act & Assert
+        var exception = await Should.ThrowAsync<InvalidOperationException>(async () => await _resolver.ResolveAsync(context));
+        exception.Message.ShouldNotContain("t1");
+        exception.Message.ShouldNotContain("t2");
+    }
 
-        // Assert
-        result.ShouldBeNull();
+    [Fact]
+    public void AddTenantResolverByTypeBeforeTenancyAspNetCore_FailsToActivate()
+    {
+        // The constructor is internal, so only the factory of AddEncinaTenancyAspNetCore can build the resolver.
+        var services = new ServiceCollection();
+        services.AddEncinaTenancy();
+        services.AddTenantResolver<ClaimTenantResolver>();
+        services.AddEncinaTenancyAspNetCore();
+        using var provider = services.BuildServiceProvider();
+
+        var exception = Should.Throw<InvalidOperationException>(() => provider.GetServices<ITenantResolver>().ToList());
+
+        exception.Message.ShouldContain(nameof(ClaimTenantResolver));
     }
 
     [Fact]
