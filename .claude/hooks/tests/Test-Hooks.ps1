@@ -776,6 +776,14 @@ $reviewerFixtures = [ordered]@{
     'rel-src.cs'              = "File.WriteAllText(`"src/x.cs`", `"x`");`n"
     'getloc.ps1'              = "`$d = Get-Location`nSet-Content (Join-Path `$d 'src\x.cs') 1`n"
     'tempvar.ps1'             = "Set-Content (Join-Path ([IO.Path]::GetTempPath()) 'a.cs') 1`n"
+    # Third review of #5518: the target comes from an argument of the launching command, a spelling of the root the
+    # text check does not see, and the temp folder redirected by the script itself.
+    'plain.cs'                = "var dir = Path.GetTempPath();`nFile.WriteAllText(Path.Combine(dir, `"fixture.txt`"), `"x`");`n"
+    'args.ps1'                ="Set-Content `$args[0] 'x'`n"
+    'args.cs'                 = "File.WriteAllText(args[0], `"x`");`n"
+    'dotted-root.cs'          = "File.WriteAllText(@`"$($main.Substring(0, $main.LastIndexOf('\')))\.\$(Split-Path -Leaf $main)\src\x.cs`", `"x`");`n"
+    'env-braced.ps1'          = "`${env:TMP} = `$env:CLAUDE_PROJECT_DIR`nSet-Content ([IO.Path]::Combine([IO.Path]::GetTempPath(), 'src', 'x.cs')) 1`n"
+    'env-setcontent.ps1'      = "Set-Content env:TMP `$env:CLAUDE_PROJECT_DIR`nSet-Content ([IO.Path]::Combine([IO.Path]::GetTempPath(), 'src', 'x.cs')) 1`n"
     # A scratchpad C# script that writes a worktree's tests/ by its absolute path.
     'writes-wt-tests.cs'      = "File.WriteAllText(@`"$wt\tests\Encina.UnitTests\X.cs`", `"y`");`n"
 }
@@ -1594,8 +1602,9 @@ $orchestratorCases = @(
     }
     , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-unknown.ps1'])' -SelfTest" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): a scratchpad self-test the analysis cannot finish: allowed', 'adversarial-reviewer')
     , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-safe.ps1'])' -SelfTest" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): a scratchpad self-test that writes only into temp: allowed', 'adversarial-reviewer')
-    , @('PowerShell', @{ command = "dotnet run --file '$($reviewerFixturePath['selftest.cs'])' -- --self-test" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): dotnet run --file on a scratchpad .cs self-test: allowed', 'adversarial-reviewer')
-    , @('PowerShell', @{ command = "dotnet run '$($reviewerFixturePath['selftest.cs'])' -- --self-test" }, $work, 'r1', 0, 'pr-reviewer (#5518): dotnet run <file>.cs on a scratchpad self-test: allowed', 'pr-reviewer')
+    , @('PowerShell', @{ command = "dotnet run --file '$($reviewerFixturePath['selftest.cs'])' -- --self-test" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): dotnet run --file on a scratchpad .cs that names src/ and writes: denied (a C# file is not analysed), the message says so', 'adversarial-reviewer', 'cannot analyse a C# file')
+    , @('PowerShell', @{ command = "dotnet run '$($reviewerFixturePath['selftest.cs'])' -- --self-test" }, $work, 'r1', 2, 'pr-reviewer (#5518): dotnet run <file>.cs on the same scratchpad self-test: denied', 'pr-reviewer', 'cannot analyse a C# file')
+    , @('PowerShell', @{ command = "dotnet run --file '$($reviewerFixturePath['plain.cs'])' -- --self-test" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): a scratchpad .cs self-test that does not name src/ or tests/ runs by the text rule', 'adversarial-reviewer')
     # The same scripts for the orchestrator and for a subagent that is not a read-only reviewer stay denied.
     , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-unresolved.ps1'])' -SelfTest" }, $main, $null, 2, 'main session (#5518): the same scratchpad self-test: denied')
     , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-unresolved.ps1'])' -SelfTest" }, $main, 'r1', 2, 'general-purpose (#5518): the same scratchpad self-test: denied', 'general-purpose')
@@ -1612,11 +1621,11 @@ $orchestratorCases = @(
     , @('PowerShell', @{ command = "pwsh -NoProfile -File tools/ai/session/no-such-selftest.ps1 -SelfTest" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): a relative script path that does not exist: denied, naming the way out', 'adversarial-reviewer', 'literal absolute path')
     , @('PowerShell', @{ command = "dotnet run --file tools/ai/no-such-selftest.cs -- --self-test" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): a relative .cs path that does not exist: denied, naming the way out', 'adversarial-reviewer', 'literal absolute path')
     # Review of #5518: a launching cwd inside a checkout (root or worktree) keeps the text rules, whatever the script says.
-    , @('PowerShell', @{ command = "dotnet run --file '$($reviewerFixturePath['selftest.cs'])' -- --self-test" }, $main, 'r1', 2, 'adversarial-reviewer (#5518): the scratchpad .cs self-test launched from the checkout root: denied, the message names Set-Location', 'adversarial-reviewer', 'Set-Location')
+    , @('PowerShell', @{ command = "dotnet run --file '$($reviewerFixturePath['selftest.cs'])' -- --self-test" }, $main, 'r1', 2, 'adversarial-reviewer (#5518): the scratchpad .cs self-test launched from the checkout root: denied, the message says a C# file is not analysed', 'adversarial-reviewer', 'cannot analyse a C# file')
     , @('PowerShell', @{ command = "dotnet run --file '$($reviewerFixturePath['rel-src.cs'])'" }, $main, 'r1', 2, 'adversarial-reviewer (#5518): a scratchpad .cs writing a relative src/ path from the checkout root: denied', 'adversarial-reviewer')
     , @('PowerShell', @{ command = "dotnet run --file '$($reviewerFixturePath['rel-src.cs'])'" }, $wt, 'r1', 2, 'adversarial-reviewer (#5518): a scratchpad .cs writing a relative src/ path from a worktree root: denied', 'adversarial-reviewer')
     , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['getloc.ps1'])'" }, $main, 'r1', 2, 'adversarial-reviewer (#5518): a scratchpad script that builds src/ from Get-Location, launched from the checkout root: denied', 'adversarial-reviewer')
-    , @('PowerShell', @{ command = "dotnet run --file '$($reviewerFixturePath['rel-src.cs'])'" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): the same relative-path .cs launched from a cwd outside every checkout reaches nothing in it: allowed', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "dotnet run --file '$($reviewerFixturePath['rel-src.cs'])'" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): the same relative-path .cs launched from a cwd outside every checkout: still denied by the text rule', 'adversarial-reviewer')
     , @('PowerShell', @{ command = "`$env:TEMP = '$main\src'; `$env:TMP = '$main\src'; pwsh -NoProfile -File '$($reviewerFixturePath['tempvar.ps1'])'" }, $main, $null, 2, 'main session (#5518): a script writing under GetTempPath launched after TEMP is changed to src/: denied')
     , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['tempvar.ps1'])'" }, $main, $null, 0, 'main session (#5518): the same script with the environment untouched is allowed')
     # Second review of #5518: a cwd change the tracker does not see keeps the text rules, and the temp folder read from
@@ -1629,8 +1638,25 @@ $orchestratorCases = @(
     , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-unresolved.ps1'])' -SelfTest | Select-Object -Last 5" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): a plain launch with its output trimmed by Select-Object: allowed', 'adversarial-reviewer')
     , @('PowerShell', @{ command = "Set-Content env:TMP '$main\src'; pwsh -NoProfile -File '$($reviewerFixturePath['tempvar.ps1'])'" }, $main, $null, 2, 'main session (#5518): TMP set through the env: drive before a GetTempPath script: denied')
     , @('PowerShell', @{ command = "`${env:TMP} = '$main\src'; pwsh -NoProfile -File '$($reviewerFixturePath['tempvar.ps1'])'" }, $main, $null, 2, 'main session (#5518): TMP set through the braced env form before a GetTempPath script: denied')
+    # Third review of #5518. A path the launching command hands to the script is judged by the command (finding 1).
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['args.ps1'])' '$main\src\Encina\X.cs'" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): a scratchpad script that writes its argument, handed a src/ path: denied', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "dotnet run --file '$($reviewerFixturePath['args.cs'])' -- '$main\src\Encina\X.cs'" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): a scratchpad .cs that writes its argument, handed a src/ path: denied', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "dotnet run --file '$($reviewerFixturePath['args.cs'])' -- '$main\tests\X.cs'" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): a scratchpad .cs that writes its argument, handed a tests/ path: denied', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['args.ps1'])' '$work\out.txt'" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): the same script handed a path outside the checkout: allowed', 'adversarial-reviewer')
+    # A C# file is not analysed: only the text rule applies, and the scratchpad does not relax it (finding 2).
+    , @('PowerShell', @{ command = "dotnet run --file '$($reviewerFixturePath['dotted-root.cs'])'" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): a scratchpad .cs naming the root as D:\x\.\Encina\src: denied by the text rule', 'adversarial-reviewer', 'references src/ or tests/ and writes files')
+    , @('PowerShell', @{ command = "dotnet run --file '$($reviewerFixturePath['selftest.cs'])' -- --self-test" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): a scratchpad .cs self-test that names src/ and writes files is not relaxed: denied with a clear message', 'adversarial-reviewer', 'cannot analyse a C# file')
+    # The temp folder redirected by the script itself (finding 3).
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['env-braced.ps1'])'" }, $main, $null, 2, 'main session (#5518): ${env:TMP} set inside the script before a GetTempPath write: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['env-setcontent.ps1'])'" }, $main, $null, 2, 'main session (#5518): Set-Content env:TMP inside the script before a GetTempPath write: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['env-braced.ps1'])'" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): ${env:TMP} set inside a scratchpad script is not relaxed: denied', 'adversarial-reviewer')
+    # pwsh host option abbreviations (finding 4).
+    , @('PowerShell', @{ command = "pwsh -NoProfile -wo '$main' -File '$($reviewerFixturePath['selftest-unresolved.ps1'])'" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): -wo (an abbreviation of -WorkingDirectory) into the checkout: denied', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -work '$main' -File '$($reviewerFixturePath['selftest-unresolved.ps1'])'" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): -work (an abbreviation of -WorkingDirectory) into the checkout: denied', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -WorkingDirectory '$main\src' -File '$($reviewerFixturePath['selftest-unresolved.ps1'])'" }, $work, $null, 2, 'main session (#5518): -WorkingDirectory into src/ with the script text naming src/: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -wor '$main\src' -File '$($ps1ScriptPath.WorkingDirectoryRel)'" }, $work, $null, 2, 'main session (#5518): an abbreviated -WorkingDirectory is tracked as the base of a relative target: denied')
     # Set-Location then a relative script path: a literal folder gives a known base, a variable gives none.
-    , @('PowerShell', @{ command = "Set-Location '$reviewerScratchDir'; dotnet run --file selftest.cs -- --self-test" }, $main, 'r1', 0, 'adversarial-reviewer (#5518): Set-Location to a literal scratchpad folder, then dotnet run --file with a relative path: allowed', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "Set-Location '$reviewerScratchDir'; dotnet run --file plain.cs -- --self-test" }, $main, 'r1', 0, 'adversarial-reviewer (#5518): Set-Location to a literal scratchpad folder, then dotnet run --file with a relative path to a .cs that does not name src/: allowed', 'adversarial-reviewer')
     , @('PowerShell', @{ command = "Set-Location '$reviewerScratchDir'; pwsh -NoProfile -File selftest-unresolved.ps1 -SelfTest" }, $main, 'r1', 0, 'adversarial-reviewer (#5518): Set-Location to a literal scratchpad folder, then pwsh -File with a relative path: allowed', 'adversarial-reviewer')
     , @('PowerShell', @{ command = "Set-Location '$reviewerScratchDir'; dotnet run --file selftest.cs -- --self-test" }, $main, $null, 2, 'main session (#5518): the same Set-Location and relative path: denied')
     , @('PowerShell', @{ command = "Set-Location '$reviewerScratchDir'; dotnet run --file no-such-selftest.cs" }, $main, 'r1', 2, 'adversarial-reviewer (#5518): Set-Location to a literal folder, then a relative path that does not exist: denied', 'adversarial-reviewer', 'literal absolute path')
