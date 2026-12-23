@@ -329,16 +329,7 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         for (var i = activityLog.Count - 1; i >= 0; i--)
         {
             var entry = activityLog[i];
-
-            if (entry.Compensate is null)
-            {
-                RoutingSlipLog.StepNoCompensation(_logger, i + 1, entry.StepName);
-                continue;
-            }
-
-            var failure = undone.Count > 0 && !_options.ContinueCompensationOnFailure
-                ? RoutingSlipErrorCodes.CompensationNotAttempted
-                : await TryCompensateAsync(context, entry, entry.Compensate, i + 1).ConfigureAwait(false);
+            var failure = await TryCompensateAsync(context, entry, i + 1, undone.Count > 0).ConfigureAwait(false);
 
             if (failure is not null)
             {
@@ -355,16 +346,30 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
     }
 
     /// <summary>
-    /// Runs one compensation.
+    /// Runs the compensation of one step, unless an earlier failure stopped the compensation.
     /// </summary>
-    /// <returns><see langword="null"/> when it succeeded; otherwise the exception type name.</returns>
+    /// <returns>
+    /// <see langword="null"/> when the step needs no further action; otherwise the exception type
+    /// name, or <see cref="RoutingSlipErrorCodes.CompensationNotAttempted"/>.
+    /// </returns>
     private async Task<string?> TryCompensateAsync<TData>(
         RoutingSlipContext<TData> context,
         RoutingSlipActivityEntry<TData> entry,
-        Func<TData, RoutingSlipContext<TData>, CancellationToken, Task> compensate,
-        int stepNumber)
+        int stepNumber,
+        bool earlierFailure)
         where TData : class
     {
+        if (entry.Compensate is not { } compensate)
+        {
+            RoutingSlipLog.StepNoCompensation(_logger, stepNumber, entry.StepName);
+            return null;
+        }
+
+        if (earlierFailure && !_options.ContinueCompensationOnFailure)
+        {
+            return RoutingSlipErrorCodes.CompensationNotAttempted;
+        }
+
         try
         {
             RoutingSlipLog.StepCompensating(_logger, stepNumber, entry.StepName);
