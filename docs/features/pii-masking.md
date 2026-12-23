@@ -181,7 +181,7 @@ Behaviour:
 - The log context masks everything the response context masks (`[PII]`, `[SensitiveData]`) plus the `[MaskInLogs]` properties.
 - Precedence: an always-masked attribute (`[PII]`, `[SensitiveData]`) on the property or the class wins over `[MaskInLogs]`, so adding `[MaskInLogs]` never stops masking in responses or audit entries. Within each kind, the property-level attribute wins over the class-level one.
 - A property decorated directly with `[MaskInLogs]` that is not a `string` makes the log line fail closed. A class-level `[MaskInLogs]` does not: it silently skips non-`string` properties, which stay unmasked (the same limit as `[PII]` and `[SensitiveData]`, tracked in [#3032](https://github.com/dlrivada/Encina/issues/3032)). The fail-closed case: `MaskForLog` logs one warning (EventId 8023) and throws, and the log helpers write the `[MASKING FAILED]` placeholder instead of the object. So does a get-only or computed `string` property, whether decorated directly or covered by a class-level `[MaskInLogs]`: when the deserializer does not populate the property, the copy keeps a value different from the masked one, so the masker throws rather than return the unmasked copy. See [the failure rule](#pipeline-integration) for the exact condition.
-- A property decorated `[MaskInLogs]` is located under the JSON key the serializer uses, as for `[PII]` (see [Pipeline Integration](#pipeline-integration)). Nested objects, collections and interface-typed members are not masked: a decorated one fails closed, an undecorated nested one is redacted by the field patterns but not verified on the copy.
+- A property decorated `[MaskInLogs]` is located under the JSON key the serializer uses, as for `[PII]` (see [Pipeline Integration](#pipeline-integration)). Nested objects, collections and interface-typed members are not masked: a decorated one fails closed, an undecorated nested one is redacted by the field patterns but not verified on the copy (nested members and collection items: [#5671](https://github.com/dlrivada/Encina/issues/5671); nested arrays: [#5669](https://github.com/dlrivada/Encina/issues/5669); interface-typed roots: [#5672](https://github.com/dlrivada/Encina/issues/5672)).
 - With `PIIOptions.MaskInLogs = false` nothing is masked in the log context; see the [options table](#piioptions-reference).
 
 A Hash attribute (`[PII(..., Mode = MaskingMode.Hash)]` or `[MaskInLogs(MaskingMode.Hash)]`) needs a usable `PIIOptions.HashKey`. Without one (missing or blank, and no `AllowUnkeyedHash`) the value becomes `[REDACTED]`; a key set must be at least 32 UTF-8 bytes to pass validation; a blank key still redacts when `AllowUnkeyedHash` is `true`. See [Hash mode and its key](#hash-mode-and-its-key).
@@ -282,7 +282,7 @@ Failure rule for a member WITHOUT a masking attribute whose JSON name matches a 
 - Get-only or private-set (computed by its getter or not writable, so the copy recomputes or keeps it): masking fails closed with `InvalidOperationException`, naming the property and type, never a value. This holds in every flow (`MaskObject`, `MaskForAudit<T>`, `MaskForAudit(object)` and `MaskForLog`), including types with no decorated member. A get-only `BusinessName` or `ClassName` therefore fails; with a setter it is redacted as before.
 - A null or empty value never fails.
 
-The same check covers an attribute-masked property whose masked value does not take effect on the copy (for example a get-only property). Scope: only `string` members at the root level are verified; the pattern still redacts matching keys in nested objects and arrays and in non-string members of the JSON, but those are not verified on the copy.
+The same check covers an attribute-masked property whose masked value does not take effect on the copy (for example a get-only property). Scope: only `string` members at the root level are verified; the pattern still redacts matching keys in nested objects and arrays and in non-string members of the JSON, but those are not verified on the copy. The open limits are tracked as: nested members and collection items [#5671](https://github.com/dlrivada/Encina/issues/5671), nested arrays [#5669](https://github.com/dlrivada/Encina/issues/5669), array and non-object roots [#5670](https://github.com/dlrivada/Encina/issues/5670), value-type and interface-typed roots [#5672](https://github.com/dlrivada/Encina/issues/5672), and non-string members matching a pattern [#5673](https://github.com/dlrivada/Encina/issues/5673).
 
 ---
 
@@ -308,7 +308,7 @@ flowchart LR
 
 - `PIIOptions.MaskInResponses = false`
 - Response is `Either.Left` (error path)
-- Response is a value type
+- Response is a value type (masking of value-type roots: [#5672](https://github.com/dlrivada/Encina/issues/5672))
 - Response type has no PII attributes and no sensitive field matches
 
 **Failure behavior (fail closed)**: when masking the response fails, the behavior returns an `EncinaError` with code `pii.masking_failed` (`PIIErrors.MaskingFailed`) instead of the unmasked response. Likewise `IPIIMasker.MaskObject<T>` throws on a serialization or masking failure rather than returning the unmasked object (the exception is redacted). A PII-marked get-only string property is never skipped silently; masking throws `InvalidOperationException` when a masked value cannot be applied to the copy.
