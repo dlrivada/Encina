@@ -79,7 +79,7 @@ public sealed class RoutingSlipBuilder<TData>
     where TData : class, new()
 {
     private readonly string _slipType;
-    private readonly List<RoutingSlipStepDefinition<TData>> _steps = [];
+    private readonly List<RoutingSlipStepBuilder<TData>> _stepBuilders = [];
     private Func<TData, RoutingSlipContext<TData>, CancellationToken, Task>? _onCompletion;
     private TimeSpan? _timeout;
 
@@ -94,9 +94,17 @@ public sealed class RoutingSlipBuilder<TData>
     /// </summary>
     /// <param name="stepName">Optional name for the step (for logging/debugging).</param>
     /// <returns>A step builder for configuring the step.</returns>
+    /// <remarks>
+    /// The step is part of the slip from this call on, in the order of the <c>Step</c> calls; it does not
+    /// need to be closed. Its definition is read from the step builder by <see cref="Build"/>, so
+    /// configuration added later is applied. A step without a name is called <c>Step N</c>, where N is its
+    /// position among the steps opened so far. Explicit names are not checked for uniqueness.
+    /// </remarks>
     public RoutingSlipStepBuilder<TData> Step(string? stepName = null)
     {
-        return new RoutingSlipStepBuilder<TData>(this, stepName ?? $"Step {_steps.Count + 1}");
+        var stepBuilder = new RoutingSlipStepBuilder<TData>(this, stepName ?? $"Step {_stepBuilders.Count + 1}");
+        _stepBuilders.Add(stepBuilder);
+        return stepBuilder;
     }
 
     /// <summary>
@@ -140,17 +148,19 @@ public sealed class RoutingSlipBuilder<TData>
     /// Builds the routing slip definition.
     /// </summary>
     /// <returns>An immutable routing slip definition ready for execution.</returns>
-    /// <exception cref="InvalidOperationException">Thrown when no steps have been defined.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when no steps have been defined, or when a step has no Execute function.
+    /// </exception>
     public BuiltRoutingSlipDefinition<TData> Build()
     {
-        if (_steps.Count == 0)
+        if (_stepBuilders.Count == 0)
         {
             throw new InvalidOperationException("At least one step must be defined in the routing slip.");
         }
 
         return new BuiltRoutingSlipDefinition<TData>(
             _slipType,
-            [.. _steps],
+            [.. _stepBuilders.Select(s => s.ToDefinition())],
             _onCompletion,
             _timeout);
     }
@@ -159,11 +169,6 @@ public sealed class RoutingSlipBuilder<TData>
     /// Gets the routing slip type name.
     /// </summary>
     public string SlipType => _slipType;
-
-    internal void AddStep(RoutingSlipStepDefinition<TData> step)
-    {
-        _steps.Add(step);
-    }
 }
 
 /// <summary>

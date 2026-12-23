@@ -116,7 +116,6 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
             }
 
             stopwatch.Stop();
-            var stepsRemoved = initialStepCount + progress.StepsAdded - progress.StepsExecuted;
 
             RoutingSlipLog.Completed(_logger, routingSlipId, progress.StepsExecuted, stopwatch.Elapsed);
 
@@ -124,8 +123,8 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
                 routingSlipId,
                 progress.CurrentData,
                 progress.StepsExecuted,
-                progress.StepsAdded,
-                stepsRemoved > 0 ? stepsRemoved : 0,
+                context.StepsAddedCount,
+                context.StepsRemovedCount,
                 stopwatch.Elapsed,
                 activityLog);
         }
@@ -195,7 +194,7 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         var step = remainingSteps[0];
         remainingSteps.RemoveAt(0);
 
-        var stepCountBefore = remainingSteps.Count;
+        var stepsAddedBefore = context.StepsAddedCount;
         RoutingSlipLog.StepExecuting(_logger, context.RoutingSlipId, progress.StepsExecuted + 1, step.Name);
 
         var stepResult = await step.Execute(progress.CurrentData, context, cancellationToken)
@@ -206,7 +205,7 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
             return await FailStepAsync(context, step, stepResult, progress, cancellationToken).ConfigureAwait(false);
         }
 
-        RecordStepSuccess(context, step, stepResult, remainingSteps, stepCountBefore, progress);
+        RecordStepSuccess(context, step, stepResult, stepsAddedBefore, progress);
         return null;
     }
 
@@ -236,8 +235,7 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         RoutingSlipContext<TData> context,
         RoutingSlipStepDefinition<TData> step,
         Either<EncinaError, TData> stepResult,
-        List<RoutingSlipStepDefinition<TData>> remainingSteps,
-        int stepCountBefore,
+        int stepsAddedBefore,
         StepProgress<TData> progress)
         where TData : class, new()
     {
@@ -246,11 +244,10 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
             Right: data => data,
             Left: _ => progress.CurrentData);
 
-        // Track if steps were added during this execution
-        var stepsAddedThisStep = remainingSteps.Count - stepCountBefore;
+        // Log if steps were added during this execution
+        var stepsAddedThisStep = context.StepsAddedCount - stepsAddedBefore;
         if (stepsAddedThisStep > 0)
         {
-            progress.StepsAdded += stepsAddedThisStep;
             RoutingSlipLog.StepsModified(_logger, context.RoutingSlipId, step.Name, stepsAddedThisStep);
         }
 
@@ -272,8 +269,6 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         public TData CurrentData { get; set; } = initialData;
 
         public int StepsExecuted { get; set; }
-
-        public int StepsAdded { get; set; }
     }
 
     private async Task CompensateAsync<TData>(
