@@ -6,41 +6,50 @@ nav_exclude: true
 
 # Examples
 
-This file contains fully working, copy-pastable examples referenced from the CHANGELOG.
+This page holds compilable code examples referenced from the CHANGELOG. Each example was built against the sources of the commit that introduced or last changed it.
 
 ## Scatter-Gather example (compilable)
 
-Tested with C# 14 / .NET 10.
+This example shows a developer who already uses `Encina.Messaging` how to ask three suppliers for a price in parallel and keep the lowest one. It was compiled and run against `Encina.EntityFrameworkCore` (pre-1.0 API); the package that provides `IScatterGatherRunner` and `ScatterGatherBuilder` is `Encina.Messaging`.
+
+Three things to notice:
+
+- Every scatter handler returns `ValueTask<Either<EncinaError, decimal>>`; a success is a `Right`.
+- The runner is not created by hand: `config.UseScatterGather = true` registers `IScatterGatherRunner` (scoped), and you resolve it from the container.
+- `ExecuteAsync` returns an `Either<EncinaError, ScatterGatherResult<decimal>>`, so you unwrap it with `Match`.
 
 ```csharp
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
+using Encina;
+using Encina.EntityFrameworkCore;
 using Encina.Messaging.ScatterGather;
+using LanguageExt;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using static LanguageExt.Prelude;
 
-// Minimal types to make the example self-contained
-public record PriceRequest(string Sku);
+// The application's own DbContext (stands in for the real one).
+public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options);
+
+public sealed record PriceRequest(string Sku);
 
 public static class Suppliers
 {
-    public static async Task<decimal> GetPriceFromA(PriceRequest req, CancellationToken ct)
+    public static async ValueTask<Either<EncinaError, decimal>> GetPriceFromA(PriceRequest req, CancellationToken ct)
     {
         await Task.Delay(10, ct);
-        return 10.5m;
+        return Right<EncinaError, decimal>(10.5m);
     }
 
-    public static async Task<decimal> GetPriceFromB(PriceRequest req, CancellationToken ct)
+    public static async ValueTask<Either<EncinaError, decimal>> GetPriceFromB(PriceRequest req, CancellationToken ct)
     {
         await Task.Delay(20, ct);
-        return 9.99m;
+        return Right<EncinaError, decimal>(9.99m);
     }
 
-    public static async Task<decimal> GetPriceFromC(PriceRequest req, CancellationToken ct)
+    public static async ValueTask<Either<EncinaError, decimal>> GetPriceFromC(PriceRequest req, CancellationToken ct)
     {
         await Task.Delay(15, ct);
-        return 11.0m;
+        return Right<EncinaError, decimal>(11.0m);
     }
 }
 
@@ -48,26 +57,33 @@ public static class ExampleRunner
 {
     public static async Task RunAsync()
     {
-        // This example demonstrates complete, functional usage of the real library
-        // (including `ScatterGatherBuilder` and a runner implementation). It is
-        // intended to be copy-pastable and self-contained for documentation purposes.
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddEncinaEntityFrameworkCore<AppDbContext>(config =>
+        {
+            config.UseScatterGather = true;
+        });
+
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var runner = scope.ServiceProvider.GetRequiredService<IScatterGatherRunner>();
 
         var definition = ScatterGatherBuilder.Create<PriceRequest, decimal>("PriceAggregator")
-            .ScatterTo("SupplierA", async (req, ct) => await Suppliers.GetPriceFromA(req, ct))
-            .ScatterTo("SupplierB", async (req, ct) => await Suppliers.GetPriceFromB(req, ct))
-            .ScatterTo("SupplierC", async (req, ct) => await Suppliers.GetPriceFromC(req, ct))
+            .ScatterTo("SupplierA", Suppliers.GetPriceFromA)
+            .ScatterTo("SupplierB", Suppliers.GetPriceFromB)
+            .ScatterTo("SupplierC", Suppliers.GetPriceFromC)
             .ExecuteInParallel()
             .GatherAll()
-            .TakeMin(price => price)  // Get lowest price
+            .TakeMin(price => price) // lowest price wins
             .Build();
 
-        // Runner would be provided by the messaging library; this is a placeholder
-        var runner = DefaultScatterGatherRunner.Create(); // hypothetical API
-        var result = await runner.ExecuteAsync(definition, new PriceRequest("SKU123"));
+        var outcome = await runner.ExecuteAsync(definition, new PriceRequest("SKU123"));
 
-        Console.WriteLine($"Best price: {result.Response}");
+        Console.WriteLine(outcome.Match(
+            Right: result => $"Best price: {result.Response} from {result.ScatterResults.Count} suppliers",
+            Left: error => $"Scatter-gather failed: {error.GetCode().IfNone("unknown")}"));
     }
 }
 ```
 
-If you need the concrete runner implementation used in the benchmarks/tests, see the repository tests or the documentation in `docs/` for the full runtime wiring example.
+The same registration works with the ADO.NET and Dapper packages, which call the same `Encina.Messaging` registration helper; see [the EF Core package README](https://github.com/dlrivada/Encina/blob/main/src/Encina.EntityFrameworkCore/README.md#recoverability-routing-slips-content-router-and-scatter-gather). The tests under `tests/Encina.UnitTests/Messaging/ScatterGather/` show the other gather strategies (first, quorum, partial failures).
