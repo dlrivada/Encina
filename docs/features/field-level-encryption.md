@@ -332,6 +332,8 @@ services.AddEncinaEncryption(options => options.RequireTenant = true);
 
 When a tenant is required, a missing, empty or blank tenant makes encryption and decryption return `Left` with the code `encryption.tenant_required` (`EncryptionErrors.TenantRequired`) before any key is read. The key is derived per tenant and purpose whatever the flag says.
 
+> **Warning**: a property marked `[Encrypt(FailOnError = false)]` is an explicit opt-out of this denial too. When its encryption fails, including with `encryption.tenant_required`, the value stays in plaintext and only a warning is logged. Keep `FailOnError` at its default `true` for sensitive fields (see [`[Encrypt]`](#encrypt--field-level-encryption) in the Attributes Reference).
+
 The purpose `Encina.Messaging.Payload.v1` is reserved: [message payload encryption](message-encryption.md) derives every payload key with it, so a message payload and an `[Encrypt]` field never share a key. The encryptor rejects that purpose on a field with `encryption.reserved_purpose` (`EncryptionErrors.ReservedPurpose`).
 
 The field and message health checks probe with a fixed probe tenant, so they stay healthy while a tenant is required.
