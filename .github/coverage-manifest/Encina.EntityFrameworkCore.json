@@ -368,6 +368,21 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks"
     },
+    "DbContextInterceptorWiring.cs": {
+      "defaultTests": [
+        "unit"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Internal static helper that attaches the audit and soft delete interceptors to registered DbContexts",
+      "targets": { "unit": 90, "guard": 0, "contract": 0, "property": 0, "integration": 0 },
+      "justifications": {
+        "unit": "InterceptorWiringRegistrationTests drive AddDbContext, AddDbContextPool and AddDbContextFactory with SQLite, both registration orders and the interceptor deduplication.",
+        "guard": "The type is internal with no InternalsVisibleTo for Encina.GuardTests, and its only argument check is ArgumentNullException.ThrowIfNull on an internal call.",
+        "contract": "It is an internal static helper with no public contract to test beyond the unit tests.",
+        "property": "It is an internal static helper with no invariant beyond the unit tests.",
+        "integration": "It is an internal static helper with no database behaviour of its own; the unit tests run it against a real SQLite provider."
+      }
+    },
     "Diagnostics/QueryCacheActivitySource.cs": {
       "defaultTests": [
         "unit"

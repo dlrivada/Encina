@@ -1,0 +1,1 @@
+- Entity Framework Core: `UseAuditing` and `UseSoftDelete` now attach `AuditInterceptor` and `SoftDeleteInterceptor` to the `DbContext` registered with `AddDbContext`, `AddDbContextPool` or `AddDbContextFactory`; before, a soft delete removed the row and the audit columns stayed empty (#5612).
