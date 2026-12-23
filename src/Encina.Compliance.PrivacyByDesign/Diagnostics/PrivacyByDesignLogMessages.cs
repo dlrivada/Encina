@@ -136,6 +136,27 @@ internal static partial class PrivacyByDesignLogMessages
         Message = "PbD purpose limitation validation failed with exception. RequestType={RequestType}")]
     internal static partial void PbDPurposeLimitationError(this ILogger logger, string requestType, Exception exception);
 
+    /// <summary>PbD purpose limitation: the declared purpose is not in the registry (GDPR Art. 5(1)(b)).</summary>
+    [LoggerMessage(
+        EventId = 8916,
+        Level = LogLevel.Warning,
+        Message = "PbD declared purpose is not registered. RequestType={RequestType}, ErrorCode={ErrorCode}")]
+    internal static partial void PbDPurposeNotRegistered(this ILogger logger, string requestType, string errorCode);
+
+    /// <summary>PbD purpose limitation used the attribute-only fallback for an unregistered purpose (explicit opt-out).</summary>
+    [LoggerMessage(
+        EventId = 8917,
+        Level = LogLevel.Warning,
+        Message = "PbD purpose limitation used attribute-only validation for an unregistered purpose (AllowUnregisteredPurposeAttributeFallback). RequestType={RequestType}, ErrorCode={ErrorCode}")]
+    internal static partial void PbDPurposeAttributeFallbackUsed(this ILogger logger, string requestType, string errorCode);
+
+    /// <summary>PbD validation failed closed after collecting violations; the violations are kept in this record.</summary>
+    [LoggerMessage(
+        EventId = 8918,
+        Level = LogLevel.Warning,
+        Message = "PbD validation failed with collected violations. RequestType={RequestType}, ViolationCount={ViolationCount}, ModuleId={ModuleId}")]
+    internal static partial void PbDValidationFailedWithViolations(this ILogger logger, string requestType, int violationCount, string? moduleId);
+
     // ========================================================================
     // Analyzer log messages (8920-8929)
     // ========================================================================

@@ -1,14 +1,14 @@
 {
   "package": "Encina.DataAnnotations",
   "generated": "2026-03-27T12:05:17Z",
-  "totalFiles": 3,
+  "totalFiles": 6,
   "targets": {
     "guard": 25,
     "unit": 80,
     "property": 100
   },
   "justifications": {
-    "property": "100% measured (27/27) over the files that carry per-file property targets; package-wide property coverage is not measured, so 100 records the level reached on those files."
+    "property": "Package-level level recorded before the graph walk was added; the per-file property targets are the measured obligation (80 for ObjectGraphValidator.cs, 90 or 100 for the other files), and package-wide property coverage is not measured."
   },
   "files": {
     "DataAnnotationsValidationProvider.cs": {
@@ -30,6 +30,20 @@
       "defaultRule": "GlobalSuppressions.cs",
       "reason": "Only [SuppressMessage] attributes"
     },
+    "ObjectGraphValidator.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Graph walk over nested objects and collections",
+      "targets": { "unit": 95, "property": 80, "guard": 95 },
+      "justifications": {
+        "unit": "Unit tests drive nesting, collections, cycles, depth, unreadable members and library collections; only a defensive line is out of reach.",
+        "property": "Property tests generate nested collections and dictionaries, which exercises the main walk but not the error branches.",
+        "guard": "Guard tests run nested, collection, dictionary, cycle, unreadable-member and depth paths through the provider."
+      }
+    },
     "ServiceCollectionExtensions.cs": {
       "defaultTests": [
         "unit",
@@ -42,6 +56,34 @@
         "unit": "The registration method is a handful of lines that DI unit tests can cover completely.",
         "property": "Property tests build the provider through this registration, so high coverage is realistic.",
         "guard": "Guard tests run the services null check and the registration of the provider, orchestrator and pipeline behavior; every line is covered."
+      }
+    },
+    "TypeShape.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Per-type property and constructor-parameter metadata",
+      "targets": { "unit": 100, "property": 100, "guard": 100 },
+      "justifications": {
+        "unit": "Every member of the type metadata is reached by validating positional records and classes in unit tests.",
+        "property": "Property tests validate positional records, which reaches every line of the metadata.",
+        "guard": "Guard tests validate positional records through the provider, which reaches every line of the metadata."
+      }
+    },
+    "WrappedContent.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Unwrapping of pairs, lazy values, memory blocks and unions",
+      "targets": { "unit": 100, "property": 100, "guard": 100 },
+      "justifications": {
+        "unit": "Unit tests validate every wrapper kind, so every line is reached.",
+        "property": "Property tests validate pairs, memory blocks, lazy values and unions, which reaches every line.",
+        "guard": "Guard tests validate wrapped values through the provider, which reaches every line."
       }
     }
   }

@@ -10,6 +10,7 @@ using Encina.Diagnostics;
 
 using LanguageExt;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -54,7 +55,8 @@ public sealed class DPIAAutoRegistrationDiscoveryTests
 
     private DPIAAutoRegistrationHostedService CreateSut(bool autoDetect, params Assembly[] assemblies)
         => new(
-            _service,
+            new ServiceCollection().AddScoped(_ => _service).BuildServiceProvider()
+                .GetRequiredService<IServiceScopeFactory>(),
             Options.Create(new DPIAOptions { AutoDetectHighRisk = autoDetect }),
             new DPIAAutoRegistrationDescriptor(assemblies),
             _logger);
@@ -186,8 +188,8 @@ public sealed class DPIAAutoRegistrationDiscoveryTests
 
         CreatedTypeNames().ShouldBeEmpty();
         var warning = _logger.Entries.Single(e => e.Level == LogLevel.Warning);
-        warning.Exception.ShouldBeOfType<InvalidOperationException>();
-        warning.Exception!.Message.ShouldNotContain(SentinelMessage);
+        warning.Exception.ShouldBeNull();
+        warning.Message.ShouldContain("dpia.store_error");
         _logger.Entries.ShouldAllBe(e => !e.Message.Contains(SentinelMessage));
         _logger.Entries.ShouldContain(e => e.Message.Contains("RegisteredCount=0, SkippedCount=0"));
     }

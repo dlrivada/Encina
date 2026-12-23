@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Encina.Messaging.DeadLetter;
 using Encina.Testing.Fakes.Models;
 using LanguageExt;
+using static Encina.Testing.Fakes.Stores.UtcInstants;
 using static LanguageExt.Prelude;
 
 namespace Encina.Testing.Fakes.Stores;
@@ -116,9 +117,10 @@ public sealed class FakeDeadLetterStore : IDeadLetterStore
     /// <remarks>
     /// A message whose timestamps are still at their default is stamped from the store's
     /// <see cref="TimeProvider"/>. An empty <c>SourceMessageId</c> throws <see cref="ArgumentException"/>, like the
-    /// persistent stores: it is the idempotency key, so a hand-built message must name it. Its instants are
-    /// normalized to UTC in place, like the persistent stores: a <see cref="DateTimeKind.Local"/> one becomes its UTC
-    /// equivalent and an <see cref="DateTimeKind.Unspecified"/> one is taken as UTC.
+    /// persistent stores: it is the idempotency key, so a hand-built message must name it. The stored instants are
+    /// normalized to UTC: a <see cref="DateTimeKind.Local"/> one becomes its UTC equivalent and an
+    /// <see cref="DateTimeKind.Unspecified"/> one is taken as UTC. A <see cref="FakeDeadLetterMessage"/> argument is
+    /// stored itself, so it is changed in place; any other implementation is copied and left unchanged.
     /// </remarks>
     public Task<Either<EncinaError, bool>> AddAsync(IDeadLetterMessage message, CancellationToken cancellationToken = default)
     {
@@ -158,17 +160,6 @@ public sealed class FakeDeadLetterStore : IDeadLetterStore
             message.FirstFailedAtUtc = message.DeadLetteredAtUtc;
         }
     }
-
-    // Like the database stores: a Local instant becomes its UTC equivalent and an Unspecified one is taken as UTC,
-    // so a stored instant always has the UTC kind and compares correctly whatever the zone of the process.
-    private static DateTime ToUtc(DateTime value) => value.Kind switch
-    {
-        DateTimeKind.Utc => value,
-        DateTimeKind.Local => value.ToUniversalTime(),
-        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
-    };
-
-    private static DateTime? ToUtc(DateTime? value) => value is { } instant ? ToUtc(instant) : null;
 
     private static void NormalizeToUtc(FakeDeadLetterMessage message)
     {

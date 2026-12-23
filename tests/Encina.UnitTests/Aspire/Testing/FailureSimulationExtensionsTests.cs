@@ -1,6 +1,7 @@
 using Encina.Aspire.Testing;
 using Encina.Messaging.Sagas;
 using Encina.Testing.Fakes.Models;
+using Encina.UnitTests.Support;
 using Shouldly;
 
 namespace Encina.UnitTests.Aspire.Testing;
@@ -9,6 +10,7 @@ namespace Encina.UnitTests.Aspire.Testing;
 /// Unit tests for <see cref="FailureSimulationExtensions"/> run against a real
 /// <c>DistributedApplication</c> over a host that is never started.
 /// </summary>
+[Collection(ProcessTimeZoneIsolation.Name)]
 public sealed class FailureSimulationExtensionsTests
 {
     private sealed class PaymentSaga;
@@ -172,6 +174,70 @@ public sealed class FailureSimulationExtensionsTests
         using var host = AspireTestApp.Create();
 
         Should.Throw<InvalidOperationException>(() => host.App.SimulateOutboxDeadLetter(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task SimulateOutboxMessageFailure_LocalRetryTime_IsStoredAsItsUtcEquivalent()
+    {
+        using var zone = new ProcessTimeZoneOverride();
+        using var host = AspireTestApp.Create();
+        var message = NewOutbox();
+        await host.Outbox.AddAsync(message);
+        var utcInstant = new DateTime(2030, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        ProcessTimeZoneOverride.SkipWhenLocalIsUtc(utcInstant);
+
+        host.App.SimulateOutboxMessageFailure(message.Id, "local", utcInstant.ToLocalTime());
+
+        var stored = host.Outbox.GetMessage(message.Id)!.NextRetryAtUtc!.Value;
+        stored.Kind.ShouldBe(DateTimeKind.Utc);
+        stored.ShouldBe(utcInstant);
+    }
+
+    [Fact]
+    public async Task SimulateOutboxMessageFailure_UnspecifiedRetryTime_IsTakenAsUtc()
+    {
+        using var zone = new ProcessTimeZoneOverride();
+        using var host = AspireTestApp.Create();
+        var message = NewOutbox();
+        await host.Outbox.AddAsync(message);
+        var unspecified = new DateTime(2030, 6, 1, 12, 0, 0, DateTimeKind.Unspecified);
+
+        host.App.SimulateOutboxMessageFailure(message.Id, "unspecified", unspecified);
+
+        var stored = host.Outbox.GetMessage(message.Id)!.NextRetryAtUtc!.Value;
+        stored.Kind.ShouldBe(DateTimeKind.Utc);
+        stored.Ticks.ShouldBe(unspecified.Ticks);
+    }
+
+    [Fact]
+    public async Task SimulateInboxMessageFailure_LocalRetryTime_IsStoredAsItsUtcEquivalent()
+    {
+        using var zone = new ProcessTimeZoneOverride();
+        using var host = AspireTestApp.Create();
+        await host.Inbox.AddAsync(NewInbox("in-local"));
+        var utcInstant = new DateTime(2030, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        ProcessTimeZoneOverride.SkipWhenLocalIsUtc(utcInstant);
+
+        host.App.SimulateInboxMessageFailure("in-local", "local", utcInstant.ToLocalTime());
+
+        var stored = host.Inbox.GetMessage("in-local")!.NextRetryAtUtc!.Value;
+        stored.Kind.ShouldBe(DateTimeKind.Utc);
+        stored.ShouldBe(utcInstant);
+    }
+
+    [Fact]
+    public async Task SimulateInboxMessageFailure_UnspecifiedRetryTime_IsTakenAsUtc()
+    {
+        using var zone = new ProcessTimeZoneOverride();
+        using var host = AspireTestApp.Create();
+        await host.Inbox.AddAsync(NewInbox("in-unspec"));
+        var unspecified = new DateTime(2030, 6, 1, 12, 0, 0, DateTimeKind.Unspecified);
+
+        host.App.SimulateInboxMessageFailure("in-unspec", "unspecified", unspecified);
+
+        var stored = host.Inbox.GetMessage("in-unspec")!.NextRetryAtUtc!.Value;
+        stored.Kind.ShouldBe(DateTimeKind.Utc);
+        stored.Ticks.ShouldBe(unspecified.Ticks);
     }
 
     // ─── Inbox ───

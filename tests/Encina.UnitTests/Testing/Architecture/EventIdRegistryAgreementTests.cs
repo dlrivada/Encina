@@ -372,13 +372,12 @@ internal static class EventIdBlockRegistry
         "Polly", "ExtensionsResilience", "Hangfire", "Quartz",
         "RedisPubSub", "InMemory", "GRpc", "GraphQL", "SignalR", "Refit",
         "AwsLambda", "AzureFunctions",
-        "SecuritySecretsAzureKeyVault", "SecuritySecretsAwsSecretsManager",
         "OpenTelemetry",
         "SecurityPII", "ComplianceGDPR", "ComplianceConsent", "ComplianceDSR",
         "ComplianceLawfulBasis", "ComplianceAnonymization", "MartenGDPRCryptoShredding", "ComplianceRetention",
         "ComplianceDataResidency", "ComplianceBreachNotification", "ComplianceDPIA", "CompliancePrivacyByDesign",
-        "SecurityABAC", "SecurityAntiTampering", "ComplianceNIS2", "ComplianceCrossBorderTransfer",
-        "ComplianceProcessorAgreements", "ComplianceAIAct", "ComplianceAttestation", "SecurityBreakTheGlass",
+        "ComplianceNIS2", "ComplianceCrossBorderTransfer",
+        "ComplianceProcessorAgreements", "ComplianceAIAct", "ComplianceAttestation",
     };
 
     private static readonly string[] RegisteredHeader = ["Name", "Block", "Area", "Zone"];

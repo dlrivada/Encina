@@ -1,6 +1,5 @@
 #pragma warning disable CA2012 // Use ValueTasks correctly
 
-using Encina.Caching;
 using Encina.Compliance.BreachNotification.Abstractions;
 using Encina.Compliance.BreachNotification.Aggregates;
 using Encina.Compliance.BreachNotification.Model;
@@ -26,7 +25,6 @@ public sealed class DefaultBreachNotificationServiceExtendedTests
 {
     private readonly IAggregateRepository<BreachAggregate> _repository;
     private readonly IReadModelRepository<BreachReadModel> _readModelRepository;
-    private readonly ICacheProvider _cache;
     private readonly FakeTimeProvider _timeProvider;
     private readonly ILogger<DefaultBreachNotificationService> _logger;
     private readonly DefaultBreachNotificationService _sut;
@@ -35,14 +33,12 @@ public sealed class DefaultBreachNotificationServiceExtendedTests
     {
         _repository = Substitute.For<IAggregateRepository<BreachAggregate>>();
         _readModelRepository = Substitute.For<IReadModelRepository<BreachReadModel>>();
-        _cache = Substitute.For<ICacheProvider>();
         _timeProvider = new FakeTimeProvider(new DateTimeOffset(2026, 3, 16, 12, 0, 0, TimeSpan.Zero));
         _logger = NullLogger<DefaultBreachNotificationService>.Instance;
 
         _sut = new DefaultBreachNotificationService(
             _repository,
             _readModelRepository,
-            _cache,
             _timeProvider,
             _logger);
     }
@@ -301,6 +297,55 @@ public sealed class DefaultBreachNotificationServiceExtendedTests
 
         result.IsLeft.ShouldBeTrue();
         result.Match(_ => { }, error => error.Message.ShouldContain("GetBreachesByStatus"));
+    }
+
+    #endregion
+
+    // ========================================================================
+    // GetBreachesByTenantAsync and GetBreachAsync failures
+    // ========================================================================
+
+    #region GetBreachesByTenantAsync and GetBreachAsync failures
+
+    [Fact]
+    public async Task GetBreachesByTenantAsync_Success_ReturnsList()
+    {
+        var expectedList = new List<BreachReadModel> { CreateBreachReadModel(Guid.NewGuid()) };
+
+        _readModelRepository
+            .QueryAsync(Arg.Any<Func<IQueryable<BreachReadModel>, IQueryable<BreachReadModel>>>(), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, IReadOnlyList<BreachReadModel>>(expectedList));
+
+        var result = await _sut.GetBreachesByTenantAsync("tenant-1");
+
+        result.Match(list => list, _ => throw new ShouldAssertException("Expected Right")).ShouldBe(expectedList);
+    }
+
+    [Fact]
+    public async Task GetBreachesByTenantAsync_Exception_ReturnsLeftServiceError()
+    {
+        _readModelRepository
+            .QueryAsync(Arg.Any<Func<IQueryable<BreachReadModel>, IQueryable<BreachReadModel>>>(), Arg.Any<CancellationToken>())
+            .Returns<Either<EncinaError, IReadOnlyList<BreachReadModel>>>(_ => throw new InvalidOperationException("DB error"));
+
+        var result = await _sut.GetBreachesByTenantAsync("tenant-1");
+
+        result.IsLeft.ShouldBeTrue();
+        result.Match(_ => { }, error => error.Message.ShouldContain("GetBreachesByTenant"));
+    }
+
+    [Fact]
+    public async Task GetBreachAsync_ReadModelThrows_ReturnsLeftServiceError()
+    {
+        var breachId = Guid.NewGuid();
+        _readModelRepository
+            .GetByIdAsync(breachId, Arg.Any<CancellationToken>())
+            .Returns<Task<Either<EncinaError, BreachReadModel>>>(_ => throw new InvalidOperationException("DB error"));
+
+        var result = await _sut.GetBreachAsync(breachId);
+
+        result.IsLeft.ShouldBeTrue();
+        result.Match(_ => { }, error => error.Message.ShouldContain("GetBreach"));
     }
 
     #endregion

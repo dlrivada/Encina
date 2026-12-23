@@ -448,6 +448,45 @@ public class DataResidencyPipelineBehaviorTests
 
     #endregion
 
+    #region Data category derivation
+
+    [Fact]
+    public async Task Handle_TwoNestedTypesShareAShortName_ChecksEachUnderItsOwnCategory()
+    {
+        // Arrange
+        var patient = CreateBehavior<CategoryPatientOps.Command>(
+            o => o.EnforcementMode = DataResidencyEnforcementMode.Block);
+        var stats = CreateBehavior<CategoryStatsOps.Command>(
+            o => o.EnforcementMode = DataResidencyEnforcementMode.Block);
+
+        // Act
+        await patient.Handle(new CategoryPatientOps.Command(), RequestContext.CreateForTest(), NextStep(), CancellationToken.None);
+        await stats.Handle(new CategoryStatsOps.Command(), RequestContext.CreateForTest(), NextStep(), CancellationToken.None);
+
+        // Assert
+        await _residencyPolicyService.Received(1).IsAllowedAsync(
+            typeof(CategoryPatientOps.Command).FullName!, Arg.Any<Region>(), Arg.Any<CancellationToken>());
+        await _residencyPolicyService.Received(1).IsAllowedAsync(
+            typeof(CategoryStatsOps.Command).FullName!, Arg.Any<Region>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_OnlyNoCrossBorderTransferSetsTheCategory_ChecksUnderThatCategory()
+    {
+        // Arrange
+        var sut = CreateBehavior<NoCrossCategoryCommand>(
+            o => o.EnforcementMode = DataResidencyEnforcementMode.Block);
+
+        // Act
+        await sut.Handle(new NoCrossCategoryCommand(), RequestContext.CreateForTest(), NextStep(), CancellationToken.None);
+
+        // Assert
+        await _residencyPolicyService.Received(1).IsAllowedAsync(
+            "classified-records", Arg.Any<Region>(), Arg.Any<CancellationToken>());
+    }
+
+    #endregion
+
     #region Helpers
 
     private static RequestHandlerCallback<Unit> NextStep(Action? onCalled = null) =>
@@ -493,6 +532,25 @@ internal sealed record ResidencyCommand : IRequest<Unit>;
 /// <summary>Command decorated with <see cref="NoCrossBorderTransferAttribute"/>.</summary>
 [NoCrossBorderTransfer(DataCategory = "classified")]
 internal sealed record NoCrossCommand : IRequest<Unit>;
+
+/// <summary>Container of a nested command whose short name is shared with <see cref="CategoryStatsOps"/>.</summary>
+internal static class CategoryPatientOps
+{
+    [DataResidency("DE")]
+    internal sealed record Command : IRequest<Unit>;
+}
+
+/// <summary>Container of a nested command whose short name is shared with <see cref="CategoryPatientOps"/>.</summary>
+internal static class CategoryStatsOps
+{
+    [DataResidency("US")]
+    internal sealed record Command : IRequest<Unit>;
+}
+
+/// <summary>Command whose category comes only from <see cref="NoCrossBorderTransferAttribute"/>.</summary>
+[DataResidency("DE")]
+[NoCrossBorderTransfer(DataCategory = "classified-records")]
+internal sealed record NoCrossCategoryCommand : IRequest<Unit>;
 
 /// <summary>Command that requires an EU adequacy decision.</summary>
 [DataResidency("DE", "US", DataCategory = "financial", RequireAdequacyDecision = true)]

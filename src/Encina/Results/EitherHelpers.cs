@@ -38,7 +38,7 @@ public static class EitherHelpers
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            return EncinaErrors.FromException(errorCode, ex);
+            return EncinaErrors.FromException(errorCode, category: ErrorCategory.Internal, ex);
         }
     }
 
@@ -65,7 +65,7 @@ public static class EitherHelpers
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            return EncinaErrors.FromException(errorCode, ex, message);
+            return EncinaErrors.FromException(errorCode, category: ErrorCategory.Internal, ex, message);
         }
     }
 
@@ -89,7 +89,7 @@ public static class EitherHelpers
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            return EncinaErrors.FromException(errorCode, ex);
+            return EncinaErrors.FromException(errorCode, category: ErrorCategory.Internal, ex);
         }
     }
 
@@ -116,7 +116,7 @@ public static class EitherHelpers
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            return EncinaErrors.FromException(errorCode, ex, message);
+            return EncinaErrors.FromException(errorCode, category: ErrorCategory.Internal, ex, message);
         }
     }
 }

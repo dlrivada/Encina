@@ -138,6 +138,15 @@ public sealed class CryptoShreddingHappyPathGuardTests : IDisposable
     }
 
     [Fact]
+    public async Task InMemoryProvider_Delete_SubjectWithoutKeys_ReturnsValidError()
+    {
+        var delete = await _keyProvider.DeleteSubjectKeysAsync("user-without-keys");
+
+        delete.IsLeft.ShouldBeTrue();
+        delete.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe(CryptoShreddingErrors.SubjectHasNoKeysCode));
+    }
+
+    [Fact]
     public async Task InMemoryProvider_IsForgotten_UnknownSubject_ReturnsFalse()
     {
         var result = await _keyProvider.IsSubjectForgottenAsync("never-seen");
