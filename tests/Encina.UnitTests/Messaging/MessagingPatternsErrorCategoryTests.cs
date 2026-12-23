@@ -474,8 +474,9 @@ public sealed class MessagingPatternsErrorCategoryTests
     }
 
     [Fact]
-    public async Task ScatterGather_ScatterHandlerThrows_IsInternalAndCancelledPerScatter()
+    public async Task ScatterGather_ScatterHandlerThrows_IsInternalPerScatter()
     {
+        // An OperationCanceledException that the received token did not cause is a handler failure (#3700).
         var definition = Scatter(
             [_ => throw new InvalidOperationException("boom"), _ => throw new OperationCanceledException()],
             static b => b.GatherAllAllowingPartialFailures(),
@@ -484,10 +485,46 @@ public sealed class MessagingPatternsErrorCategoryTests
         var result = await NewScatterRunner().ExecuteAsync(definition, new TestRequest("x"));
 
         var scatters = ScattersOf(result);
-        ErrorOf(scatters[0].Result).GetCode().IfNone(string.Empty).ShouldBe(ScatterGatherErrorCodes.ScatterFailed);
-        ErrorOf(scatters[0].Result).GetCategory().ShouldBe(ErrorCategory.Internal);
-        ErrorOf(scatters[1].Result).GetCode().IfNone(string.Empty).ShouldBe(ScatterGatherErrorCodes.Cancelled);
-        ErrorOf(scatters[1].Result).GetCategory().ShouldBe(ErrorCategory.Cancelled);
+        foreach (var scatter in scatters)
+        {
+            ErrorOf(scatter.Result).GetCode().IfNone(string.Empty).ShouldBe(ScatterGatherErrorCodes.ScatterFailed);
+            ErrorOf(scatter.Result).GetCategory().ShouldBe(ErrorCategory.Internal);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ScatterGather_ScatterHandlerOwnCancellation_IsScatterFailedNotCancelled(bool sequential)
+    {
+        using var own = new CancellationTokenSource();
+        await own.CancelAsync();
+        var definition = Scatter(
+            [_ => throw new TaskCanceledException("inner timeout", null, own.Token), _ => Ok(2)],
+            static b => b.GatherAllAllowingPartialFailures(),
+            sequential: sequential);
+
+        var result = await NewScatterRunner().ExecuteAsync(definition, new TestRequest("x"));
+
+        var scatter = ScattersOf(result)[0];
+        ErrorOf(scatter.Result).GetCode().IfNone(string.Empty).ShouldBe(ScatterGatherErrorCodes.ScatterFailed);
+        result.Match(Right: r => r.CancelledCount, Left: _ => -1).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task ScatterGather_ScatterHandlerCancelledThroughItsToken_IsCancelledPerScatter()
+    {
+        // The first successful handler cancels the token the other one received.
+        var definition = Scatter(
+            [async ct => await WaitForCancellationAsync(ct), _ => Ok(2)],
+            static b => b.GatherFirst());
+
+        var result = await NewScatterRunner().ExecuteAsync(definition, new TestRequest("x"));
+
+        var cancelled = ScattersOf(result).Single(s => s.HandlerName == "Handler0");
+        ErrorOf(cancelled.Result).GetCode().IfNone(string.Empty).ShouldBe(ScatterGatherErrorCodes.Cancelled);
+        ErrorOf(cancelled.Result).GetCategory().ShouldBe(ErrorCategory.Cancelled);
+        result.Match(Right: r => r.CancelledCount, Left: _ => -1).ShouldBe(1);
     }
 
     [Fact]
@@ -519,15 +556,37 @@ public sealed class MessagingPatternsErrorCategoryTests
     }
 
     [Fact]
-    public async Task ScatterGather_GatherHandlerCancelled_IsCancelled()
+    public async Task ScatterGather_GatherHandlerOwnCancellation_IsGatherFailed()
     {
+        using var own = new CancellationTokenSource();
+        await own.CancelAsync();
         var definition = Scatter(
             [_ => Ok(1)],
             static b => b.GatherAllAllowingPartialFailures(),
-            aggregate: static g => g.Aggregate((Func<IReadOnlyList<ScatterExecutionResult<int>>, Either<EncinaError, int>>)(
-                _ => throw new OperationCanceledException())));
+            aggregate: g => g.Aggregate((Func<IReadOnlyList<ScatterExecutionResult<int>>, Either<EncinaError, int>>)(
+                _ => throw new OperationCanceledException(own.Token))));
 
         var result = await NewScatterRunner().ExecuteAsync(definition, new TestRequest("x"));
+
+        CodeOf(result).ShouldBe(ScatterGatherErrorCodes.GatherFailed);
+        CategoryOf(result).ShouldBe(ErrorCategory.Internal);
+    }
+
+    [Fact]
+    public async Task ScatterGather_GatherHandlerCancelledThroughItsToken_IsCancelled()
+    {
+        using var cts = new CancellationTokenSource();
+        var definition = Scatter(
+            [_ => Ok(1)],
+            static b => b.GatherAllAllowingPartialFailures(),
+            aggregate: g => g.Aggregate((_, ct) =>
+            {
+                cts.Cancel();
+                ct.ThrowIfCancellationRequested();
+                return ValueTask.FromResult(Right<EncinaError, int>(0));
+            }));
+
+        var result = await NewScatterRunner().ExecuteAsync(definition, new TestRequest("x"), cts.Token);
 
         CodeOf(result).ShouldBe(ScatterGatherErrorCodes.Cancelled);
         CategoryOf(result).ShouldBe(ErrorCategory.Cancelled);
