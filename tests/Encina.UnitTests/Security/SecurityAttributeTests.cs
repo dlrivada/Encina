@@ -131,8 +131,8 @@ public class SecurityAttributeTests
     [Fact]
     public void RequireOwnership_ShouldStorePropertyName()
     {
-        var attr = new RequireOwnershipAttribute("OwnerId");
-        attr.OwnerProperty.ShouldBe("OwnerId");
+        var attr = new RequireOwnershipAttribute("OrderId");
+        attr.ResourceIdProperty.ShouldBe("OrderId");
     }
 
     // -- SecurityAttribute.Order --
