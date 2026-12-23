@@ -472,6 +472,18 @@ public sealed class TransferExpirationMonitorHostTests : IDisposable
     }
 
     [Fact]
+    public async Task WaitWithinBound_HandlerAnsweredAfterTheBound_IsTimedOutAndKeepsTheLeftCode()
+    {
+        var call = Task.FromResult(Left<EncinaError, Unit>(EncinaErrors.Create("cbt.answered_late", SentinelMessage)));
+
+        // A zero bound is already reached, and the call has already completed
+        var publish = await TransferExpirationMonitor.WaitWithinBoundAsync(call, TimeSpan.Zero, _time, CancellationToken.None);
+
+        publish.TimedOut.ShouldBeTrue();
+        publish.ErrorCode.ShouldBe("cbt.answered_late");
+    }
+
+    [Fact]
     public async Task Cycle_PublishAbandonedAtTheBound_NextPublishDoesNotRunOnTheTimerThread()
     {
         SetupQueries(expiring: () => Right(Transfer(), Transfer(10)));
@@ -776,8 +788,8 @@ public sealed class TransferExpirationMonitorHostTests : IDisposable
     }
 
     /// <summary>
-    /// Signals when the monitor armed the timer of a publish bound (only a publish still running gets one),
-    /// so a test never advances the clock before that timer exists.
+    /// Signals when the monitor armed the timer of a publish bound, so a test never advances the clock before
+    /// that timer exists.
     /// </summary>
     private sealed class BoundSignalingTimeProvider(DateTimeOffset start) : FakeTimeProvider(start)
     {

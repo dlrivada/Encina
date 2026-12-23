@@ -68,6 +68,8 @@ internal sealed class TransferExpirationMonitor : BackgroundService
     // goes on. An abandoned handler keeps running and can outlive the cycle's scope.
     // The bound covers the wait, not a handler that blocks synchronously before its first await: the call
     // has not returned a task yet, so nothing is waiting on it, and the publish is not moved to another thread.
+    // A cancellation callback of the application that never returns holds one thread and its token source for
+    // each abandoned publish, and leaves no trace: nothing logs that it is still running.
     private static readonly TimeSpan PublishTimeout = TimeSpan.FromSeconds(30);
 
     private readonly IServiceScopeFactory _scopeFactory;
@@ -368,32 +370,19 @@ internal sealed class TransferExpirationMonitor : BackgroundService
         {
             call = encina.Publish(notification, handler.Token).AsTask();
 
-            // The wait has its own timer. ForceYielding keeps what follows (the next publish, the scope disposal)
-            // off the thread that ended the wait, the timer's or the one that stops the host
-            var result = await call.WaitAsync(PublishTimeout, _timeProvider, cancellationToken)
-                .ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+            var publish = await WaitWithinBoundAsync(call, PublishTimeout, _timeProvider, cancellationToken)
+                .ConfigureAwait(false);
 
             // On shutdown the dispatcher returns a Left (encina.notification.cancelled) instead of throwing:
             // that is the stop, not a failed publish
             cancellationToken.ThrowIfCancellationRequested();
 
-            result.IfLeft(error =>
-            {
-                _logger.ExpirationNotificationFailed(
-                    transferId.ToString(), notificationName, error.GetCode().IfNone("encina.unknown"));
-                tally.Failures++;
-            });
+            RecordPublish(publish, transferId, notificationName, tally);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             // Shutdown: the cycle ends and its handler reports the cancellation
             throw;
-        }
-        catch (TimeoutException) when (call is { IsCompleted: false })
-        {
-            // Only the bound: a TimeoutException of the application's own has completed the call, or never made one
-            _logger.ExpirationNotificationTimedOut(transferId.ToString(), notificationName);
-            tally.Failures++;
         }
         catch (Exception ex)
         {
@@ -411,6 +400,67 @@ internal sealed class TransferExpirationMonitor : BackgroundService
             Release(call, handler, Combine(stopCancellation, abandonedCancellation), transferId);
         }
     }
+
+    /// <summary>
+    /// Waits for a publish for at most <paramref name="bound"/>. Only the monitor's own callbacks are registered
+    /// on the wait's tokens, so no application code runs on the timer, and the yield at the end keeps what
+    /// follows (the next publish, the scope disposal) off the thread that ended the wait, the timer's or the
+    /// stopping one.
+    /// A publish that completed around the bound is timed out and keeps the code of its <c>Left</c>.
+    /// </summary>
+    internal static async Task<BoundedPublish> WaitWithinBoundAsync(
+        Task<Either<EncinaError, Unit>> call,
+        TimeSpan bound,
+        TimeProvider timeProvider,
+        CancellationToken stoppingToken)
+    {
+        using var timer = new CancellationTokenSource(bound, timeProvider);
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(timer.Token, stoppingToken);
+
+        try
+        {
+            var result = await call.WaitAsync(wait.Token).ConfigureAwait(false);
+            return new BoundedPublish(HasTimedOut(), ErrorCodeOf(result));
+        }
+        catch (OperationCanceledException) when (HasTimedOut())
+        {
+            return new BoundedPublish(true, call.IsCompletedSuccessfully ? ErrorCodeOf(call.Result) : null);
+        }
+        finally
+        {
+            // ForceYielding only acts here on a completed task: on the wait itself it would not stop the
+            // continuation from running inside the call that cancels the token
+            await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        }
+
+        bool HasTimedOut() => timer.IsCancellationRequested && !stoppingToken.IsCancellationRequested;
+    }
+
+    private static string? ErrorCodeOf(Either<EncinaError, Unit> result)
+    {
+        // Not Match: LanguageExt throws when a branch returns null
+        string? errorCode = null;
+        result.IfLeft(error => errorCode = error.GetCode().IfNone("encina.unknown"));
+        return errorCode;
+    }
+
+    /// <summary>Logs and counts a publish that failed: a <c>Left</c> by its code, otherwise the bound.</summary>
+    private void RecordPublish(BoundedPublish publish, Guid transferId, string notificationName, CycleTally tally)
+    {
+        if (publish.ErrorCode is { } errorCode)
+        {
+            _logger.ExpirationNotificationFailed(transferId.ToString(), notificationName, errorCode);
+            tally.Failures++;
+        }
+        else if (publish.TimedOut)
+        {
+            _logger.ExpirationNotificationTimedOut(transferId.ToString(), notificationName);
+            tally.Failures++;
+        }
+    }
+
+    /// <summary>How a bounded publish ended: whether the bound was reached and the code of a <c>Left</c>.</summary>
+    internal readonly record struct BoundedPublish(bool TimedOut, string? ErrorCode);
 
     // Only one of the two started the cancellation and carries the callbacks' failures
     private static Task? Combine(Task? first, Task? second)
