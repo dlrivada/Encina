@@ -397,6 +397,144 @@ public sealed class CoreErrorCategoryTests
 
     #endregion
 
+    #region Request and notification dispatchers
+
+    public sealed record CancelledRequest : IRequest<int>;
+
+    public sealed record MissingHandleNotification : INotification;
+
+    public sealed class AnsweringRequestHandler : IRequestHandler<CancelledRequest, int>
+    {
+        public Task<Either<EncinaError, int>> Handle(CancelledRequest request, CancellationToken cancellationToken) =>
+            Task.FromResult(Right<EncinaError, int>(1));
+    }
+
+    // PipelineBuilder converts a cancelled handler into encina.handler.cancelled and a cancelled behavior into
+    // encina.behavior.cancelled, so the dispatcher's own catch is reached by a step whose construction is cancelled
+    // while the pipeline is built.
+    public sealed class CancellingBehavior : IPipelineBehavior<CancelledRequest, int>
+    {
+        public CancellingBehavior() => throw new OperationCanceledException();
+
+        public ValueTask<Either<EncinaError, int>> Handle(
+            CancelledRequest request,
+            IRequestContext context,
+            RequestHandlerCallback<int> nextStep,
+            CancellationToken cancellationToken) =>
+            nextStep();
+    }
+
+    public sealed class CancellingNotificationHandler : INotificationHandler<CategoryNotification>
+    {
+        public Task<Either<EncinaError, Unit>> Handle(CategoryNotification notification, CancellationToken cancellationToken) =>
+            throw new OperationCanceledException(cancellationToken);
+    }
+
+    public sealed class ThrowingNotificationHandler : INotificationHandler<CategoryNotification>
+    {
+        public Task<Either<EncinaError, Unit>> Handle(CategoryNotification notification, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("The handler is broken.");
+    }
+
+    public sealed class ExplicitOnlyNotificationHandler : INotificationHandler<MissingHandleNotification>
+    {
+        // An explicit implementation exposes no public method named Handle, so the dispatcher finds none.
+        Task<Either<EncinaError, Unit>> INotificationHandler<MissingHandleNotification>.Handle(
+            MissingHandleNotification notification,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(Right<EncinaError, Unit>(Unit.Default));
+    }
+
+    [Fact]
+    public async Task Send_WhenTheDispatchIsCancelled_ReportsRequestCancelledAsCancelled()
+    {
+        var metrics = Substitute.For<IEncinaMetrics>();
+        await using var provider = BuildProvider(services =>
+        {
+            services.AddSingleton(metrics);
+            services.AddScoped<IRequestHandler<CancelledRequest, int>, AnsweringRequestHandler>();
+            services.AddScoped<IPipelineBehavior<CancelledRequest, int>, CancellingBehavior>();
+        });
+        using var scope = provider.CreateScope();
+        var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        var result = await encina.Send(new CancelledRequest(), cts.Token);
+
+        AssertLeft(result, EncinaErrorCodes.RequestCancelled, ErrorCategory.Cancelled);
+        var error = LeftOf(result);
+        error.Message.ShouldBe("The CancelledRequest request was cancelled.");
+        error.GetDetails()["handler"].ShouldBe(typeof(AnsweringRequestHandler).FullName);
+        error.GetDetails()["stage"].ShouldBe("request");
+        metrics.Received(1).TrackFailure("request", nameof(CancelledRequest), Arg.Any<TimeSpan>(), EncinaErrorCodes.RequestCancelled);
+    }
+
+    [Fact]
+    public async Task Send_WhenTheRegisteredHandlerHasTheWrongType_ReportsTheMismatch()
+    {
+        var metrics = Substitute.For<IEncinaMetrics>();
+        await using var provider = BuildProvider(services =>
+        {
+            services.AddSingleton(metrics);
+            services.Add(new ServiceDescriptor(typeof(IRequestHandler<CancelledRequest, int>), _ => new object(), ServiceLifetime.Transient));
+        });
+        using var scope = provider.CreateScope();
+        var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
+
+        var result = await encina.Send(new CancelledRequest(), CancellationToken.None);
+
+        AssertLeft(result, EncinaErrorCodes.RequestHandlerTypeMismatch, ErrorCategory.Internal);
+        metrics.Received(1).TrackFailure("request", nameof(CancelledRequest), Arg.Any<TimeSpan>(), EncinaErrorCodes.RequestHandlerTypeMismatch);
+    }
+
+    [Fact]
+    public async Task Publish_WhenAHandlerIsCancelled_ReportsNotificationCancelledAsCancelled()
+    {
+        await using var provider = BuildProvider(services =>
+            services.AddScoped<INotificationHandler<CategoryNotification>, CancellingNotificationHandler>());
+        using var scope = provider.CreateScope();
+        var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        var result = await encina.Publish(new CategoryNotification(), cts.Token);
+
+        AssertLeft(result, EncinaErrorCodes.NotificationCancelled, ErrorCategory.Cancelled);
+        var error = LeftOf(result);
+        error.Message.ShouldBe("Notification handler CancellingNotificationHandler was cancelled while processing CategoryNotification.");
+        error.GetDetails()["stage"].ShouldBe("handler");
+    }
+
+    [Fact]
+    public async Task Publish_WhenAHandlerThrows_ReportsNotificationExceptionAsInternal()
+    {
+        await using var provider = BuildProvider(services =>
+            services.AddScoped<INotificationHandler<CategoryNotification>, ThrowingNotificationHandler>());
+        using var scope = provider.CreateScope();
+        var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
+
+        var result = await encina.Publish(new CategoryNotification(), CancellationToken.None);
+
+        AssertLeft(result, EncinaErrorCodes.NotificationException, ErrorCategory.Internal);
+        LeftOf(result).GetDetails()["exception_type"].ShouldBe(typeof(InvalidOperationException).FullName);
+    }
+
+    [Fact]
+    public async Task Publish_WhenAHandlerExposesNoHandleMethod_ReportsNotificationMissingHandleAsInternal()
+    {
+        await using var provider = BuildProvider(services =>
+            services.AddScoped<INotificationHandler<MissingHandleNotification>, ExplicitOnlyNotificationHandler>());
+        using var scope = provider.CreateScope();
+        var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
+
+        var result = await encina.Publish(new MissingHandleNotification(), CancellationToken.None);
+
+        AssertLeft(result, EncinaErrorCodes.NotificationMissingHandle, ErrorCategory.Internal);
+    }
+
+    #endregion
+
     #region ParallelWhenAllDispatchStrategy
 
     private static readonly object FirstHandler = new();
