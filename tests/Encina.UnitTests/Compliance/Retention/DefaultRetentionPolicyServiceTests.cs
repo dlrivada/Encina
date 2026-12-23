@@ -475,19 +475,67 @@ public sealed class DefaultRetentionPolicyServiceTests
     }
 
     [Fact]
-    public async Task ByIdOperations_LoadFailureOtherThanNotFound_IsReturnedAsIs()
+    public async Task ByIdOperations_OtherLoadFailure_IsGenericUnderScopingAndReturnedAsIsWithoutIt()
     {
         var policyId = Guid.NewGuid();
-        var sut = CreateTenantedService("tenant-a");
+        var logger = new FakeLogger<DefaultRetentionPolicyService>();
+        var sut = CreateService(new RetentionOptions(), "tenant-a", multiTenant: true, logger: logger);
         var failure = EncinaErrors.Create(MartenErrorCodes.LoadFailed, ErrorCategory.Internal, "load failed");
         _repository.LoadAsync(policyId, Arg.Any<CancellationToken>())
             .Returns(Left<EncinaError, RetentionPolicyAggregate>(failure));
         _readModelRepository.GetByIdAsync(policyId, Arg.Any<CancellationToken>())
             .Returns(Left<EncinaError, RetentionPolicyReadModel>(failure));
 
-        ShouldBeLeftWith(await sut.GetPolicyAsync(policyId), MartenErrorCodes.LoadFailed);
-        ShouldBeLeftWith(await sut.DeactivatePolicyAsync(policyId, "x"), MartenErrorCodes.LoadFailed);
-        ShouldBeLeftWith(await sut.GetPolicyHistoryAsync(policyId), MartenErrorCodes.LoadFailed);
+        ShouldBeLeftWith(await sut.GetPolicyAsync(policyId), RetentionErrors.ServiceErrorCode);
+        ShouldBeLeftWith(await sut.DeactivatePolicyAsync(policyId, "x"), RetentionErrors.ServiceErrorCode);
+        ShouldBeLeftWith(await sut.GetPolicyHistoryAsync(policyId), RetentionErrors.ServiceErrorCode);
+        ShouldBeLeftWith(
+            await sut.UpdatePolicyAsync(policyId, TimeSpan.FromDays(1), true, null, null), RetentionErrors.ServiceErrorCode);
+        ShouldBeLeftWith(await _sut.GetPolicyAsync(policyId), MartenErrorCodes.LoadFailed);
+        logger.Collector.GetSnapshot().Where(r => r.Id.Id == 8566).ShouldAllBe(
+            r => r.Message.Contains(MartenErrorCodes.LoadFailed, StringComparison.Ordinal));
+        logger.Collector.GetSnapshot().Count(r => r.Id.Id == 8566).ShouldBe(4);
+    }
+
+    [Fact]
+    public async Task GetRetentionPeriodAsync_OptOutWithNoTenant_NeverReturnsTheDefault()
+    {
+        var tenantPolicy = CreatePolicyReadModel(Guid.NewGuid(), "clinical-records", TimeSpan.FromDays(5 * 365));
+        tenantPolicy.TenantId = "tenant-a";
+        SetupQueryOver(tenantPolicy);
+        var sut = CreateService(
+            new RetentionOptions { DefaultRetentionPeriod = TimeSpan.FromDays(365), RequireTenantContext = false },
+            multiTenant: true);
+
+        ShouldBeLeftWith(
+            await sut.GetRetentionPeriodAsync("clinical-records"), RetentionErrors.NoPolicyForCategoryCode);
+        (await sut.GetActivePoliciesAsync()).Match(
+            policies => policies.ShouldBeEmpty(), error => throw new InvalidOperationException(error.Message));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(null)]
+    public async Task GetPolicyByCategoryAsync_NullScope_MatchesNullAndEmptyStoredTenants(string? storedTenant)
+    {
+        var readModel = CreatePolicyReadModel(Guid.NewGuid(), "c");
+        readModel.TenantId = storedTenant;
+        SetupQueryOver(readModel);
+        var sut = CreateService(new RetentionOptions { RequireTenantContext = false }, multiTenant: true);
+
+        (await sut.GetPolicyByCategoryAsync("c")).IsRight.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void OptOutWarning_IsLoggedOncePerOptions()
+    {
+        var logger = new FakeLogger<DefaultRetentionPolicyService>();
+        var options = new RetentionOptions { RequireTenantContext = false };
+
+        _ = CreateService(options, multiTenant: true, logger: logger);
+        _ = CreateService(options, multiTenant: true, logger: logger);
+
+        logger.Collector.GetSnapshot().Count(r => r.Id.Id == 8599).ShouldBe(1);
     }
 
     [Fact]
@@ -555,6 +603,8 @@ public sealed class DefaultRetentionPolicyServiceTests
     [Theory]
     [InlineData(null)]
     [InlineData("tenant-b")]
+    [InlineData("")]
+    [InlineData("  ")]
     public async Task CreatePolicyAsync_WithoutTenancy_WritesOnlyTheTenantPassed(string? explicitTenant)
     {
         RetentionPolicyAggregate? created = null;
@@ -567,7 +617,7 @@ public sealed class DefaultRetentionPolicyServiceTests
             "c", TimeSpan.FromDays(1), true, RetentionPolicyType.TimeBased, tenantId: explicitTenant);
 
         result.IsRight.ShouldBeTrue();
-        created.ShouldNotBeNull().TenantId.ShouldBe(explicitTenant);
+        created.ShouldNotBeNull().TenantId.ShouldBe(string.IsNullOrWhiteSpace(explicitTenant) ? null : explicitTenant);
     }
 
     [Fact]

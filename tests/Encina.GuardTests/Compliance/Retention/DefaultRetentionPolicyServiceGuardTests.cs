@@ -116,9 +116,6 @@ public sealed class DefaultRetentionPolicyServiceGuardTests
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
     }
 
-    /// <summary>
-    /// Verifies that the constructor throws ArgumentNullException when requestContextAccessor is null.
-    /// </summary>
     [Fact]
     public void Constructor_NullRequestContextAccessor_ThrowsArgumentNullException()
     {
@@ -133,9 +130,6 @@ public sealed class DefaultRetentionPolicyServiceGuardTests
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("requestContextAccessor");
     }
 
-    /// <summary>
-    /// The tenancy signals are optional: a service without them is valid.
-    /// </summary>
     [Fact]
     public void Constructor_NullTenancySignals_Succeeds()
     {
@@ -156,9 +150,6 @@ public sealed class DefaultRetentionPolicyServiceGuardTests
 
     #region RetentionTenantScope Guards
 
-    /// <summary>
-    /// Verifies that the tenant scope rejects a null accessor.
-    /// </summary>
     [Fact]
     public void TenantScope_NullRequestContextAccessor_ThrowsArgumentNullException()
     {
@@ -167,9 +158,6 @@ public sealed class DefaultRetentionPolicyServiceGuardTests
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("requestContextAccessor");
     }
 
-    /// <summary>
-    /// Verifies that the tenant scope rejects null options.
-    /// </summary>
     [Fact]
     public void TenantScope_NullOptions_ThrowsArgumentNullException()
     {
@@ -178,9 +166,6 @@ public sealed class DefaultRetentionPolicyServiceGuardTests
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("options");
     }
 
-    /// <summary>
-    /// Verifies that the tenant scope rejects a null logger.
-    /// </summary>
     [Fact]
     public void TenantScope_NullLogger_ThrowsArgumentNullException()
     {

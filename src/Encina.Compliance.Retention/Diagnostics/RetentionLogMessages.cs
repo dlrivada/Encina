@@ -25,7 +25,7 @@ namespace Encina.Compliance.Retention.Diagnostics;
 /// <item><term>8588-8594</term><description>Legal hold release/placement outcomes</description></item>
 /// <item><term>8595</term><description>Enforcement cycle failure (error-code overload, #1505)</description></item>
 /// <item><term>8596</term><description>Auto-registration policy failure (error-code overload, #1505)</description></item>
-/// <item><term>8597-8599</term><description>Tenant scoping</description></item>
+/// <item><term>8566, 8597-8599</term><description>Tenant scoping</description></item>
 /// </list>
 /// </para>
 /// </remarks>
@@ -415,6 +415,13 @@ internal static partial class RetentionLogMessages
         Level = LogLevel.Warning,
         Message = "Exception while checking for expiring data. Continuing with enforcement")]
     internal static partial void RetentionExpiringDataCheckFailed(this ILogger logger, Exception exception);
+
+    /// <summary>A policy could not be loaded, so its owner is unknown and the caller gets a generic error.</summary>
+    [LoggerMessage(
+        EventId = 8566,
+        Level = LogLevel.Error,
+        Message = "Retention policy could not be loaded. PolicyId={PolicyId}, Operation={Operation}, ErrorCode={ErrorCode}")]
+    internal static partial void RetentionPolicyLoadFailed(this ILogger logger, Guid policyId, string operation, string errorCode);
 
     /// <summary>Legal hold release started.</summary>
     [LoggerMessage(

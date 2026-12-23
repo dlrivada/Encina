@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 
 using Encina.Compliance.Retention.Diagnostics;
 using Encina.Tenancy;
@@ -15,6 +16,7 @@ namespace Encina.Compliance.Retention.Services;
 /// Tenant scoping applies when multi-tenancy is in use (registered, or
 /// <see cref="RetentionOptions.RequireTenantContext"/> set to <c>true</c>). Otherwise the ambient tenant
 /// is not read: there is no tenant predicate, no refusal, and a new policy keeps the tenant the caller passed.
+/// A blank tenant is always written as <c>null</c>.
 /// </para>
 /// <para>
 /// When scoping applies, the tenant comes from the ambient <see cref="IRequestContextAccessor.RequestContext"/>.
@@ -29,6 +31,8 @@ namespace Encina.Compliance.Retention.Services;
 /// </remarks>
 internal sealed class RetentionTenantScope
 {
+    private static readonly ConditionalWeakTable<RetentionOptions, RetentionOptions> LoggedOptOuts = new();
+
     private readonly IRequestContextAccessor _requestContextAccessor;
     private readonly ILogger _logger;
     private readonly bool _isActive;
@@ -57,7 +61,9 @@ internal sealed class RetentionTenantScope
         _isActive = isMultiTenantApplication || options.RequireTenantContext == true;
         _isTenantContextRequired = options.RequireTenantContext ?? isMultiTenantApplication;
 
-        if (options.RequireTenantContext == false && isMultiTenantApplication)
+        // Once per options instance, which is one per application container, not once per scope.
+        if (options.RequireTenantContext == false && isMultiTenantApplication
+            && LoggedOptOuts.TryAdd(options, options))
         {
             logger.RetentionTenantEnforcementOptedOut();
         }
@@ -67,30 +73,16 @@ internal sealed class RetentionTenantScope
     public bool IsActive => _isActive;
 
     /// <summary>
-    /// Whether the default retention period may stand in for a missing policy: a tenant without a policy
-    /// of its own never receives the default.
+    /// Gets whether the default retention period may stand in for a missing policy: only without tenant
+    /// scoping, so it never replaces the policy of a tenant.
     /// </summary>
-    /// <param name="tenantId">The resolved tenant, or <c>null</c> when there is none.</param>
-    /// <returns><c>true</c> when the default period applies.</returns>
-    public static bool AllowsDefaultPeriod(string? tenantId) => tenantId is null;
+    public bool AllowsDefaultPeriod => !_isActive;
 
-    /// <summary>
-    /// Whether a policy stored under <paramref name="storedTenantId"/> may be reached by an operation
-    /// resolved to <paramref name="tenantId"/>.
-    /// </summary>
-    /// <param name="storedTenantId">The tenant of the stored policy.</param>
-    /// <param name="tenantId">The resolved tenant of the operation.</param>
-    /// <returns><c>true</c> when scoping does not apply or both name the same tenant.</returns>
+    /// <summary>Whether a stored policy may be reached: no scoping, or both name the same tenant.</summary>
     public bool Owns(string? storedTenantId, string? tenantId) =>
         !_isActive || string.Equals(Normalize(storedTenantId), Normalize(tenantId), StringComparison.Ordinal);
 
-    /// <summary>
-    /// Resolves the ambient tenant of a query or a by-id mutation.
-    /// </summary>
-    /// <param name="operation">The operation name, used in the log.</param>
-    /// <param name="tenantId">The resolved tenant, or <c>null</c> when there is none.</param>
-    /// <param name="error">The <c>tenancy.tenant_required</c> error when refused.</param>
-    /// <returns><c>true</c> when the operation may proceed.</returns>
+    /// <summary>Resolves the ambient tenant of a query or a by-id mutation; <c>false</c> when refused.</summary>
     public bool TryResolve(string operation, out string? tenantId, [NotNullWhen(false)] out EncinaError? error)
     {
         if (!_isActive)
@@ -108,11 +100,6 @@ internal sealed class RetentionTenantScope
     /// with the ambient one, otherwise the ambient one; a contradiction is refused, and with no ambient
     /// tenant an explicit tenant is accepted. Without scoping, the explicit tenant as passed.
     /// </summary>
-    /// <param name="operation">The operation name, used in the log.</param>
-    /// <param name="explicitTenantId">The tenant passed by the caller, or <c>null</c>.</param>
-    /// <param name="tenantId">The tenant to write, or <c>null</c>.</param>
-    /// <param name="error">The refusal error: <c>retention.tenant_mismatch</c> or <c>tenancy.tenant_required</c>.</param>
-    /// <returns><c>true</c> when the operation may proceed.</returns>
     public bool TryResolveWrite(
         string operation,
         string? explicitTenantId,
@@ -121,7 +108,7 @@ internal sealed class RetentionTenantScope
     {
         if (!_isActive)
         {
-            tenantId = explicitTenantId;
+            tenantId = Normalize(explicitTenantId);
             error = null;
             return true;
         }
