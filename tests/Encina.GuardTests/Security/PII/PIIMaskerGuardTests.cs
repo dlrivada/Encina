@@ -1,5 +1,7 @@
 using Encina.Security.PII;
 using Encina.Security.PII.Abstractions;
+using Encina.Security.PII.Attributes;
+using System.Text.Json.Serialization;
 
 namespace Encina.GuardTests.Security.PII;
 
@@ -179,11 +181,74 @@ public sealed class PIIMaskerGuardTests
 
     #endregion
 
+    #region Fail-Closed Verification (#1834)
+
+    [Fact]
+    public void MaskObject_PIIWithJsonPropertyName_MasksTheProperty()
+    {
+        var sut = CreateSut();
+
+        sut.MaskObject(new RenamedDto()).Email.ShouldNotBe("user@example.com");
+    }
+
+    [Fact]
+    public void MaskForAudit_Object_PIIWithJsonPropertyName_MasksTheProperty()
+    {
+        var sut = CreateSut();
+
+        ((RenamedDto)sut.MaskForAudit((object)new RenamedDto())).Email.ShouldNotBe("user@example.com");
+    }
+
+    [Fact]
+    public void MaskObject_GetOnlyMemberMatchingAPattern_FailsClosed()
+    {
+        var sut = CreateSut();
+
+        Should.Throw<InvalidOperationException>(() => sut.MaskObject(new GetOnlyTokenDto()));
+    }
+
+    [Fact]
+    public void MaskForAudit_Object_GetOnlyMemberMatchingAPattern_FailsClosed()
+    {
+        var sut = CreateSut();
+
+        Should.Throw<InvalidOperationException>(() => sut.MaskForAudit((object)new GetOnlyTokenDto()));
+    }
+
+    [Fact]
+    public void MaskForLog_UnlocatedDecoratedProperty_FailsClosed()
+    {
+        var sut = CreateSut();
+
+        Should.Throw<InvalidOperationException>(() => sut.MaskForLog(new IgnoredComputedDto()));
+    }
+
+    #endregion
+
     #region Test Types
 
     private sealed class TestDto
     {
         public string Name { get; set; } = string.Empty;
+    }
+
+    private sealed class RenamedDto
+    {
+        [PII(PIIType.Email)]
+        [JsonPropertyName("email_address")]
+        public string Email { get; set; } = "user@example.com";
+    }
+
+    private sealed class GetOnlyTokenDto
+    {
+        public string ResetToken => "guard-sentinel";
+    }
+
+    private sealed class IgnoredComputedDto
+    {
+        [PII(PIIType.Custom)]
+        [JsonIgnore]
+        public string Computed => "guard-sentinel";
     }
 
     #endregion
