@@ -21,7 +21,8 @@ public static class RoutingSlipErrorDetails
     /// <summary>
     /// The code the run would have returned if every compensation had succeeded: the failed step's
     /// error code, <see cref="RoutingSlipErrorCodes.HandlerFailed"/> or
-    /// <see cref="RoutingSlipErrorCodes.HandlerCancelled"/>. The value is a <see cref="string"/>.
+    /// <see cref="RoutingSlipErrorCodes.HandlerCancelled"/>. For a failed step whose error has no code
+    /// the value is <c>encina.unknown</c>. The value is a <see cref="string"/>.
     /// </summary>
     public const string TriggerCode = "triggerCode";
 
