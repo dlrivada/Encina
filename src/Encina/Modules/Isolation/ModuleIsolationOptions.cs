@@ -3,12 +3,12 @@ using System.Collections.Immutable;
 namespace Encina.Modules.Isolation;
 
 /// <summary>
-/// Configuration options for module isolation at the database level.
+/// Configuration options for module isolation of database access.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Module isolation enforces bounded context boundaries at the database level,
-/// preventing modules from directly accessing each other's data.
+/// Module isolation checks bounded context boundaries on the SQL the application runs,
+/// so that a module does not directly access another module's data.
 /// </para>
 /// <para>
 /// This configuration controls:
@@ -115,7 +115,8 @@ public sealed class ModuleIsolationOptions
     /// </summary>
     /// <remarks>
     /// No code reads this option yet, so setting it to <c>true</c> throws instead of being silently
-    /// ignored. Scripts can be generated on demand with <see cref="IModulePermissionScriptGenerator"/>.
+    /// ignored. Scripts can be generated on demand with <see cref="SqlServerPermissionScriptGenerator"/> or
+    /// <see cref="PostgreSqlPermissionScriptGenerator"/>.
     /// </remarks>
     /// <exception cref="InvalidOperationException">
     /// Thrown when the value is <c>true</c>.

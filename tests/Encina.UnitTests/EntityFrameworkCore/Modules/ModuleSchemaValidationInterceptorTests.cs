@@ -82,11 +82,19 @@ public sealed class ModuleSchemaValidationInterceptorTests
     [InlineData(ModuleIsolationStrategy.ConnectionPerModule)]
     public void Options_UnsupportedStrategy_CannotDisableTheInterceptorValidation(ModuleIsolationStrategy strategy)
     {
+        // Arrange
+        _moduleContext.CurrentModule.Returns("Orders");
+        var schemas = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase) { "orders" };
+        _schemaRegistry.ValidateSqlAccess("Orders", Arg.Any<string>())
+            .Returns(SchemaAccessValidationResult.Success(schemas, schemas));
+
         // Act
         Should.Throw<InvalidOperationException>(() => _options.Strategy = strategy);
+        CreateInterceptor().ReaderExecuting(
+            CreateDbCommand("SELECT * FROM orders.Products"), CreateCommandEventData(), default);
 
-        // Assert - the options still validate
-        _options.Strategy.ShouldBe(ModuleIsolationStrategy.DevelopmentValidationOnly);
+        // Assert - the interceptor still validates
+        _schemaRegistry.Received(1).ValidateSqlAccess("Orders", Arg.Any<string>());
     }
 
     #endregion

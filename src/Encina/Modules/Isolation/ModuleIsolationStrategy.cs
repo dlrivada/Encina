@@ -1,7 +1,7 @@
 namespace Encina.Modules.Isolation;
 
 /// <summary>
-/// Defines the strategy for enforcing module isolation at the database level.
+/// Defines the strategy for enforcing module isolation of database access.
 /// </summary>
 /// <remarks>
 /// <para>

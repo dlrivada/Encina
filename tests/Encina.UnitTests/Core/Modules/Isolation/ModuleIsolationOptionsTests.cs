@@ -148,8 +148,8 @@ public class ModuleIsolationOptionsTests
         // Arrange
         var services = new ServiceCollection();
 
-        // Act & Assert
-        Should.Throw<InvalidOperationException>(() =>
+        // Act
+        var ex = Should.Throw<InvalidOperationException>(() =>
         {
             services.AddEncinaEntityFrameworkCore<DbContext>(config =>
             {
@@ -159,6 +159,9 @@ public class ModuleIsolationOptionsTests
 
             using var provider = services.BuildServiceProvider();
         });
+
+        // Assert
+        ex.Message.ShouldContain(nameof(ModuleIsolationOptions.Strategy));
     }
 
     [Fact]
