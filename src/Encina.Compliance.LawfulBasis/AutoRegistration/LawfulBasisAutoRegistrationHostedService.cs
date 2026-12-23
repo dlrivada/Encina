@@ -4,6 +4,7 @@ using Encina.Compliance.GDPR;
 using Encina.Compliance.LawfulBasis.Abstractions;
 using Encina.Compliance.LawfulBasis.Diagnostics;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -29,26 +30,30 @@ namespace Encina.Compliance.LawfulBasis.AutoRegistration;
 /// </remarks>
 internal sealed class LawfulBasisAutoRegistrationHostedService : IHostedService
 {
-    private readonly ILawfulBasisService _service;
+    private readonly IServiceScopeFactory _scopeFactory;
     private readonly LawfulBasisAutoRegistrationDescriptor _descriptor;
     private readonly ILogger<LawfulBasisAutoRegistrationHostedService> _logger;
 
     public LawfulBasisAutoRegistrationHostedService(
-        ILawfulBasisService service,
+        IServiceScopeFactory scopeFactory,
         LawfulBasisAutoRegistrationDescriptor descriptor,
         ILogger<LawfulBasisAutoRegistrationHostedService> logger)
     {
-        ArgumentNullException.ThrowIfNull(service);
+        ArgumentNullException.ThrowIfNull(scopeFactory);
         ArgumentNullException.ThrowIfNull(descriptor);
         ArgumentNullException.ThrowIfNull(logger);
 
-        _service = service;
+        _scopeFactory = scopeFactory;
         _descriptor = descriptor;
         _logger = logger;
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        // The service is scoped, so one scope lives for the whole registration.
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var service = scope.ServiceProvider.GetRequiredService<ILawfulBasisService>();
+
         var count = 0;
 
         // 1. Auto-register from attributes
@@ -60,7 +65,7 @@ internal sealed class LawfulBasisAutoRegistrationHostedService : IHostedService
             {
                 var requestTypeName = requestType.AssemblyQualifiedName ?? requestType.FullName ?? requestType.Name;
 
-                await _service.RegisterAsync(
+                await service.RegisterAsync(
                     Guid.NewGuid(),
                     requestTypeName,
                     attr.Basis,
@@ -80,7 +85,7 @@ internal sealed class LawfulBasisAutoRegistrationHostedService : IHostedService
         {
             var requestTypeName = requestType.AssemblyQualifiedName ?? requestType.FullName ?? requestType.Name;
 
-            await _service.RegisterAsync(
+            await service.RegisterAsync(
                 Guid.NewGuid(),
                 requestTypeName,
                 basis,

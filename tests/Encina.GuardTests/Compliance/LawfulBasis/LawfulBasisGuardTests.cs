@@ -431,23 +431,23 @@ public class LawfulBasisGuardTests
     #region LawfulBasisAutoRegistrationHostedService Guards
 
     [Fact]
-    public void LawfulBasisAutoRegistrationHostedService_NullService_ThrowsArgumentNullException()
+    public void LawfulBasisAutoRegistrationHostedService_NullScopeFactory_ThrowsArgumentNullException()
     {
         var descriptor = new LawfulBasisAutoRegistrationDescriptor([], new Dictionary<Type, GDPRLawfulBasis>());
         var logger = NullLogger<LawfulBasisAutoRegistrationHostedService>.Instance;
 
         var act = () => new LawfulBasisAutoRegistrationHostedService(null!, descriptor, logger);
 
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("service");
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("scopeFactory");
     }
 
     [Fact]
     public void LawfulBasisAutoRegistrationHostedService_NullDescriptor_ThrowsArgumentNullException()
     {
-        var service = Substitute.For<ILawfulBasisService>();
+        var scopeFactory = Substitute.For<IServiceScopeFactory>();
         var logger = NullLogger<LawfulBasisAutoRegistrationHostedService>.Instance;
 
-        var act = () => new LawfulBasisAutoRegistrationHostedService(service, null!, logger);
+        var act = () => new LawfulBasisAutoRegistrationHostedService(scopeFactory, null!, logger);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("descriptor");
     }
@@ -455,10 +455,10 @@ public class LawfulBasisGuardTests
     [Fact]
     public void LawfulBasisAutoRegistrationHostedService_NullLogger_ThrowsArgumentNullException()
     {
-        var service = Substitute.For<ILawfulBasisService>();
+        var scopeFactory = Substitute.For<IServiceScopeFactory>();
         var descriptor = new LawfulBasisAutoRegistrationDescriptor([], new Dictionary<Type, GDPRLawfulBasis>());
 
-        var act = () => new LawfulBasisAutoRegistrationHostedService(service, descriptor, null!);
+        var act = () => new LawfulBasisAutoRegistrationHostedService(scopeFactory, descriptor, null!);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
     }
