@@ -90,10 +90,15 @@ public string Email { get; init; } = string.Empty;
 // In the event store, Email is stored as a token that carries no subject id:
 // "cs2:1:<base64url of nonce, ciphertext and tag>"
 
-// To forget the subject: delete the key
-await keyProvider.DeleteSubjectKeysAsync("user-123");
+// To forget the subject: delete the key, and check the result
+var result = await keyProvider.DeleteSubjectKeysAsync("user-123");
+var forgotten = result.Match(
+    Right: _ => true,
+    // subject_forgotten: the keys were destroyed earlier. Any other error is a failure
+    // (subject_has_no_keys: nothing was erased)
+    Left: e => e.GetCode().IfNone("encina.unknown") == CryptoShreddingErrors.SubjectForgottenCode);
 
-// Now Email reads as "[REDACTED]": permanently unreadable
+// Only when forgotten is true does Email read as "[REDACTED]": permanently unreadable
 ```
 
 The token format is `cs2:{version}:{base64url(nonce || ciphertext || tag)}`, where `version` is the key version. The subject id is not stored in the token; it is bound to the ciphertext as AES-GCM associated data, so a token copied onto another subject's object fails the integrity check. When the placeholder of a forgotten subject is saved again (for example in a snapshot), the value `cs2:erased` (the tombstone) is stored.
@@ -149,9 +154,12 @@ flowchart TD
 flowchart TD
     subgraph forget ["Key Deletion"]
         A["GDPR Art. 17 Request"] --> B["ISubjectKeyProvider<br/>.DeleteSubjectKeysAsync"]
-        B --> C["Delete ALL key versions"]
-        B --> D["Mark subject as Forgotten"]
-        B --> F["Return CryptoShreddingResult"]
+        B --> H{"Subject has keys<br/>or is already forgotten?"}
+        H -- "Neither" --> N["Returns Left: crypto.subject_has_no_keys<br/>no forgotten marker"]
+        H -- "Has keys, not forgotten" --> C["Delete ALL key versions"]
+        C --> D["Mark subject as Forgotten"]
+        D --> F["Return CryptoShreddingResult"]
+        H -- "Already forgotten" --> O["Delete any leftover keys<br/>Returns Left: crypto.subject_forgotten"]
     end
 
     subgraph deser ["Subsequent Deserialization"]
@@ -161,7 +169,8 @@ flowchart TD
         K --> L["Field value becomes<br/>AnonymizedPlaceholder: REDACTED"]
     end
 
-    forget --> deser
+    D --> deser
+    O --> deser
 ```
 
 ### DSR Integration Flow
@@ -319,8 +328,14 @@ public sealed record PatientRegisteredEvent
 The subject id for this event is `PatientId.Value.ToString("D")`. Erasure is keyed by the invariant string form of the subject id, so erase the id the events were written with, in that string form:
 
 ```csharp
-await keyProvider.DeleteSubjectKeysAsync(registered.PatientId.Value.ToString("D"));
+var result = await keyProvider.DeleteSubjectKeysAsync(registered.PatientId.Value.ToString("D"));
+var erased = result.Match(
+    Right: _ => true,
+    // subject_forgotten is done already; subject_has_no_keys (wrong id form?) erased nothing
+    Left: e => e.GetCode().IfNone("encina.unknown") == CryptoShreddingErrors.SubjectForgottenCode);
 ```
+
+See [Forgetting a Subject](#forgetting-a-subject) for what each error code means.
 
 ### Validation
 
@@ -468,7 +483,7 @@ Marten's continuous projections skip serialization errors by default, which woul
 | `InMemorySubjectKeyProvider` | `UsePostgreSqlKeyStore = false` (default) | Process lifetime |
 | `PostgreSqlSubjectKeyProvider` | `UsePostgreSqlKeyStore = true` | Marten document store |
 
-`SubjectEncryptionKey` carries `Version` and `KeyMaterial`, read together, so the version in the token always names the key that encrypted the value. A custom `ISubjectKeyProvider` must return key and version from one read of its store; both built-in providers do.
+`SubjectEncryptionKey` carries `Version` and `KeyMaterial`, read together, so the version in the token always names the key that encrypted the value. A custom `ISubjectKeyProvider` must return key and version from one read of its store; both built-in providers do. It must also follow the deletion rules in [Forgetting a Subject](#forgetting-a-subject).
 
 The serializer reaches the provider through `IServiceScopeFactory`, in a DI scope created lazily on the first key need of a serializer call. Scoped providers such as `PostgreSqlSubjectKeyProvider` work unchanged. Keys are cached per call only, never across calls, so a key deleted by erasure is never served from a cache.
 
@@ -476,10 +491,10 @@ The serializer reaches the provider through `IServiceScopeFactory`, in a DI scop
 
 - Key documents are inserted, not upserted. If another writer stored the same version first, the stored key is returned and the provider logs EventId 8468.
 - Each operation opens its own Marten session for the injected session's store and tenant; the provider never flushes the caller's session.
-- `DeleteSubjectKeysAsync` is idempotent. A repeated call deletes any key document still present (EventId 8469 when it finds some), writes the forgotten marker if it is missing, and returns the error code `crypto.subject_forgotten` when the subject was already forgotten.
+- A repeated `DeleteSubjectKeysAsync` for a forgotten subject deletes any key document still present (EventId 8469 when it finds some) and returns the error code `crypto.subject_forgotten`. A subject that has no key and was never forgotten returns `crypto.subject_has_no_keys`, and no forgotten marker is written.
 - `InMemorySubjectKeyProvider` returns copies of key material, so erasure, which zeroes the stored keys, never alters a key a caller still holds.
 
-**In-memory key store and restarts.** `InMemorySubjectKeyProvider` is the default and loses every key when the process restarts, while the events persist. Afterwards every older crypto field fails to read with `KeyUnavailable` (and with `IntegrityCheckFailed` once a new version 1 key has been created for that subject); it does not read as the placeholder, and a subject forgotten before the restart is no longer known as forgotten. Use the PostgreSQL store in production. Startup logs warning 8484 when the in-memory store is resolved, and the health check reports `keyProviderType`. A durable default is tracked in [#1191](https://github.com/dlrivada/Encina/issues/1191).
+**In-memory key store and restarts.** `InMemorySubjectKeyProvider` is the default and loses every key when the process restarts, while the events persist. Afterwards every older crypto field fails to read with `KeyUnavailable` (and with `IntegrityCheckFailed` once a new version 1 key has been created for that subject); it does not read as the placeholder, and a subject forgotten before the restart is no longer known as forgotten (erasing it again returns `crypto.subject_has_no_keys` unless a new key has been created). Use the PostgreSQL store in production. Startup logs warning 8484 when the in-memory store is resolved, and the health check reports `keyProviderType`. A durable default is tracked in [#1191](https://github.com/dlrivada/Encina/issues/1191).
 
 ---
 
@@ -497,8 +512,17 @@ result.Match(
 
 // Verify
 var isForgotten = await keyProvider.IsSubjectForgottenAsync("user-123");
-// isForgotten == Right(true)
+// isForgotten == Right(true), when "user-123" had a key
 ```
+
+`DeleteSubjectKeysAsync` returns `Right` only when it destroyed at least one key. The `Left` cases for a subject without keys are:
+
+| Subject | Error code | Effect |
+| --- | --- | --- |
+| No key and never forgotten | `crypto.subject_has_no_keys` | Nothing is erased, no forgotten marker is written, and a later key creation for the subject succeeds |
+| Keys already destroyed | `crypto.subject_forgotten` | The subject stays forgotten; `CryptoShredErasureStrategy` counts it as success |
+
+A subject cannot be forgotten before its first key exists, and no option changes this. Custom `ISubjectKeyProvider` implementations must follow the same two rules.
 
 After forgetting:
 
@@ -541,7 +565,7 @@ services.AddEncinaMartenGdpr(options =>
 ```
 
 - **`MartenEventPersonalDataLocator`** (`IPersonalDataLocator`, added to the registrations): reads the event store and returns one `PersonalDataLocation` per non-null crypto field of the requested subject. `FieldName` is the path of the field: a top-level property keeps its bare name, nested members use dots, sequence elements `[]`, dictionary values `{}` (`Email`, `Contact.Email`, `Items[].Note`, `Notes{}.Text`). A path never contains an index or a key. `ErasureScope.SpecificFields` matches the full path. The locator decrypts only the fields of the requested subject, so an unreadable event of another subject does not block access, portability or erasure. It returns `Left(crypto.serializer_unsupported)` when the store serializer is not the crypto-shredding serializer, and `Left(crypto.key_store_error)` when reading the requested subject's data fails; it never reports a partial inventory.
-- **`CryptoShredErasureStrategy`**: deletes the subject's keys. It is idempotent: a `crypto.subject_forgotten` result counts as success (EventId 8480), so several locations of one subject do not report failures.
+- **`CryptoShredErasureStrategy`**: deletes the subject's keys. It is idempotent: a `crypto.subject_forgotten` result counts as success (EventId 8480), so several locations of one subject do not report failures. A `crypto.subject_has_no_keys` result fails the field, which is not counted as erased.
 - **`CryptoShredRoutingErasureStrategy`** (internal, registered as `IDataErasureStrategy`): the DSR executor applies one strategy to every location, so this router sends the locations produced by the Marten locator to `CryptoShredErasureStrategy` and every other location to the strategy that was registered before `AddEncinaMartenGdpr`, or fails with `crypto.erasure_strategy_missing` when there is none. The router recognises Marten locations first by the marker the Marten locator puts on each `PersonalDataLocation` instance; a location without the marker (copied or rehydrated between locate and erase) whose `EntityType` is, or reaches, a `[CryptoShredded]` owner is still crypto-shredded, and one whose entity type cannot be classified fails instead of reaching the inner strategy.
 
 Registration order:
@@ -723,6 +747,7 @@ Key providers and the DSR strategies follow the Railway Oriented Programming pat
 | Error Code | Meaning |
 |------------|---------|
 | `crypto.subject_forgotten` | Subject has been cryptographically forgotten |
+| `crypto.subject_has_no_keys` | The subject has no keys to delete; nothing was erased and it is not marked as forgotten |
 | `crypto.encryption_failed` | PII field encryption failed |
 | `crypto.decryption_failed` | PII field decryption failed |
 | `crypto.key_rotation_failed` | Key rotation failed |

@@ -37,6 +37,8 @@ plus <tmp>/src copied from the fixtures. Nothing reads the network, the clock or
      numbers; a manifest that does not parse or has no "package" or "files" is a no-manifest finding; with
      --files-from, a pr-coverage-comment.md of an earlier run is removed even when the input directory is
      missing; a value-taking flag never takes the next flag as its value.
+  24. (#4917) a generated unit report with at least 10000 lines and under 0.5% of them covered is a probable-dropout
+     finding (warning in report mode, exit 1 under --enforce); a fully covered large report and a small report are not.
 
 Exit code: 0 if every assertion passes, 1 otherwise.
 #>
@@ -334,6 +336,34 @@ try {
 
     Assert-Run '12a. --enforce without --check-targets or --check-zeros is rejected' @('--enforce', '--manifest', $good.Manifest, '--input', $good.Input, '--output', $good.Output) 1 'only applies to --check-targets and --check-zeros'
     Assert-Run '12b. --check-targets cannot be combined with --check-justifications' @('--check-targets', '--check-justifications', '--manifest', $good.Manifest) 1 'cannot be combined'
+
+    # Dropout sanity check (#4917): a generated unit report of 12000 lines (too big for a fixture file) with
+    # no hit at all is a probable-dropout finding (report-only exit 0, --enforce exit 1); the same report fully
+    # covered is not, and a small report is never judged.
+    function Set-GeneratedUnitReport {
+        param($Scenario, [int]$LineCount, [int]$Hits)
+
+        $lineXml = (1..$LineCount | ForEach-Object { "            <line number=`"$_`" hits=`"$Hits`" branch=`"False`" />" }) -join "`n"
+        $xml = "<?xml version=`"1.0`" encoding=`"utf-8`"?>`n<coverage line-rate=`"0`" version=`"1.9`"><sources><source>.</source></sources><packages><package name=`"Pkg`"><classes>`n" +
+            "<class name=`"Pkg.A`" filename=`"src/Pkg/A.cs`"><methods />`n<lines>`n$lineXml`n</lines></class></classes></package></packages></coverage>"
+        Set-Content -Path (Join-Path $Scenario.Input 'UnitTests/coverage.cobertura.xml') -Value $xml
+    }
+    $dropout = New-TargetsScenario -Name 'dropout' -Flags @('UnitTests')
+    Set-GeneratedUnitReport -Scenario $dropout -LineCount 12000 -Hits 0
+    Assert-Run '24a. --check-targets report-only warns on a probable dropout (exit 0)' (Get-TargetsArgs $dropout) 0 'probable coverage dropout in the unit flag'
+    Assert-FindingKindPresent '24a. dropout' $dropout 'probable-dropout'
+    Assert-Run '24b. --check-targets --enforce fails on a probable dropout' (Get-TargetsArgs $dropout -Enforce) 1 'PROBABLE-DROPOUT: unit: 0 of 12000 lines covered'
+    Assert-Run '24b2. with --require-all-flags the dropout shares the report with other findings' ((Get-TargetsArgs $dropout -RequireAll)) 0 'report-only'
+    $dropoutJson = Get-Content (Join-Path $dropout.Output 'check-targets.json') -Raw | ConvertFrom-Json
+    if (@($dropoutJson.findings).Count -lt 2 -or $dropoutJson.findings[0].kind -ne 'probable-dropout') {
+        Write-Host "FAIL: 24b2. the probable-dropout finding is not first in check-targets.json (kinds: $((@($dropoutJson.findings) | ForEach-Object { $_.kind }) -join ','))"
+        $script:failures++
+    }
+    else { Write-Host "PASS: 24b2. probable-dropout is the first of $(@($dropoutJson.findings).Count) findings, so a 50-finding cut keeps it" }
+    Set-GeneratedUnitReport -Scenario $dropout -LineCount 12000 -Hits 1
+    Assert-Run '24c. a fully covered large report is not a dropout' (Get-TargetsArgs $dropout) 0 '(?s)^(?!.*probable coverage dropout)'
+    Set-GeneratedUnitReport -Scenario $dropout -LineCount 50 -Hits 0
+    Assert-Run '24d. a small report with no hit is never judged a dropout' (Get-TargetsArgs $dropout) 0 '(?s)^(?!.*probable coverage dropout)'
 
     # --check-zeros and --classify-zero (#2890). Fixture sources: A.cs has an expression-bodied method with a
     # bool parameter, B.cs a parameterless one; Extra.cs (staged) is an empty static class.

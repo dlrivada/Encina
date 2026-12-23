@@ -222,6 +222,7 @@ Finding kinds:
 | `dropped-path` | A touched path could not be checked. | With `--files-from`, a line names a `src/` C# file in a form the filter cannot read: quoted, with a leading `./` or `/`, with an upper-case `.CS` or `SRC/`, containing `..`, or, in a path that starts with `src/` and ends in `.cs`, with characters other than ASCII letters, digits and `. / - _ +`. Surrounding spaces are trimmed and backslashes read as `/` first. The finding gives the 1-based line numbers in the touched-file list and never echoes the paths. |
 | `no-manifest` | The manifests cannot vouch for anything. | No manifest was loaded, or at least one did not parse. A manifest whose `package` or `files` is missing or `null`, or that is the JSON literal `null`, counts as one that did not parse. |
 | `no-coverage` | There is nothing to judge. | No Cobertura file of a known flag was found while targets exist, or the input directory is missing. A missing input directory gives this as the only finding. |
+| `probable-dropout` | A unit or guard run recorded almost no hits. | The unit or guard flag has at least 10000 coverable src/ lines and under 0.5% of them covered (a lost-hit-data run; see the dropout subsection of Known limitations). It is listed first in `check-targets.json`. |
 
 To verify the script's own logic without repository data, run `dotnet run --file .github/scripts/coverage-report.cs -- --self-test`; it asserts the finding rules and the exact fields of `check-targets.json`. To exercise the modes end to end against fixture manifests and Cobertura files (the finding kinds, the exit codes and the rewrite of a stale `check-targets.json`), run the fixture self-test (`ci.yml` runs it in the `coverage-citations` job):
 
@@ -739,6 +740,38 @@ The methodology is deliberate and imperfect. These are the trade-offs we know ab
 7. **There is no source-code deep linking.** The dashboard knows which files belong to which package but does not generate links back to the GitHub source. The data to do so is present; the UI is not wired for it. This is a future improvement.
 
 8. **The overall thresholds 70/50 for green/amber/red are historical, not computed.** Unlike per-package targets (which come from manifests), the overall dashboard headline uses fixed cutoffs. They reflect where Encina was when the dashboard was built and may need revision as the project matures.
+
+### A local run that records almost no hits (dropout)
+
+This section is for a contributor whose local coverage run passed every test but reports next to nothing covered.
+
+**Symptom.** A local unit run with `--filter "FullyQualifiedName~Dapper|FullyQualifiedName~DeadLetter"` passed its tests, but its Cobertura file reported almost nothing covered, and 0 covered lines in the three Dapper assemblies (`Encina.Dapper.SqlServer`, `Encina.Dapper.PostgreSQL`, `Encina.Dapper.MySQL`). It was observed once and its Cobertura file was not retained. A rerun with the Include setting `[Encina.Dapper.*]*` reported the expected per-file numbers ([#4917](https://github.com/dlrivada/Encina/issues/4917)). These observations come from worker local runs (December 2026) that left no retained artifact, not from dashboard data, so this page types no figure for them.
+
+**Cause (not confirmed).** The hypothesis of [#4917](https://github.com/dlrivada/Encina/issues/4917) is that the hit data is lost when the test host exits with many assemblies instrumented. Six controlled worker runs (one at a time, `-maxcpucount:4`, Release, filter `FullyQualifiedName~Encina.UnitTests.Messaging`) did not reproduce it: the three runs without the Include setting gave nearly identical results from run to run, and the three with it gave identical results. Those runs also left no retained artifact.
+
+**What to do.**
+
+- Run one coverage run at a time: no parallel build or test run on the same worktree or machine.
+- To measure the package you changed, restrict instrumentation to its assembly with the coverlet Include setting, passed after `--`:
+
+  ```powershell
+  dotnet test tests\Encina.UnitTests -c Release --filter "FullyQualifiedName~Encina.UnitTests.Messaging" --collect "XPlat Code Coverage" -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Include="[Encina.Messaging]*"
+  ```
+
+  The guard flag takes the same form (same form, not measured here):
+
+  ```powershell
+  dotnet test tests\Encina.GuardTests -c Release --filter "FullyQualifiedName~Encina.GuardTests.Messaging" --collect "XPlat Code Coverage" -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Include="[Encina.Messaging]*"
+  ```
+
+  Include makes the instrumented set much smaller. The lines of the other assemblies are then absent, so never use it for a run whose output feeds the full per-flag targets. An Include run may or may not fall below the 10000-line floor of the check below (a small package does, a bigger one such as Dapper may not), so a dropout inside an Include run is detected only when it stays above the floor; otherwise compare it with the expected per-file numbers of that package.
+- Rerun when in doubt.
+
+**The check ([#4917](https://github.com/dlrivada/Encina/issues/4917)).** In every mode that reads coverage data, `.github/scripts/coverage-report.cs` prints `WARNING: probable coverage dropout in the <flag> flag` when the unit or guard flag has at least 10000 coverable `src/` lines and fewer than 0.5% of them covered. The contract, property and integration flags are narrow and are never judged. `--check-targets` also records a `probable-dropout` finding, which fails under `--enforce`; CI runs `--check-targets` report-only today, so there it is a warning in the job summary. A heavily filtered local run can legitimately sit under the threshold; the warning then tells you to confirm with the Include setting. Self-tests: `dotnet run --file .github/scripts/coverage-report.cs -- --self-test` and scenario 24 of `.github/scripts/coverage-report-selftest.ps1`.
+
+**Margin.** The published per-flag coverage history (`docs/coverage/data/history.json`) has the unit and guard flags well above the 0.5% threshold, but it predates this check, so read the first full CI report after the check merges for the warning.
+
+**Limit.** The check judges only the flag total. A partial dropout is not detected: some assemblies at 0, or a lost unit shard hidden by the per-line maximum merge, while the flag stays at 0.5% or more. A per-package rule is tracked in [#5514](https://github.com/dlrivada/Encina/issues/5514).
 
 ## How to read the dashboard
 

@@ -52,7 +52,7 @@ public sealed class SagaStoreEF : ISagaStore
 
         if (sagaState is not SagaState efSaga)
         {
-            return EncinaErrors.Create("saga.invalid_type",
+            return EncinaErrors.Create("saga.invalid_type", ErrorCategory.Internal,
                 $"SagaStoreEF requires saga state of type {nameof(SagaState)}, got {sagaState.GetType().Name}");
         }
 
@@ -70,7 +70,7 @@ public sealed class SagaStoreEF : ISagaStore
         if (sagaState is not SagaState efSaga)
         {
             return Task.FromResult<Either<EncinaError, Unit>>(
-                EncinaErrors.Create("saga.invalid_type",
+                EncinaErrors.Create("saga.invalid_type", ErrorCategory.Internal,
                     $"SagaStoreEF requires saga state of type {nameof(SagaState)}, got {sagaState.GetType().Name}"));
         }
 

@@ -334,12 +334,40 @@
         "integration"
       ],
       "defaultRule": "*RepositoryADO.cs",
-      "reason": "ADO.NET repository — needs real database"
+      "reason": "ADO.NET repository — needs real database",
+      "targets": {
+        "unit": 66,
+        "guard": 1,
+        "integration": 48
+      },
+      "justifications": {
+        "unit": "Unit tests drive the CRUD paths against a mocked connection, including the unique-violation mapping of AddAsync/AddRangeAsync (measured about 66%); the SQL-executing happy paths need a real database.",
+        "guard": "Guard tests cover the constructor and public-method argument checks (measured about 1%), which are few lines in a large file.",
+        "integration": "Existing PostgreSQL repository integration tests run the CRUD and specification paths against a real database (measured about 48%)."
+      }
     },
     "Repository/IEntityMapping.cs": {
       "defaultTests": [],
       "defaultRule": "^I[A-Z].*\\.cs$",
       "reason": "Interfaces have no implementation to test"
+    },
+    "Repository/PostgresUniqueViolation.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Internal static helper, pure logic",
+      "targets": {
+        "unit": 100,
+        "guard": 12,
+        "integration": 87
+      },
+      "justifications": {
+        "unit": "Unit tests cover every branch: direct, wrapped, aggregate and nested-aggregate violations, other SQLSTATE, and message-only text.",
+        "guard": "Guard tests cover the null-argument check of IsUniqueViolation, one of the file's eight lines (measured 12.5% in Release); the exception-chain walk needs a valid argument and is covered by unit tests.",
+        "integration": "A real PostgreSQL server raises a duplicate key and a check violation through the repositories, which run the exception-chain walk (measured 87.5% in Release)."
+      }
     },
     "Repository/SpecificationSqlBuilder.cs": {
       "defaultTests": [
@@ -715,7 +743,17 @@
         "integration"
       ],
       "defaultRule": "*RepositoryADO.cs",
-      "reason": "ADO.NET repository — needs real database"
+      "reason": "ADO.NET repository — needs real database",
+      "targets": {
+        "unit": 17,
+        "guard": 1,
+        "integration": 40
+      },
+      "justifications": {
+        "unit": "Unit tests cover the AddAsync/AddRangeAsync unique-violation mapping and tenant assignment against a mocked connection (measured about 17%); the rest needs a real database.",
+        "guard": "Guard tests cover the constructor and public-method argument checks (measured about 1%).",
+        "integration": "Tenant-aware repository integration tests run the tenant-filtered CRUD paths, a duplicate key through AddAsync and AddRangeAsync and a check violation through AddAsync against a real database (measured 40% in Release)."
+      }
     },
     "Tenancy/TenantAwareSpecificationSqlBuilder.cs": {
       "defaultTests": [
@@ -783,7 +821,17 @@
         "integration"
       ],
       "defaultRule": "*RepositoryADO.cs",
-      "reason": "ADO.NET repository — needs real database"
+      "reason": "ADO.NET repository — needs real database",
+      "targets": {
+        "unit": 23,
+        "guard": 14,
+        "integration": 22
+      },
+      "justifications": {
+        "unit": "Unit tests cover the AddAsync/AddRangeAsync unique-violation mapping against a mocked connection (measured about 23%); the rest needs a real database.",
+        "guard": "Guard tests cover the three constructor argument checks and every argument check of the public methods (measured about 14.7% in Release); the rest needs a real database.",
+        "integration": "Unit-of-work integration tests run the repository paths against a real database, including a duplicate key through AddAsync and AddRangeAsync and a check violation through AddAsync (measured about 22.6% in Release)."
+      }
     }
   }
 }
