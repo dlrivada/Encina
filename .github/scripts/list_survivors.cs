@@ -1,6 +1,8 @@
+// The assembly name list_survivors has an underscore (CA1707); this is the only script in .github/scripts named that way.
 #:property NoWarn=CA1707
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -109,6 +111,11 @@ static IEnumerable<(string Path, MutationSummary Stats)> ScoredFiles(Dictionary<
         .Where(item => item.Stats.TotalConsidered > 0)
         .OrderBy(item => item.Stats.Score);
 
+static string FormatLine(string path, MutationSummary stats) =>
+    string.Create(
+        CultureInfo.InvariantCulture,
+        $"{path} -> {stats.Score,6:F2}% (killed={stats.Killed}, survived={stats.Survived}, noCov={stats.NoCoverage}, timeout={stats.TimedOut}, runtimeError={stats.RuntimeError}, other={stats.Other})");
+
 static int RunSelfTest()
 {
     var failures = 0;
@@ -133,7 +140,9 @@ static int RunSelfTest()
                "\"AllTimeout.cs\":{\"mutants\":[" + Mutants("Timeout", 3) + "]}," +
                "\"Mixed.cs\":{\"mutants\":[" + Mutants("Killed", 1) + "," + Mutants("Survived", 1) + "," + Mutants("RuntimeError", 1) + "," +
                Mutants("CompileError", 5) + "," + Mutants("Ignored", 5) + "]}," +
-               "\"Empty.cs\":{\"mutants\":[" + Mutants("CompileError", 2) + "]}" +
+               "\"Empty.cs\":{\"mutants\":[" + Mutants("CompileError", 2) + "," + Mutants("Pending", 1) + "," + Mutants("Skipped", 1) + "]}," +
+               "\"Legacy.cs\":{\"mutants\":[" + Mutants("Killed", 1) + "," + Mutants("Survived", 1) + "," + Mutants("TimedOut", 1) + "]}," +
+               "\"Unknown.cs\":{\"mutants\":[" + Mutants("Killed", 1) + "," + Mutants("SomethingNew", 1) + "]}" +
                "}}";
 
     using var doc = JsonDocument.Parse(json);
@@ -142,6 +151,19 @@ static int RunSelfTest()
     Check("example score is 77.92", Math.Round(summaries["A.cs"].Score, 2) == 77.92);
     Check("all-timeout file scores 100", summaries["AllTimeout.cs"].Score == 100d);
     Check("RuntimeError counts as detected, CompileError and Ignored are excluded", Math.Round(summaries["Mixed.cs"].Score, 2) == 66.67);
+    Check("legacy TimedOut status counts as detected", Math.Round(summaries["Legacy.cs"].Score, 2) == 66.67);
+    Check("unknown status counts as considered, not detected", summaries["Unknown.cs"].Score == 50d);
+    var previous = CultureInfo.CurrentCulture;
+    try
+    {
+        CultureInfo.CurrentCulture = new CultureInfo("es-ES");
+        Check("score is formatted with the invariant culture", FormatLine("A.cs", summaries["A.cs"]).Contains(" 77.92%", StringComparison.Ordinal));
+    }
+    finally
+    {
+        CultureInfo.CurrentCulture = previous;
+    }
+
     var listed = ScoredFiles(summaries).Select(item => item.Path).ToList();
     Check("all-timeout file is listed", listed.Contains("AllTimeout.cs"));
     Check("file without tested mutants is not listed", !listed.Contains("Empty.cs"));
@@ -189,8 +211,7 @@ Console.WriteLine("---------------------------");
 
 foreach (var (path, stats) in ScoredFiles(summaries))
 {
-    Console.WriteLine(
-        $"{path} -> {stats.Score,6:F2}% (killed={stats.Killed}, survived={stats.Survived}, noCov={stats.NoCoverage}, timeout={stats.TimedOut}, runtimeError={stats.RuntimeError})");
+    Console.WriteLine(FormatLine(path, stats));
 }
 
 return 0;
@@ -221,19 +242,31 @@ internal sealed class MutationSummary
                 NoCoverage++;
                 break;
             case "Timeout":
+            case "TimedOut":
                 TimedOut++;
                 break;
             case "RuntimeError":
                 RuntimeError++;
                 break;
+            case "CompileError":
+            case "Ignored":
+            case "Skipped":
+            case "Pending":
+                break;
+            default:
+                Other++;
+                break;
         }
     }
+
+    // Unknown statuses count as considered, like the sibling readers.
+    public int Other { get; set; }
 
     // Methodology formula (docs/testing/mutation-measurement-methodology.md, mutation-history.cs):
     // CompileError and Ignored are not counted.
     public int Detected => Killed + TimedOut + RuntimeError;
 
-    public int TotalConsidered => Killed + Survived + NoCoverage + RuntimeError + TimedOut;
+    public int TotalConsidered => Killed + Survived + NoCoverage + RuntimeError + TimedOut + Other;
 
     public double Score => TotalConsidered == 0
         ? 100d
