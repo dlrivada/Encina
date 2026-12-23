@@ -494,6 +494,7 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | --- | --- | --- |
 | Core | 10077-10083 | #2382 |
 | Core | 10084-10085 | #132 |
+| Core | 10091 | #4928 |
 | Messaging | 11727-11729 (reserved if planned) | #176 |
 
 ### Plan claims inside existing ranges and blocks (2026-11-27)
