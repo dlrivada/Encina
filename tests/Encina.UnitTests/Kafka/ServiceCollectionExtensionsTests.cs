@@ -1,6 +1,7 @@
 using Confluent.Kafka;
 using Encina.Kafka;
 using Encina.Messaging.Health;
+using KafkaRegistration = Encina.Kafka.ServiceCollectionExtensions;
 
 namespace Encina.UnitTests.Kafka;
 
@@ -102,7 +103,7 @@ public sealed class ServiceCollectionExtensionsTests
         var options = new EncinaKafkaOptions();
         SetSecuritySettings(options);
 
-        var config = ServiceCollectionExtensions.BuildProducerConfig(options);
+        var config = KafkaRegistration.BuildProducerConfig(options);
 
         config.SecurityProtocol.ShouldBe(SecurityProtocol.SaslSsl);
         config.SaslMechanism.ShouldBe(SaslMechanism.ScramSha512);
@@ -117,7 +118,7 @@ public sealed class ServiceCollectionExtensionsTests
     [Fact]
     public void BuildProducerConfig_WithDefaults_LeavesSecuritySettingsUnset()
     {
-        var config = ServiceCollectionExtensions.BuildProducerConfig(new EncinaKafkaOptions());
+        var config = KafkaRegistration.BuildProducerConfig(new EncinaKafkaOptions());
 
         config.SecurityProtocol.ShouldBeNull();
         config.SaslMechanism.ShouldBeNull();
@@ -140,7 +141,7 @@ public sealed class ServiceCollectionExtensionsTests
     {
         var options = new EncinaKafkaOptions { Acks = acks, EnableIdempotence = false };
 
-        ServiceCollectionExtensions.BuildProducerConfig(options).Acks.ShouldBe(expected);
+        KafkaRegistration.BuildProducerConfig(options).Acks.ShouldBe(expected);
     }
 
     private static void SetSecuritySettings(EncinaKafkaOptions options)
