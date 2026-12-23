@@ -62,7 +62,10 @@
 #     scratchpad; outside the main checkout and every worktree, not created by the command, launching cwd not under
 #     src/ or tests/, text naming no checkout path with a src/tests segment) is judged by its resolved write
 #     targets only: the text-mention denials (unresolved target, unfinished analysis, write API next to a src/tests
-#     word) are skipped for it (#5518, `$relaxed`). A write that resolves under src/ or tests/ is still denied.
+#     word) are skipped for it (#5518, `$relaxed`). A write that resolves under src/ or tests/ is still denied. This
+#     holds for a .ps1 only (a .cs has no analysis: it keeps the text rule), needs a plain launching command
+#     (Test-ReviewerCommandPlain) and a cwd outside every checkout, and never applies to a script that changes the
+#     environment; a launching command that names src/ or tests/ next to a script that can write is denied.
 #     Exempt: a script matching Test-ScriptIsSanctioned (_write-targets.ps1), unless the command writes it:
 #     the pipeline's own tooling (.claude/hooks/tests/Test-Hooks.ps1, tools/ai/audit/*.ps1, tools/ai/*.ps1,
 #     .github/scripts/*.cs), which the orchestrator runs by design and which legitimately mentions src/ or
@@ -111,6 +114,10 @@ try {
     # they launch from there (see $relaxed below).
     $readOnlyReviewers = @('adversarial-reviewer', 'pr-reviewer', 'docs-reviewer', 'ci-diagnoser')
     $isReviewer = -not [string]::IsNullOrWhiteSpace([string]$payload.agent_id) -and $readOnlyReviewers -ccontains [string]$payload.agent_type
+    # A script that changes the environment: SetEnvironmentVariable, an assignment to $env:X or ${env:X}, and the
+    # item and content cmdlets given an env: path (Set-Item, Set-Content, Add-Content, New-Item, Set-ItemProperty, ...).
+    # The temp folder and every $env: value are read from the hook's own environment, so such a script is not analysable.
+    $script:EnvChangePattern = '(?i)SetEnvironmentVariable|\$\{?env:\w+\}?\s*[-+*/.]?=|\b(Set-Item|si|New-Item|ni|Set-Variable|sv|New-Variable|nv|Set-Content|sc|Add-Content|ac|Set-ItemProperty|sp|New-ItemProperty|Clear-Item|cli|Rename-Item|rni|Copy-Item|cpi|Move-Item|mi)\b[^\r\n]*\benv:'
 
     $projectDir = [string]$env:CLAUDE_PROJECT_DIR
     if ([string]::IsNullOrWhiteSpace($projectDir)) { exit 0 }
@@ -147,8 +154,17 @@ try {
                 $name = ([string]$tokens[$k].Value).Replace('\', '/').Split('/')[-1].ToLowerInvariant() -replace '\.exe$', ''
                 if ($name -in 'set-location', 'cd', 'sl', 'chdir', 'push-location', 'pushd') { if ($null -ne $tokens[0].PipeSource) { return $false }; continue }
                 if ($name -in 'pwsh', 'powershell', 'dotnet') {
-                    $banned = if ($name -eq 'dotnet') { '^(?i)-(wd|workingdirectory)(:|$)' } else { '^(?i)-(wd|workingdirectory|command|c|commandwithargs|cwa|encodedcommand|ec)(:|$)' }
-                    foreach ($t in $tokens) { if (-not $t.Quoted -and ([string]$t.Value) -match $banned) { return $false } }
+                    # pwsh takes any unambiguous prefix of a host option: -wo, -work, ... -WorkingDirectory; -c, -co ... -Command;
+                    # -ec, -en ... -EncodedCommand; -cwa ... -CommandWithArgs. All of them are refused, quoted or not.
+                    foreach ($t in $tokens) {
+                        $v = [string]$t.Value
+                        if (-not $v.StartsWith('-') -or $v.Length -lt 2) { continue }
+                        $opt = ($v.TrimStart('-') -split ':', 2)[0].ToLowerInvariant()
+                        if ($opt.Length -eq 0) { continue }
+                        $isWd = $opt -eq 'wd' -or ($opt.Length -ge 2 -and 'workingdirectory'.StartsWith($opt))
+                        $isCmd = $name -ne 'dotnet' -and ('command'.StartsWith($opt) -or 'commandwithargs'.StartsWith($opt) -or 'encodedcommand'.StartsWith($opt) -or $opt -eq 'ec' -or $opt -eq 'cwa')
+                        if ($isWd -or $isCmd) { return $false }
+                    }
                     continue
                 }
                 if ($name -in 'select-object', 'select', 'out-string', 'out-null') { continue }
@@ -692,12 +708,23 @@ try {
         # other caller, a path in a checkout (a registered worktree included), a path from a variable or a fallback
         # base, a script the command writes, the evasion constructs, the environment rule.
         $relaxed = $false
-        if ($isReviewer -and $own.Count -eq 0 -and -not $fallbackUsed -and $null -eq $scriptLocation -and -not ([string]$s.Raw).Contains('$') -and
+        # Only a PowerShell script: it has a write-target analysis behind the relaxation. A C# file has none (only the
+        # text rule, which the scratchpad does not relax), and a root spelled `D:\x\.\repo`, `D:repo`, built from
+        # CLAUDE_PROJECT_DIR or read from a file would pass any text check.
+        if ($isReviewer -and $s.Full -match '(?i)\.ps1$' -and $own.Count -eq 0 -and -not $fallbackUsed -and $null -eq $scriptLocation -and -not ([string]$s.Raw).Contains('$') -and
+            $text -notmatch $script:EnvChangePattern -and
             (([string]$s.Raw) -match '^[''"]?(?:[A-Za-z]:[\\/]|[\\/])' -or -not [string]::IsNullOrWhiteSpace([string]$s.Base)) -and
             (Test-Under (Get-FullPath $s.Full $null) ([IO.Path]::GetTempPath())) -and
             (Test-ReviewerCwdOutsideCheckouts $s) -and
             -not (Test-NamesGuardedCheckoutPath $text)) { $relaxed = $true }
-        $reviewerHint = if ($isReviewer) { ' A read-only reviewer runs the copy of a pull request from the scratchpad: Set-Location to a literal scratchpad folder under the temp root first (the launching cwd must be outside every checkout), then launch the copy by its literal absolute path (#5518).' } else { '' }
+        $reviewerHint = if (-not $isReviewer) { '' }
+        elseif ($s.Full -match '(?i)\.ps1$') { ' A read-only reviewer runs the copy of a pull request from the scratchpad: Set-Location to a literal scratchpad folder under the temp root first (the launching cwd must be outside every checkout), then launch the copy by its literal absolute path with a plain pwsh -File command (#5518).' }
+        else { ' The hook cannot analyse a C# file, so a .cs that names src/ or tests/ and writes files is denied for a reviewer too: run the self-test of a .cs that does not name them, or report that it could not be run (#5518).' }
+        # A path handed to the script by the launching command is part of what it may write: a command that names
+        # src/ or tests/, or the root of a checkout, next to a script that can write is denied for a reviewer's copy
+        # (relaxed or not), as it was before the relaxation.
+        $commandWithoutScript = if ([string]::IsNullOrEmpty($s.Raw)) { $command } else { $command.Replace([string]$s.Raw, ' ') }
+        $commandNamesRepo = $isReviewer -and (Test-PathWordMention $commandWithoutScript)
         # An append leaves the old text in place, so old and new are judged as one script too (two harmless halves
         # can write src/ together).
         $candidates = [System.Collections.Generic.List[string]]::new()
@@ -716,7 +743,9 @@ try {
             # A target the hook cannot resolve (typically bound to a script parameter) is denied only when the script's
             # text or the launching command names src/ or tests/ (the same text-mention rule as every other Unknown
             # case below); a parameter-driven repo script that never mentions them runs as it did before (#2892).
-            $commandWithoutScript = if ([string]::IsNullOrEmpty($s.Raw)) { $command } else { $command.Replace([string]$s.Raw, ' ') }
+            if ($commandNamesRepo -and (($null -eq $analysis -and (Test-ScriptHasWriteApi $candidate)) -or ($null -ne $analysis -and $analysis.Verdict -eq 'Unknown' -and $analysis.Unresolved))) {
+                Write-Block "runs '$($s.Full)' ($($s.Kind)), which can write files, while the launching command names src/ or tests/ (a path handed to the script), so it cannot rule out writes there$note$reviewerHint"
+            }
             if (-not $relaxed -and $null -ne $analysis -and $analysis.Verdict -eq 'Unknown' -and $analysis.Unresolved -and ((Test-ScriptReferencesPath $candidate $guardedTokens) -or (Test-PathWordMention $candidate) -or (Test-PathWordMention $commandWithoutScript) -or (-not [string]::IsNullOrWhiteSpace($s.Base) -and (Test-Guarded (Get-FullPath ([string]$s.Base) $null))))) {
                 Write-Block "runs '$($s.Full)' ($($s.Kind)), which writes to a path the hook cannot resolve while the script text, the launching command or the launching cwd names src/ or tests/, so it cannot rule out writes there$note$reviewerHint"
             }
@@ -729,12 +758,12 @@ try {
             }
             # $env:NAME in the script resolves from the hook's own environment; a launching command that changes the
             # environment (or the script itself, which the analysis treats as opaque) makes that value unreliable.
-            if ($null -ne $analysis -and $analysis.Verdict -eq 'Safe' -and $candidate -match '(?i)\$env:|GetEnvironmentVariable' -and $command -match '(?i)\$env:\w+\s*[-+*/.]?=|SetEnvironmentVariable|\bset-item\b|\bsi\b[^\r\n]*env:|\bsetx?\s+\w+=') {
+            if ($null -ne $analysis -and $analysis.Verdict -eq 'Safe' -and $candidate -match '(?i)\$env:|GetEnvironmentVariable' -and $command -match '(?i)\$\{?env:\w+\}?\s*[-+*/.]?=|SetEnvironmentVariable|\bset-item\b|\bsi\b[^\r\n]*env:|\bsetx?\s+\w+=') {
                 Write-Block "runs '$($s.Full)' ($($s.Kind)), which reads an environment variable that the launching command changes, so the hook cannot resolve its write targets$note"
             }
             # [IO.Path]::GetTempPath() resolves from the hook's own environment as well (TMP, TEMP, TMPDIR): a launching
             # command that mentions the environment drive, those names or an environment setter makes it unreliable (#5518).
-            if ($null -ne $analysis -and $analysis.Verdict -eq 'Safe' -and $candidate -match '(?i)GetTempPath|GetTempFileName' -and $command -match '(?i)\benv:|\{env:|(?<![\\/\w.-])(TMP|TEMP|TMPDIR)(?![\\/\w.-])|SetEnvironmentVariable|\bset-item\b|\bsi\b') {
+            if ($null -ne $analysis -and $analysis.Verdict -eq 'Safe' -and $candidate -match '(?i)GetTempPath|GetTempFileName' -and $command -match '(?i)(?<![\w\\/.-])\$?\{?env:|(?<![\w\\/.-])(TMP|TEMP|TMPDIR)(?![\w\\/.-])|SetEnvironmentVariable|\bset-item\b|(?<![\w\\/.-])si(?=\s+\S*env:)') {
                 Write-Block "runs '$($s.Full)' ($($s.Kind)), which writes under the temp folder, while the launching command touches the environment (TEMP, TMP, TMPDIR or an environment setter) that decides where that folder is, so the hook cannot resolve its write targets$note"
             }
             if (-not $relaxed -and (Test-ScriptHasWriteApi $candidate) -and (Test-ScriptReferencesPath $candidate $guardedTokens) -and ($null -eq $analysis -or $analysis.Verdict -ne 'Safe')) {
