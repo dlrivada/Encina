@@ -1,11 +1,16 @@
+using Encina.Compliance.BreachNotification.Abstractions;
+using Encina.Compliance.BreachNotification.Model;
 using Encina.Compliance.NIS2;
 using Encina.Compliance.NIS2.Abstractions;
 using Encina.Compliance.NIS2.Model;
+using LanguageExt;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using NSubstitute;
 using Shouldly;
+using static LanguageExt.Prelude;
 
 namespace Encina.GuardTests.Compliance.NIS2;
 
@@ -144,6 +149,76 @@ public sealed class NIS2BreachForwardingStartupCheckGuardTests
 
         await Should.ThrowAsync<InvalidOperationException>(
             () => check.StartAsync(CancellationToken.None));
+    }
+}
+
+#endregion
+
+#region NIS2 incident handler with valid arguments
+
+/// <summary>
+/// Valid-argument tests for the incident handler and the startup check: every argument check lets a
+/// well-formed call through.
+/// </summary>
+public sealed class NIS2IncidentHandlerValidArgumentGuardTests
+{
+    private static ServiceProvider BuildProvider()
+    {
+        var breachService = Substitute.For<IBreachNotificationService>();
+#pragma warning disable CA2012 // Use ValueTasks correctly (NSubstitute configures the call)
+        breachService.RecordBreachAsync(
+                Arg.Any<string>(), Arg.Any<BreachSeverity>(), Arg.Any<string>(),
+                Arg.Any<int>(), Arg.Any<string>(), Arg.Any<string?>(),
+                Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Either<EncinaError, Guid>>(
+                Right<EncinaError, Guid>(Guid.NewGuid())));
+#pragma warning restore CA2012
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddScoped(_ => breachService);
+        services.AddEncinaNIS2();
+        return services.BuildServiceProvider();
+    }
+
+    private static NIS2Incident CreateIncident() => NIS2Incident.Create(
+        "Guard incident",
+        NIS2IncidentSeverity.High,
+        DateTimeOffset.UtcNow,
+        isSignificant: true,
+        ["service-a"],
+        "Assessment");
+
+    [Fact]
+    public async Task HandlerMethods_ValidArguments_Succeed()
+    {
+        using var provider = BuildProvider();
+        using var scope = provider.CreateScope();
+        var handler = scope.ServiceProvider.GetRequiredService<INIS2IncidentHandler>();
+        var incident = CreateIncident();
+
+        var reported = await handler.ReportIncidentAsync(incident);
+        var within = await handler.IsWithinNotificationDeadlineAsync(incident, NIS2NotificationPhase.EarlyWarning);
+        var next = await handler.GetNextDeadlineAsync(incident);
+
+        reported.IsRight.ShouldBeTrue();
+        within.IsRight.ShouldBeTrue();
+        next.IsRight.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task StartupCheck_WithBreachNotification_StartsAndStops()
+    {
+        using var provider = BuildProvider();
+        var check = new NIS2BreachForwardingStartupCheck(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<NIS2BreachForwardingStartupCheck>.Instance);
+
+        await Should.NotThrowAsync(async () =>
+        {
+            await check.StartAsync(CancellationToken.None);
+            await check.StopAsync(CancellationToken.None);
+        });
     }
 }
 
