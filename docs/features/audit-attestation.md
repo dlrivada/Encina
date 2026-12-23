@@ -138,12 +138,14 @@ Response, any 2xx status, with a JSON object:
 ```
 
 | Response field | Rule |
-|----------------|------|
+| -------------- | ---- |
 | `attestation_id` | Required. A string holding a GUID. Otherwise `Left` with `attestation.provider_unavailable` |
 | `signature` | Required. A non-blank string. Otherwise `Left` with `attestation.provider_unavailable` |
 | `proof_metadata` | Optional object. A value that is not an object is ignored |
 
 A non-2xx status is `Left` with `attestation.http_endpoint_error`.
+
+A response string that is read (`attestation_id`, `signature`, a `proof_metadata` name or string value) and is not valid UTF-16, because it holds an unpaired surrogate escape, makes the response unreadable: `Left` with `attestation.provider_unavailable`.
 
 ### Verify
 
@@ -169,12 +171,13 @@ Response:
 ```
 
 | Situation | Result |
-|-----------|--------|
+| --------- | ------ |
 | 2xx, `"is_valid": true`, and `proof_metadata` matches the receipt | `Right`, `IsValid = true` |
 | 2xx, `"is_valid": true`, but `proof_metadata` does not match the receipt | `Right`, `IsValid = false` with a reason |
 | 2xx, `"is_valid": false` or `is_valid` absent | `Right`, `IsValid = false`, with `failure_reason` when it is a string |
 | Non-2xx status, or no `VerifyEndpointUrl` configured | `Right`, `IsValid = false` |
 | 2xx whose verdict cannot be read (empty, not JSON, not an object, `is_valid` not a boolean) | `Left`, `attestation.provider_unavailable` |
+| 2xx where a string that is read (`failure_reason`, or a `proof_metadata` name or string value) holds an unpaired surrogate escape, so it is not valid UTF-16 | `Left`, `attestation.provider_unavailable` |
 | `is_valid: true` with a `proof_metadata` that is neither an object nor `null`, when the receipt carries remote entries | `Left`, `attestation.provider_unavailable` |
 | 2xx whose `Content-Length` exceeds 1 MB | `Left`, `attestation.http_response_too_large` |
 
@@ -193,7 +196,7 @@ The provider compares `proof_metadata` after `is_valid: true`. Each value is com
 `content_hash` in both requests is not the plain hash of the record. It is a version 1 digest of the whole receipt: the lower-case hexadecimal SHA-256 of the UTF-8 bytes of one JSON object with no whitespace and these properties in this order.
 
 | Order | Property | Value |
-|-------|----------|-------|
+| ----- | -------- | ----- |
 | 1 | `v` | The number `1` |
 | 2 | `record_id` | `AttestationReceipt.AuditRecordId` |
 | 3 | `content_hash` | `AttestationReceipt.ContentHash`: the lower-case hexadecimal SHA-256 of `AuditRecord.SerializedContent` |
@@ -207,7 +210,8 @@ Encoding rules:
 - GUIDs are lower-case and hyphenated.
 - Instants are in UTC, formatted `yyyy-MM-ddTHH:mm:ss.fffZ`.
 - Absent values are JSON `null`.
-- Strings are escaped as in RFC 8785: only the quotation mark, the backslash and the control characters below U+0020 are escaped (`\b`, `\t`, `\n`, `\f`, `\r` in short form, the others as `\u00xx` in lower case). An unpaired surrogate is written as `\udxxx`. Every other character is written literally.
+- Strings are escaped as in RFC 8785: only the quotation mark, the backslash and the control characters below U+0020 are escaped (`\b`, `\t`, `\n`, `\f`, `\r` in short form, the others as `\u00xx` in lower case). Every other character is written literally.
+- RFC 8785 rejects unpaired surrogates. Writing one as `\udxxx` is Encina's own rule, not part of the RFC.
 
 `AttestedAtUtc` is truncated to milliseconds when the receipt is issued, and the digest truncates both `AttestedAtUtc` and `ExpiresAtUtc` the same way. **A change below one millisecond in either is therefore not detected.**
 
@@ -237,12 +241,13 @@ $bytes = [System.Text.Encoding]::UTF8.GetBytes($text)
 
 ### Keeping the receipt
 
-The HTTP provider keeps no receipt store: `GetReceiptAsync` returns `attestation.receipt_not_found` and `GetReceiptsAsync` returns an empty list. Your application must persist every receipt it wants to verify later, with all its fields, `ProofMetadata` included.
+The HTTP provider keeps no receipt store: `GetReceiptAsync` returns `attestation.receipt_not_found` and `GetReceiptsAsync` returns an empty list. Your application must persist every receipt it wants to verify later, with all its fields, `ProofMetadata` included. `AttestationReceipt` round-trips through `System.Text.Json`, `ProofMetadata` included.
 
 ### Limits
 
 - `VerifyAsync` receives only the receipt and never reads your audit record. To detect a changed record, compare `AttestationHasher.ComputeContentHash(record)` with `receipt.ContentHash` yourself.
 - No option protects against a service that answers `is_valid: true` to everything.
+- The digest cannot cover data that the service itself creates, so detecting removed or changed `proof_metadata` depends on the service returning at verify what it returned at attest ([rule 3](#what-the-service-must-do)). A receipt whose remote entries were all removed, keeping `transport`, verifies as valid against a service that returns no `proof_metadata` at verify. Such a service breaks rule 3.
 - `ExpiresAtUtc` is part of the digest, but the HTTP provider never sets it and nothing enforces expiry.
 - A receipt is not a qualified electronic timestamp.
 

@@ -141,13 +141,13 @@ The endpoint must implement the provider's own contract (`POST` with `snake_case
 | Operation | Situation | Result |
 |-----------|-----------|--------|
 | `AttestAsync` | 2xx with a valid JSON object body | `Right(AttestationReceipt)` |
-| `AttestAsync` | 2xx that is malformed: empty body, non-JSON, undecodable or unknown charset, JSON root not an object, `attestation_id` or `signature` absent, null or of the wrong type, or `attestation_id` not a valid GUID | `Left` with `attestation.provider_unavailable` |
+| `AttestAsync` | 2xx that is malformed: empty body, non-JSON, undecodable or unknown charset, JSON root not an object, `attestation_id` or `signature` absent, null or of the wrong type, `attestation_id` not a valid GUID, or a string that is read (including `proof_metadata` names and string values) holding an unpaired surrogate escape (not valid UTF-16) | `Left` with `attestation.provider_unavailable` |
 | `AttestAsync` | Non-2xx | `Left` with `attestation.http_endpoint_error` |
 | `VerifyAsync` | 2xx with `"is_valid": true` and matching `proof_metadata` | `Right` with `IsValid = true` |
 | `VerifyAsync` | 2xx with `"is_valid": true` but `proof_metadata` that does not match the receipt | `Right` with `IsValid = false` |
 | `VerifyAsync` | 2xx with `"is_valid": true` and a `proof_metadata` that is neither an object nor `null`, when the receipt carries remote entries | `Left` with `attestation.provider_unavailable` |
 | `VerifyAsync` | Non-2xx, 2xx without `is_valid`, explicit `"is_valid": false`, or no `VerifyEndpointUrl` | `Right` with `IsValid = false` |
-| `VerifyAsync` | 2xx whose verdict cannot be read: empty, non-JSON or non-object body, or `is_valid` not a JSON boolean (`null`, `"true"` and `1` all qualify) | `Left` with `attestation.provider_unavailable` |
+| `VerifyAsync` | 2xx whose verdict cannot be read: empty, non-JSON or non-object body, `is_valid` not a JSON boolean (`null`, `"true"` and `1` all qualify), or a string that is read (`failure_reason`, `proof_metadata` names and string values) holding an unpaired surrogate escape (not valid UTF-16) | `Left` with `attestation.provider_unavailable` |
 | `VerifyAsync` | 2xx whose Content-Length exceeds 1 MB | `Left` with `attestation.http_response_too_large` |
 
 On a negative verdict, a `failure_reason` of the wrong type is ignored and the default reason `Remote verification failed.` is used. The error text for an unusable response names only the exception type, never the exception message or the payload.
