@@ -30,16 +30,34 @@ public static class EncryptionErrors
     /// <summary>Error code when a tenant is required and the context carries none.</summary>
     public const string TenantRequiredCode = "encryption.tenant_required";
 
+    /// <summary>Error code when a context uses the purpose reserved for message payloads.</summary>
+    public const string ReservedPurposeCode = "encryption.reserved_purpose";
+
+    /// <summary>
+    /// Creates an error when a context uses the purpose reserved for message payloads
+    /// (<c>"Encina.Messaging.Payload.v1"</c>), which would derive the key of an encrypted message.
+    /// </summary>
+    /// <returns>An error indicating the purpose is reserved.</returns>
+    public static EncinaError ReservedPurpose() =>
+        EncinaErrors.Create(
+            code: ReservedPurposeCode,
+            category: ErrorCategory.InvalidRequest,
+            message: "The purpose is reserved for message payloads and cannot be used for a field.",
+            details: new Dictionary<string, object?>
+            {
+                [MetadataKeyStage] = MetadataStageEncryption
+            });
+
     /// <summary>
     /// Creates an error when a tenant is required (<see cref="EncryptionOptions.RequireTenant"/>)
-    /// and the encryption context carries none.
+    /// and the encryption context carries none; it applies to encryption and to decryption.
     /// </summary>
     /// <returns>An error indicating the tenant is required.</returns>
     public static EncinaError TenantRequired() =>
         EncinaErrors.Create(
             code: TenantRequiredCode,
             category: ErrorCategory.InvalidRequest,
-            message: "A tenant is required for encryption but the context carries none.",
+            message: "A tenant is required for encryption and decryption but the context carries none.",
             details: new Dictionary<string, object?>
             {
                 [MetadataKeyStage] = MetadataStageEncryption

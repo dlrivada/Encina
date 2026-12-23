@@ -25,6 +25,12 @@ namespace Encina.Messaging.Encryption;
 /// the current active key via <see cref="IKeyProvider.GetCurrentKeyIdAsync"/>.
 /// </para>
 /// <para>
+/// The payload key is derived with the reserved purpose <c>"Encina.Messaging.Payload.v1"</c>, so a
+/// payload ciphertext can never be decrypted as an <c>[Encrypt]</c> field (which cannot use that purpose)
+/// and vice versa. The payload is encrypted without a tenant when the context carries none, even when
+/// a tenant is required (the message pipeline supplies none until #1164): the encryptor logs it as a warning.
+/// </para>
+/// <para>
 /// This class is thread-safe and suitable for singleton registration.
 /// </para>
 /// </remarks>
@@ -78,6 +84,8 @@ public sealed class DefaultMessageEncryptionProvider : IMessageEncryptionProvide
         {
             KeyId = keyId,
             TenantId = context.TenantId,
+            Purpose = EncryptionContext.MessagePayloadPurpose,
+            IsMessagePayload = true,
             AssociatedData = context.AssociatedData
         };
 
@@ -110,6 +118,8 @@ public sealed class DefaultMessageEncryptionProvider : IMessageEncryptionProvide
         {
             KeyId = payload.KeyId,
             TenantId = context.TenantId,
+            Purpose = EncryptionContext.MessagePayloadPurpose,
+            IsMessagePayload = true,
             AssociatedData = context.AssociatedData
         };
 

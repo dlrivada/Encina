@@ -3,6 +3,9 @@ using System.Security.Cryptography;
 using System.Text;
 using Encina.Security.Encryption.Abstractions;
 using LanguageExt;
+using Encina.Tenancy;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using static LanguageExt.Prelude;
 
@@ -28,7 +31,8 @@ namespace Encina.Security.Encryption.Algorithms;
 /// The provider key is a master key: the key that encrypts a value is derived from it with
 /// HKDF-SHA256 per <see cref="EncryptionContext.TenantId"/> and <see cref="EncryptionContext.Purpose"/>,
 /// so an envelope cannot be decrypted under another tenant or purpose. When
-/// <see cref="EncryptionOptions.RequireTenant"/> is <c>true</c>, a missing tenant is denied.
+/// <see cref="EncryptionOptions.RequireTenant"/> is <c>true</c> (or unset while <c>Encina.Tenancy</c> is
+/// registered), a missing tenant is denied.
 /// </para>
 /// <para>
 /// Thread-safe: all operations are stateless and use new <see cref="AesGcm"/> instances
@@ -70,17 +74,29 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
     private readonly IKeyProvider _keyProvider;
     private readonly Action<byte[]> _fillNonce;
     private readonly bool _requireTenant;
+    private readonly ILogger? _logger;
+    private int _messageWithoutTenantLogged;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AesGcmFieldEncryptor"/> class.
     /// </summary>
     /// <param name="keyProvider">The key provider used to retrieve encryption keys.</param>
     /// <param name="options">
-    /// The encryption options; when <c>null</c>, <see cref="EncryptionOptions.RequireTenant"/> is <c>false</c>.
+    /// The encryption options; when <c>null</c>, <see cref="EncryptionOptions.RequireTenant"/> is not set.
     /// </param>
+    /// <param name="serviceProviderIsService">
+    /// Detects whether <c>Encina.Tenancy</c> is registered (<c>ITenantProvider</c> is a registered service), which
+    /// makes <see cref="EncryptionOptions.RequireTenant"/> default to <c>true</c>. It is used instead of the
+    /// provider itself because the provider is scoped and this encryptor is a singleton.
+    /// </param>
+    /// <param name="logger">The logger for the tenant opt-outs; optional.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="keyProvider"/> is null.</exception>
-    public AesGcmFieldEncryptor(IKeyProvider keyProvider, IOptions<EncryptionOptions>? options = null)
-        : this(keyProvider, fillNonce: null, options)
+    public AesGcmFieldEncryptor(
+        IKeyProvider keyProvider,
+        IOptions<EncryptionOptions>? options = null,
+        IServiceProviderIsService? serviceProviderIsService = null,
+        ILogger<AesGcmFieldEncryptor>? logger = null)
+        : this(keyProvider, fillNonce: null, options, serviceProviderIsService, logger)
     {
     }
 
@@ -90,15 +106,31 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
     /// </summary>
     /// <param name="keyProvider">The key provider used to retrieve encryption keys.</param>
     /// <param name="fillNonce">Fills the nonce buffer; defaults to <see cref="RandomNumberGenerator.Fill(Span{byte})"/>.</param>
-    /// <param name="options">The encryption options; when <c>null</c>, no tenant is required.</param>
+    /// <param name="options">The encryption options; when <c>null</c>, <see cref="EncryptionOptions.RequireTenant"/> is not set.</param>
+    /// <param name="serviceProviderIsService">Detects whether <c>Encina.Tenancy</c> is registered.</param>
+    /// <param name="logger">The logger for the tenant opt-outs; optional.</param>
     internal AesGcmFieldEncryptor(
         IKeyProvider keyProvider,
         Action<byte[]>? fillNonce,
-        IOptions<EncryptionOptions>? options = null)
+        IOptions<EncryptionOptions>? options = null,
+        IServiceProviderIsService? serviceProviderIsService = null,
+        ILogger? logger = null)
     {
         _keyProvider = keyProvider ?? throw new ArgumentNullException(nameof(keyProvider));
         _fillNonce = fillNonce ?? (static nonce => RandomNumberGenerator.Fill(nonce));
-        _requireTenant = options?.Value.RequireTenant ?? false;
+        _logger = logger;
+
+        var multiTenant = serviceProviderIsService?.IsService(typeof(ITenantProvider)) ?? false;
+        var configured = options?.Value.RequireTenant;
+        _requireTenant = configured ?? multiTenant;
+
+        // An explicit opt-out in a multi-tenant application is never silent (SPEC-002 DEC-006).
+        if (configured == false && multiTenant)
+        {
+            _logger?.LogWarning(
+                "Encryption tenant enforcement explicitly disabled (RequireTenant=false) while Encina.Tenancy is registered. "
+                + "A value without a tenant will be encrypted and decrypted instead of failing closed.");
+        }
     }
 
     /// <inheritdoc />
@@ -157,10 +189,10 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
         EncryptionContext context,
         CancellationToken cancellationToken)
     {
-        // Fail closed: with a mandatory tenant, a missing tenant never encrypts.
-        if (_requireTenant && string.IsNullOrWhiteSpace(context.TenantId))
+        // Fail closed: a reserved purpose or a missing mandatory tenant never encrypts.
+        if (CheckContext(context) is { } contextError)
         {
-            return Left<EncinaError, EncryptedValue>(EncryptionErrors.TenantRequired());
+            return Left<EncinaError, EncryptedValue>(contextError);
         }
 
         // Resolve key ID
@@ -249,9 +281,9 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
         EncryptionContext context,
         CancellationToken cancellationToken)
     {
-        if (_requireTenant && string.IsNullOrWhiteSpace(context.TenantId))
+        if (CheckContext(context) is { } contextError)
         {
-            return Left<EncinaError, byte[]>(EncryptionErrors.TenantRequired());
+            return Left<EncinaError, byte[]>(contextError);
         }
 
         var validationError = ValidateEncryptedValue(encryptedValue);
@@ -279,6 +311,39 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
         }
 
         return DecryptWithKey(key, encryptedValue, context);
+    }
+
+    /// <summary>
+    /// Checks the context before any key is read: the message payload purpose is reserved for message
+    /// payloads, and a missing tenant is denied when a tenant is required, except for a message payload,
+    /// which carries no tenant until #1164 and is allowed through a warning logged once.
+    /// </summary>
+    private EncinaError? CheckContext(EncryptionContext context)
+    {
+        if (!context.IsMessagePayload &&
+            string.Equals(context.Purpose, EncryptionContext.MessagePayloadPurpose, StringComparison.Ordinal))
+        {
+            return EncryptionErrors.ReservedPurpose();
+        }
+
+        if (!_requireTenant || !string.IsNullOrWhiteSpace(context.TenantId))
+        {
+            return null;
+        }
+
+        if (!context.IsMessagePayload)
+        {
+            return EncryptionErrors.TenantRequired();
+        }
+
+        if (Interlocked.Exchange(ref _messageWithoutTenantLogged, 1) == 0)
+        {
+            _logger?.LogWarning(
+                "A message payload is encrypted without a tenant although a tenant is required: the message pipeline "
+                + "carries no tenant yet (#1164), so the payload key is not tenant-scoped.");
+        }
+
+        return null;
     }
 
     private static EncinaError? ValidateEncryptedValue(EncryptedValue encryptedValue)

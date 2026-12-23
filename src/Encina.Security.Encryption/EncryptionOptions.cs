@@ -53,21 +53,31 @@ public sealed class EncryptionOptions
     /// </summary>
     /// <remarks>
     /// <para>
-    /// When <c>true</c>, a missing, empty or blank <see cref="EncryptionContext.TenantId"/> fails closed
-    /// with <see cref="EncryptionErrors.TenantRequiredCode"/> before any key is read.
+    /// The default is <c>null</c> (auto-detect, fail closed in a multi-tenant application, SPEC-002
+    /// DEC-006): when <c>Encina.Tenancy</c> is registered (<c>Encina.Tenancy.ITenantProvider</c> is
+    /// resolvable), a missing, empty or blank <see cref="EncryptionContext.TenantId"/> fails closed with
+    /// <see cref="EncryptionErrors.TenantRequiredCode"/>, on encryption and on decryption, before any key is read;
+    /// when tenancy is not registered, a value without a tenant is allowed (the behavior a single-tenant
+    /// application expects).
     /// </para>
     /// <para>
-    /// The key of every value is derived per tenant and purpose whatever this flag says; the flag
-    /// only decides whether a value without a tenant is allowed. Default is <c>false</c>, the
-    /// behavior a single-tenant application expects; set it to <c>true</c> in a multi-tenant application.
+    /// Set explicitly to override: <c>true</c> always requires a tenant; <c>false</c> is an explicit
+    /// opt-out that allows a value without a tenant even in a multi-tenant application, and the encryptor
+    /// logs it once at startup so it is never silent. Whatever the flag, the key of every value is
+    /// derived per tenant and purpose; the flag only decides whether a value without a tenant is allowed.
     /// </para>
     /// <para>
-    /// Known limits (tracked as follow-ups): the registered health checks probe without a tenant and report
-    /// unhealthy while this flag is <c>true</c>, and the message serializer of <c>Encina.Messaging.Encryption</c>
-    /// sets no tenant, so it fails with <see cref="EncryptionErrors.TenantRequiredCode"/> while this flag is <c>true</c>.
+    /// A property marked <c>[Encrypt(FailOnError = false)]</c> is an explicit opt-out too: when its
+    /// encryption fails (including <see cref="EncryptionErrors.TenantRequiredCode"/>), the value stays in
+    /// plaintext and only a warning is logged. Keep <c>FailOnError</c> at its default <c>true</c> for sensitive fields.
+    /// </para>
+    /// <para>
+    /// Message payloads of <c>Encina.Messaging.Encryption</c> carry no tenant until the message pipeline supplies
+    /// one (#1164): they are encrypted without a tenant even when a tenant is required, through their own
+    /// exception, which the encryptor logs as a warning (once). The health checks probe with a fixed probe tenant.
     /// </para>
     /// </remarks>
-    public bool RequireTenant { get; set; }
+    public bool? RequireTenant { get; set; }
 
     /// <summary>
     /// Gets or sets whether to register the encryption health check.
