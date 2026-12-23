@@ -6,7 +6,7 @@ using FsCheck;
 using FsCheck.Xunit;
 using FakeOutboxMessage = Encina.Testing.Fakes.Models.FakeOutboxMessage;
 
-namespace Encina.UnitTests.Testing.Base.Messaging;
+namespace Encina.UnitTests.Testing.Messaging;
 
 /// <summary>
 /// Property-based tests for messaging test helpers using FsCheck.

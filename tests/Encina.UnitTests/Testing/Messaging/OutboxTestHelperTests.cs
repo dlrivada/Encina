@@ -4,7 +4,7 @@ using Encina.Testing.Messaging;
 using Microsoft.Extensions.Time.Testing;
 using FakeOutboxMessage = Encina.Testing.Fakes.Models.FakeOutboxMessage;
 
-namespace Encina.UnitTests.Testing.Base.Messaging;
+namespace Encina.UnitTests.Testing.Messaging;
 
 /// <summary>
 /// Unit tests for <see cref="OutboxTestHelper"/>.
