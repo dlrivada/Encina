@@ -454,7 +454,7 @@ services.AddTenantAwareRepository<Order, Guid>(mapping =>
 `IMongoCollectionFactory.GetCollectionAsync`, `GetCollectionForTenantAsync` and `GetDatabaseNameAsync` return `ValueTask<Either<EncinaError, T>>`:
 
 - When `EnableDatabasePerTenant` is `true`, a tenant id that the tenant store does not know returns `Left` with `tenancy.tenant_not_found`. When it is `false`, the store is not consulted.
-- A blank tenant id returns `Left` with `tenancy.tenant_required` while `RequireTenantContext` is `true`. When it is `false`, the default database is used.
+- A blank tenant id returns `Left` with `tenancy.tenant_required` while `RequireTenantContext` is `true`. When it is `false`, the default database is used. `GetCollectionForTenantAsync` throws `ArgumentException` for a null or empty `tenantId`.
 
 Resolving a tenant-aware repository from the container follows the same rules, but throws `InvalidOperationException` with the error code in its message.
 
