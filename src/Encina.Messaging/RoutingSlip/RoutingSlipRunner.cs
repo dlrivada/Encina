@@ -318,7 +318,8 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
 
                 if (!_options.ContinueCompensationOnFailure)
                 {
-                    throw;
+                    // Never rethrow: the catch blocks of RunAsync would compensate a second time.
+                    return;
                 }
                 // Continue with remaining compensations
             }

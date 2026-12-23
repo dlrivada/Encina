@@ -519,27 +519,23 @@ public sealed class RoutingSlipRunnerTests
         compensated[0].ShouldBe("Compensate1");
     }
 
-    [Fact]
-    public async Task RunAsync_CompensationThrows_WithoutContinueOnFailure_Throws()
+    [Theory]
+    [InlineData(Trigger.StepLeft)]
+    [InlineData(Trigger.StepThrows)]
+    [InlineData(Trigger.StepCancels)]
+    public async Task RunAsync_CompensationThrows_WithoutContinueOnFailure_ReturnsLeftAndRunsEachCompensationAtMostOnce(Trigger trigger)
     {
         // Arrange
-        var options = new RoutingSlipOptions { ContinueCompensationOnFailure = false };
-        var runner = CreateRunner(options);
-        var error = EncinaErrors.Create("STEP_FAILED", "Step 2 failed");
+        var runner = CreateRunner(new RoutingSlipOptions { ContinueCompensationOnFailure = false });
+        var calls = new List<string>();
+        var definition = CreateFailingCompensationDefinition(trigger, calls);
 
-        var definition = CreateDefinition(stepsWithCompensation:
-        [
-            ("Step1",
-             (data, _, _) => ValueTask.FromResult(Right<EncinaError, TestData>(data with { Value = 1 })),
-             (_, _, _) => throw new InvalidOperationException("Compensation failed")),
-            ("Step2",
-             (_, _, _) => ValueTask.FromResult(Left<EncinaError, TestData>(error)),
-             null)
-        ]);
+        // Act
+        var result = await runner.RunAsync(definition, new TestData());
 
-        // Act & Assert
-        await Should.ThrowAsync<InvalidOperationException>(
-            () => runner.RunAsync(definition, new TestData()).AsTask());
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        calls.ShouldBe(["Compensate2"]);
     }
 
     #endregion
@@ -574,6 +570,39 @@ public sealed class RoutingSlipRunnerTests
     #endregion
 
     #region Helper Methods
+
+    /// <summary>How the last step of <see cref="CreateFailingCompensationDefinition"/> starts compensation.</summary>
+    public enum Trigger
+    {
+        /// <summary>The step returns a <c>Left</c>.</summary>
+        StepLeft,
+
+        /// <summary>The step throws.</summary>
+        StepThrows,
+
+        /// <summary>The step throws <see cref="OperationCanceledException"/>.</summary>
+        StepCancels
+    }
+
+    /// <summary>Step 1 compensates cleanly, the compensation of step 2 throws, step 3 starts compensation.</summary>
+    private static BuiltRoutingSlipDefinition<TestData> CreateFailingCompensationDefinition(Trigger trigger, List<string> calls) =>
+        CreateDefinition(stepsWithCompensation:
+        [
+            ("Step1",
+             (data, _, _) => ValueTask.FromResult(Right<EncinaError, TestData>(data)),
+             (_, _, _) => { calls.Add("Compensate1"); return Task.CompletedTask; }),
+            ("Step2",
+             (data, _, _) => ValueTask.FromResult(Right<EncinaError, TestData>(data)),
+             (_, _, _) => { calls.Add("Compensate2"); throw new InvalidOperationException("secret compensation message"); }),
+            ("Step3",
+             (_, _, _) => trigger switch
+             {
+                 Trigger.StepThrows => throw new InvalidOperationException("secret step message"),
+                 Trigger.StepCancels => throw new OperationCanceledException(),
+                 _ => ValueTask.FromResult(Left<EncinaError, TestData>(EncinaErrors.Create("STEP_FAILED", "Step 3 failed")))
+             },
+             null)
+        ]);
 
     private static RoutingSlipRunner CreateRunner(RoutingSlipOptions? options = null)
     {
