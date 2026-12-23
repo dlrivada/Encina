@@ -2731,6 +2731,18 @@ function Invoke-RestMethod { [pscustomobject]@{ timestamp = '2026-01-02T03:04:05
         Invoke-Git commit -q -m 'merge with an extra change'
         Invoke-OwnStop 'require-specialists: a change made only inside a merge commit counts as the branch own change (#5344)' '(?s)^(?=.*"decision":"block")(?=.*docs-writer)(?=.*adversarial-reviewer)(?=.*src/Encina/Evil\.cs)(?!.*FromMain)'
 
+        # A merge of the worker's own topic branch (not main): its commits are the branch's own work.
+        Invoke-Git checkout -q -B own-topic refs/remotes/origin/main
+        Write-GateFile 'docs/en/topic-own.md'
+        Invoke-Git add -A
+        Invoke-Git commit -q -m 'topic work'
+        Invoke-Git checkout -q -B own-topic-parent refs/remotes/origin/main
+        Write-GateFile 'src/Encina/OwnA.cs'
+        Invoke-Git add -A
+        Invoke-Git commit -q -m 'own a'
+        Invoke-Git merge -q --no-ff --no-edit own-topic
+        Invoke-OwnStop 'require-specialists: commits of a merged own topic branch still count (#5344)' '(?s)^(?=.*"decision":"block")(?=.*docs-writer)(?=.*adversarial-reviewer)(?=.*topic-own\.md)'
+
         # (d) a rebase onto a newer main: main's commits sit in the branch history without a merge commit.
         Invoke-Git checkout -q -B own-rebase refs/remotes/origin/main
         Write-GateFile 'src/Encina/OwnA.cs'
