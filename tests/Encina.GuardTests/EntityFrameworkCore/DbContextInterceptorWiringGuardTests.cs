@@ -1,0 +1,32 @@
+using Encina.EntityFrameworkCore;
+using Encina.EntityFrameworkCore.Auditing;
+using Microsoft.EntityFrameworkCore;
+
+namespace Encina.GuardTests.EntityFrameworkCore;
+
+/// <summary>
+/// Argument tests for the internal <see cref="DbContextInterceptorWiring"/> helper that attaches the Encina
+/// interceptors to a registered <see cref="DbContext"/> (#5612).
+/// </summary>
+public sealed class DbContextInterceptorWiringGuardTests
+{
+    private sealed class GuardDbContext(DbContextOptions<GuardDbContext> options) : DbContext(options);
+
+    [Fact]
+    public void Attach_NullServices_ThrowsArgumentNullException()
+    {
+        Should.Throw<ArgumentNullException>(
+            () => DbContextInterceptorWiring.Attach<GuardDbContext, AuditInterceptor>(null!))
+            .ParamName.ShouldBe("services");
+    }
+
+    [Fact]
+    public void Attach_ValidServices_RegistersTheOptionsConfiguration()
+    {
+        var services = new ServiceCollection();
+
+        DbContextInterceptorWiring.Attach<GuardDbContext, AuditInterceptor>(services);
+
+        services.ShouldNotBeEmpty();
+    }
+}
