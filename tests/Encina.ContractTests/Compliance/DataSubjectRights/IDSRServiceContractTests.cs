@@ -206,6 +206,22 @@ public abstract class DSRServiceContractTestsBase
         result.IsRight.ShouldBeTrue();
     }
 
+    /// <summary>
+    /// Contract: HandleRectificationAsync never reports success for data it did not rectify (#5258).
+    /// </summary>
+    [Fact]
+    public async Task Contract_HandleRectificationAsync_NothingRectified_ShouldReturnError()
+    {
+        var service = CreateService();
+        var request = new RectificationRequest("subject-1", "Email", "new@example.org", null, null);
+
+        var result = await service.HandleRectificationAsync(request);
+
+        result.IsLeft.ShouldBeTrue();
+        result.LeftAsEnumerable().Single().GetCode().IfNone(string.Empty)
+            .ShouldBe(DSRErrors.RectificationNotConfiguredCode);
+    }
+
     #endregion
 }
 
