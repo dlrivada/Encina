@@ -159,18 +159,19 @@ MongoDB operations (replica set):
 ### Local Development
 
 ```bash
-# Run all database load tests for a specific provider
+# Default ping workload (send_flow)
 dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
-    --provider efcore-sqlite \
-    --feature All \
+    --scenario send-burst \
     --duration 00:02:00
 
-# Run specific feature
+# Distributed locking, in-memory provider
 dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
-    --provider efcore-postgresql \
-    --feature UnitOfWork \
+    --scenario locking \
+    --locking-provider inmemory \
     --duration 00:01:00
 ```
+
+The database scenarios are not runnable today. `db-uow`, `db-tenancy` and `db-readwrite` exit with code 2 as unknown scenarios until the database runner lands. The profiles `tests/Encina.LoadTests/profiles/nbomber.database-uow.json`, `nbomber.database-tenancy.json` and `nbomber.database-readwrite.json` have `scenario` set to those `db-*` names, so `--profile <file>` and the `--nbomber database-uow` (or `database-tenancy`, `database-readwrite`) alias of `.github/scripts/run-load-harness.cs`, which resolves to `nbomber.<alias>.json`, exit 2 as well. The change that adds the runner also removes the `--feature` flag.
 
 ### .github/ci/CD
 
@@ -415,12 +416,6 @@ The broker load tests exercise message broker publish/subscribe patterns.
 ## Local Development
 
 ```bash
-# Database tests
-dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
-    --scenario db-uow \
-    --provider efcore-sqlite \
-    --duration 00:01:00
-
 # Messaging tests
 dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
     --scenario messaging \
@@ -445,6 +440,15 @@ dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
     --broker-provider rabbitmq \
     --duration 00:01:00
 ```
+
+`--scenario` takes one name from a closed table: `send-burst` (the default), `mixed-traffic`, `idgen-snowflake`, `idgen-ulid`, `idgen-uuidv7`, `idgen-shardprefixed`, `idgen-all`, `messaging`, `caching`, `locking` and `brokers`. The feature or provider of the four family names comes from `--messaging-feature`, `--caching-provider`, `--locking-provider` and `--broker-provider`, not from the scenario name. There are no prefixed names (`msg-inmemory`, `cache-redis`, `lock-sqlserver`, `broker-kafka`, `db-all`) and no aliases.
+
+- An unknown name prints `Unknown scenario '<x>'. Known scenarios: <list>.` to stderr and exits with code 2.
+- A run whose dispatch builds zero scenarios exits with code 1.
+- `db-uow`, `db-tenancy` and `db-readwrite` are unknown until a follow-up change adds the database runner, so they exit with code 2. The profiles `nbomber.database-uow.json`, `nbomber.database-tenancy.json` and `nbomber.database-readwrite.json` in `tests/Encina.LoadTests/profiles/` name those scenarios, so `--profile` with one of them, or the `--nbomber` alias of `run-load-harness` that resolves to it, also exits with code 2 until then.
+- The database steps of `.github/workflows/load-tests.yml` run these scenarios with `continue-on-error: true`: until the runner lands the three steps exit with code 2, their `outcome` is `failure` but their `conclusion` is `success`, so the run and the job stay green until `continue-on-error` is dropped from those steps (#2048).
+
+See `tests/Encina.NBomber/README.md` for the full option list.
 
 ## .github/ci/CD Schedule
 

@@ -2414,7 +2414,7 @@ Either<ValidationError, User> result = userSchema.Parse(input);
 - [Always-Valid Domain Model - Enterprise Craftsmanship](https://enterprisecraftsmanship.com/posts/always-valid-domain-model/)
 - [Zod - TypeScript-first schema validation](https://github.com/colinhacks/zod)
 - [FluentValidation Localization](https://docs.fluentvalidation.net/en/latest/localization.html)
-- [Rethinking MediatR Validation](https://goatreview.com/rethinking-mediatr-pipeline-validation-pattern/)
+- Rethinking MediatR Validation (site no longer available)
 
 ---
 
