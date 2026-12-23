@@ -457,6 +457,106 @@ public sealed class RoutingSlipBuilderTests
 
     #endregion
 
+    #region Unclosed and twice-closed steps (#3308)
+
+    [Fact]
+    public void Build_StepDefinedAsStatement_FollowedByAnotherStep_IncludesBothInStepOrder()
+    {
+        // Arrange
+        var builder = RoutingSlipBuilder.Create<TestData>("Test");
+        builder.Step("a").Execute(data => Right<EncinaError, TestData>(data));
+
+        // Act
+        var definition = builder.Step("b").Execute(data => Right<EncinaError, TestData>(data)).Build();
+
+        // Assert
+        definition.Steps.Select(s => s.Name).ShouldBe(["a", "b"]);
+    }
+
+    [Fact]
+    public void Build_OnParent_WithStepsDefinedInALoop_IncludesAllOfThem()
+    {
+        var builder = RoutingSlipBuilder.Create<TestData>("Test");
+        foreach (var name in new[] { "a", "b", "c" })
+        {
+            builder.Step(name).Execute(data => Right<EncinaError, TestData>(data));
+        }
+
+        var definition = builder.Build();
+
+        definition.Steps.Select(s => s.Name).ShouldBe(["a", "b", "c"]);
+    }
+
+    [Fact]
+    public void Build_CalledTwiceOnAStepBuilder_AddsTheStepOnce()
+    {
+        var stepBuilder = RoutingSlipBuilder.Create<TestData>("Test")
+            .Step("a")
+            .Execute(data => Right<EncinaError, TestData>(data));
+
+        stepBuilder.Build();
+        var definition = stepBuilder.Build();
+
+        definition.Steps.Select(s => s.Name).ShouldBe(["a"]);
+    }
+
+    [Fact]
+    public void Configuration_AfterAStepIsClosed_IsApplied()
+    {
+        var builder = RoutingSlipBuilder.Create<TestData>("Test");
+        var stepBuilder = builder.Step("a").Execute(data => Right<EncinaError, TestData>(data));
+        var earlier = stepBuilder.Build();
+
+        stepBuilder.Compensate(data => { }).WithMetadata("late", true);
+        var later = builder.Build();
+
+        later.Steps.Count.ShouldBe(1);
+        later.Steps[0].Compensate.ShouldNotBeNull();
+        later.Steps[0].Metadata["late"].ShouldBe(true);
+        earlier.Steps[0].Compensate.ShouldBeNull();
+        earlier.Steps[0].Metadata.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Build_StepsClosedOutOfOrder_KeepTheOrderOfTheStepCalls()
+    {
+        var builder = RoutingSlipBuilder.Create<TestData>("Test");
+        var first = builder.Step("first");
+        var second = builder.Step("second").Execute(data => Right<EncinaError, TestData>(data));
+        first.Execute(data => Right<EncinaError, TestData>(data));
+
+        var definition = second.Build();
+
+        definition.Steps.Select(s => s.Name).ShouldBe(["first", "second"]);
+    }
+
+    [Fact]
+    public void Step_TwoOpenedBeforeEitherIsClosed_GetUniqueDefaultNames()
+    {
+        var builder = RoutingSlipBuilder.Create<TestData>("Test");
+        var first = builder.Step();
+        var second = builder.Step();
+        first.Execute(data => Right<EncinaError, TestData>(data));
+        second.Execute(data => Right<EncinaError, TestData>(data));
+
+        var definition = builder.Build();
+
+        definition.Steps.Select(s => s.Name).ShouldBe(["Step 1", "Step 2"]);
+    }
+
+    [Fact]
+    public void Build_WithAStepOpenedAndNeverGivenExecute_ThrowsNamingTheStep()
+    {
+        var builder = RoutingSlipBuilder.Create<TestData>("Test");
+        builder.Step("forgotten");
+        var stepBuilder = builder.Step("b").Execute(data => Right<EncinaError, TestData>(data));
+
+        Should.Throw<InvalidOperationException>(() => stepBuilder.Build())
+            .Message.ShouldContain("'forgotten'");
+    }
+
+    #endregion
+
     #region BuiltRoutingSlipDefinition Tests
 
     [Fact]
