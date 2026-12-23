@@ -32,6 +32,7 @@ internal sealed class DebeziumHttpListener : BackgroundService
     private readonly DebeziumCdcOptions _options;
     private readonly ChannelWriter<JsonElement> _channelWriter;
     private readonly ILogger<DebeziumHttpListener> _logger;
+    private Task<HttpListenerContext>? _pendingAccept;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DebeziumHttpListener"/> class.
@@ -72,8 +73,36 @@ internal sealed class DebeziumHttpListener : BackgroundService
         }
         finally
         {
+            RejectUnservedRequests(listener);
             CloseListener(listener);
             DebeziumCdcLog.ListenerStopped(_logger);
+        }
+    }
+
+    /// <summary>
+    /// Answers 503 to the requests the listener accepted but the loop never handled, before the listener
+    /// closes. The managed <see cref="HttpListener"/> (Linux, macOS) writes the response of every request it
+    /// still holds when it closes, with the default status 200, so Debezium would count those events as
+    /// delivered although they were never stored. The prefixes are removed first, so a request that arrives
+    /// now is answered 404 instead of joining the queue.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "Rejecting queued requests while stopping is best effort and must not fail the stop")]
+    private void RejectUnservedRequests(HttpListener listener)
+    {
+        try
+        {
+            listener.Prefixes.Clear();
+            var next = _pendingAccept ?? listener.GetContextAsync();
+            while (next.IsCompletedSuccessfully)
+            {
+                TryAbort(next.Result);
+                next = listener.GetContextAsync();
+            }
+        }
+        catch (Exception)
+        {
+            // The listener is already closed: nothing is left to answer.
         }
     }
 
@@ -88,14 +117,19 @@ internal sealed class DebeziumHttpListener : BackgroundService
     {
         try
         {
-            return await listener.GetContextAsync().WaitAsync(stoppingToken).ConfigureAwait(false);
+            _pendingAccept = listener.GetContextAsync();
+            var context = await _pendingAccept.WaitAsync(stoppingToken).ConfigureAwait(false);
+            _pendingAccept = null;
+            return context;
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
+            // The accept stays pending: RejectUnservedRequests answers the request it may still receive.
             return null;
         }
         catch (Exception ex)
         {
+            _pendingAccept = null;
             DebeziumCdcLog.AcceptFailed(_logger, ex.ForLogging());
         }
 
@@ -149,10 +183,24 @@ internal sealed class DebeziumHttpListener : BackgroundService
         }
     }
 
+    /// <summary>
+    /// Aborts a request whose event was not stored. The managed <see cref="HttpListener"/> (Linux, macOS)
+    /// still writes the response headers on <see cref="HttpListenerResponse.Abort"/>, so the status is set
+    /// to 503 first: the client must never read the default 200 and count the event as delivered.
+    /// </summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Aborting a response whose client is gone is best effort")]
     private static void TryAbort(HttpListenerContext context)
     {
+        try
+        {
+            context.Response.StatusCode = 503;
+        }
+        catch (Exception)
+        {
+            // The response is already sent or closed: Abort below has nothing to write.
+        }
+
         try
         {
             context.Response.Abort();
