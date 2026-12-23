@@ -437,6 +437,7 @@ jobs:
               echo "Passed: $(jq -r '.passed' artifacts/coverage/check-targets.json); checked targets: $(jq -r '.checkedTargets' artifacts/coverage/check-targets.json); findings: $(jq '.findings | length' artifacts/coverage/check-targets.json)."
               echo ""
               jq -r '.findings[:50][] | "- `\(.kind)` \(.subject)"' artifacts/coverage/check-targets.json
+              jq -r 'if (.findings | length) > 50 then "- ... and \((.findings | length) - 50) more findings, see check-targets.json in the coverage-report artifact" else empty end' artifacts/coverage/check-targets.json
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
