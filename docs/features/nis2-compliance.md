@@ -116,13 +116,12 @@ flowchart TD
 dotnet add package Encina.Compliance.NIS2
 ```
 
-NIS2 requires `Encina.Compliance.BreachNotification` ([ADR-050](../architecture/adr/050-modules-may-require-modules.md)), because every reported incident is recorded as a breach. Register it with `AddEncinaBreachNotification()` and `AddBreachNotificationAggregates()`, as shown below. Without them the host fails to start, and resolving `INIS2IncidentHandler` throws.
+NIS2 requires `Encina.Compliance.BreachNotification` ([ADR-050](../architecture/adr/050-modules-may-require-modules.md)), because every reported incident is recorded as a breach. Register it with `AddEncinaBreachNotification()` and `AddBreachNotificationAggregates()`, as shown below. Without them the host fails to start (log EventId 9288, `Critical` level), and resolving `INIS2IncidentHandler` throws.
 
 The breach service has its own prerequisites, which the application registers too:
 
 - Marten: `AddMarten(...)` and `services.AddEncinaMarten()`.
-- An `ICacheProvider`, for example `services.AddEncinaMemoryCache()` from `Encina.Caching.Memory`.
-- An `IRequestContext`. No package registers it, so add it yourself, for example `services.AddScoped<IRequestContext>(_ => ...)`.
+- An `IRequestContext`. No package registers it, so add it yourself, for example `services.AddScoped<IRequestContext>(_ => ...)`. The startup check resolves it outside any request, so the factory must work there too: for example, return `RequestContext.Create()` (an anonymous context) when there is no `HttpContext`.
 
 ### 2. Register Services
 
@@ -133,8 +132,7 @@ services.AddEncina(config =>
 // Prerequisites of the breach service
 services.AddMarten(options => options.Connection(connectionString));
 services.AddEncinaMarten();
-services.AddEncinaMemoryCache(); // any ICacheProvider
-services.AddScoped<IRequestContext>(_ => RequestContext.Create()); // build it from the current request
+services.AddScoped<IRequestContext>(_ => RequestContext.Create()); // anonymous; in a request, build it from the request
 
 // Required by NIS2 (ADR-050)
 services.AddEncinaBreachNotification();
@@ -541,6 +539,10 @@ NIS2 requires `Encina.Compliance.BreachNotification` ([ADR-050](../architecture/
 | The caller cancels | `OperationCanceledException` is thrown |
 
 The breach write is not retried and does not go through the `nis2-external` resilience pipeline, because each call creates a new breach and a retry would duplicate it. An error does not guarantee that nothing was stored.
+
+- **GDPR 72-hour clock**: the breach deadline runs from when the breach is recorded, not from `DetectedAtUtc`, because `RecordBreachAsync` takes no detection time. The handler puts `DetectedAtUtc` (ISO 8601, UTC) in the breach description. Passing it as an argument is tracked in [#5577](https://github.com/dlrivada/Encina/issues/5577).
+- **Repeated reports**: reporting the same incident again (for example at another notification phase) creates another breach with its own deadline ([#5571](https://github.com/dlrivada/Encina/issues/5571)).
+- **Cancellation**: the handler logs EventId 9289 (`Warning`), and the breach may already be stored. To check, call `IBreachNotificationService.GetBreachesByStatusAsync(BreachStatus.Detected)` and look for the incident id in each `Description` (a breach already assessed or closed has another status). A match confirms the breach was stored; no match does not prove it was not, because the read model can lag behind the event stream ([#2153](https://github.com/dlrivada/Encina/issues/2153)).
 
 ### Encryption Infrastructure Verification
 
