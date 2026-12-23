@@ -46,7 +46,9 @@ services.AddEncinaDataResidency(options =>
 });
 ```
 
-If you store the residency aggregates in Marten, also call `services.AddDataResidencyAggregates()`. It registers both aggregate repositories and the two projections (`ResidencyPolicyProjection`, `DataLocationProjection`) that write the read models the lookups read; without the projections the policy lookup finds nothing.
+If you store the residency aggregates in Marten, also call `services.AddDataResidencyAggregates()`. It registers both aggregate repositories and the `ResidencyPolicyProjection` read model, which the policy lookup reads. The data location projection (`DataLocationProjection`) is not registered yet; it is registered with issue #5329. Without the projection the policy lookup finds nothing, and the startup seeding services fail to start if the projection infrastructure is missing.
+
+> **Warning**: while inline projections are enabled (`ProjectionOptions.UseInlineProjections`, the default) the read model stays in step with the event streams. With `UseInlineProjections = false` the read model is not written, so the policy lookup finds nothing and every start adds another policy. Rebuild the read model through `IProjectionManager`.
 
 ### 2. Mark Data with Residency Attributes
 
@@ -119,6 +121,12 @@ created.IfLeft(error => logger.LogError("Policy not created: {Code}", error.GetC
 > **Warning**: `CreatePolicyAsync` with an empty `allowedRegionCodes` list creates a policy that allows ALL regions, because `IsAllowedAsync` reads an empty list as "all regions allowed". Always pass at least one region.
 
 With `EnforcementMode` set to `Block`, a tenant without a policy has its `[DataResidency]` requests refused (`residency.policy_not_found`); with the default, `Warn`, a warning is logged and the request proceeds. If you set `RequireTenantContext = false`, startup policies are created without a tenant, and requests that carry a tenant do not see them.
+
+Known limits of startup seeding:
+
+- Two replicas starting at the same time can each seed the policy, and the lookup takes the first policy without a defined order (#5650).
+- A policy deleted by the operator can reappear at the next start; in `Block` mode this allows the declared regions again, even if the policy was deleted to stop all processing of a category (#5651).
+- Changing an attribute or `AddPolicy` declaration does not change a policy that was already created; the existing policy decides (#1921).
 
 ### 4. Cross-Border Transfer Validation
 
