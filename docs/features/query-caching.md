@@ -6,7 +6,7 @@ parent: "Features"
 
 # Query Caching (EF Core Second-Level Cache)
 
-Encina provides a transparent EF Core query caching interceptor that acts as a second-level cache. It intercepts database queries at the `DbCommand` level, serves cached results when available, and automatically invalidates cached entries when entities are modified via `SaveChanges`. Only LINQ queries are cached: `SaveChanges`, `ExecuteUpdate`, `ExecuteDelete`, `ExecuteSqlRaw`, raw SQL queries (`FromSql`, `FromSqlRaw`, `SqlQuery`) and migrations always reach the database, and nothing is looked up or stored for them.
+Encina provides a transparent EF Core query caching interceptor that acts as a second-level cache. It intercepts database queries at the `DbCommand` level, serves cached results when available, and automatically invalidates cached entries when entities are modified via `SaveChanges`. Only queries that EF Core reports as LINQ queries are cached: `SaveChanges`, `ExecuteUpdate`, `ExecuteDelete`, `ExecuteSqlRaw`, migrations and raw SQL (`FromSql`, `FromSqlRaw`, `SqlQuery`) that runs as written always reach the database, with nothing looked up or stored. Raw SQL with a LINQ operator or a global query filter composed over it counts as a LINQ query and is cached.
 
 ## Overview
 
