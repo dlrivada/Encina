@@ -125,6 +125,61 @@ public sealed class AuditKeyPeriodPurgeTests
         (await sut.GetKeyAsync(period)).IsRight.ShouldBeTrue();
     }
 
+    // A granularity change never leaves the periods of the old format unselected (issue #5462).
+    [Theory]
+    [InlineData("2020-01", TemporalKeyGranularity.Yearly)]
+    [InlineData("2020-Q1", TemporalKeyGranularity.Monthly)]
+    [InlineData("2020", TemporalKeyGranularity.Quarterly)]
+    [InlineData("1-Q1", TemporalKeyGranularity.Monthly)] // the quarterly year is written unpadded
+    public async Task BothProviders_SelectThePeriodsOfAnotherGranularitysFormat(
+        string period, TemporalKeyGranularity configured)
+    {
+        var sut = new InMemoryTemporalKeyProvider(TimeProvider.System, NullLogger<InMemoryTemporalKeyProvider>.Instance);
+        (await sut.GetOrCreateKeyAsync(period)).IsRight.ShouldBeTrue();
+        var keys = new[] { new TemporalKeyDocument { Id = period, Period = period, Version = 1 } };
+        var cutoff = Cutoff("2021-01-01T00:00:00");
+
+        MartenTemporalKeyProvider.SelectPeriodsBefore(keys, cutoff, configured).ShouldBe([period]);
+        var result = await sut.DestroyKeysBeforeAsync(cutoff, configured);
+
+        result.Match(Right: count => count, Left: _ => -1).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task BothProviders_WithAnUndefinedGranularity_DestroyNothing()
+    {
+        var sut = new InMemoryTemporalKeyProvider(TimeProvider.System, NullLogger<InMemoryTemporalKeyProvider>.Instance);
+        (await sut.GetOrCreateKeyAsync("2020-01")).IsRight.ShouldBeTrue();
+        var keys = new[] { new TemporalKeyDocument { Id = "2020-01", Period = "2020-01", Version = 1 } };
+        var cutoff = Cutoff("2021-01-01T00:00:00");
+
+        MartenTemporalKeyProvider.SelectPeriodsBefore(keys, cutoff, (TemporalKeyGranularity)999).ShouldBeEmpty();
+        var result = await sut.DestroyKeysBeforeAsync(cutoff, (TemporalKeyGranularity)999);
+
+        result.Match(Right: count => count, Left: _ => -1).ShouldBe(0);
+    }
+
+    // A period with a component no date can hold is never destroyed and does not fail the purge of the others.
+    [Theory]
+    [InlineData("0000-Q1", TemporalKeyGranularity.Quarterly)]
+    [InlineData("-001-Q1", TemporalKeyGranularity.Quarterly)]
+    [InlineData("0000-01", TemporalKeyGranularity.Monthly)]
+    [InlineData("0000", TemporalKeyGranularity.Yearly)]
+    public async Task BothProviders_NeverDestroyAPeriodWithAnImpossibleDate(string period, TemporalKeyGranularity configured)
+    {
+        var sut = new InMemoryTemporalKeyProvider(TimeProvider.System, NullLogger<InMemoryTemporalKeyProvider>.Instance);
+        (await sut.GetOrCreateKeyAsync(period)).IsRight.ShouldBeTrue();
+        (await sut.GetOrCreateKeyAsync("2020-01")).IsRight.ShouldBeTrue();
+        var keys = new[] { period, "2020-01" }.Select(p => new TemporalKeyDocument { Id = p, Period = p, Version = 1 });
+        var cutoff = Cutoff("2021-01-01T00:00:00");
+
+        MartenTemporalKeyProvider.SelectPeriodsBefore(keys, cutoff, configured).ShouldBe(["2020-01"]);
+        var result = await sut.DestroyKeysBeforeAsync(cutoff, configured);
+
+        result.Match(Right: count => count, Left: _ => -1).ShouldBe(1);
+        (await sut.GetKeyAsync(period)).IsRight.ShouldBeTrue();
+    }
+
     [Fact]
     public async Task InMemoryProvider_GetKeyOfAMissingVersion_ReturnsLeft()
     {
@@ -169,6 +224,7 @@ public sealed class AuditKeyPeriodPurgeTests
         session.Query<TemporalKeyDocument>().Throws(new OperationCanceledException());
         session.LoadAsync<TemporalKeyDestroyedMarker>(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new OperationCanceledException());
+        ReturnAsOwnSession(session, session);
         var logger = new FakeLogger<MartenTemporalKeyProvider>();
         var sut = new MartenTemporalKeyProvider(session, TimeProvider.System, logger);
 
@@ -186,12 +242,53 @@ public sealed class AuditKeyPeriodPurgeTests
     {
         var session = Substitute.For<IDocumentSession>();
         session.Query<TemporalKeyDocument>().Throws(new OperationCanceledException());
+        ReturnAsOwnSession(session, session);
         var sut = new MartenTemporalKeyProvider(session, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
 
         var result = await sut.DestroyKeysBeforeAsync(Cutoff("2020-01-01T00:00:00"), TemporalKeyGranularity.Monthly);
 
         result.IsLeft.ShouldBeTrue();
     }
+
+    // ---- which existing markers authorise deleting leftover keys (issue #5462) ----
+
+    [Theory]
+    [InlineData(null, null, false)]
+    [InlineData("erasure", null, true)]
+    [InlineData(null, "2020-02-01T00:00:00", true)]
+    [InlineData(null, "2020-01-31T23:59:59", false)]
+    [InlineData(null, "", false)]
+    [InlineData("erasure", "2020-02-01T00:00:00", false)]
+    public void MartenProvider_AuthorisesKeyDeletionOnlyUnderAValidMarker(string? erasure, string? retentionCutoff, bool expected)
+    {
+        var at = new DateTimeOffset(2026, 10, 1, 8, 0, 0, TimeSpan.Zero);
+        var marker = new TemporalKeyDestroyedMarker
+        {
+            Period = "2020-01",
+            ErasureRequestId = erasure,
+            ErasureRequestedAtUtc = erasure is null ? null : at,
+            ErasureActor = erasure is null ? null : "dpo",
+            // null: no retention reference; empty: a retention reference without its cutoff
+            RetentionPolicyId = retentionCutoff is null ? null : "policy",
+            RetentionCutoffUtc = string.IsNullOrEmpty(retentionCutoff) ? null : new DateTimeOffset(Cutoff(retentionCutoff)),
+            RetentionExecutedAtUtc = retentionCutoff is null ? null : at,
+            RetentionActor = retentionCutoff is null ? null : "system",
+        };
+
+        MartenTemporalKeyProvider.AuthorisesKeyDeletion(marker, "2020-01").ShouldBe(expected);
+    }
+
+    [Fact]
+    public void MartenProvider_RecognisesOnlyADuplicateKeyConflict()
+    {
+        var duplicate = new Npgsql.PostgresException("duplicate", "ERROR", "ERROR", Npgsql.PostgresErrorCodes.UniqueViolation);
+
+        MartenTemporalKeyProvider.IsDuplicateKeyConflict(new InvalidOperationException("save", duplicate)).ShouldBeTrue();
+        MartenTemporalKeyProvider.IsDuplicateKeyConflict(new InvalidOperationException("save")).ShouldBeFalse();
+    }
+
+    private static void ReturnAsOwnSession(IDocumentSession injected, IDocumentSession own) =>
+        injected.DocumentStore.LightweightSession(Arg.Any<string>()).Returns(own);
 
     [Fact]
     public async Task OperationStore_EveryOperationWithCancelledToken_PropagatesAndLogsNoError()

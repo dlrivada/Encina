@@ -39,6 +39,18 @@ public class MartenTemporalKeyProviderGuardTests
                 null!));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task GetKeyAsync_BlankPeriod_Throws(string? period)
+    {
+        var sut = new MartenTemporalKeyProvider(
+            Substitute.For<IDocumentSession>(), TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+
+        await Should.ThrowAsync<ArgumentException>(async () => await sut.GetKeyAsync(period!));
+    }
+
     [Fact]
     public async Task GetOrCreateKeyAsync_NullPeriod_Throws()
     {
