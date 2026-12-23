@@ -176,6 +176,26 @@ public sealed class CuttingOverPhaseTests
             .ShouldBe(ReshardingErrorCodes.CutoverFailed);
     }
 
+    [Fact]
+    public async Task Cutover_WhenTheCallerCancelsInsideThePredicate_Propagates()
+    {
+        // Arrange
+        var (sut, _) = CreateSut();
+        using var cts = new CancellationTokenSource();
+        var context = CreateCutoverContext(
+            services: CreateSuccessfulServices(),
+            onCutoverStarting: async (_, token) =>
+            {
+                await cts.CancelAsync();
+                token.ThrowIfCancellationRequested();
+                return true;
+            });
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => sut.ExecuteAsync(context, cts.Token));
+    }
+
     #endregion
 
     #region ExecuteAsync - Replication Lag Check Fails
