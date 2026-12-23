@@ -366,8 +366,8 @@ public sealed class QueryCacheInterceptor : DbCommandInterceptor, ISaveChangesIn
             return null;
         }
 
-        // Same rule for a statement whose tables cannot be extracted in time: a key built from a partial
-        // table list would miss invalidations, so the query runs uncached.
+        // Same rule for a statement whose tables cannot be extracted in time: the key and the excluded-type
+        // check depend on the complete table list, so the query runs uncached.
         try
         {
             return requestContext is not null

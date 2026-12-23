@@ -91,10 +91,11 @@ internal static partial class SqlTableExtractor
     /// for cache key generation purposes.
     /// </para>
     /// <para>
-    /// A regex timeout is not caught here: the tables found before it are an incomplete list, and a
-    /// cache key built from them would not be invalidated by a write to a missing table, so the cached
-    /// result would stay stale until it expires. The caller decides what to do without the list
-    /// (<see cref="QueryCacheInterceptor"/> runs the query uncached).
+    /// A regex timeout is not caught here: the tables found before it are an incomplete list. The cache
+    /// key takes its primary entity type from the list, so a list that misses it yields a key that writes
+    /// to that entity do not invalidate, and the excluded-entity-type check would not see the missing
+    /// types. The caller decides what to do without the list (<see cref="QueryCacheInterceptor"/> runs
+    /// the query uncached).
     /// </para>
     /// </remarks>
     /// <exception cref="RegexMatchTimeoutException">
