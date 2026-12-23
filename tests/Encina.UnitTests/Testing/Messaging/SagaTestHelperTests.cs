@@ -2,7 +2,7 @@ using Encina.Messaging.Sagas;
 using Encina.Testing;
 using Encina.Testing.Messaging;
 
-namespace Encina.UnitTests.Testing.Base.Messaging;
+namespace Encina.UnitTests.Testing.Messaging;
 
 /// <summary>
 /// Unit tests for <see cref="SagaTestHelper"/>.
