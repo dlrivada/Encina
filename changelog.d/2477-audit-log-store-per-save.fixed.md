@@ -1,0 +1,1 @@
+- Entity Framework Core: `AuditInterceptor` no longer captures the scoped `IAuditLogStore` in its singleton constructor; it resolves the store per save from the context's scope, and it no longer audits its own audit log rows, so `UseAuditing` with `UseAuditLogStore` and `LogChangesToStore` builds and writes one log row per change (#2477).
