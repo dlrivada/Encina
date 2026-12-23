@@ -108,6 +108,8 @@ The hash is computed from:
 
 This ensures that identical queries with different parameters produce different cache keys, while the same query with the same parameters always produces the same key.
 
+If table extraction hits its one-second regex timeout, the query runs uncached: it still runs against the database, nothing is read from or written to the cache, and `QueryCacheInterceptor` logs a warning (EventId 20106) without SQL text or table names. No key is built from a partial table list, because both the key and the `ExcludedEntityTypes` check depend on that list. The same bypass applies when a custom `IQueryCacheKeyGenerator` throws `RegexMatchTimeoutException`; any other exception from a generator propagates and fails the query.
+
 ### Query Interception Flow
 
 ```
