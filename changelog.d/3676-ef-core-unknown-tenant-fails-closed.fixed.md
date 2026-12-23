@@ -1,0 +1,2 @@
+- `TenantDbContextFactory<TContext>` no longer resolves the default connection string for a tenant id that the tenant store does not know: it returns `tenancy.tenant_not_found`, before any custom options delegate runs.
+- A null, empty or whitespace tenant id now returns `tenancy.tenant_required` while `TenancyOptions.RequireTenant` is `true` (the default); the default connection string is used only when it is `false`. The synchronous `ConfigureOptions` throws `InvalidOperationException` carrying the error code in both cases.
