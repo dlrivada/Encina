@@ -1093,7 +1093,7 @@
       "targets": { "unit": 100, "guard": 70, "contract": 80 },
       "justifications": {
         "unit": "The constructors, message building and ToEncinaError are driven by ModuleIsolationViolationExceptionTests and the module isolation unit tests (measured 100%).",
-        "guard": "Guard tests cover the null module name and the null schema lists of the constructors and the accepted null SQL statement; the constructors taking a validation result check nothing of their own and are left to the unit tests (measured 72.22%).",
+        "guard": "Guard tests cover the null module name and the null schema lists of the constructors and the accepted null SQL statement; the constructors taking a validation result check nothing of their own and are left to the unit tests (measured 72.22% on the full GuardTests run).",
         "contract": "The contract tests check the stable error code and the module name, unauthorized schemas and SQL statement carried in the error details (measured 81.82%)."
       }
     },
@@ -1292,7 +1292,7 @@
       "targets": { "unit": 100, "guard": 100 },
       "justifications": {
         "unit": "Every guard branch is driven through the real pipeline producers and EncinaBehaviorGuardsTests drives both guards for the failing and passing case (measured 100%).",
-        "guard": "The guard methods are reached through the pipeline behaviors exercised by the guard tests, and EncinaBehaviorGuardsTests drives both guards for the failing and passing case (measured 100%)."
+        "guard": "The guard methods are reached through the pipeline behaviors exercised by CommandActivityPipelineBehaviorGuardTests, CommandMetricsPipelineBehaviorGuardTests, QueryActivityPipelineBehaviorGuardTests and QueryMetricsPipelineBehaviorGuardTests (measured 100% on the full GuardTests run)."
       }
     },
     "Pipeline/EncinaNotificationGuards.cs": {
@@ -1922,7 +1922,7 @@
       "targets": { "unit": 100, "guard": 20 },
       "justifications": {
         "unit": "Routing, tracing, metrics and delegation of both decorators are driven by InstrumentedShardRouterDiagnosticsTests and InstrumentedShardRouterTests (measured 100%).",
-        "guard": "Guard tests cover the constructor guards of both decorators (measured 20.27%); the routing, tracing and metrics paths are left uncovered and are covered by the unit flag."
+        "guard": "The guard tests cover the constructor guards of both decorators and the forwarding members GetShardConnectionString and GetAllShardIds; the routing, tracing and metrics paths are left uncovered and are covered by the unit flag (measured 22.09% on the full GuardTests run)."
       }
     },
     "Sharding/Diagnostics/ShardedDatabasePoolMetrics.cs": {
@@ -3213,7 +3213,7 @@
       "targets": { "unit": 100, "guard": 35 },
       "justifications": {
         "unit": "Every member is driven by InMemoryTierStoreTests (measured 100%).",
-        "guard": "Guard tests (TimeBasedShardingGuardTests) reach only the argument checks and the duplicate-shard throw (measured 38.3%)."
+        "guard": "Guard tests (TimeBasedShardingGuardTests) reach only the argument checks and the duplicate-shard throw (measured 38.3% on the full GuardTests run)."
       }
     },
     "Sharding/TimeBased/IReadOnlyEnforcer.cs": {
