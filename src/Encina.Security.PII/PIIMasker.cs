@@ -649,27 +649,19 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
 
         foreach (var (_, childNode) in nodesToRecurse)
         {
-            switch (childNode)
-            {
-                case JsonObject childObj:
-                    if (MaskSensitiveFieldsInNode(childObj))
-                    {
-                        modified = true;
-                    }
-
-                    break;
-                case JsonArray childArray:
-                    if (MaskSensitiveFieldsInArray(childArray))
-                    {
-                        modified = true;
-                    }
-
-                    break;
-            }
+            modified |= MaskSensitiveFieldsInChild(childNode);
         }
 
         return modified;
     }
+
+    // crap-exempt: single-question switch — does masking change this child node (object, array or neither)?
+    private bool MaskSensitiveFieldsInChild(JsonNode child) => child switch
+    {
+        JsonObject childObj => MaskSensitiveFieldsInNode(childObj),
+        JsonArray childArray => MaskSensitiveFieldsInArray(childArray),
+        _ => false,
+    };
 
     private bool MaskSensitiveFieldsInArray(JsonArray array)
     {
