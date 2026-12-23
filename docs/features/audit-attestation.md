@@ -143,7 +143,7 @@ Response, any 2xx status, with a JSON object:
 | `signature` | Required. A non-blank string. Otherwise `Left` with `attestation.provider_unavailable` |
 | `proof_metadata` | Optional object. A value that is not an object is ignored |
 
-A non-2xx status is `Left` with `attestation.http_endpoint_error`.
+A non-2xx status is `Left` with `attestation.http_endpoint_error`, with one exception: if its `Content-Type` names an unknown charset, reading the error body fails and `AttestAsync` throws `InvalidOperationException` instead of returning a `Left` ([#5242](https://github.com/dlrivada/Encina/issues/5242)).
 
 A response string that is read (`attestation_id`, `signature`, a `proof_metadata` name or string value) and is not valid UTF-16, because it holds an unpaired surrogate escape, makes the response unreadable: `Left` with `attestation.provider_unavailable`.
 
@@ -188,6 +188,7 @@ A network failure, a timeout or a cancelled request is `Left` with `attestation.
 1. At attest, store `record_id`, `content_hash`, the `attestation_id` it issues, the `signature` and any `proof_metadata`.
 2. At verify, answer `is_valid: true` only if `attestation_id`, `audit_record_id`, `content_hash` and `signature` all match what it stored. The digest does not cover `attestation_id` or `signature`, so only the service can check them.
 3. If it returned `proof_metadata` at attest, return exactly the same `proof_metadata` at verify. If it returned none, return none.
+4. Treat a repeated `record_id` at attest as a new, independent attestation, with its own `attestation_id` and stored digest. Never return or overwrite another attestation: the [digest](#the-receipt-digest-content_hash) includes the attestation time, so a later call for the same record sends a different `content_hash`, and either the new receipt or the earlier one would stop verifying.
 
 The provider compares `proof_metadata` after `is_valid: true`. Each value is compared as a string: a JSON string without its quotes; a number, object or array as its JSON text; `true` as `True`, `false` as `False`, and `null` as an empty string (so `null` and `""` compare equal). Use string values: a number or a nested object that is re-serialized differently no longer matches. A missing entry, a changed entry or an extra entry gives `IsValid = false`. The key `transport` is reserved: the provider adds `transport = http` to the receipt itself, checks it locally and ignores a `transport` entry from the service.
 
