@@ -1655,10 +1655,10 @@ function Set-OpenAuditState([string]$Root, [int]$N, [string]$Worktree) {
 
 function Invoke-Git { & git -C $gateWt -c user.name=hooks -c user.email=hooks@example.invalid @args 2>&1 | Out-Null }
 
-function Write-GateFile([string]$Relative) {
+function Write-GateFile([string]$Relative, [string]$Content = 'x') {
     $path = Join-Path $gateWt $Relative
     New-Item -ItemType Directory -Force (Split-Path -Parent $path) | Out-Null
-    Set-Content -Path $path -Value 'x'
+    Set-Content -Path $path -Value $Content
 }
 
 # A spawn written as 'type!' gets an error tool_result (a denied spawn), 'type?' gets no tool_result at all.
@@ -2660,6 +2660,86 @@ function Invoke-RestMethod { [pscustomobject]@{ timestamp = '2026-01-02T03:04:05
         if (Test-Path $sessionDir) { Remove-Item -Recurse -Force $sessionDir }
         Write-Transcript $agentTranscript @() 'Issue #1. Implement the brief.' 'Agent' $null $null
         Invoke-HookCase $gate ($stackedPayload | ConvertTo-Json -Compress) 0 "require-specialists: a stacked branch whose upstream branch was deleted still uses its own reflog fork point, not origin/main" 'issue-worker' '(?s)^(?=.*"decision":"block")(?=.*adversarial-reviewer)(?!.*docs-writer)'
+
+        # #5344: files that arrive through a merge of main (or a rebase onto a newer main) into the branch are not
+        # the branch's own change. Each case builds a fresh branch from the current origin/main, commits its own
+        # files, advances origin/main with unrelated docs, a changelog fragment, a coverage manifest and a hook
+        # file, then brings main in; the hook must name only the branch's own files.
+        function Invoke-MainAdvance([string]$Name, [string[]]$Files) {
+            Invoke-Git checkout -q -B "mainline-$Name" refs/remotes/origin/main
+            foreach ($f in $Files) { Write-GateFile $f $Name }
+            Invoke-Git add -A
+            Invoke-Git commit -q -m "main moves $Name"
+            Invoke-Git update-ref refs/remotes/origin/main HEAD
+        }
+        function Invoke-OwnStop([string]$Label, [string]$Pattern) {
+            if (Test-Path $sessionDir) { Remove-Item -Recurse -Force $sessionDir }
+            Write-Transcript $agentTranscript @() 'Issue #1. Implement the brief.' 'Agent' $null $null
+            Invoke-HookCase $gate ($stackedPayload | ConvertTo-Json -Compress) 0 $Label 'issue-worker' $Pattern
+        }
+        $mainFiles = 'docs/en/arrived.md', 'changelog.d/9-arrived.added.md', '.github/coverage-manifest/Arrived.json', '.claude/hooks/arrived.ps1'
+        $ownOnly = '(?s)^(?=.*"decision":"block")(?=.*adversarial-reviewer)(?=.*src/Encina/OwnA\.cs)(?!.*docs-writer)(?!.*mechanical-fixer)(?!.*arrived)'
+
+        # (c) no merge: unchanged behavior.
+        Invoke-Git checkout -q -B own-plain refs/remotes/origin/main
+        Write-GateFile 'src/Encina/OwnA.cs'
+        Invoke-Git add -A
+        Invoke-Git commit -q -m 'own a'
+        Invoke-OwnStop 'require-specialists: a branch with no merge is judged on its own files' $ownOnly
+
+        # (a) two own commits, then a merge of an advanced main.
+        Invoke-Git checkout -q -B own-merge refs/remotes/origin/main
+        Write-GateFile 'src/Encina/OwnA.cs'
+        Invoke-Git add -A
+        Invoke-Git commit -q -m 'own a'
+        Write-GateFile 'src/Encina/OwnB.cs'
+        Invoke-Git add -A
+        Invoke-Git commit -q -m 'own b'
+        Invoke-MainAdvance 'merge' $mainFiles
+        Invoke-Git checkout -q own-merge
+        Invoke-Git merge -q --no-edit refs/remotes/origin/main
+        Invoke-OwnStop 'require-specialists: files that arrive through a merge of main are not the branch own change (#5344)' $ownOnly
+
+        # (b) a conflict resolved in a file the branch also changed: the resolution is the branch's, main's other files are not.
+        Invoke-Git checkout -q -B own-conflict refs/remotes/origin/main
+        Write-GateFile 'src/Encina/OwnA.cs'
+        Write-GateFile 'src/Encina/Shared.cs' 'own'
+        Invoke-Git add -A
+        Invoke-Git commit -q -m 'own a and shared'
+        Invoke-MainAdvance 'conflict' $mainFiles
+        Write-GateFile 'src/Encina/Shared.cs' 'main'
+        Invoke-Git add -A
+        Invoke-Git commit -q -m 'main changes shared'
+        Invoke-Git update-ref refs/remotes/origin/main HEAD
+        Invoke-Git checkout -q own-conflict
+        Invoke-Git merge -q --no-edit refs/remotes/origin/main
+        Write-GateFile 'src/Encina/Shared.cs' 'resolved'
+        Invoke-Git add -A
+        Invoke-Git commit -q -m 'resolve'
+        Invoke-OwnStop 'require-specialists: a merge with a conflict in a branch file keeps the branch files and drops main files (#5344)' '(?s)^(?=.*"decision":"block")(?=.*adversarial-reviewer)(?=.*src/Encina/Shared\.cs)(?!.*docs-writer)(?!.*mechanical-fixer)(?!.*arrived)'
+
+        # A change made only inside the merge commit (no conflict) is the branch's own work.
+        Invoke-Git checkout -q -B own-evil refs/remotes/origin/main
+        Write-GateFile 'docs/en/own.md'
+        Invoke-Git add -A
+        Invoke-Git commit -q -m 'own docs'
+        Invoke-MainAdvance 'evil' @('src/Encina/FromMain.cs')
+        Invoke-Git checkout -q own-evil
+        Invoke-Git merge -q --no-commit --no-ff refs/remotes/origin/main
+        Write-GateFile 'src/Encina/Evil.cs'
+        Invoke-Git add -A
+        Invoke-Git commit -q -m 'merge with an extra change'
+        Invoke-OwnStop 'require-specialists: a change made only inside a merge commit counts as the branch own change (#5344)' '(?s)^(?=.*"decision":"block")(?=.*docs-writer)(?=.*adversarial-reviewer)(?=.*src/Encina/Evil\.cs)(?!.*FromMain)'
+
+        # (d) a rebase onto a newer main: main's commits sit in the branch history without a merge commit.
+        Invoke-Git checkout -q -B own-rebase refs/remotes/origin/main
+        Write-GateFile 'src/Encina/OwnA.cs'
+        Invoke-Git add -A
+        Invoke-Git commit -q -m 'own a'
+        Invoke-MainAdvance 'rebase' $mainFiles
+        Invoke-Git checkout -q own-rebase
+        Invoke-Git rebase -q refs/remotes/origin/main
+        Invoke-OwnStop 'require-specialists: files that arrive through a rebase onto a newer main are not the branch own change (#5344)' $ownOnly
 
         Invoke-HookCase $gate 'not json' 0 'malformed payload' 'issue-worker' '^$'
     }

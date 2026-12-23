@@ -162,7 +162,25 @@ try {
             }
         }
         if ($mergeBase) {
-            foreach ($f in (& git -C $top diff --name-only "$mergeBase...HEAD" 2>$null)) { if ($f) { [void]$files.Add($f) } }
+            # #5344: `$mergeBase...HEAD` also lists everything main gained since the fork point once the branch
+            # merged or was rebased onto a newer main. The branch's own change is what its own commits touched:
+            # the non-merge commits in `$mergeBase..HEAD` that are neither reachable from main (a rebase puts
+            # main's commits in the branch's history without a merge commit) nor from the second parent of a
+            # merge (what a merge of main or of another branch brought in), plus what each merge commit itself
+            # changed relative to all its parents (`--cc`: a conflict resolution or an extra edit, never a clean
+            # merge).
+            $exclude = [System.Collections.Generic.List[string]]::new()
+            foreach ($base in 'origin/main', 'main') {
+                & git -C $top rev-parse --verify --quiet "$base^{commit}" 2>$null | Out-Null
+                if ($LASTEXITCODE -eq 0) { $exclude.Add("^$base") }
+            }
+            foreach ($line in (& git -C $top rev-list --merges --parents "$mergeBase..HEAD" 2>$null)) {
+                $parts = @(([string]$line) -split '\s+')
+                for ($i = 2; $i -lt $parts.Count; $i++) { if ($parts[$i]) { $exclude.Add("^$($parts[$i])") } }
+            }
+            $logArgs = @('log', '--name-only', '--format=', '--no-renames', '--no-merges', 'HEAD', "^$mergeBase") + $exclude
+            foreach ($f in (& git -C $top @logArgs 2>$null)) { if ($f) { [void]$files.Add($f) } }
+            foreach ($f in (& git -C $top log --name-only --format= --no-renames --merges --cc "$mergeBase..HEAD" 2>$null)) { if ($f) { [void]$files.Add($f) } }
         }
         foreach ($f in (& git -C $top diff --name-only HEAD 2>$null)) { if ($f) { [void]$files.Add($f) } }
         foreach ($f in (& git -C $top ls-files --others --exclude-standard 2>$null)) { if ($f) { [void]$files.Add($f) } }
