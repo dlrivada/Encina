@@ -205,6 +205,34 @@ public sealed class InterceptorWiringRegistrationTests : IDisposable
         failingStore.ReceivedCalls().ShouldNotBeEmpty();
     }
 
+    // Pins a known limitation: a pooled context takes its options from the root provider, so the scoped store cannot
+    // be resolved for it (scope validation refuses it); the save succeeds and the log rows are not written.
+    [Fact]
+    public async Task UseAuditing_PooledContextWithTheAuditLogStore_SavesButWritesNoLogRows()
+    {
+        // Arrange
+        var services = NewServices();
+        services.AddDbContextPool<WiringDbContext>(options => options.UseSqlite(_connection));
+        services.AddEncinaEntityFrameworkCore<WiringDbContext>(config =>
+        {
+            config.UseAuditing = true;
+            config.UseAuditLogStore = true;
+            config.AuditingOptions.LogChangesToStore = true;
+        });
+        using var provider = Build(services);
+        using var scope = provider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<WiringDbContext>();
+        await context.Database.EnsureCreatedAsync();
+
+        // Act
+        context.AuditedDocs.Add(new AuditedDoc { Id = Guid.NewGuid(), Name = "pooled" });
+        await context.SaveChangesAsync();
+
+        // Assert
+        ScalarLong("SELECT COUNT(*) FROM AuditedDocs").ShouldBe(1);
+        ScalarLong("SELECT COUNT(*) FROM AuditLogs").ShouldBe(0);
+    }
+
     [Fact]
     public async Task UseAuditing_LogChangesToStoreWithoutAStore_SavesWithoutLogRows()
     {
