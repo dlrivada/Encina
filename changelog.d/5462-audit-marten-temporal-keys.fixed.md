@@ -1,0 +1,4 @@
+- `Encina.Audit.Marten`: the first temporal key of a period is created once; concurrent callers get the same stored key.
+- `Encina.Audit.Marten`: the key provider never returns a key for a marked period, and its leftover key documents are deleted only under a valid marker. Key documents are hard-deleted (also under a soft-delete policy) in a session of their own for the injected session's tenant.
+- `Encina.Audit.Marten`: a purge selects elapsed periods of every granularity format, including periods written under an earlier `TemporalGranularity`.
+- `Encina.Audit.Marten`: a period string with an impossible date (for example year 0) is never destroyed and no longer makes the whole purge fail.

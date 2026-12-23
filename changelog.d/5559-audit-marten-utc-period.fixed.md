@@ -1,0 +1,1 @@
+- `Encina.Audit.Marten`: the temporal key period of a timestamp is computed from its UTC instant, also when the timestamp carries a non-zero offset.

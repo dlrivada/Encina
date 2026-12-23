@@ -198,7 +198,7 @@ The `KeyMissing` failure uses the same fixed message as the other reasons, so it
 
 ### Repair the cause and rebuild
 
-1. Repair the cause: restore the missing key document, restore or repair the damaged event data, or write the confirmed reference into the destroyed marker (an erasure reference only when the erasure request really exists, a retention reference only when a retention execution really destroyed the key).
+1. Repair the cause: restore the missing key document, restore or repair the damaged event data, or write the confirmed reference into the destroyed marker (an erasure reference only when the erasure request really exists, a retention reference only when a retention execution really destroyed the key). An unreliable marker (no complete reference, both kinds, or a retention reference whose cutoff is before the end of the period) never authorises key deletion.
 2. Rebuild the projection. This is the recovery the integration test below verifies:
 
 ```csharp
@@ -220,14 +220,14 @@ The query helpers treat `[EXPIRED]` like `[SHREDDED]`: the `MetadataJson` of an 
 
 `RetentionPolicyId` (`string?`, default `null`) is rejected with an `OptionsValidationException` at `AddEncinaAuditMarten` when it is empty or whitespace. Operators who run manual purges should set it to the identifier of the retention policy their organisation approved, so the marker names that policy (GDPR Art. 5(2)); the automatic and the manual purge both use it.
 
-A retention purge hard-deletes the key document, so the key cannot be restored except from a backup of the key documents. A marker written without any reference (before this change, or by a direct `DestroyKeysBeforeAsync(..., reference: null)` call) still fails with `KeyDestroyedWithoutErasureRecord` and pauses the shard. Operator resolution for that case is not available until the later change tracked as PR 2b of issue #2770.
+A retention purge hard-deletes the key document, also under a Marten soft-delete policy, so the key cannot be restored except from a backup of the key documents. The key provider never returns a key for a period with a destroyed marker, and a later purge hard-deletes key documents left in such a period only when the marker records exactly one erasure, or a retention whose own cutoff is at or after the end of the period. A marker written without any reference (before this change, or by a direct `DestroyKeysBeforeAsync(..., reference: null)` call) still fails with `KeyDestroyedWithoutErasureRecord` and pauses the shard. Operator resolution for that case is not available until the later change tracked as PR 2b of issue #2770.
 
 For a marker with no reference you can today:
 
 - Restore the key document from a backup, when the destruction was a mistake or the data must stay readable.
 - Edit the destroyed marker document directly through a Marten session to add the confirmed reference, only when it is true: an erasure reference (request id, actor and a non-default request date) when an erasure request really exists for that period, or a retention reference (policy id, cutoff, execution time and actor) when a retention execution really destroyed the key. No Encina API does this yet. Do not add an erasure reference to the marker of a retention purge: that falsifies the erasure evidence. A marker must never carry both kinds; it then classifies as `Unrecorded` and the shard pauses.
 
-`DestroyKeysBeforeAsync` cannot attach a reference to a period that is already destroyed: its marker exists, so the period is skipped and the reference passed in the call is not recorded.
+`DestroyKeysBeforeAsync` cannot attach a reference to a period that is already destroyed: it never rewrites the existing marker, so the reference passed in the call is not recorded. If that marker is valid (exactly one erasure reference, or a retention reference whose own cutoff is at or after the end of the period) and key documents are left in the period, a call whose cutoff is at or after the period end hard-deletes them and counts the period in its result. Otherwise the period is skipped.
 
 ### Limits today
 
