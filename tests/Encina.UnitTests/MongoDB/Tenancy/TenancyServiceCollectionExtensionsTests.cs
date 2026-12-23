@@ -274,6 +274,24 @@ public sealed class TenancyServiceCollectionExtensionsTests
     }
 
     [Fact]
+    public void ResolvingRepository_EntityWithoutTenantIdAndNoTenant_Throws()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(MongoClient());
+        services.AddSingleton(TenantProvider(null));
+        services.AddSingleton(Substitute.For<ITenantStore>());
+        services.AddSingleton(Options.Create(new EncinaMongoDbOptions { DatabaseName = "TestDb" }));
+        services.AddSingleton(Options.Create(new MongoDbTenancyOptions()));
+        services.AddTenantAwareRepository<MongoTenantTestEntity, Guid>(mapping =>
+            mapping.ToCollection("global_entities").HasId(e => e.Id));
+        using var provider = services.BuildServiceProvider();
+
+        var exception = Should.Throw<InvalidOperationException>(() => Resolve(provider));
+
+        exception.Message.ShouldContain(TenancyErrors.TenantRequiredCode);
+    }
+
+    [Fact]
     public void ResolvingRepository_BlankTenantAndTenantNotRequired_UsesDefaultDatabase()
     {
         var mongoClient = MongoClient();

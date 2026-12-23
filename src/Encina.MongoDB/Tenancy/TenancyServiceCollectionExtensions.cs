@@ -107,10 +107,11 @@ public static class TenancyServiceCollectionExtensions
     /// Requires <see cref="AddEncinaMongoDBWithTenancy"/> to be called first.
     /// </para>
     /// <para>
-    /// Resolving the repository throws <see cref="InvalidOperationException"/> when the current tenant is not
-    /// known to the tenant store, or when there is no tenant and
-    /// <see cref="MongoDbTenancyOptions.RequireTenantContext"/> is <c>true</c>. The message carries the error
-    /// code (<c>TenancyErrors</c>) and never the tenant identifier.
+    /// Resolving the repository throws <see cref="InvalidOperationException"/> when there is no tenant and
+    /// <see cref="MongoDbTenancyOptions.RequireTenantContext"/> is <c>true</c> (also for entities without a
+    /// tenant identifier), or when <see cref="MongoDbTenancyOptions.EnableDatabasePerTenant"/> is <c>true</c> and
+    /// the current tenant is not known to the tenant store. With database-per-tenant disabled the store is not
+    /// consulted. The message carries the error code (<c>TenancyErrors</c>) and never the tenant identifier.
     /// </para>
     /// </remarks>
     /// <example>
@@ -276,8 +277,10 @@ public static class TenancyServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Resolves the database name while the dependency injection container builds the collection, with the
-    /// same rules as <see cref="TenantAwareMongoCollectionFactory"/>. A factory registration cannot return an
+    /// Resolves the database name while the dependency injection container builds the collection, refusing the
+    /// same tenants as <see cref="TenantAwareMongoCollectionFactory"/>. Unlike the factory, it names a
+    /// database-per-tenant database from the pattern only, not from the tenant's connection string.
+    /// A factory registration cannot return an
     /// <c>Either</c>, so a <c>Left</c> becomes an <see cref="InvalidOperationException"/> whose message carries
     /// the error code and never the tenant identifier.
     /// </summary>

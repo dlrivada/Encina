@@ -18,7 +18,7 @@ namespace Encina.IntegrationTests.Infrastructure.MongoDB.Tenancy;
 [Collection(MongoDbTestCollection.Name)]
 [Trait("Category", "Integration")]
 [Trait("Database", "MongoDB")]
-public sealed class TenantAwareCollectionFactoryMongoDBIntegrationTests
+public sealed class TenantAwareCollectionFactoryMongoDBIntegrationTests : IAsyncLifetime
 {
     private const string CollectionName = "tenant_factory_documents";
 
@@ -28,6 +28,10 @@ public sealed class TenantAwareCollectionFactoryMongoDBIntegrationTests
     {
         _fixture = fixture;
     }
+
+    public async ValueTask InitializeAsync() => await _fixture.ClearAllDataAsync();
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     [Fact]
     public async Task GetCollection_UnknownTenant_ReturnsLeftAndWritesNothingToTheDefaultDatabase()
