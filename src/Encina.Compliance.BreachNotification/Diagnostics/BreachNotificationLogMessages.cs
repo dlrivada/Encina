@@ -468,4 +468,11 @@ internal static partial class BreachNotificationLogMessages
         Level = LogLevel.Warning,
         Message = "Publishing the deadline warning for breach '{BreachId}' timed out after {TimeoutSeconds}s and was abandoned; the next cycle publishes it again")]
     internal static partial void DeadlineWarningPublishTimedOut(this ILogger logger, string breachId, int timeoutSeconds);
+
+    /// <summary>A cancellation callback of the application threw when an abandoned deadline warning was cancelled.</summary>
+    [LoggerMessage(
+        EventId = 8794,
+        Level = LogLevel.Warning,
+        Message = "Cancelling an abandoned deadline warning publish for breach '{BreachId}' failed in a cancellation callback")]
+    internal static partial void DeadlineWarningCancellationFailed(this ILogger logger, Exception exception, string breachId);
 }

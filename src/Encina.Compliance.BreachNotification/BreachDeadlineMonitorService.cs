@@ -51,14 +51,15 @@ namespace Encina.Compliance.BreachNotification;
 /// </remarks>
 internal sealed class BreachDeadlineMonitorService : BackgroundService
 {
-    // Handlers run inside the cycle, so one that never finishes would stop this cycle and every later one
-    // without a log line. Each publish waits at most this long (also when the handler ignores its token); an
-    // abandoned handler can outlive the scope it was resolved from. The bound covers the asynchronous part only:
-    // a handler that blocks synchronously before its first await keeps Publish from returning, so nothing can
-    // abandon it (it is deliberately not moved to another thread).
+    // Hard bound of the wait for one publish. A notification handler is third-party code and can ignore its
+    // token: without a bound, a handler that never finishes would stop this cycle and every later one with
+    // no log line. At the bound the wait is abandoned, the handler's token is cancelled and the next breach
+    // goes on. An abandoned handler keeps running and can outlive the cycle's scope.
+    // The bound covers the wait, not a handler that blocks synchronously before its first await: the call
+    // has not returned a task yet, so nothing is waiting on it (the publish is not moved to another thread),
+    // and the loop stops. A cancellation callback of the application that never returns holds one thread and
+    // its token source for each abandoned publish, and nothing logs that it is still running.
     private static readonly TimeSpan PublishTimeout = TimeSpan.FromSeconds(30);
-
-    private readonly record struct BoundedPublish(bool TimedOut, Either<EncinaError, Unit> Result);
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly BreachNotificationOptions _options;
@@ -156,50 +157,6 @@ internal sealed class BreachDeadlineMonitorService : BackgroundService
         }
     }
 
-    /// <summary>
-    /// Publishes one warning with a hard bound on the wait. One timer drives both: it cancels the token handed to
-    /// the handlers and ends the wait, because a handler can ignore its token. An abandoned handler keeps running
-    /// and can outlive the scope; a late fault of it is observed so it is never an unobserved task exception.
-    /// Every way of hitting the bound (no completion, a Left or an exception reported because the token fired)
-    /// is reported as timed out, never as an exception, so a <see cref="TimeoutException"/> thrown by the
-    /// application's own <see cref="IEncina"/> before the bound is an ordinary failure.
-    /// </summary>
-    private async Task<BoundedPublish> PublishBoundedAsync(
-        IEncina encina,
-        DeadlineWarningNotification notification,
-        CancellationToken stoppingToken)
-    {
-        using var bound = new CancellationTokenSource(PublishTimeout, _timeProvider);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(bound.Token, stoppingToken);
-        var call = encina.Publish(notification, linked.Token).AsTask();
-
-        try
-        {
-            var result = await call.WaitAsync(linked.Token).ConfigureAwait(false);
-            return new BoundedPublish(HasTimedOut(), result);
-        }
-        catch (Exception) when (HasTimedOut())
-        {
-            ObserveLateFault(call);
-            return new BoundedPublish(TimedOut: true, default);
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // The host is stopping: the call is abandoned, so a late fault of it is observed too
-            ObserveLateFault(call);
-            throw;
-        }
-
-        bool HasTimedOut() => bound.IsCancellationRequested && !stoppingToken.IsCancellationRequested;
-    }
-
-    private static void ObserveLateFault(Task call) =>
-        _ = call.ContinueWith(
-            static faulted => _ = faulted.Exception,
-            CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
-
     private void LogDeadlineStatus(IReadOnlyList<ReadModels.BreachReadModel> approaching, DateTimeOffset now)
     {
         foreach (var breach in approaching)
@@ -246,42 +203,163 @@ internal sealed class BreachDeadlineMonitorService : BackgroundService
 
         foreach (var breach in approaching)
         {
-            // Shutdown: the real dispatcher reports it as a Left, so stop before anything is logged as a failure
+            var breachId = breach.Id.ToString();
+            var notification = new DeadlineWarningNotification(
+                breachId,
+                (breach.DeadlineUtc - now).TotalHours,
+                breach.DeadlineUtc);
+
+            await PublishWarningAsync(encina, breachId, notification, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task PublishWarningAsync(
+        IEncina encina,
+        string breachId,
+        DeadlineWarningNotification notification,
+        CancellationToken cancellationToken)
+    {
+        // Shutdown: the real dispatcher reports it as a Left, so stop before anything is logged as a failure
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // Not linked to the stopping token and without a timer: it is only cancelled through CancelAsync, so
+        // neither the stopping thread nor a timer runs the application's cancellation callbacks
+        var handler = new CancellationTokenSource();
+        Task<Either<EncinaError, Unit>>? call = null;
+        Task? stopCancellation = null;
+        var onStop = cancellationToken.Register(() => stopCancellation = handler.CancelAsync());
+
+        try
+        {
+            call = encina.Publish(notification, handler.Token).AsTask();
+
+            var publish = await WaitWithinBoundAsync(call, PublishTimeout, _timeProvider, cancellationToken)
+                .ConfigureAwait(false);
+
             cancellationToken.ThrowIfCancellationRequested();
 
-            var breachId = breach.Id.ToString();
+            RecordPublish(publish, breachId);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Shutdown: the cycle ends and its handler reports the cancellation
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // One failing breach never stops the warnings of the others; the next cycle retries
+            _logger.DeadlineWarningPublishThrew(ex.ForLogging(), breachId);
+        }
+        finally
+        {
+            // A publish still running is abandoned: its token is cancelled, without running the callbacks here
+            var abandonedCancellation = call is { IsCompleted: false } ? handler.CancelAsync() : null;
 
-            try
-            {
-                var notification = new DeadlineWarningNotification(
-                    breachId,
-                    (breach.DeadlineUtc - now).TotalHours,
-                    breach.DeadlineUtc);
+            // Waits for a running registration, so that stopCancellation is final
+            onStop.Dispose();
+            Release(call, handler, Combine(stopCancellation, abandonedCancellation), breachId);
+        }
+    }
 
-                var publish = await PublishBoundedAsync(encina, notification, cancellationToken).ConfigureAwait(false);
+    /// <summary>
+    /// Waits for a publish for at most <paramref name="bound"/>. Only the monitor's own callbacks are registered
+    /// on the wait's tokens, so no application code runs on the timer, and the yield at the end keeps what
+    /// follows (the next publish, the scope disposal) off the thread that ended the wait, the timer's or the
+    /// stopping one.
+    /// A publish that completed around the bound is timed out and keeps the code of its <c>Left</c>.
+    /// </summary>
+    internal static async Task<BoundedPublish> WaitWithinBoundAsync(
+        Task<Either<EncinaError, Unit>> call,
+        TimeSpan bound,
+        TimeProvider timeProvider,
+        CancellationToken stoppingToken)
+    {
+        using var timer = new CancellationTokenSource(bound, timeProvider);
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(timer.Token, stoppingToken);
 
-                cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            var result = await call.WaitAsync(wait.Token).ConfigureAwait(false);
+            return new BoundedPublish(HasTimedOut(), ErrorCodeOf(result));
+        }
+        catch (OperationCanceledException) when (HasTimedOut())
+        {
+            return new BoundedPublish(true, call.IsCompletedSuccessfully ? ErrorCodeOf(call.Result) : null);
+        }
+        finally
+        {
+            // ForceYielding only acts here on a completed task: on the wait itself it would not stop the
+            // continuation from running inside the call that cancels the token
+            await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        }
 
-                if (publish.TimedOut)
-                {
-                    _logger.DeadlineWarningPublishTimedOut(breachId, (int)PublishTimeout.TotalSeconds);
-                }
-                else
-                {
-                    publish.Result.IfLeft(error =>
-                        _logger.DeadlineWarningPublishFailed(breachId, error.GetCode().IfNone("encina.unknown")));
-                }
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                // Shutdown: the cycle ends and its handler reports the cancellation
-                throw;
-            }
-            catch (Exception ex)
-            {
-                // One failing breach never stops the warnings of the others; the next cycle retries
-                _logger.DeadlineWarningPublishThrew(ex.ForLogging(), breachId);
-            }
+        bool HasTimedOut() => timer.IsCancellationRequested && !stoppingToken.IsCancellationRequested;
+    }
+
+    private static string? ErrorCodeOf(Either<EncinaError, Unit> result)
+    {
+        // Not Match: LanguageExt throws when a branch returns null
+        string? errorCode = null;
+        result.IfLeft(error => errorCode = error.GetCode().IfNone("encina.unknown"));
+        return errorCode;
+    }
+
+    /// <summary>Logs a publish that failed: a <c>Left</c> by its code, otherwise the bound.</summary>
+    private void RecordPublish(BoundedPublish publish, string breachId)
+    {
+        if (publish.ErrorCode is { } errorCode)
+        {
+            _logger.DeadlineWarningPublishFailed(breachId, errorCode);
+        }
+        else if (publish.TimedOut)
+        {
+            _logger.DeadlineWarningPublishTimedOut(breachId, (int)PublishTimeout.TotalSeconds);
+        }
+    }
+
+    /// <summary>How a bounded publish ended: whether the bound was reached and the code of a <c>Left</c>.</summary>
+    internal readonly record struct BoundedPublish(bool TimedOut, string? ErrorCode);
+
+    // Only one of the two started the cancellation and carries the callbacks' failures
+    private static Task? Combine(Task? first, Task? second)
+        => first is null || second is null ? first ?? second : Task.WhenAll(first, second);
+
+    /// <summary>
+    /// Observes a late fault of the publish and releases the handler's token source. The source is cancelled
+    /// only through <see cref="CancellationTokenSource.CancelAsync"/>, at the bound and when the host stops, so
+    /// the application's callbacks run neither on the monitor's, the stopping nor a timer thread; their
+    /// failure is logged and the source disposed once they ran.
+    /// </summary>
+    private void Release(Task? call, CancellationTokenSource handler, Task? cancellation, string breachId)
+    {
+        _ = call?.ContinueWith(
+            static faulted => _ = faulted.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+
+        if (cancellation is null)
+        {
+            handler.Dispose();
+            return;
+        }
+
+        _ = ObserveCancellationAsync(cancellation, handler, breachId);
+    }
+
+    private async Task ObserveCancellationAsync(Task cancellation, CancellationTokenSource handler, string breachId)
+    {
+        try
+        {
+            await cancellation.ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.DeadlineWarningCancellationFailed(ex.ForLogging(), breachId);
+        }
+        finally
+        {
+            handler.Dispose();
         }
     }
 }

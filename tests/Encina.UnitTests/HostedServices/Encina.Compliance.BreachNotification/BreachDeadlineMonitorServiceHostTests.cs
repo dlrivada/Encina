@@ -34,10 +34,11 @@ public sealed class BreachDeadlineMonitorServiceHostTests : IDisposable
     private static readonly TimeSpan Interval = TimeSpan.FromHours(1);
     private static readonly TimeSpan SafetyTimeout = TimeSpan.FromSeconds(30);
 
-    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
+    private readonly BoundSignalingTimeProvider _time = new(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly IBreachNotificationService _breachService = Substitute.For<IBreachNotificationService>();
     private readonly IEncina _encina = Substitute.For<IEncina>();
-    private readonly ComplianceLogCapture<BreachDeadlineMonitorService> _logger = new();
+    private readonly ComplianceLogCapture<BreachDeadlineMonitorService> _logger =
+        new(entry => entry.Message.Contains("Cancelling an abandoned", StringComparison.Ordinal));
     private readonly EventLog _events = new();
     private readonly SemaphoreSlim _queries = new(0);
 
@@ -303,6 +304,7 @@ public sealed class BreachDeadlineMonitorServiceHostTests : IDisposable
         await host.StartAsync();
         await WaitForQueriesAsync(1);
         await hangingStarted.Task.WaitAsync(SafetyTimeout);
+        await _time.BoundArmed.WaitAsync(SafetyTimeout);
 
         _time.Advance(TimeSpan.FromSeconds(31));
         await nextPublished.Task.WaitAsync(SafetyTimeout);
@@ -389,6 +391,171 @@ public sealed class BreachDeadlineMonitorServiceHostTests : IDisposable
         failure.Level.ShouldBe(LogLevel.Warning);
         failure.Message.ShouldContain(failing.Id.ToString());
         _logger.Entries.ShouldNotContain(e => e.Message.Contains("cancelled"));
+    }
+
+    /// <summary>The first publish registers <paramref name="onCancelled"/> on its token and never completes; later ones succeed.</summary>
+    private Task SetupHangingFirstPublish(Action onCancelled)
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var never = new TaskCompletionSource<Either<EncinaError, Unit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        _encina.Publish(Arg.Any<DeadlineWarningNotification>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                if (Interlocked.Increment(ref calls) > 1)
+                {
+                    return Ok();
+                }
+
+                call.Arg<CancellationToken>().Register(onCancelled);
+                started.TrySetResult();
+                return new ValueTask<Either<EncinaError, Unit>>(never.Task);
+            });
+        return started.Task;
+    }
+
+    /// <summary>Passes the bound of the hanging publish and then runs one more cycle.</summary>
+    private async Task TimeOutThenRunNextCycleAsync(IHost host, Task hangingStarted)
+    {
+        await host.StartAsync();
+        await hangingStarted.WaitAsync(SafetyTimeout);
+        await _time.BoundArmed.WaitAsync(SafetyTimeout);
+        Should.NotThrow(() => _time.Advance(TimeSpan.FromSeconds(31)));
+        await WaitForQueriesAsync(1);
+        await _events.WaitForAsync("scope-disposed", SafetyTimeout);
+        _time.Advance(Interval);
+        await WaitForQueriesAsync(1);
+    }
+
+    [Fact]
+    public async Task Cycle_CancellationCallbackThrowsAfterTheTimeout_IsLoggedAndTheHostKeepsRunning()
+    {
+        var breach = Breach(5);
+        SetupFirstCycle(breach);
+        var hangingStarted = SetupHangingFirstPublish(() => throw new InvalidOperationException(SentinelMessage));
+
+        using var host = BuildHost();
+        await TimeOutThenRunNextCycleAsync(host, hangingStarted);
+        await _logger.Signaled.WaitAsync(SafetyTimeout);
+        await host.StopAsync();
+
+        var failure = _logger.Entries.Single(e => e.Exception is not null);
+        failure.Message.ShouldContain(breach.Id.ToString());
+        failure.Exception.ShouldBeOfType<RedactedException>();
+        failure.Exception!.ToString().ShouldNotContain(SentinelMessage);
+    }
+
+    [Fact]
+    public async Task Cycle_CancellationCallbackBlocksAfterTheTimeout_DoesNotHoldTheNextCycles()
+    {
+        SetupFirstCycle(Breach(5));
+        using var release = new ManualResetEventSlim();
+        var callbackReturned = false;
+        var hangingStarted = SetupHangingFirstPublish(() =>
+        {
+            release.Wait(SafetyTimeout);
+            Volatile.Write(ref callbackReturned, true);
+        });
+
+        using var host = BuildHost();
+        await TimeOutThenRunNextCycleAsync(host, hangingStarted);
+        await host.StopAsync();
+
+        // Both cycles and the stop ran while the callback was still blocked: nothing of the monitor waited for it
+        Volatile.Read(ref callbackReturned).ShouldBeFalse();
+        release.Set();
+    }
+
+    [Fact]
+    public async Task StopAsync_CancellationCallbackThrowsDuringAPublish_DoesNotThrowAndLogsTheFailure()
+    {
+        SetupFirstCycle(Breach(5));
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _encina.Publish(Arg.Any<DeadlineWarningNotification>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var token = call.Arg<CancellationToken>();
+                token.Register(() => throw new InvalidOperationException(SentinelMessage));
+                started.TrySetResult();
+
+                // Blocks before returning, so no wait of the monitor is registered when the host stops
+                token.WaitHandle.WaitOne(SafetyTimeout).ShouldBeTrue("the stop did not reach the token");
+                return Ok();
+            });
+
+        using var host = BuildHost();
+        await host.StartAsync();
+        await started.Task.WaitAsync(SafetyTimeout);
+
+        await Should.NotThrowAsync(() => host.StopAsync());
+        await _logger.Signaled.WaitAsync(SafetyTimeout);
+
+        var failure = _logger.Entries.Single(e => e.Exception is not null);
+        failure.Exception.ShouldBeOfType<RedactedException>();
+        failure.Exception!.ToString().ShouldNotContain(SentinelMessage);
+        _logger.Entries.ShouldNotContain(e => e.Message.Contains("Failed to publish"));
+    }
+
+    [Fact]
+    public async Task Cycle_PublishAbandonedAtTheBound_NextPublishDoesNotRunOnTheTimerThread()
+    {
+        SetupFirstCycle(Breach(5), Breach(10));
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var never = new TaskCompletionSource<Either<EncinaError, Unit>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        var nextPublishThread = 0;
+        var abandonedToken = CancellationToken.None;
+        _encina.Publish(Arg.Any<DeadlineWarningNotification>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                if (Interlocked.Increment(ref calls) > 1)
+                {
+                    nextPublishThread = Environment.CurrentManagedThreadId;
+                    return Ok();
+                }
+
+                abandonedToken = call.Arg<CancellationToken>();
+                started.TrySetResult();
+                return new ValueTask<Either<EncinaError, Unit>>(never.Task);
+            });
+
+        using var host = BuildHost();
+        await host.StartAsync();
+        await started.Task.WaitAsync(SafetyTimeout);
+        await _time.BoundArmed.WaitAsync(SafetyTimeout);
+
+        // A dedicated thread is never a pool thread: a publish running on it ran inside the timer callback
+        var timerThread = new Thread(() => _time.Advance(TimeSpan.FromSeconds(31)));
+        timerThread.Start();
+        timerThread.Join(SafetyTimeout).ShouldBeTrue();
+        await _events.WaitForAsync("scope-disposed", SafetyTimeout);
+        await host.StopAsync();
+
+        abandonedToken.IsCancellationRequested.ShouldBeTrue("the abandoned handler must be told through its token");
+        nextPublishThread.ShouldNotBe(0);
+        nextPublishThread.ShouldNotBe(timerThread.ManagedThreadId);
+    }
+
+    /// <summary>
+    /// Signals when the monitor armed the timer of a publish bound, so a test never advances the clock before
+    /// that timer exists.
+    /// </summary>
+    private sealed class BoundSignalingTimeProvider(DateTimeOffset start) : FakeTimeProvider(start)
+    {
+        private readonly TaskCompletionSource _boundArmed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task BoundArmed => _boundArmed.Task;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            if (dueTime == TimeSpan.FromSeconds(30))
+            {
+                _boundArmed.TrySetResult();
+            }
+
+            return timer;
+        }
     }
 
     private static async ValueTask<Either<EncinaError, Unit>> WaitUntilCancelledAsync(
