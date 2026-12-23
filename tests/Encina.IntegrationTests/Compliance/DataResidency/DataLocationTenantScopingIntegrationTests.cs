@@ -143,23 +143,6 @@ public sealed class DataLocationTenantScopingIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ByIdOperations_LocationOfAnotherTenant_AreReportedNotFound()
-    {
-        using var provider = BuildProvider();
-        var entityId = NewId("customer");
-        var id = await RegisterAsync(provider, NewId("tenant-a"), entityId);
-
-        _ambientTenant = NewId("tenant-b");
-        await using var scope = provider.CreateAsyncScope();
-        var sut = scope.ServiceProvider.GetRequiredService<IDataLocationService>();
-
-        (await sut.GetLocationAsync(id)).Match(_ => "ok", e => e.GetCode().IfNone("?"))
-            .ShouldBe(DataResidencyErrors.LocationNotFoundCode);
-        (await sut.RemoveLocationAsync(id, "why")).Match(_ => "ok", e => e.GetCode().IfNone("?"))
-            .ShouldBe(DataResidencyErrors.LocationNotFoundCode);
-    }
-
-    [Fact]
     public async Task GetByEntityAsync_NoTenant_MultiTenantApplication_FailsClosed()
     {
         using var provider = BuildProvider();

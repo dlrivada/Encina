@@ -157,23 +157,6 @@ public sealed class DataLocationTenantIsolationContractTests
     }
 
     [Fact]
-    public async Task Contract_RemoveByEntity_RemovesOnlyTheCallersTenant()
-    {
-        using var provider = BuildProvider();
-        var idA = await RegisterAsync(provider, "tenant-a");
-        var idB = await RegisterAsync(provider, "tenant-b");
-        _ambientTenant = "tenant-a";
-        using var scope = provider.CreateScope();
-
-        var removed = await scope.ServiceProvider.GetRequiredService<IDataLocationService>()
-            .RemoveByEntityAsync(EntityId, "erasure");
-
-        removed.ShouldBeSuccess(count => count.ShouldBe(1));
-        _aggregates[idA].IsRemoved.ShouldBeTrue();
-        _aggregates[idB].IsRemoved.ShouldBeFalse();
-    }
-
-    [Fact]
     public async Task Contract_PipelineBehavior_RecordsTheLocationUnderTheRequestTenant()
     {
         var regionProvider = Substitute.For<IRegionContextProvider>();

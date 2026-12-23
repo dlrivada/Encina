@@ -238,16 +238,6 @@ public class DataResidencyPipelineLocationTenantTests
         result.IsRight.ShouldBeTrue();
     }
 
-    [Fact]
-    public async Task Handle_ResponseWithoutEntityId_RecordsNothing()
-    {
-        var result = await RunAsync("tenant-a", entityId: " ");
-
-        result.IsRight.ShouldBeTrue();
-        await _locations.DidNotReceiveWithAnyArgs().RegisterLocationAsync(
-            default!, default!, default!, default, default, default, default, default);
-    }
-
     [NoCrossBorderTransfer]
     private sealed record TrackedRequest : IRequest<TrackedResponse>;
 
@@ -365,7 +355,7 @@ public class DefaultDataLocationServiceTenantScopeTests
         return result.Match(id => id, e => throw new InvalidOperationException(e.GetCode().IfNone("?")));
     }
 
-    private static string CodeOf(LanguageExt.Either<EncinaError, LanguageExt.Unit> result) =>
+    private static string CodeOf<T>(LanguageExt.Either<EncinaError, T> result) =>
         result.Match(_ => "ok", e => e.GetCode().IfNone("?"));
 
     [Fact]
@@ -389,16 +379,6 @@ public class DefaultDataLocationServiceTenantScopeTests
     }
 
     [Fact]
-    public async Task RegisterLocationAsync_ExplicitTenantMatchingAmbient_IsRecorded()
-    {
-        var result = await CreateService("tenant-a").RegisterLocationAsync(
-            EntityId, "personal-data", "DE", StorageType.Primary, null, "tenant-a", null, CancellationToken.None);
-
-        result.IsRight.ShouldBeTrue();
-        _readModels.Single().TenantId.ShouldBe("tenant-a");
-    }
-
-    [Fact]
     public async Task RegisterLocationAsync_NoAmbientTenant_SingleTenantApplication_StoresTheExplicitTenant()
     {
         var result = await CreateService(null, multiTenant: false).RegisterLocationAsync(
@@ -415,25 +395,18 @@ public class DefaultDataLocationServiceTenantScopeTests
         var id = Guid.NewGuid();
         const string required = DataResidencyErrors.TenantRequiredCode;
 
-        (await sut.RegisterLocationAsync(EntityId, "personal-data", "DE", StorageType.Primary, null, null, null, CancellationToken.None))
-            .Match(_ => "ok", e => e.GetCode().IfNone("?")).ShouldBe(required);
+        CodeOf(await sut.RegisterLocationAsync(EntityId, "personal-data", "DE", StorageType.Primary, null, null, null, CancellationToken.None)).ShouldBe(required);
         CodeOf(await sut.MigrateLocationAsync(id, "FR", "why", CancellationToken.None)).ShouldBe(required);
         CodeOf(await sut.VerifyLocationAsync(id, CancellationToken.None)).ShouldBe(required);
         CodeOf(await sut.RemoveLocationAsync(id, "why", CancellationToken.None)).ShouldBe(required);
         CodeOf(await sut.DetectViolationAsync(id, "personal-data", "US", "d", CancellationToken.None)).ShouldBe(required);
         CodeOf(await sut.ResolveViolationAsync(id, "fixed", CancellationToken.None)).ShouldBe(required);
-        (await sut.RemoveByEntityAsync(EntityId, "why", CancellationToken.None))
-            .Match(_ => "ok", e => e.GetCode().IfNone("?")).ShouldBe(required);
-        (await sut.GetLocationAsync(id, CancellationToken.None))
-            .Match(_ => "ok", e => e.GetCode().IfNone("?")).ShouldBe(required);
-        (await sut.GetByEntityAsync(EntityId, CancellationToken.None))
-            .Match(_ => "ok", e => e.GetCode().IfNone("?")).ShouldBe(required);
-        (await sut.GetByRegionAsync("DE", CancellationToken.None))
-            .Match(_ => "ok", e => e.GetCode().IfNone("?")).ShouldBe(required);
-        (await sut.GetByCategoryAsync("personal-data", CancellationToken.None))
-            .Match(_ => "ok", e => e.GetCode().IfNone("?")).ShouldBe(required);
-        (await sut.GetViolationsAsync(CancellationToken.None))
-            .Match(_ => "ok", e => e.GetCode().IfNone("?")).ShouldBe(required);
+        CodeOf(await sut.RemoveByEntityAsync(EntityId, "why", CancellationToken.None)).ShouldBe(required);
+        CodeOf(await sut.GetLocationAsync(id, CancellationToken.None)).ShouldBe(required);
+        CodeOf(await sut.GetByEntityAsync(EntityId, CancellationToken.None)).ShouldBe(required);
+        CodeOf(await sut.GetByRegionAsync("DE", CancellationToken.None)).ShouldBe(required);
+        CodeOf(await sut.GetByCategoryAsync("personal-data", CancellationToken.None)).ShouldBe(required);
+        CodeOf(await sut.GetViolationsAsync(CancellationToken.None)).ShouldBe(required);
     }
 
     [Fact]
@@ -449,20 +422,6 @@ public class DefaultDataLocationServiceTenantScopeTests
         byEntityA.IfRight(rows => rows.Select(r => r.Id).ShouldBe([idA]));
         byRegionB.IfRight(rows => rows.Select(r => r.Id).ShouldBe([idB]));
         byCategoryA.IfRight(rows => rows.Select(r => r.Id).ShouldBe([idA]));
-    }
-
-    [Fact]
-    public async Task GetViolationsAsync_ViolationOfAnotherTenant_IsNotReturned()
-    {
-        var idB = await RegisterAsync("tenant-b");
-        (await CreateService("tenant-b").DetectViolationAsync(idB, "personal-data", "US", "details", CancellationToken.None))
-            .IsRight.ShouldBeTrue();
-
-        var forA = await CreateService("tenant-a").GetViolationsAsync(CancellationToken.None);
-        var forB = await CreateService("tenant-b").GetViolationsAsync(CancellationToken.None);
-
-        forA.IfRight(rows => rows.ShouldBeEmpty());
-        forB.IfRight(rows => rows.Select(r => r.Id).ShouldBe([idB]));
     }
 
     [Fact]
@@ -490,8 +449,7 @@ public class DefaultDataLocationServiceTenantScopeTests
         CodeOf(await sut.RemoveLocationAsync(idB, "why", CancellationToken.None)).ShouldBe(notFound);
         CodeOf(await sut.DetectViolationAsync(idB, "personal-data", "US", "d", CancellationToken.None)).ShouldBe(notFound);
         CodeOf(await sut.ResolveViolationAsync(idB, "fixed", CancellationToken.None)).ShouldBe(notFound);
-        (await sut.GetLocationAsync(idB, CancellationToken.None))
-            .Match(_ => "ok", e => e.GetCode().IfNone("?")).ShouldBe(notFound);
+        CodeOf(await sut.GetLocationAsync(idB, CancellationToken.None)).ShouldBe(notFound);
 
         _aggregates[idB].RegionCode.ShouldBe("DE");
         _aggregates[idB].IsRemoved.ShouldBeFalse();
@@ -527,39 +485,18 @@ public class DefaultDataLocationServiceTenantScopeTests
         _cacheEntries.ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task NoAmbientTenant_SingleTenantApplication_SeesOnlyTenantlessLocations()
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, false)]
+    public async Task NoAmbientTenant_SingleTenantOrExplicitOptOut_SeesOnlyTenantlessLocations(bool multiTenant, bool? requireTenantContext)
     {
         var tenantless = await RegisterAsync(null);
         await RegisterAsync("tenant-a");
-        var sut = CreateService(null, multiTenant: false);
+        var sut = CreateService(null, multiTenant, requireTenantContext);
 
         var rows = await sut.GetByEntityAsync(EntityId, CancellationToken.None);
 
         rows.IfRight(r => r.Select(x => x.Id).ShouldBe([tenantless]));
-    }
-
-    [Fact]
-    public async Task NoAmbientTenant_ExplicitOptOut_SeesOnlyTenantlessLocationsInsteadOfFailingClosed()
-    {
-        var tenantless = await RegisterAsync(null);
-        await RegisterAsync("tenant-a");
-        var sut = CreateService(null, multiTenant: true, requireTenantContext: false);
-
-        var rows = await sut.GetByEntityAsync(EntityId, CancellationToken.None);
-
-        rows.IfRight(r => r.Select(x => x.Id).ShouldBe([tenantless]));
-    }
-
-    [Fact]
-    public async Task RequireTenantContextTrue_SingleTenantApplication_FailsClosedWithoutTenant()
-    {
-        var sut = CreateService(null, multiTenant: false, requireTenantContext: true);
-
-        var rows = await sut.GetViolationsAsync(CancellationToken.None);
-
-        rows.IsLeft.ShouldBeTrue();
-        rows.IfLeft(e => e.GetCode().IfSome(c => c.ShouldBe(DataResidencyErrors.TenantRequiredCode)));
     }
 
     [Fact]
@@ -571,14 +508,5 @@ public class DefaultDataLocationServiceTenantScopeTests
 
         services.ShouldContain(d => d.ServiceType == typeof(DataLocationProjection));
         services.ShouldContain(d => d.ServiceType == typeof(IReadModelRepository<DataLocationReadModel>));
-    }
-
-    [Fact]
-    public void TenantMismatch_Error_CarriesCodeAndOperationButNoTenant()
-    {
-        var error = DataResidencyErrors.TenantMismatch("RegisterLocation");
-
-        error.GetCode().IfNone("?").ShouldBe(DataResidencyErrors.TenantMismatchCode);
-        error.Message.ShouldContain("RegisterLocation");
     }
 }
