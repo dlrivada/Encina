@@ -1,13 +1,14 @@
 using System.Reflection;
 using Encina.Cdc.Abstractions;
 using Encina.Cdc.MySql;
+using Microsoft.Extensions.Options;
 
 namespace Encina.GuardTests.Cdc.MySql;
 
 /// <summary>
-/// Guard clause tests for the internal <c>MySqlCdcConnector</c> and <c>MySqlBinlogStatusClient</c>
-/// constructors. The package does not expose internals to this project, so the real constructors
-/// are invoked through reflection on the types of the production assembly.
+/// Guard clause tests for the internal <c>MySqlCdcConnector</c>, <c>MySqlBinlogStatusClient</c> and
+/// <c>MySqlCdcOptionsValidator</c>. The package does not expose internals to this project, so the real
+/// constructors are invoked through reflection on the types of the production assembly.
 /// </summary>
 public sealed class MySqlCdcConnectorGuardTests
 {
@@ -95,5 +96,35 @@ public sealed class MySqlCdcConnectorGuardTests
     public void BinlogStatusClient_NullOptions_ShouldThrow()
     {
         Construct("Encina.Cdc.MySql.MySqlBinlogStatusClient", [null])!.ParamName.ShouldBe("options");
+    }
+
+    // The logger of the options validator is optional: null gives a working validator.
+    private static IValidateOptions<MySqlCdcOptions> ValidatorWithoutLogger() =>
+        (IValidateOptions<MySqlCdcOptions>)Activator.CreateInstance(
+            Package.GetType("Encina.Cdc.MySql.MySqlCdcOptionsValidator", throwOnError: true)!,
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+            null,
+            [null],
+            null)!;
+
+    [Fact]
+    public void OptionsValidator_NullLogger_ValidatesOptions()
+    {
+        var options = new MySqlCdcOptions
+        {
+            Hostname = "mysql.example.com",
+            ConnectionString = "Server=mysql.example.com",
+            AllowLocalEndpoints = true,
+            ReplicationTransportSecurity = MySqlCdcReplicationTransportSecurity.Unencrypted,
+        };
+
+        ValidatorWithoutLogger().Validate(null, options).Succeeded.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void OptionsValidator_Validate_NullOptions_ShouldThrow()
+    {
+        Should.Throw<ArgumentNullException>(() => ValidatorWithoutLogger().Validate(null, null!))
+            .ParamName.ShouldBe("options");
     }
 }
