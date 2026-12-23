@@ -81,11 +81,14 @@ services.AddEncinaCdc(config =>
 
 services.AddEncinaCdcMySql(opts =>
 {
-    opts.ConnectionString = "Server=mysql.internal.example.com;Database=mydb;User=cdc_user;Password=...";
+    opts.ConnectionString = "Server=mysql.internal.example.com;Database=mydb;User=cdc_user;Password=...;SslMode=VerifyFull";
     opts.Hostname = "mysql.internal.example.com";
     opts.Port = 3306;
     opts.Username = "cdc_user";
     opts.Password = "password";
+    // Required, no default. See "Transport of the replication stream".
+    opts.ReplicationTransportSecurity =
+        MySqlCdcReplicationTransportSecurity.EncryptedWithoutCertificateValidation;
     opts.ServerId = 100;            // Must be unique per replication client
     opts.UseGtid = true;           // Recommended
     opts.IncludeDatabases = ["mydb"];
@@ -103,10 +106,26 @@ services.AddEncinaCdcMySql(opts =>
 | `Port` | `int` | `3306` | MySQL server port |
 | `Username` | `string` | `""` | Replication username |
 | `Password` | `string` | `""` | Replication password |
+| `ReplicationTransportSecurity` | `MySqlCdcReplicationTransportSecurity?` | `null` | Transport of the binlog replication stream. Required; see [Transport of the replication stream](#transport-of-the-replication-stream) |
 | `ServerId` | `long` | `1` | Unique server ID for this replication client |
 | `UseGtid` | `bool` | `true` | Use GTID-based tracking (recommended) |
 | `IncludeDatabases` | `string[]` | `[]` | Databases to include (empty = all) |
 | `IncludeTables` | `string[]` | `[]` | Tables to include as `database.table` (empty = all) |
+
+### Transport of the replication stream
+
+`ReplicationTransportSecurity` sets how the binlog replication stream travels between the connector and the server. It has no default: the application chooses one of two values.
+
+| `MySqlCdcReplicationTransportSecurity` value | Behaviour | Warning (EventId) |
+| --- | --- | --- |
+| `EncryptedWithoutCertificateValidation` | Encrypted with TLS; the server certificate is not validated, so the protection of the password and the data depends on a trusted network path. The connection fails when the server offers no TLS and never falls back to an unencrypted stream | 12001 |
+| `Unencrypted` | No TLS; the user name and the changed data travel unencrypted and the password has no transport protection. Use only on a trusted network. | 12002 |
+
+- **Certificate limitation**: with `EncryptedWithoutCertificateValidation` the stream is encrypted, but the connector does not check the identity of the server it connects to. Neither value validates a certificate.
+- **Recommendation**: keep the connector and the server on a private network, or connect them through a tunnel that verifies the server.
+- **Scope**: the option governs only the binlog replication stream. The connection that reads the binlog position is configured through `ConnectionString`, and by default it uses TLS only if the server offers it. Set `SslMode` in it, for example `SslMode=VerifyFull`.
+- **Validation**: when `ReplicationTransportSecurity` is not set, or holds an undefined value, registration and host startup fail with `Microsoft.Extensions.Options.OptionsValidationException`. If the application registers its own `MySqlCdcOptions` instance, this validation does not run for that instance, and streaming returns an error instead of connecting when it has no valid choice.
+- **Warnings**: the connector logs one warning per connector instance, when it first opens the replication stream, describing the options it actually uses (including an application-registered instance). It is independent of the `AllowLocalEndpoints` warning, which is logged at startup.
 
 ### Endpoint validation
 
@@ -121,6 +140,8 @@ services.AddEncinaCdcMySql(opts =>
       opts.ConnectionString = "Server=localhost;Database=mydb;User=cdc_user;Password=...";
       opts.Hostname = "localhost";
       opts.AllowLocalEndpoints = true;   // local development only
+      opts.ReplicationTransportSecurity =
+          MySqlCdcReplicationTransportSecurity.EncryptedWithoutCertificateValidation;
   });
   ```
 
@@ -159,4 +180,4 @@ Both serialize to UTF-8 JSON via `ToBytes()` / `FromBytes()`.
 
 ## Health Check
 
-`MySqlCdcHealthCheck` verifies that the connector is reachable and that the position store is accessible.
+`MySqlCdcHealthCheck` verifies that the connector is reachable and that the position store is accessible. To reach the connector it tests only the position connection (`ConnectionString`), not the binlog replication stream.
