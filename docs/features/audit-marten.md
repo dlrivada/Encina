@@ -93,6 +93,8 @@ Encrypts everything. After key destruction, nothing new can be projected or quer
 | Quarterly | `2026-Q1` | 4 | ~90 days | Balance of precision and overhead |
 | Yearly | `2026` | 1 | ~365 days | Long retention (SOX 7-year) |
 
+A temporal key lives until its whole period is past the retention cutoff: a period is destroyed only when its end is at or before the cutoff, so a key can outlive `RetentionPeriod` by up to one period plus the wait for the next successful purge. For a strict maximum, subtract one period and the purge interval from `RetentionPeriod` and make sure purges run on schedule; monthly granularity keeps the period small.
+
 ## Performance
 
 <!-- docref-table: bench:audit-marten/* -->

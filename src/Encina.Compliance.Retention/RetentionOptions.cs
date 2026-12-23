@@ -62,8 +62,8 @@ public sealed class RetentionOptions
     /// <see cref="RetentionEnforcementMode.Disabled"/>.
     /// </para>
     /// <para>
-    /// A tenant that has no policy of its own for a data category does not receive
-    /// <see cref="DefaultRetentionPeriod"/>.
+    /// With tenant scoping, <see cref="DefaultRetentionPeriod"/> is never returned: a missing policy is
+    /// reported as such.
     /// </para>
     /// </remarks>
     public bool? RequireTenantContext { get; set; }

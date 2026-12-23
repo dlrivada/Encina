@@ -1,5 +1,6 @@
 using Encina.Compliance.Retention;
 using Encina.Compliance.Retention.Abstractions;
+using Encina.Compliance.Retention.Aggregates;
 using Encina.Compliance.Retention.Model;
 using Encina.Compliance.Retention.ReadModels;
 using Encina.IntegrationTests.Infrastructure.Marten.Fixtures;
@@ -185,12 +186,64 @@ public sealed class RetentionPolicyTenantScopingIntegrationTests : IAsyncLifetim
         deactivate.IsRight.ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task OptOutWithNoTenant_NeverReachesATenantsPolicyOrTheDefaultPeriod()
+    {
+        await using var tenanted = BuildServiceProvider(tenancy: true);
+        await using var optedOut = BuildServiceProvider(tenancy: true, defaultPeriod: OneYear, requireTenant: false);
+        var category = NewCategory();
+        var (tenantA, _) = NewTenants();
+        var policyId = await CreateAsync(tenanted, tenantA, category, FiveYears);
+
+        var period = await RunAsync(optedOut, null, s => s.GetRetentionPeriodAsync(category).AsTask());
+        var byCategory = await RunAsync(optedOut, null, s => s.GetPolicyByCategoryAsync(category).AsTask());
+        var active = await RunAsync(optedOut, null, s => s.GetActivePoliciesAsync().AsTask());
+        var get = await RunAsync(optedOut, null, s => s.GetPolicyAsync(policyId).AsTask());
+        var update = await RunAsync(optedOut, null, s => s.UpdatePolicyAsync(policyId, OneYear, false, null, null).AsTask());
+        var deactivate = await RunAsync(optedOut, null, s => s.DeactivatePolicyAsync(policyId, "x").AsTask());
+        var history = await RunAsync(optedOut, null, s => s.GetPolicyHistoryAsync(policyId).AsTask());
+
+        ShouldBeLeftWith(period, NoPolicyForCategory);
+        ShouldBeLeftWith(byCategory, NoPolicyForCategory);
+        ShouldBeRight(active).Select(p => p.Id).ShouldNotContain(policyId);
+        ShouldBeLeftWith(get, PolicyNotFound);
+        ShouldBeLeftWith(update, PolicyNotFound);
+        ShouldBeLeftWith(deactivate, PolicyNotFound);
+        ShouldBeLeftWith(history, PolicyNotFound);
+    }
+
+    [Fact]
+    public async Task NullScope_MatchesAStoredEmptyTenant_AndABlankTenantIsStoredAsNone()
+    {
+        await using var provider = BuildServiceProvider(tenancy: true, requireTenant: false);
+        var emptyCategory = NewCategory();
+        var blankCategory = NewCategory();
+        var emptyId = Guid.NewGuid();
+        using (var scope = provider.CreateScope())
+        {
+            var repository = scope.ServiceProvider.GetRequiredService<IAggregateRepository<RetentionPolicyAggregate>>();
+            (await repository.CreateAsync(RetentionPolicyAggregate.Create(
+                emptyId, emptyCategory, FiveYears, true, RetentionPolicyType.TimeBased,
+                null, null, DateTimeOffset.UtcNow, string.Empty, null))).IsRight.ShouldBeTrue();
+        }
+
+        await RunAsync(provider, null, s => s.CreatePolicyAsync(
+            blankCategory, OneYear, true, RetentionPolicyType.TimeBased, tenantId: "  ").AsTask());
+
+        var empty = await RunAsync(provider, null, s => s.GetPolicyByCategoryAsync(emptyCategory).AsTask());
+        var blank = await RunAsync(provider, null, s => s.GetPolicyByCategoryAsync(blankCategory).AsTask());
+
+        ShouldBeRight(empty).Id.ShouldBe(emptyId);
+        ShouldBeRight(blank).TenantId.ShouldBeNull();
+    }
+
     private static string NewCategory() => $"category-{Guid.NewGuid():N}";
 
     private static (string TenantA, string TenantB) NewTenants() =>
         ($"tenant-a-{Guid.NewGuid():N}", $"tenant-b-{Guid.NewGuid():N}");
 
-    private ServiceProvider BuildServiceProvider(bool tenancy, TimeSpan? defaultPeriod = null)
+    private ServiceProvider BuildServiceProvider(
+        bool tenancy, TimeSpan? defaultPeriod = null, bool? requireTenant = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -209,6 +262,7 @@ public sealed class RetentionPolicyTenantScopingIntegrationTests : IAsyncLifetim
             options.EnableAutomaticEnforcement = false;
             options.AutoRegisterFromAttributes = false;
             options.DefaultRetentionPeriod = defaultPeriod;
+            options.RequireTenantContext = requireTenant;
         });
         services.AddRetentionAggregates();
 
