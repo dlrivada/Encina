@@ -661,6 +661,11 @@ public sealed class HttpAttestationProviderTests
         "ProofMetadata" => receipt with { ProofMetadata = Metadata(receipt, "log_index", "43") },
         "ProofMetadataAdded" => receipt with { ProofMetadata = Metadata(receipt, "extra", "x") },
         "ProofMetadataRemoved" => receipt with { ProofMetadata = null },
+        "RemoteEntriesStripped" => receipt with
+        {
+            ProofMetadata = System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(
+                new Dictionary<string, string> { ["transport"] = "http" })
+        },
         "TransportChanged" => receipt with { ProofMetadata = Metadata(receipt, "transport", "file") },
         _ => throw new ArgumentOutOfRangeException(nameof(field), field, "Unknown field")
     };
@@ -684,6 +689,7 @@ public sealed class HttpAttestationProviderTests
     [InlineData("ProofMetadata")]
     [InlineData("ProofMetadataAdded")]
     [InlineData("ProofMetadataRemoved")]
+    [InlineData("RemoteEntriesStripped")]
     [InlineData("TransportChanged")]
     public async Task VerifyAsync_AlteredReceiptField_IsNotValidAndGivesAReason(string field)
     {
@@ -727,17 +733,37 @@ public sealed class HttpAttestationProviderTests
         var sut = Create(FourFieldRemote());
         var receipt = Right(await sut.AttestAsync(Record()));
 
-        var json = System.Text.Json.JsonSerializer.Serialize(receipt with { ProofMetadata = null });
+        var json = System.Text.Json.JsonSerializer.Serialize(receipt);
         var stored = System.Text.Json.JsonSerializer.Deserialize<AttestationReceipt>(json)!;
-        var metadata = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(
-            System.Text.Json.JsonSerializer.Serialize(receipt.ProofMetadata!.ToDictionary()))!;
 
-        var verification = Right(await sut.VerifyAsync(stored with
-        {
-            ProofMetadata = System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(metadata)
-        }));
+        var verification = Right(await sut.VerifyAsync(stored));
 
         verification.IsValid.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("{\"is_valid\":true,\"proof_metadata\":{\"a\":\"\\ud800\"}}")]
+    [InlineData("{\"is_valid\":true,\"proof_metadata\":{\"\\ud800\":\"a\"}}")]
+    [InlineData("{\"is_valid\":false,\"failure_reason\":\"\\ud800\"}")]
+    public async Task VerifyAsync_UndecodableStringInResponse_ReturnsProviderUnavailable(string json)
+    {
+        var sut = Create(Respond(HttpStatusCode.OK, json));
+
+        var result = await sut.VerifyAsync(Receipt());
+
+        LeftCode(result).ShouldBe(AttestationErrors.ProviderUnavailableCode);
+    }
+
+    [Theory]
+    [InlineData(",\"proof_metadata\":{\"a\":\"\\ud800\"}")]
+    [InlineData(",\"proof_metadata\":{\"\\ud800\":\"a\"}")]
+    public async Task AttestAsync_UndecodableProofMetadata_ReturnsProviderUnavailable(string extra)
+    {
+        var sut = Create(Respond(HttpStatusCode.OK, AttestResponse(Guid.NewGuid(), extra: extra)));
+
+        var result = await sut.AttestAsync(Record());
+
+        LeftCode(result).ShouldBe(AttestationErrors.ProviderUnavailableCode);
     }
 
     [Fact]

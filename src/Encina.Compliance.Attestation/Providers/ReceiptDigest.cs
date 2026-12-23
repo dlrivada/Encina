@@ -21,8 +21,8 @@ namespace Encina.Compliance.Attestation.Providers;
 /// Identifiers are written as lower-case hyphenated GUIDs, instants in UTC as
 /// <c>yyyy-MM-ddTHH:mm:ss.fffZ</c> (see <see cref="TruncateToMilliseconds"/>) and absent values as
 /// <c>null</c>. Strings are escaped as in RFC 8785: only the quotation mark, the backslash and the
-/// control characters below U+0020 (and unpaired surrogates) are escaped, everything else is
-/// written literally.
+/// control characters below U+0020 are escaped, everything else is written literally. RFC 8785
+/// rejects an unpaired surrogate; Encina's own rule is to write it as <c>\udxxx</c>.
 /// </para>
 /// </remarks>
 internal static class ReceiptDigest

@@ -241,7 +241,15 @@ public sealed class HttpAttestationProvider : IAuditAttestationProvider
         }
 
         var parsed = await ReadJsonObjectAsync(response, ct);
-        var result = ParseReceipt(parsed, record, contentHash, now, activity);
+        Either<EncinaError, AttestationReceipt> result;
+        try
+        {
+            result = ParseReceipt(parsed, record, contentHash, now, activity);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return FailAttestation(activity, "Malformed response", UndecodableMessage(ex));
+        }
 
         if (result.IsRight)
         {
@@ -336,8 +344,19 @@ public sealed class HttpAttestationProvider : IAuditAttestationProvider
         }
 
         var parsed = await ReadJsonObjectAsync(response, ct);
-        return BuildVerification(parsed, receipt, now, activity);
+        try
+        {
+            return BuildVerification(parsed, receipt, now, activity);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return FailVerification(activity, UndecodableMessage(ex));
+        }
     }
+
+    // JsonElement throws only when a string is read, for text that is not valid UTF-16 (an unpaired surrogate).
+    private static string UndecodableMessage(InvalidOperationException ex) =>
+        $"Attestation endpoint returned a malformed response ({ex.GetType().Name}).";
 
     private Either<EncinaError, AttestationVerification> BuildVerification(
         (JsonElement Root, string? Error) parsed,

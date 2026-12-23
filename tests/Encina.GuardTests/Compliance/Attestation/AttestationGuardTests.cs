@@ -127,6 +127,31 @@ public sealed class AttestationGuardTests
 
     #region ReceiptDigest
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AttestationReceipt_ProofMetadata_RoundTripsThroughJson(bool hasMetadata)
+    {
+        var receipt = new AttestationReceipt
+        {
+            AttestationId = Guid.NewGuid(),
+            AuditRecordId = Guid.NewGuid(),
+            ContentHash = "hash",
+            Signature = "sig",
+            ProviderName = "Http",
+            AttestedAtUtc = DateTimeOffset.UnixEpoch,
+            ProofMetadata = hasMetadata
+                ? System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(
+                    new Dictionary<string, string> { ["transport"] = "http" })
+                : null
+        };
+
+        var read = System.Text.Json.JsonSerializer.Deserialize<AttestationReceipt>(
+            System.Text.Json.JsonSerializer.Serialize(receipt))!;
+
+        (read.ProofMetadata?.Count).ShouldBe(receipt.ProofMetadata?.Count);
+    }
+
     [Fact]
     public void ReceiptDigest_NullReceipt_Throws()
     {
