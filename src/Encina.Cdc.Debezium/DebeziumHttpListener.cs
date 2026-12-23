@@ -29,6 +29,9 @@ namespace Encina.Cdc.Debezium;
 /// </remarks>
 internal sealed class DebeziumHttpListener : BackgroundService
 {
+    /// <summary>How long a stop waits for each request the listener still holds before it closes.</summary>
+    private static readonly TimeSpan UnservedRequestWait = TimeSpan.FromMilliseconds(100);
+
     private readonly DebeziumCdcOptions _options;
     private readonly ChannelWriter<JsonElement> _channelWriter;
     private readonly ILogger<DebeziumHttpListener> _logger;
@@ -73,7 +76,7 @@ internal sealed class DebeziumHttpListener : BackgroundService
         }
         finally
         {
-            RejectUnservedRequests(listener);
+            await RejectUnservedRequestsAsync(listener).ConfigureAwait(false);
             CloseListener(listener);
             DebeziumCdcLog.ListenerStopped(_logger);
         }
@@ -84,17 +87,20 @@ internal sealed class DebeziumHttpListener : BackgroundService
     /// closes. The managed <see cref="HttpListener"/> (Linux, macOS) writes the response of every request it
     /// still holds when it closes, with the default status 200, so Debezium would count those events as
     /// delivered although they were never stored. The prefixes are removed first, so a request that arrives
-    /// now is answered 404 instead of joining the queue.
+    /// now is answered 404 instead of joining the queue. The managed listener hands even an already queued
+    /// request to <see cref="HttpListener.GetContextAsync"/> through the thread pool, never synchronously,
+    /// so each accept is awaited for up to <see cref="UnservedRequestWait"/>.
     /// </summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "Rejecting queued requests while stopping is best effort and must not fail the stop")]
-    private void RejectUnservedRequests(HttpListener listener)
+    private async Task RejectUnservedRequestsAsync(HttpListener listener)
     {
         try
         {
             listener.Prefixes.Clear();
             var next = _pendingAccept ?? listener.GetContextAsync();
-            while (next.IsCompletedSuccessfully)
+            while (await Task.WhenAny(next, Task.Delay(UnservedRequestWait)).ConfigureAwait(false) == next &&
+                next.IsCompletedSuccessfully)
             {
                 TryAbort(next.Result);
                 next = listener.GetContextAsync();
@@ -124,7 +130,7 @@ internal sealed class DebeziumHttpListener : BackgroundService
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
-            // The accept stays pending: RejectUnservedRequests answers the request it may still receive.
+            // The accept stays pending: RejectUnservedRequestsAsync answers the request it may still receive.
             return null;
         }
         catch (Exception ex)
