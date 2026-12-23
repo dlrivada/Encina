@@ -86,8 +86,9 @@ internal sealed class DebeziumHttpListener : BackgroundService
     /// Answers 503 to the requests the listener accepted but the loop never handled, before the listener
     /// closes. The managed <see cref="HttpListener"/> (Linux, macOS) writes the response of every request it
     /// still holds when it closes, with the default status 200, so Debezium would count those events as
-    /// delivered although they were never stored. The prefixes are removed first, so a request that arrives
-    /// now is answered 404 instead of joining the queue. The managed listener hands even an already queued
+    /// delivered although they were never stored. The prefixes are removed first, so no new request joins the
+    /// queue (a new connection is refused, a further request on a kept-alive one gets 404). Idle kept-alive and
+    /// half-parsed connections are still closed by the listener itself. The managed listener hands even an already queued
     /// request to <see cref="HttpListener.GetContextAsync"/> through the thread pool, never synchronously,
     /// so each accept is awaited for up to <see cref="UnservedRequestWait"/>.
     /// </summary>
@@ -109,9 +110,10 @@ internal sealed class DebeziumHttpListener : BackgroundService
         {
             // No request is left in the listener.
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // The listener is already closed: nothing is left to answer.
+            // The requests still queued are answered by the listener's close; make that visible.
+            DebeziumCdcLog.RequestFailed(_logger, ex.ForLogging());
         }
     }
 
