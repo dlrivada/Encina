@@ -63,15 +63,15 @@
         "integration"
       ],
       "defaultRule": "*CdcConnector.cs",
-      "reason": "CDC connector: GetCurrentPositionAsync is unit tested through the IMySqlBinlogStatusClient seam; position reads and the insert streaming path run on real MySQL 8.4 and 9.x in the integration tests (#3052); update/delete mapping and reconnect branches are left to #2839.",
+      "reason": "CDC connector: GetCurrentPositionAsync is unit tested through the IMySqlBinlogStatusClient seam and the binary log event mapping with events built in memory; position reads and the insert streaming path run on real MySQL 8.4 and 9.x in the integration tests (#3052); reconnect branches are left to #2839.",
       "targets": {
-        "unit": 40,
+        "unit": 94,
         "guard": 10,
         "integration": 68
       },
       "justifications": {
-        "unit": "The constructor, GetCurrentPositionAsync through a hand-written fake, the refusal without a transport choice and the start of a stream against a local greeting without TLS run without a server (measured 40.61%); event mapping needs a live binlog.",
-        "guard": "Guard tests execute the four constructor ThrowIfNull lines (measured 10.91%).",
+        "unit": "The constructor, GetCurrentPositionAsync through a hand-written fake, the refusal without a transport choice, the start of a stream against a local greeting without TLS and the mapping of each binary log event type run without a server (measured 94.44%); the replication read loop needs a live binlog.",
+        "guard": "Guard tests execute the four constructor ThrowIfNull lines (measured 13.49%).",
         "integration": "Integration tests on real MySQL 8.4 and 9.x run the position read and the insert streaming path with both transport choices (measured 68.48%); update and delete mapping and reconnect branches are left to #2839."
       }
     },
@@ -105,7 +105,7 @@
       },
       "justifications": {
         "unit": "Unit tests run every endpoint and transport-choice branch, the warnings and the mode mapping (measured 100%).",
-        "guard": "Guard tests build the internal validator through reflection with a null logger, validate valid options and pass null options (measured 69.23%); the endpoint rejection branches are unit tested.",
+        "guard": "Guard tests build the internal validator through reflection with a null logger, validate valid options, pass null options and reject a blank connection string and a missing transport choice (measured 71.74%); the endpoint rejection branches are unit tested.",
         "integration": "The connector calls the mode mapping in every integration stream (measured 6.58%); the validation branches are unit tested."
       }
     },

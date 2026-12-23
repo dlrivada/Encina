@@ -121,6 +121,40 @@ public sealed class MySqlCdcConnectorGuardTests
         ValidatorWithoutLogger().Validate(null, options).Succeeded.ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void OptionsValidator_BlankConnectionString_FailsValidation(string? connectionString)
+    {
+        var options = new MySqlCdcOptions
+        {
+            Hostname = "mysql.example.com",
+            ConnectionString = connectionString!,
+            ReplicationTransportSecurity = MySqlCdcReplicationTransportSecurity.Unencrypted,
+        };
+
+        var result = ValidatorWithoutLogger().Validate(null, options);
+
+        result.Failed.ShouldBeTrue();
+        result.FailureMessage!.ShouldContain("ConnectionString");
+    }
+
+    [Fact]
+    public void OptionsValidator_NoTransportChoice_FailsValidation()
+    {
+        var options = new MySqlCdcOptions
+        {
+            Hostname = "mysql.example.com",
+            ConnectionString = "Server=mysql.example.com",
+        };
+
+        var result = ValidatorWithoutLogger().Validate(null, options);
+
+        result.Failed.ShouldBeTrue();
+        result.FailureMessage!.ShouldContain("ReplicationTransportSecurity");
+    }
+
     [Fact]
     public void OptionsValidator_Validate_NullOptions_ShouldThrow()
     {

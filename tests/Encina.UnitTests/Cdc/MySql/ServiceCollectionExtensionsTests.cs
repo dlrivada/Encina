@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
+using Encina.Cdc;
 using Encina.Cdc.Abstractions;
 using Encina.Cdc.MySql;
 using Encina.Cdc.MySql.Health;
@@ -7,7 +9,10 @@ using Encina.UnitTests.Validation.Endpoints;
 using LanguageExt;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
+using MySqlCdc.Events;
 using NSubstitute;
 using Shouldly;
 using static LanguageExt.Prelude;
@@ -474,4 +479,108 @@ public sealed class ServiceCollectionExtensionsTests
     }
 
     #endregion
+}
+
+/// <summary>
+/// Unit tests for the mapping of binary log events to change events in <see cref="MySqlCdcConnector"/>,
+/// driven with event instances built in memory.
+/// </summary>
+public sealed class MySqlCdcConnectorBinlogEventTests
+{
+    private const long TableId = 42;
+
+    private static readonly DateTimeOffset Now = new(2026, 12, 23, 10, 0, 0, TimeSpan.Zero);
+
+    private sealed class UnusedBinlogStatusClient : IMySqlBinlogStatusClient
+    {
+        public Task<(string File, long Position)?> GetBinlogStatusAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException("Event mapping does not read the binary log status.");
+    }
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "ProcessBinlogEvent")]
+    private static extern IEnumerable<Either<EncinaError, ChangeEvent>> ProcessBinlogEvent(
+        MySqlCdcConnector connector,
+        IBinlogEvent binlogEvent);
+
+    private static MySqlCdcConnector CreateConnector(bool useGtid = false) =>
+        new(
+            new MySqlCdcOptions { UseGtid = useGtid },
+            Substitute.For<ICdcPositionStore>(),
+            NullLogger<MySqlCdcConnector>.Instance,
+            new UnusedBinlogStatusClient(),
+            new FakeTimeProvider(Now));
+
+    private static TableMapEvent OrdersTableMap() =>
+        new(TableId, "shop", "orders", [], [], [], null!);
+
+    private static RowData Cells(params object?[] cells) => new(cells);
+
+    private static List<ChangeEvent> Process(MySqlCdcConnector connector, IBinlogEvent binlogEvent) =>
+        ProcessBinlogEvent(connector, binlogEvent)
+            .Select(result => result.Match(e => e, error => throw new InvalidOperationException(error.Message)))
+            .ToList();
+
+    // The "column_0" names (#5230) and the "current" / "binlog" positions below describe what the
+    // connector emits today; they are expected to change with it.
+
+    [Fact]
+    public void ProcessBinlogEvent_TableMap_ReturnsNoChanges()
+    {
+        Process(CreateConnector(), OrdersTableMap()).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ProcessBinlogEvent_WriteRows_ReturnsInsertWithTableFromTableMap()
+    {
+        var connector = CreateConnector();
+        Process(connector, OrdersTableMap());
+
+        var change = Process(connector, new WriteRowsEvent(TableId, 0, 1, [true], [Cells("new")]))
+            .ShouldHaveSingleItem();
+
+        change.TableName.ShouldBe("shop.orders");
+        change.Operation.ShouldBe(ChangeOperation.Insert);
+        change.Before.ShouldBeNull();
+        change.After.ShouldNotBeNull().ToString().ShouldBe("{\"column_0\":\"new\"}");
+        change.Metadata.SourceDatabase.ShouldBe("shop");
+        change.Metadata.CapturedAtUtc.ShouldBe(Now.UtcDateTime);
+    }
+
+    [Fact]
+    public void ProcessBinlogEvent_UpdateRows_ReturnsUpdateWithBeforeAndAfter()
+    {
+        var connector = CreateConnector(useGtid: true);
+        Process(connector, OrdersTableMap());
+
+        var update = new UpdateRowsEvent(
+            TableId, 0, 1, [true], [true], [new UpdateRowData(Cells("old"), Cells("new"))]);
+
+        var change = Process(connector, update).ShouldHaveSingleItem();
+
+        change.TableName.ShouldBe("shop.orders");
+        change.Operation.ShouldBe(ChangeOperation.Update);
+        change.Before.ShouldNotBeNull().ToString().ShouldBe("{\"column_0\":\"old\"}");
+        change.After.ShouldNotBeNull().ToString().ShouldBe("{\"column_0\":\"new\"}");
+        change.Metadata.Position.ShouldBeOfType<MySqlCdcPosition>().GtidSet.ShouldBe("current");
+    }
+
+    [Fact]
+    public void ProcessBinlogEvent_DeleteRowsForUnmappedTable_ReturnsDeleteWithPlaceholderName()
+    {
+        var change = Process(CreateConnector(), new DeleteRowsEvent(TableId, 0, 1, [true], [Cells("old")]))
+            .ShouldHaveSingleItem();
+
+        change.TableName.ShouldBe("unknown.table_42");
+        change.Operation.ShouldBe(ChangeOperation.Delete);
+        change.Before.ShouldNotBeNull().ToString().ShouldBe("{\"column_0\":\"old\"}");
+        change.After.ShouldBeNull();
+        change.Metadata.SourceDatabase.ShouldBeNull();
+        change.Metadata.Position.ShouldBeOfType<MySqlCdcPosition>().BinlogFileName.ShouldBe("binlog");
+    }
+
+    [Fact]
+    public void ProcessBinlogEvent_OtherEventType_ReturnsNoChanges()
+    {
+        Process(CreateConnector(), new XidEvent(7)).ShouldBeEmpty();
+    }
 }
