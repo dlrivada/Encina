@@ -185,6 +185,30 @@ public static class TemporalPeriodHelper
     }
 
     /// <summary>
+    /// Attempts to compute the exclusive end of a period: the start of the next one. A retention purge destroys a
+    /// period only when this instant is at or before its cutoff.
+    /// </summary>
+    /// <returns>
+    /// <c>false</c> when the period string cannot be parsed or the period starts in year 9999: every period of that
+    /// year is rejected, so that none of their ends has to be computed past the representable range.
+    /// </returns>
+    internal static bool TryParsePeriodEnd(
+        string period,
+        TemporalKeyGranularity granularity,
+        out DateTimeOffset periodEnd)
+    {
+        periodEnd = default;
+
+        if (!TryParsePeriodToDate(period, granularity, out var start) || start.Year == DateTimeOffset.MaxValue.Year)
+        {
+            return false;
+        }
+
+        periodEnd = AdvancePeriod(start, granularity);
+        return true;
+    }
+
+    /// <summary>
     /// Returns the calendar quarter (1–4) for a given month.
     /// </summary>
     private static int GetQuarter(int month) => (month - 1) / 3 + 1;
