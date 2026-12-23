@@ -61,6 +61,11 @@ public sealed class EncryptionOptions
     /// only decides whether a value without a tenant is allowed. Default is <c>false</c>, the
     /// behavior a single-tenant application expects; set it to <c>true</c> in a multi-tenant application.
     /// </para>
+    /// <para>
+    /// Known limits (tracked as follow-ups): the registered health checks probe without a tenant and report
+    /// unhealthy while this flag is <c>true</c>, and the message serializer of <c>Encina.Messaging.Encryption</c>
+    /// sets no tenant, so it fails with <see cref="EncryptionErrors.TenantRequiredCode"/> while this flag is <c>true</c>.
+    /// </para>
     /// </remarks>
     public bool RequireTenant { get; set; }
 
