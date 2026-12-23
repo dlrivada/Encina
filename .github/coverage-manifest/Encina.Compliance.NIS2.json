@@ -107,12 +107,12 @@
       "reason": "Handler with mockeable dependencies",
       "targets": {
         "unit": 84,
-        "guard": 13,
+        "guard": 62,
         "integration": 48
       },
       "justifications": {
         "unit": "The handler runs with a mocked breach service and fake time, so the forwarding success, failure, timeout and cancellation paths are reachable.",
-        "guard": "Guard tests reach the constructor and method argument checks only; the rest is behaviour owned by the unit tests.",
+        "guard": "Guard tests check the arguments of the handler methods and run each one with valid arguments; failure and cancellation behaviour is owned by the unit tests.",
         "integration": "The integration tests forward a real incident through Marten on PostgreSQL and a failing one through a substitute breach service."
       }
     },
@@ -366,11 +366,11 @@
       "reason": "Hosted startup check with a mockable scope factory",
       "targets": {
         "unit": 100,
-        "guard": 85
+        "guard": 95
       },
       "justifications": {
         "unit": "Unit tests start the check with and without BreachNotification and with a half-registered one.",
-        "guard": "Guard tests cover the constructor and resolver argument checks and the failing start."
+        "guard": "Guard tests cover the constructor and resolver argument checks, the failing start and the successful start and stop."
       }
     },
     "NIS2CompliancePipelineBehavior.cs": {
@@ -430,11 +430,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 90,
-        "guard": 0
+        "guard": 44
       },
       "justifications": {
         "unit": "Unit tests run both overloads through the pipeline and the timeout fallback.",
-        "guard": "The internal helper validates none of its parameters, so it has no guard clause for a guard test to exercise."
+        "guard": "Guard tests cover the serviceProvider and operation checks of both overloads and one valid call each; the pipeline and timeout failure paths are behaviour owned by the unit tests."
       }
     },
     "ServiceCollectionExtensions.cs": {
@@ -446,11 +446,11 @@
       "reason": "ServiceCollection extensions with conditional registration",
       "targets": {
         "unit": 85,
-        "guard": 90
+        "guard": 95
       },
       "justifications": {
         "unit": "DI tests build the provider and resolve the handler with and without BreachNotification.",
-        "guard": "Guard tests call AddEncinaNIS2 with a null argument and with valid input, which executes the registrations."
+        "guard": "Guard tests call AddEncinaNIS2 with a null argument and with valid input and resolve the incident handler factory."
       }
     }
   }
