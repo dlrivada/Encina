@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Text.RegularExpressions;
 using Encina.Caching;
 using Encina.Diagnostics;
 using Encina.Tenancy;
@@ -365,14 +366,25 @@ public sealed class QueryCacheInterceptor : DbCommandInterceptor, ISaveChangesIn
             return null;
         }
 
-        return requestContext is not null
-            ? _keyGenerator.Generate(command, context, requestContext)
-            : _keyGenerator.Generate(command, context);
+        // Same rule for a statement whose tables cannot be extracted in time: a key built from a partial
+        // table list would miss invalidations, so the query runs uncached.
+        try
+        {
+            return requestContext is not null
+                ? _keyGenerator.Generate(command, context, requestContext)
+                : _keyGenerator.Generate(command, context);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            QueryCacheLog.KeyGenerationTimedOutCacheBypassed(_logger);
+            return null;
+        }
     }
 
     /// <summary>
     /// The cache key of the query, or <see langword="null"/> when the query must run uncached: the
-    /// tenant is missing under multi-tenancy, or an entity type is excluded.
+    /// tenant is missing under multi-tenancy, key generation hit a regex timeout, or an entity type is
+    /// excluded.
     /// </summary>
     private QueryCacheKey? CacheableKey(DbCommand command, DbContext context) =>
         GenerateCacheKey(command, context) is { } cacheKey && !IsExcluded(cacheKey) ? cacheKey : null;
@@ -682,4 +694,11 @@ internal static partial class QueryCacheLog
         Level = LogLevel.Debug,
         Message = "Query cache bypassed: multi-tenancy is enabled and the request context has no tenant")]
     public static partial void TenantMissingCacheBypassed(ILogger logger);
+
+    // Records no SQL text and no table name.
+    [LoggerMessage(
+        EventId = 20106,
+        Level = LogLevel.Warning,
+        Message = "Query cache bypassed: cache key generation hit a regex timeout, so the query runs uncached")]
+    public static partial void KeyGenerationTimedOutCacheBypassed(ILogger logger);
 }

@@ -12,6 +12,20 @@ namespace Encina.GuardTests.EntityFrameworkCore.Caching;
 /// </summary>
 public class QueryCachingGuardTests
 {
+    #region SqlTableExtractor Guards
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void SqlTableExtractor_ExtractTableNames_NullOrBlankSql_ReturnsNoTables(string? sql)
+    {
+        // Act & Assert
+        SqlTableExtractor.ExtractTableNames(sql).ShouldBeEmpty();
+    }
+
+    #endregion
+
     #region DefaultQueryCacheKeyGenerator Guards
 
     [Fact]
