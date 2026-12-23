@@ -202,8 +202,9 @@ public abstract class QueryCacheWriteBypassTestsBase : IAsyncLifetime
     }
 
     [Fact]
-    public async Task FromSqlRaw_IsNeitherLookedUpNorStored()
+    public async Task FromSqlRaw_RunAsWritten_IsNeitherLookedUpNorStored()
     {
+        // Nothing is composed over the SQL: with LINQ composed over it, EF Core reports a LINQ query (#5617).
         await SeedTokenAsync(1, "seed");
         await using var context = Cached();
         var sql = $"SELECT * FROM {Table(context)}";

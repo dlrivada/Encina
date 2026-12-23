@@ -18,9 +18,10 @@ namespace Encina.EntityFrameworkCore.Caching;
 /// <remarks>
 /// <para>
 /// <b>Read Caching</b>: Only LINQ queries (<see cref="CommandSource.LinqQuery"/>) are cached. The
-/// commands of <c>SaveChanges</c>, <c>ExecuteUpdate</c>, <c>ExecuteDelete</c>, raw SQL and migrations
-/// always reach the database. During query execution (<see cref="ReaderExecutingAsync"/>),
-/// the interceptor generates a cache key from the SQL command, checks the cache for
+/// commands of <c>SaveChanges</c>, <c>ExecuteUpdate</c>, <c>ExecuteDelete</c>, <c>ExecuteSqlRaw</c>,
+/// migrations and raw SQL queries run as written always reach the database. Raw SQL with LINQ composed
+/// over it (a filter, an ordering, <c>First</c>, a global query filter) is a LINQ query for EF Core, so
+/// it is cached. During query execution (<see cref="ReaderExecutingAsync"/>), the interceptor generates a cache key from the SQL command, checks the cache for
 /// existing results, and short-circuits database execution on cache hits by returning a
 /// <see cref="CachedDataReader"/>. On cache misses, the executed result is captured in
 /// <see cref="ReaderExecutedAsync"/>, serialized as a <see cref="CachedQueryResult"/>,
@@ -345,8 +346,9 @@ public sealed class QueryCacheInterceptor : DbCommandInterceptor, ISaveChangesIn
 
     /// <summary>
     /// Determines whether the current command should be cached: only a LINQ query is. Every other
-    /// <see cref="CommandSource"/> (<c>SaveChanges</c>, raw SQL including <c>FromSql</c>, bulk operations,
-    /// migrations) can change data, so it is never looked up and never stored.
+    /// <see cref="CommandSource"/> (<c>SaveChanges</c>, raw SQL run as written, <c>ExecuteSqlRaw</c>, bulk
+    /// operations, migrations) can change data, so it is never looked up and never stored. EF Core reports
+    /// raw SQL with LINQ composed over it as a LINQ query.
     /// </summary>
     private bool ShouldCache(CommandEventData eventData)
     {
