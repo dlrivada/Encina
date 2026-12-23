@@ -33,6 +33,8 @@ No numeric threshold is defined. The judgement is made per package and recorded 
 
 The criterion is applied per package by the test-obligations-assessor agent planned in [#2911](https://github.com/dlrivada/Encina/issues/2911). This ADR does not list packages: the list is the output of that assessment and lives where #2911 decides.
 
+> **Note (2026-12-22):** the list lives in `.github/inventory/mutation-scope.json`, decided on issue [#2897](https://github.com/dlrivada/Encina/issues/2897) and checked by rule INV-7 of the inventory gate. This note records where the list is and does not change the decision above.
+
 ### Ratchet
 
 The list only grows. Removing a package from it needs a reviewed pull request.
