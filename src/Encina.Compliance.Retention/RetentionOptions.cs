@@ -51,13 +51,13 @@ public sealed class RetentionOptions
     /// <remarks>
     /// <para>
     /// <c>null</c> (the default) decides from the application: a tenant is required when multi-tenancy is
-    /// registered (<c>AddEncinaTenancy</c>, or a registered <c>MultiTenancyMarker</c>), and not otherwise.
-    /// <c>false</c> opts out explicitly, which is logged when the application is multi-tenant;
-    /// <c>true</c> requires a tenant in every application.
+    /// registered (<c>AddEncinaTenancy</c>, or a registered <c>MultiTenancyMarker</c>), and policies are not
+    /// scoped by tenant otherwise. <c>false</c> stops refusing a missing tenant, which is logged when the
+    /// application is multi-tenant; <c>true</c> scopes by tenant and requires one in every application.
     /// </para>
     /// <para>
     /// A tenant that has no policy of its own for a data category does not receive
-    /// <see cref="DefaultRetentionPeriod"/>, unless this option is <c>false</c>.
+    /// <see cref="DefaultRetentionPeriod"/>.
     /// </para>
     /// </remarks>
     public bool? RequireTenantContext { get; set; }

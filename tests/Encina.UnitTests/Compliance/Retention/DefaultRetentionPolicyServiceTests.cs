@@ -9,6 +9,7 @@ using Encina.Tenancy;
 using LanguageExt;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
@@ -477,15 +478,16 @@ public sealed class DefaultRetentionPolicyServiceTests
     public async Task ByIdOperations_LoadFailureOtherThanNotFound_IsReturnedAsIs()
     {
         var policyId = Guid.NewGuid();
+        var sut = CreateTenantedService("tenant-a");
         var failure = EncinaErrors.Create(MartenErrorCodes.LoadFailed, ErrorCategory.Internal, "load failed");
         _repository.LoadAsync(policyId, Arg.Any<CancellationToken>())
             .Returns(Left<EncinaError, RetentionPolicyAggregate>(failure));
         _readModelRepository.GetByIdAsync(policyId, Arg.Any<CancellationToken>())
             .Returns(Left<EncinaError, RetentionPolicyReadModel>(failure));
 
-        ShouldBeLeftWith(await _sut.GetPolicyAsync(policyId), MartenErrorCodes.LoadFailed);
-        ShouldBeLeftWith(await _sut.DeactivatePolicyAsync(policyId, "x"), MartenErrorCodes.LoadFailed);
-        ShouldBeLeftWith(await _sut.GetPolicyHistoryAsync(policyId), MartenErrorCodes.LoadFailed);
+        ShouldBeLeftWith(await sut.GetPolicyAsync(policyId), MartenErrorCodes.LoadFailed);
+        ShouldBeLeftWith(await sut.DeactivatePolicyAsync(policyId, "x"), MartenErrorCodes.LoadFailed);
+        ShouldBeLeftWith(await sut.GetPolicyHistoryAsync(policyId), MartenErrorCodes.LoadFailed);
     }
 
     [Fact]
@@ -503,47 +505,85 @@ public sealed class DefaultRetentionPolicyServiceTests
     }
 
     [Theory]
-    [InlineData(null, null, false)]
-    [InlineData("tenant-a", null, true)]
-    [InlineData("tenant-a", false, false)]
-    public async Task GetRetentionPeriodAsync_HealthData_ResolvesByTheTenantScope(
-        string? tenantId, bool? requireTenant, bool expectedLeft)
+    [InlineData(null)]
+    [InlineData(false)]
+    public async Task GetRetentionPeriodAsync_HealthData_TenantUnderTenancy_NeverReceivesTheDefault(bool? requireTenant)
     {
         // A tenantless five-year policy, as AddPolicy seeds it, and a one-year default.
-        var tenantless = CreatePolicyReadModel(Guid.NewGuid(), "clinical-records", TimeSpan.FromDays(5 * 365));
-        SetupQueryOver(tenantless);
+        SetupQueryOver(CreatePolicyReadModel(Guid.NewGuid(), "clinical-records", TimeSpan.FromDays(5 * 365)));
         var sut = CreateService(
             new RetentionOptions
             {
                 DefaultRetentionPeriod = TimeSpan.FromDays(365),
                 RequireTenantContext = requireTenant
             },
-            tenantId,
-            multiTenant: tenantId is not null);
+            "tenant-a",
+            multiTenant: true);
 
         var result = await sut.GetRetentionPeriodAsync("clinical-records");
 
-        if (expectedLeft)
-        {
-            ShouldBeLeftWith(result, RetentionErrors.NoPolicyForCategoryCode);
-            result.Match(_ => { }, error => error.Message.ShouldContain("current tenant"));
-        }
-        else
-        {
-            var expected = tenantId is null ? TimeSpan.FromDays(5 * 365) : TimeSpan.FromDays(365);
-            result.Match(period => period.ShouldBe(expected), error => throw new InvalidOperationException(error.Message));
-        }
+        ShouldBeLeftWith(result, RetentionErrors.NoPolicyForCategoryCode);
+        result.Match(_ => { }, error => error.Message.ShouldContain("current tenant"));
     }
 
     [Fact]
-    public async Task GetRetentionPeriodAsync_AmbientTenantWithoutTenancyRegistration_DoesNotReturnTheDefault()
+    public async Task WithoutTenancy_TenantInTheRequest_StillReachesTenantlessPolicies()
     {
-        SetupQueryOver(CreatePolicyReadModel(Guid.NewGuid(), "clinical-records", TimeSpan.FromDays(5 * 365)));
+        var fiveYears = TimeSpan.FromDays(5 * 365);
+        var policyId = Guid.NewGuid();
+        var tenantless = CreatePolicyReadModel(policyId, "clinical-records", fiveYears);
+        SetupQueryOver(tenantless);
+        _readModelRepository.GetByIdAsync(policyId, Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, RetentionPolicyReadModel>(tenantless));
+        _repository.LoadAsync(policyId, Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, RetentionPolicyAggregate>(CreatePolicyAggregate(policyId)));
+        _repository.SaveAsync(Arg.Any<RetentionPolicyAggregate>(), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Unit>(Unit.Default));
         var sut = CreateService(
             new RetentionOptions { DefaultRetentionPeriod = TimeSpan.FromDays(365) }, "tenant-a");
 
-        ShouldBeLeftWith(
-            await sut.GetRetentionPeriodAsync("clinical-records"), RetentionErrors.NoPolicyForCategoryCode);
+        var period = await sut.GetRetentionPeriodAsync("clinical-records");
+
+        period.Match(p => p.ShouldBe(fiveYears), error => throw new InvalidOperationException(error.Message));
+        (await sut.GetPolicyAsync(policyId)).IsRight.ShouldBeTrue();
+        (await sut.GetPolicyByCategoryAsync("clinical-records")).IsRight.ShouldBeTrue();
+        (await sut.GetActivePoliciesAsync()).Match(
+            policies => policies.ShouldBe([tenantless]), error => throw new InvalidOperationException(error.Message));
+        (await sut.UpdatePolicyAsync(policyId, fiveYears, true, null, null)).IsRight.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("tenant-b")]
+    public async Task CreatePolicyAsync_WithoutTenancy_WritesOnlyTheTenantPassed(string? explicitTenant)
+    {
+        RetentionPolicyAggregate? created = null;
+        _repository
+            .CreateAsync(Arg.Do<RetentionPolicyAggregate>(a => created = a), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Unit>(Unit.Default));
+        var sut = CreateService(new RetentionOptions(), "tenant-a");
+
+        var result = await sut.CreatePolicyAsync(
+            "c", TimeSpan.FromDays(1), true, RetentionPolicyType.TimeBased, tenantId: explicitTenant);
+
+        result.IsRight.ShouldBeTrue();
+        created.ShouldNotBeNull().TenantId.ShouldBe(explicitTenant);
+    }
+
+    [Fact]
+    public async Task Refusals_AndOptOut_AreLogged()
+    {
+        var logger = new FakeLogger<DefaultRetentionPolicyService>();
+
+        var missing = CreateService(new RetentionOptions(), multiTenant: true, logger: logger);
+        await missing.GetActivePoliciesAsync();
+        var mismatch = CreateService(new RetentionOptions(), "tenant-a", multiTenant: true, logger: logger);
+        await mismatch.CreatePolicyAsync(
+            "c", TimeSpan.FromDays(1), true, RetentionPolicyType.TimeBased, tenantId: "tenant-b");
+        _ = CreateService(new RetentionOptions { RequireTenantContext = false }, multiTenant: true, logger: logger);
+
+        var ids = logger.Collector.GetSnapshot().Where(r => r.Id.Id >= 8597).Select(r => r.Id.Id);
+        ids.ShouldBe([8597, 8598, 8599]);
     }
 
     [Fact]
@@ -677,7 +717,10 @@ public sealed class DefaultRetentionPolicyServiceTests
     // ========================================================================
 
     private DefaultRetentionPolicyService CreateService(
-        RetentionOptions options, string? tenantId = null, bool multiTenant = false)
+        RetentionOptions options,
+        string? tenantId = null,
+        bool multiTenant = false,
+        ILogger<DefaultRetentionPolicyService>? logger = null)
     {
         var context = Substitute.For<IRequestContext>();
         context.TenantId.Returns(tenantId);
@@ -689,7 +732,7 @@ public sealed class DefaultRetentionPolicyServiceTests
             _readModelRepository,
             Options.Create(options),
             _timeProvider,
-            _logger,
+            logger ?? _logger,
             accessor,
             multiTenancy: multiTenant ? new MultiTenancyMarker() : null);
     }
