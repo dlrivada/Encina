@@ -215,9 +215,9 @@ public static class ServiceCollectionExtensions
         RegisterModuleIsolation(services, config);
         RegisterReadWriteSeparation<TDbContext>(services, config);
         RegisterDomainEvents(services, config);
-        RegisterAuditingInterceptor<TDbContext>(services, config);
+        RegisterAuditingInterceptor(services, config);
         RegisterAuditLogStore(services, config);
-        RegisterSoftDeleteInterceptor<TDbContext>(services, config);
+        RegisterSoftDeleteInterceptor(services, config);
         RegisterOperationAuditStore(services, config);
         RegisterReadAuditStore(services, config);
         RegisterBreakTheGlassStore<TDbContext>(services, config);
@@ -387,8 +387,7 @@ public static class ServiceCollectionExtensions
     /// <summary>
     /// Registers the audit interceptor when <see cref="MessagingConfiguration.UseAuditing"/> is enabled.
     /// </summary>
-    private static void RegisterAuditingInterceptor<TDbContext>(IServiceCollection services, MessagingConfiguration config)
-        where TDbContext : DbContext
+    private static void RegisterAuditingInterceptor(IServiceCollection services, MessagingConfiguration config)
     {
         if (!config.UseAuditing) return;
 
@@ -410,9 +409,6 @@ public static class ServiceCollectionExtensions
 
         // Register the interceptor as singleton
         services.TryAddSingleton<AuditInterceptor>();
-
-        // Attach it to the DbContext: registering the type alone does nothing (#5612).
-        DbContextInterceptorWiring.Attach<TDbContext, AuditInterceptor>(services);
     }
 
     /// <summary>
@@ -431,8 +427,7 @@ public static class ServiceCollectionExtensions
     /// Registers the soft delete interceptor when <see cref="MessagingConfiguration.UseSoftDelete"/>
     /// is enabled.
     /// </summary>
-    private static void RegisterSoftDeleteInterceptor<TDbContext>(IServiceCollection services, MessagingConfiguration config)
-        where TDbContext : DbContext
+    private static void RegisterSoftDeleteInterceptor(IServiceCollection services, MessagingConfiguration config)
     {
         if (!config.UseSoftDelete) return;
 
@@ -451,9 +446,6 @@ public static class ServiceCollectionExtensions
 
         // Register the interceptor as singleton
         services.TryAddSingleton<SoftDeleteInterceptor>();
-
-        // Attach it to the DbContext: registering the type alone does nothing (#5612).
-        DbContextInterceptorWiring.Attach<TDbContext, SoftDeleteInterceptor>(services);
     }
 
     /// <summary>
