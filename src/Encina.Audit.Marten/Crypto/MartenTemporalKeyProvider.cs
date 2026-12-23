@@ -5,6 +5,8 @@ using JasperFx;
 using LanguageExt;
 
 using Marten;
+using Marten.Linq.SoftDeletes;
+using Marten.Schema;
 
 using Microsoft.Extensions.Logging;
 
@@ -35,8 +37,9 @@ namespace Encina.Audit.Marten.Crypto;
 /// When temporal keys are destroyed via crypto-shredding, all key documents for the affected
 /// periods are hard-deleted from PostgreSQL (also under a soft-delete policy) and
 /// <see cref="TemporalKeyDestroyedMarker"/> documents are stored to prevent accidental re-creation. A period that
-/// has a marker never yields a key. Key documents left in such a period are deleted by a later purge only when the
-/// marker records exactly one erasure, or a retention whose own cutoff is at or after the end of the period.
+/// has a marker never yields a key. Key documents left in such a period, soft-deleted ones included, are deleted by a
+/// later purge only when the marker records a complete erasure and no retention field, or a complete retention whose own
+/// cutoff is at or after the end of the period and no erasure field.
 /// </para>
 /// <para>
 /// Key creation and destruction run in their own session for the injected session's tenant, so a failed save leaves
@@ -83,7 +86,7 @@ public sealed class MartenTemporalKeyProvider : ITemporalKeyProvider
 
         try
         {
-            if (await IsMarkedDestroyedAsync(period, cancellationToken).ConfigureAwait(false))
+            if (await IsMarkedDestroyedAsync(_session, period, cancellationToken).ConfigureAwait(false))
             {
                 return Left(MartenAuditErrors.KeyNotFound(period));
             }
@@ -114,7 +117,7 @@ public sealed class MartenTemporalKeyProvider : ITemporalKeyProvider
 
         try
         {
-            if (await IsMarkedDestroyedAsync(period, cancellationToken).ConfigureAwait(false))
+            if (await IsMarkedDestroyedAsync(_session, period, cancellationToken).ConfigureAwait(false))
             {
                 return Left(MartenAuditErrors.KeyNotFound(period));
             }
@@ -166,7 +169,7 @@ public sealed class MartenTemporalKeyProvider : ITemporalKeyProvider
         {
             // A session of its own: a failed save leaves nothing queued for a later save of the injected session.
             await using var session = OpenTenantSession();
-            var allKeys = await session.Query<TemporalKeyDocument>()
+            var allKeys = await QueryAllKeys(session)
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
 
             // Group by period and keep those that have ended at or before the cutoff
@@ -174,7 +177,7 @@ public sealed class MartenTemporalKeyProvider : ITemporalKeyProvider
 
             // Every marker query runs before anything is staged, so a cancellation or a failure here leaves nothing
             // half-staged.
-            var pending = await FindPendingDestructionsAsync(session, periodsToDestroy, cancellationToken)
+            var pending = await FindPendingDestructionsAsync(session, periodsToDestroy, allKeys, cancellationToken)
                 .ConfigureAwait(false);
 
             if (pending.Count > 0)
@@ -197,12 +200,27 @@ public sealed class MartenTemporalKeyProvider : ITemporalKeyProvider
     }
 
     /// <summary>
+    /// Queries every key document. Soft-deleted documents still hold key material, so they are included when the
+    /// store soft-deletes them; the filter is only valid for a soft-deleted document type.
+    /// </summary>
+    private static IQueryable<TemporalKeyDocument> QueryAllKeys(IDocumentSession session)
+    {
+        IQueryable<TemporalKeyDocument> keys = session.Query<TemporalKeyDocument>();
+        var mapping = session.DocumentStore.Options.FindOrResolveDocumentType(typeof(TemporalKeyDocument));
+
+        return mapping is DocumentMapping { DeleteStyle: DeleteStyle.SoftDelete }
+            ? keys.Where(k => k.MaybeDeleted())
+            : keys;
+    }
+
+    /// <summary>
     /// Returns the selected periods to destroy: those without a destroyed marker, which also get one, and those
     /// whose marker authorises deleting the key documents left in them.
     /// </summary>
-    private static async Task<List<(string Period, bool NeedsMarker)>> FindPendingDestructionsAsync(
+    private async Task<List<(string Period, bool NeedsMarker)>> FindPendingDestructionsAsync(
         IDocumentSession session,
         List<string> periods,
+        IReadOnlyList<TemporalKeyDocument> allKeys,
         CancellationToken cancellationToken)
     {
         var pending = new List<(string Period, bool NeedsMarker)>();
@@ -220,14 +238,21 @@ public sealed class MartenTemporalKeyProvider : ITemporalKeyProvider
             {
                 pending.Add((period, false));
             }
+            else
+            {
+                _logger.LogWarning(
+                    "Skipped temporal keys of period {Period}: its destroyed marker does not authorise deleting the {KeyDocumentsKept} key document(s) left in it",
+                    period,
+                    allKeys.Count(k => k.Period == period));
+            }
         }
 
         return pending;
     }
 
     /// <summary>
-    /// Stages the destroyed marker of each period that needs one and then the hard-delete of its keys. An existing
-    /// marker is never rewritten.
+    /// Stages the destroyed marker of each period that needs one and then the hard-delete of its keys. A marker found
+    /// for a period is not replaced; calls running at the same time for an unmarked period can each write one.
     /// </summary>
     private void StageDestructions(
         IDocumentSession session,
@@ -271,17 +296,27 @@ public sealed class MartenTemporalKeyProvider : ITemporalKeyProvider
     }
 
     /// <summary>
-    /// Returns whether an existing marker authorises deleting the key documents left in its period: exactly one
-    /// erasure reference, or a retention reference whose own cutoff is at or after the end of the period.
+    /// Returns whether an existing marker authorises deleting the key documents left in its period: a complete erasure
+    /// reference and no retention field, or a complete retention reference, whose own cutoff is at or after the end of
+    /// the period, and no erasure field.
     /// </summary>
     internal static bool AuthorisesKeyDeletion(TemporalKeyDestroyedMarker marker, string period) =>
         marker.Classify() switch
         {
-            KeyDestructionKind.Erasure => true,
+            KeyDestructionKind.Erasure => !HasAnyRetentionField(marker),
             KeyDestructionKind.Retention =>
-                TemporalPeriodHelper.TryParsePeriodEnd(period, out var periodEnd) && periodEnd <= marker.RetentionCutoffUtc,
+                !HasAnyErasureField(marker)
+                && TemporalPeriodHelper.TryParsePeriodEnd(period, out var periodEnd)
+                && periodEnd <= marker.RetentionCutoffUtc,
             _ => false
         };
+
+    private static bool HasAnyErasureField(TemporalKeyDestroyedMarker marker) =>
+        marker.ErasureRequestId is not null || marker.ErasureRequestedAtUtc is not null || marker.ErasureActor is not null;
+
+    private static bool HasAnyRetentionField(TemporalKeyDestroyedMarker marker) =>
+        marker.RetentionPolicyId is not null || marker.RetentionCutoffUtc is not null
+        || marker.RetentionExecutedAtUtc is not null || marker.RetentionActor is not null;
 
     /// <summary>
     /// Returns the periods that ended at or before the cutoff, whatever granularity format they were written with.
@@ -400,8 +435,11 @@ public sealed class MartenTemporalKeyProvider : ITemporalKeyProvider
     private IDocumentSession OpenTenantSession() =>
         _session.DocumentStore.LightweightSession(_session.TenantId);
 
-    private async Task<bool> IsMarkedDestroyedAsync(string period, CancellationToken cancellationToken) =>
-        await _session.LoadAsync<TemporalKeyDestroyedMarker>(
+    private static async Task<bool> IsMarkedDestroyedAsync(
+        IDocumentSession session,
+        string period,
+        CancellationToken cancellationToken) =>
+        await session.LoadAsync<TemporalKeyDestroyedMarker>(
             TemporalPeriodHelper.FormatDestroyedMarkerId(period),
             cancellationToken).ConfigureAwait(false) is not null;
 
@@ -480,13 +518,16 @@ public sealed class MartenTemporalKeyProvider : ITemporalKeyProvider
 
     /// <summary>
     /// Returns the key this call inserted, unless its period was marked meanwhile. The check and the removal are
-    /// not cancelled, so a key is not left behind in a marked period.
+    /// not cancelled, so a key is not left behind in a marked period. They use a session of their own, so they see
+    /// what is committed whatever isolation level the injected session runs at.
     /// </summary>
     private async Task<Either<EncinaError, TemporalKeyInfo>> HandOutNewKeyAsync(TemporalKeyDocument doc)
     {
-        if (await IsMarkedDestroyedAsync(doc.Period, CancellationToken.None).ConfigureAwait(false))
+        await using var session = OpenTenantSession();
+        if (await IsMarkedDestroyedAsync(session, doc.Period, CancellationToken.None).ConfigureAwait(false))
         {
-            await DiscardNewKeyAsync(doc).ConfigureAwait(false);
+            session.HardDelete(doc);
+            await session.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
             return Left(MartenAuditErrors.KeyNotFound(doc.Period));
         }
 
@@ -505,26 +546,18 @@ public sealed class MartenTemporalKeyProvider : ITemporalKeyProvider
         Exception conflict,
         CancellationToken cancellationToken)
     {
-        if (await IsMarkedDestroyedAsync(rejected.Period, cancellationToken).ConfigureAwait(false))
+        // A session of its own, to see what is committed whatever isolation level the injected session runs at.
+        await using var session = OpenTenantSession();
+        if (await IsMarkedDestroyedAsync(session, rejected.Period, cancellationToken).ConfigureAwait(false))
         {
             return Left(MartenAuditErrors.KeyNotFound(rejected.Period));
         }
 
-        var stored = await _session.LoadAsync<TemporalKeyDocument>(rejected.Id, cancellationToken).ConfigureAwait(false);
+        // A soft-deleted document is not loaded, so it is never handed out.
+        var stored = await session.LoadAsync<TemporalKeyDocument>(rejected.Id, cancellationToken).ConfigureAwait(false);
         return stored is { Status: TemporalKeyStatus.Active }
             ? Right(MapToKeyInfo(stored))
             : Left(MartenAuditErrors.StoreUnavailable("GetOrCreateKey", conflict));
-    }
-
-    /// <summary>
-    /// Hard-deletes a key document this call inserted and never handed out, because its period turned out to be
-    /// marked.
-    /// </summary>
-    private async Task DiscardNewKeyAsync(TemporalKeyDocument doc)
-    {
-        await using var session = OpenTenantSession();
-        session.HardDelete(doc);
-        await session.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <summary>
