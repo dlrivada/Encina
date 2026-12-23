@@ -3855,7 +3855,7 @@ All issues received comprehensive labels:
 - zod-rs - Rust implementation (crate discontinued)
 - [FluentValidation Localization](https://docs.fluentvalidation.net/en/latest/localization.html)
 - [FluentValidation Async](https://docs.fluentvalidation.net/en/latest/async.html)
-- [Rethinking MediatR Validation](https://goatreview.com/rethinking-mediatr-pipeline-validation-pattern/)
+- Rethinking MediatR Validation (site no longer available)
 
 **Priority Summary**:
 

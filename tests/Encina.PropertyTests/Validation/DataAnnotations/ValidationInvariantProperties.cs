@@ -56,6 +56,50 @@ public sealed class ValidationInvariantProperties : PropertyTestBase
 
     #endregion
 
+    public sealed record TestLine([Range(1, 100)] int Quantity)
+    {
+        [Range(0, 100)]
+        public int Discount { get; init; }
+    }
+
+    public sealed record TestOrderCommand(Dictionary<string, List<TestLine>> Lines) : ICommand<string>;
+
+    // A nested element is rejected exactly when one of its rules is broken, wherever it sits.
+    [Property(MaxTest = 100)]
+    public bool NestedElements_AreValidExactlyWhenEveryRuleHolds(int[] quantities, int discount)
+    {
+        var lines = quantities.Select(q => new TestLine(q) { Discount = discount }).ToList();
+        var command = new TestOrderCommand(new() { ["all"] = lines });
+        var expected = quantities.All(q => q is >= 1 and <= 100)
+            && (quantities.Length == 0 || discount is >= 0 and <= 100);
+
+        return ValidateSync(CreateProvider(), command, CreateContext()).IsValid == expected;
+    }
+
+    public abstract record TestRated([Range(1, 100)] int Quantity);
+
+    public sealed record TestRatedLine(int Quantity) : TestRated(Quantity);
+
+    public sealed record TestWrappedCommand(
+        KeyValuePair<string, TestRatedLine> Pair,
+        Memory<TestRatedLine> Block,
+        Lazy<TestRatedLine> Created,
+        LanguageExt.Either<string, TestRatedLine> Choice) : ICommand<string>;
+
+    // A wrapper changes nothing: each of its four contents is rejected when its rule is broken.
+    [Property(MaxTest = 50)]
+    public bool WrappedElements_AreValidExactlyWhenEveryRuleHolds(int quantity)
+    {
+        var created = new Lazy<TestRatedLine>(new TestRatedLine(quantity));
+        _ = created.Value;
+        var command = new TestWrappedCommand(
+            new("a", new(quantity)), new TestRatedLine[] { new(quantity) }, created, new TestRatedLine(quantity));
+
+        var result = ValidateSync(CreateProvider(), command, CreateContext());
+
+        return result.Errors.Length == (quantity is >= 1 and <= 100 ? 0 : 4);
+    }
+
     #region Setup
 
     private static IValidationProvider CreateProvider()

@@ -85,7 +85,7 @@ jobs:
           - name: Infrastructure
             filter: "FullyQualifiedName~Encina.UnitTests.Cdc|FullyQualifiedName~Encina.UnitTests.Sharding|FullyQualifiedName~Encina.UnitTests.Tenancy|FullyQualifiedName~Encina.UnitTests.IdGeneration|FullyQualifiedName~Encina.UnitTests.GraphQL|FullyQualifiedName~Encina.UnitTests.Database|FullyQualifiedName~Encina.UnitTests.Migrations|FullyQualifiedName~Encina.UnitTests.AuditMarten"
           - name: Remaining
-            filter: "FullyQualifiedName~Encina.UnitTests.Core|FullyQualifiedName~Encina.UnitTests.DomainModeling|FullyQualifiedName~Encina.UnitTests.AspNetCore|FullyQualifiedName~Encina.UnitTests.gRPC|FullyQualifiedName~Encina.UnitTests.SignalR|FullyQualifiedName~Encina.UnitTests.GuardClauses|FullyQualifiedName~Encina.UnitTests.MQTT|FullyQualifiedName~Encina.UnitTests.NATS|FullyQualifiedName~Encina.UnitTests.RabbitMQ|FullyQualifiedName~Encina.UnitTests.AmazonSQS|FullyQualifiedName~Encina.UnitTests.Kafka|FullyQualifiedName~Encina.UnitTests.Workflows|FullyQualifiedName~Encina.UnitTests.MiniValidator|FullyQualifiedName~Encina.UnitTests.FluentValidation|FullyQualifiedName~Encina.UnitTests.DataAnnotations|FullyQualifiedName~Encina.UnitTests.Quartz|FullyQualifiedName~Encina.UnitTests.Hangfire|FullyQualifiedName~Encina.UnitTests.Extensions|FullyQualifiedName~Encina.UnitTests.Refit|FullyQualifiedName~Encina.UnitTests.Cli|FullyQualifiedName~Encina.UnitTests.Pipeline|FullyQualifiedName~Encina.UnitTests.Dispatchers|FullyQualifiedName~Encina.UnitTests.TestResults|FullyQualifiedName~Encina.UnitTests.Validation"
+            filter: "FullyQualifiedName!~Encina.UnitTests.Testing&FullyQualifiedName!~Encina.UnitTests.Messaging&FullyQualifiedName!~Encina.UnitTests.Caching&FullyQualifiedName!~Encina.UnitTests.InMemory&FullyQualifiedName!~Encina.UnitTests.EntityFrameworkCore&FullyQualifiedName!~Encina.UnitTests.Dapper&FullyQualifiedName!~Encina.UnitTests.ADO&FullyQualifiedName!~Encina.UnitTests.MongoDB&FullyQualifiedName!~Encina.UnitTests.Marten&FullyQualifiedName!~Encina.UnitTests.AzureFunctions&FullyQualifiedName!~Encina.UnitTests.AzureServiceBus&FullyQualifiedName!~Encina.UnitTests.Polly&FullyQualifiedName!~Encina.UnitTests.AwsLambda&FullyQualifiedName!~Encina.UnitTests.Aspire&FullyQualifiedName!~Encina.UnitTests.OpenTelemetry&FullyQualifiedName!~Encina.UnitTests.DistributedLock&FullyQualifiedName!~Encina.UnitTests.Security&FullyQualifiedName!~Encina.UnitTests.Compliance&FullyQualifiedName!~Encina.UnitTests.Cdc&FullyQualifiedName!~Encina.UnitTests.Sharding&FullyQualifiedName!~Encina.UnitTests.Tenancy&FullyQualifiedName!~Encina.UnitTests.IdGeneration&FullyQualifiedName!~Encina.UnitTests.GraphQL&FullyQualifiedName!~Encina.UnitTests.Database&FullyQualifiedName!~Encina.UnitTests.Migrations&FullyQualifiedName!~Encina.UnitTests.AuditMarten"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -437,6 +437,7 @@ jobs:
               echo "Passed: $(jq -r '.passed' artifacts/coverage/check-targets.json); checked targets: $(jq -r '.checkedTargets' artifacts/coverage/check-targets.json); findings: $(jq '.findings | length' artifacts/coverage/check-targets.json)."
               echo ""
               jq -r '.findings[:50][] | "- `\(.kind)` \(.subject)"' artifacts/coverage/check-targets.json
+              jq -r 'if (.findings | length) > 50 then "- ... and \((.findings | length) - 50) more findings, see check-targets.json in the coverage-report artifact" else empty end' artifacts/coverage/check-targets.json
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
@@ -505,7 +506,8 @@ jobs:
       - test-guard
       - test-ef-providers
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Packs every packable project, one after another; adjust after the first measured run (#2858).
+    timeout-minutes: 45
     # Publishing needs a green build and all six test jobs. Each result is checked explicitly: a
     # failed, skipped or cancelled test job blocks the pack, and there is no always() (#1745).
     if: ${{ !cancelled() && needs.build.result == 'success' && needs.test-unit.result == 'success' && needs.test-integration.result == 'success' && needs.test-contract.result == 'success' && needs.test-property.result == 'success' && needs.test-guard.result == 'success' && needs.test-ef-providers.result == 'success' }}
@@ -527,8 +529,24 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-nuget-
 
+      # Every project under src/ plus the encina-eel tool, into a clean artifacts/; check-packed then
+      # fails on a missing or unexpected package (#2858).
       - name: Pack
-        run: dotnet pack src/Encina/Encina.csproj --configuration Release --output artifacts
+        shell: pwsh
+        run: |
+          if (Test-Path artifacts) { Remove-Item artifacts -Recurse -Force }
+          $projects = @(Get-ChildItem src -Recurse -Filter *.csproj | ForEach-Object FullName | Sort-Object)
+          $projects += 'tools/Encina.Security.ABAC.Cli/Encina.Security.ABAC.Cli.csproj'
+          foreach ($project in $projects) {
+            dotnet pack $project --configuration Release --output artifacts
+            if ($LASTEXITCODE -ne 0) {
+              Write-Host "::error::dotnet pack failed for $project"
+              exit $LASTEXITCODE
+            }
+          }
+
+      - name: Check packed set
+        run: dotnet run --file .github/scripts/check-packed.cs
 
       - name: Upload package artifacts
         uses: actions/upload-artifact@v7

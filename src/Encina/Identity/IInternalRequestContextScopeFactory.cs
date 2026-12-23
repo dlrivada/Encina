@@ -30,7 +30,7 @@ internal interface IInternalRequestContextScopeFactory
 
     /// <summary>
     /// Runs <paramref name="work"/> under an anonymous marker scope (request middleware, circuit
-    /// handler). Always permitted over any chain, because it only downgrades to the anonymous identity;
+    /// handler, tenant resolution). Always permitted over any chain, because it only downgrades to the anonymous identity;
     /// the only refusals are the unsupported accessor and a cancelled token.
     /// </summary>
     /// <param name="marker">The marker: a connection, or a mask over the ambient context.</param>

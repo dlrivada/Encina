@@ -306,7 +306,8 @@ public sealed class TenantResolutionMiddlewareClaimWinsTests
             sp.GetRequiredService<IOptions<TenancyOptions>>(),
             sp.GetRequiredService<IOptions<TenancyAspNetCoreOptions>>(),
             sp.GetRequiredService<ITenantStore>(),
-            sp.GetRequiredService<ILogger<TenantResolutionMiddleware>>()));
+            sp.GetRequiredService<ILogger<TenantResolutionMiddleware>>(),
+            sp.GetRequiredService<IInternalRequestContextScopeFactory>()));
 
         using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
 
@@ -358,7 +359,8 @@ public sealed class TenantResolutionMiddlewareClaimWinsTests
             Options.Create(_tenancyOptions),
             options,
             _store,
-            _middlewareLogger);
+            _middlewareLogger,
+            new global::Encina.UnitTests.Core.Identity.ScopeTestHost().Factory);
     }
 
     private static DefaultHttpContext Request(string? claim, string? header, string peer)
