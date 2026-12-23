@@ -32,8 +32,9 @@ internal interface IConflictAwareTenantResolver
 /// <see cref="RequestIdentityOptions.TenantIdentifierClaimType"/>).
 /// </para>
 /// <para>
-/// When the authenticated identities carry different tenant values, this resolver returns no tenant
-/// and the resolver chain denies the request (403 Forbidden); no other resolver can replace it.
+/// When the authenticated identities carry different tenant values, the resolver chain denies the
+/// request (403 Forbidden) and no other resolver can replace the claim; calling
+/// <see cref="ResolveAsync"/> directly throws <see cref="InvalidOperationException"/>.
 /// </para>
 /// <para>
 /// This approach is useful when tenant association is part of the user identity,
@@ -92,11 +93,19 @@ public sealed class ClaimTenantResolver : ITenantResolver, IConflictAwareTenantR
     public bool IsAuthoritative => true;
 
     /// <inheritdoc />
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when the authenticated identities carry conflicting tenant claims. The resolver chain
+    /// detects the conflict before it calls this method, so only a resolver that wraps this one sees it.
+    /// </exception>
     public ValueTask<string?> ResolveAsync(HttpContext context, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        return ValueTask.FromResult(ResolveClaim(context).TenantId);
+        var (tenantId, conflicting) = ResolveClaim(context);
+
+        return conflicting
+            ? throw new InvalidOperationException("The authenticated identities carry conflicting tenant claims.")
+            : ValueTask.FromResult(tenantId);
     }
 
     /// <inheritdoc />

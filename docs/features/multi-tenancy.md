@@ -476,6 +476,8 @@ How the `TenantResolverChain` combines them (`ITenantResolver.IsAuthoritative`):
 
 The priority of a resolver therefore orders it only within its own group (authoritative or not); it never lets a header outrank a claim. When no tenant is resolved and `TenancyOptions.RequireTenant` is `true` (the default), the middleware answers `400 Bad Request` unless `TenancyAspNetCoreOptions.Return400WhenTenantRequired` is turned off.
 
+Change from earlier pre-1.0 behaviour: with the former default claim type (`tenant_id`), a request whose only tenant value is a `tid` claim used to get that `400` when a tenant was required; the claim now supplies the tenant, which is still subject to tenant validation when `TenancyOptions.ValidateTenantOnRequest` is `true`.
+
 ### Configuration
 
 ```csharp
@@ -528,6 +530,8 @@ services.AddEncinaRequestIdentity(o =>
 });
 ```
 
+A `ClaimResolver:ClaimType` key left in bound configuration (`appsettings.json`) is ignored by default configuration binding; set that claim type in `RequestIdentityOptions.TenantIdClaimTypes`, replacing the default list as shown above.
+
 The header is honored only when `HttpContext.Connection.RemoteIpAddress` is inside `HeaderResolver.TrustedProxies` or `HeaderResolver.TrustAnyPeer` is `true`; otherwise it is ignored.
 
 - The address checked is the one seen when `UseTenantResolution()` runs.
@@ -551,6 +555,8 @@ The decision is recorded in [#2399](https://github.com/dlrivada/Encina/issues/23
 When `UseEncinaContext()` runs after `UseTenantResolution()`, the resolved tenant is not carried over: the handlers get the principal's tenant claim or, without a claim, the `TenantIdHeader` value only when `TrustTenantIdHeader` is enabled (off by default), whatever `HeaderResolver.TrustedProxies` or `TrustAnyPeer` decided (see above).
 
 ### Custom Tenant Resolver
+
+A custom resolver returns `null` only when there is no tenant, and throws when it detects conflicting values; `TenantResolutionMiddleware` does not catch that exception, so the application's exception handling decides the response. `ClaimTenantResolver.ResolveAsync` throws `InvalidOperationException` on conflicting claims, and code that wraps it should not catch that exception. With the built-in `ClaimTenantResolver` registered and enabled, the chain checks for conflicting claims before it asks any resolver for a value, and the middleware answers `403 Forbidden`.
 
 ```csharp
 // Implement ITenantResolver for custom logic
