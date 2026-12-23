@@ -11,8 +11,10 @@ namespace Encina.Tenancy;
 /// </para>
 /// <para>
 /// Categories follow ADR-062: <see cref="TenantNotFoundCode"/> is <see cref="ErrorCategory.NotFound"/> (rule R1,
-/// the request names the tenant), and <see cref="TenantRequiredCode"/> is <see cref="ErrorCategory.InvalidRequest"/>
-/// (rule R3, a missing tenant answers 400 as <c>TenantResolutionMiddleware</c> does).
+/// the request names the tenant), <see cref="TenantRequiredCode"/> is <see cref="ErrorCategory.InvalidRequest"/>
+/// (rule R3, a missing tenant answers 400 as <c>TenantResolutionMiddleware</c> does), and
+/// <see cref="TenantDatabaseNotConfiguredCode"/> is <see cref="ErrorCategory.Internal"/> (rule R1, a missing
+/// per-tenant database setting is a configuration entry, not a runtime entity the caller addresses; rule R4).
 /// </para>
 /// </remarks>
 public static class TenancyErrors
@@ -24,6 +26,12 @@ public static class TenancyErrors
     /// Error code when no tenant identifier is available and <see cref="TenancyOptions.RequireTenant"/> is <c>true</c>.
     /// </summary>
     public const string TenantRequiredCode = "tenancy.tenant_required";
+
+    /// <summary>
+    /// Error code when a known tenant uses <see cref="TenantIsolationStrategy.DatabasePerTenant"/> and has no
+    /// connection string of its own.
+    /// </summary>
+    public const string TenantDatabaseNotConfiguredCode = "tenancy.tenant_database_not_configured";
 
     /// <summary>
     /// Creates the error returned when a tenant identifier is present but the tenant store does not know it.
@@ -53,4 +61,18 @@ public static class TenancyErrors
             TenantRequiredCode,
             ErrorCategory.InvalidRequest,
             "A tenant is required and none is available. Access denied.");
+
+    /// <summary>
+    /// Creates the error returned when a <see cref="TenantIsolationStrategy.DatabasePerTenant"/> tenant has no
+    /// connection string configured. The default database is never used for such a tenant.
+    /// </summary>
+    /// <returns>
+    /// An error with code <see cref="TenantDatabaseNotConfiguredCode"/> and category
+    /// <see cref="ErrorCategory.Internal"/> (ADR-062 rules R1 and R4); its message carries no tenant identifier.
+    /// </returns>
+    public static EncinaError TenantDatabaseNotConfigured() =>
+        EncinaErrors.Create(
+            TenantDatabaseNotConfiguredCode,
+            ErrorCategory.Internal,
+            "The tenant's isolated database is not configured. Access denied.");
 }

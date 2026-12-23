@@ -73,9 +73,13 @@ namespace Encina.Tenancy;
 ///         if (tenant is null)
 ///             return TenancyErrors.TenantNotFound(); // fail closed: never the default database
 ///
-///         return string.IsNullOrWhiteSpace(tenant.ConnectionString)
-///             ? GetDefaultConnectionString()
-///             : tenant.ConnectionString;
+///         if (tenant.Strategy != TenantIsolationStrategy.DatabasePerTenant)
+///             return GetDefaultConnectionString();
+///
+///         if (string.IsNullOrWhiteSpace(tenant.ConnectionString))
+///             return TenancyErrors.TenantDatabaseNotConfigured(); // never the default database
+///
+///         return tenant.ConnectionString;
 ///     }
 ///
 ///     private Either&lt;EncinaError, string&gt; GetDefaultConnectionString()
@@ -117,7 +121,9 @@ public interface ITenantConnectionFactory<TConnection>
     /// <c>true</c>; the default connection string only when it is <c>false</c></item>
     /// <item>A tenant the <see cref="ITenantStore"/> does not know: <see cref="TenancyErrors.TenantNotFound"/>, and no
     /// connection is created</item>
-    /// <item>If the tenant has <see cref="TenantInfo.ConnectionString"/>, use it; otherwise the default connection string</item>
+    /// <item>A <see cref="TenantIsolationStrategy.DatabasePerTenant"/> tenant: its <see cref="TenantInfo.ConnectionString"/>,
+    /// or <see cref="TenancyErrors.TenantDatabaseNotConfigured"/> and no connection when it has none</item>
+    /// <item>Any other strategy: the default connection string</item>
     /// </list>
     /// </para>
     /// </remarks>

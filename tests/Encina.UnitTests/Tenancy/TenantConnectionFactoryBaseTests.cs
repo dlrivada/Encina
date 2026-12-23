@@ -2,7 +2,7 @@ namespace Encina.UnitTests.Tenancy;
 
 /// <summary>
 /// Unit tests for <see cref="TenantConnectionFactoryBase{TConnection}"/> and <see cref="TenancyErrors"/>:
-/// the fail-closed tenant resolution of #3673.
+/// the fail-closed tenant resolution of #3673 and #3686.
 /// </summary>
 public sealed class TenantConnectionFactoryBaseTests
 {
@@ -205,6 +205,53 @@ public sealed class TenantConnectionFactoryBaseTests
         result.ShouldBe(Prelude.Right<EncinaError, string>(DefaultConnectionString));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task CreateConnectionAsync_DatabasePerTenantWithoutConnectionString_ReturnsNotConfiguredWithoutConnection(
+        string? connectionString)
+    {
+        _tenantStore.GetTenantAsync("acme", Arg.Any<CancellationToken>())
+            .Returns(new TenantInfo("acme", "Acme", TenantIsolationStrategy.DatabasePerTenant, connectionString));
+        var factory = CreateFactory(requireTenant: true);
+
+        var result = await factory.CreateConnectionAsync("acme");
+
+        result.IsLeft.ShouldBeTrue();
+        var error = result.LeftToSeq().Single();
+        error.GetCode().ShouldBe(Prelude.Some("tenancy.tenant_database_not_configured"));
+        factory.CreatedConnections.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task GetConnectionStringAsync_DatabasePerTenantWithoutConnectionStringAndRequireTenantFalse_ReturnsNotConfigured()
+    {
+        _tenantStore.GetTenantAsync("acme", Arg.Any<CancellationToken>())
+            .Returns(new TenantInfo("acme", "Acme", TenantIsolationStrategy.DatabasePerTenant));
+        var factory = CreateFactory(requireTenant: false);
+
+        var result = await factory.GetConnectionStringAsync("acme");
+
+        result.IsLeft.ShouldBeTrue();
+        result.LeftToSeq().Single().GetCode().ShouldBe(Prelude.Some("tenancy.tenant_database_not_configured"));
+    }
+
+    [Theory]
+    [InlineData(TenantIsolationStrategy.SharedSchema)]
+    [InlineData(TenantIsolationStrategy.SchemaPerTenant)]
+    public async Task GetConnectionStringAsync_NonDedicatedStrategyWithConnectionString_ReturnsDefault(
+        TenantIsolationStrategy strategy)
+    {
+        _tenantStore.GetTenantAsync("acme", Arg.Any<CancellationToken>())
+            .Returns(new TenantInfo("acme", "Acme", strategy, TenantConnectionString));
+        var factory = CreateFactory(requireTenant: true);
+
+        var result = await factory.GetConnectionStringAsync("acme");
+
+        result.ShouldBe(Prelude.Right<EncinaError, string>(DefaultConnectionString));
+    }
+
     #endregion
 
     #region TenancyErrors
@@ -228,6 +275,18 @@ public sealed class TenantConnectionFactoryBaseTests
         TenancyErrors.TenantRequiredCode.ShouldBe("tenancy.tenant_required");
         error.GetCode().ShouldBe(Prelude.Some("tenancy.tenant_required"));
         error.GetCategory().ShouldBe(ErrorCategory.InvalidRequest);
+    }
+
+    [Fact]
+    public void TenantDatabaseNotConfigured_HasStableCodeInternalCategoryAndNoTenantId()
+    {
+        var error = TenancyErrors.TenantDatabaseNotConfigured();
+
+        TenancyErrors.TenantDatabaseNotConfiguredCode.ShouldBe("tenancy.tenant_database_not_configured");
+        error.GetCode().ShouldBe(Prelude.Some("tenancy.tenant_database_not_configured"));
+        error.GetCategory().ShouldBe(ErrorCategory.Internal);
+        error.Message.ShouldNotContain("acme");
+        error.Message.ShouldNotContain(UnknownTenantId);
     }
 
     #endregion

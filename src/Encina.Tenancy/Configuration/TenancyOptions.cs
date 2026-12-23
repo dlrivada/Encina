@@ -77,12 +77,12 @@ public sealed class TenancyOptions
     /// <list type="bullet">
     /// <item>Tenant uses <see cref="TenantIsolationStrategy.SharedSchema"/></item>
     /// <item>Tenant uses <see cref="TenantIsolationStrategy.SchemaPerTenant"/></item>
-    /// <item>Tenant's <see cref="TenantInfo.ConnectionString"/> is null or empty</item>
     /// </list>
     /// </para>
     /// <para>
-    /// For <see cref="TenantIsolationStrategy.DatabasePerTenant"/>, each tenant
-    /// should have its own connection string in <see cref="TenantInfo"/>.
+    /// A <see cref="TenantIsolationStrategy.DatabasePerTenant"/> tenant needs its own connection string in
+    /// <see cref="TenantInfo"/>: this default is never used for it. When that string is null, empty or whitespace,
+    /// resolution fails with <see cref="TenancyErrors.TenantDatabaseNotConfigured"/>.
     /// </para>
     /// </remarks>
     [JsonIgnore]

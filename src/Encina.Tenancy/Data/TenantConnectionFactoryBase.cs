@@ -22,8 +22,11 @@ namespace Encina.Tenancy;
 /// <c>true</c> (the default); <see cref="TenantConnectionOptions.DefaultConnectionString"/> only when it is <c>false</c>.</item>
 /// <item>A tenant id the <see cref="ITenantStore"/> does not know: <see cref="TenancyErrors.TenantNotFound"/>, and no
 /// connection is created. There is no opt-out.</item>
-/// <item>A known tenant: its <see cref="TenantInfo.ConnectionString"/>, or
-/// <see cref="TenantConnectionOptions.DefaultConnectionString"/> when it has none.</item>
+/// <item>A known <see cref="TenantIsolationStrategy.DatabasePerTenant"/> tenant: its
+/// <see cref="TenantInfo.ConnectionString"/>, or <see cref="TenancyErrors.TenantDatabaseNotConfigured"/> and no
+/// connection when it is null, empty or whitespace.</item>
+/// <item>A known tenant with any other strategy: <see cref="TenantConnectionOptions.DefaultConnectionString"/>,
+/// whether or not it has a connection string of its own.</item>
 /// </list>
 /// <para>An exception thrown by the tenant store propagates (ADR-006); it never falls back to the default.</para>
 /// </remarks>
@@ -136,10 +139,7 @@ public abstract class TenantConnectionFactoryBase<TConnection> : ITenantConnecti
             return TenancyErrors.TenantNotFound();
         }
 
-        // A known tenant uses its own connection string, or the default when it has none
-        return string.IsNullOrWhiteSpace(tenant.ConnectionString)
-            ? GetDefaultConnectionString()
-            : tenant.ConnectionString;
+        return GetConnectionStringForTenant(tenant);
     }
 
     /// <summary>
@@ -159,6 +159,23 @@ public abstract class TenantConnectionFactoryBase<TConnection> : ITenantConnecti
     protected abstract ValueTask<TConnection> CreateConnectionCoreAsync(
         string connectionString,
         CancellationToken cancellationToken);
+
+    // The strategy decides, not the presence of a connection string: TenantInfo.HasDedicatedDatabase is false
+    // for a DatabasePerTenant tenant without one, which must not fall back to the default database.
+    private Either<EncinaError, string> GetConnectionStringForTenant(TenantInfo tenant)
+    {
+        if (tenant.Strategy != TenantIsolationStrategy.DatabasePerTenant)
+        {
+            return GetDefaultConnectionString();
+        }
+
+        if (string.IsNullOrWhiteSpace(tenant.ConnectionString))
+        {
+            return TenancyErrors.TenantDatabaseNotConfigured();
+        }
+
+        return tenant.ConnectionString;
+    }
 
     private Either<EncinaError, string> GetDefaultConnectionString()
     {
