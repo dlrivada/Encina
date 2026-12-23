@@ -208,12 +208,12 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 100,
-        "guard": 0,
+        "guard": 87,
         "integration": 68
       },
       "justifications": {
         "unit": "Unit tests drive every route: event store, application store with and without inner strategy, undefined origin (measured 100.00%).",
-        "guard": "The router is internal and the package grants no InternalsVisibleTo to Encina.GuardTests, so guard tests cannot reach it.",
+        "guard": "Guard tests resolve the router through AddEncinaMartenGdpr and reach the null check and the unroutable locations (measured 87.50%).",
         "integration": "Integration tests resolve the router from the container and erase through it (measured 68.75%)."
       }
     },
@@ -545,12 +545,12 @@
       "reason": "ServiceCollection extensions with conditional registration",
       "targets": {
         "unit": 95,
-        "guard": 2,
+        "guard": 71,
         "integration": 80
       },
       "justifications": {
         "unit": "Unit tests resolve every registration with ValidateOnBuild and ValidateScopes (measured 95.65%).",
-        "guard": "Guard tests reach the null services check (measured 2.17%).",
+        "guard": "Guard tests reach the null services check and build the registration to resolve the router (measured 71.74%).",
         "integration": "Integration tests register the package against a real PostgreSQL store (measured 80.43%)."
       }
     }
