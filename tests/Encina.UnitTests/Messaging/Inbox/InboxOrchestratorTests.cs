@@ -118,6 +118,31 @@ public sealed class InboxOrchestratorTests
     #region ValidateMessageId Tests
 
     [Fact]
+    public void ValidateMessageId_KeyOfTheMaximumLength_ReturnsNone()
+    {
+        _orchestrator.ValidateMessageId(new string('k', 255), "TestRequest", "corr").IsNone.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void ValidateMessageId_KeyOneCharacterOverTheMaximum_IsRefusedAsInvalidRequest()
+    {
+        var result = _orchestrator.ValidateMessageId(new string('k', 256), "TestRequest", "corr");
+
+        var error = result.IfNone(() => throw new InvalidOperationException("Expected Some"));
+        error.GetCode().IfNone(string.Empty).ShouldBe(InboxErrorCodes.MessageIdTooLong);
+        error.GetCategory().ShouldBe(ErrorCategory.InvalidRequest);
+    }
+
+    [Fact]
+    public void InboxMetadata_NewInstance_IsAnonymousWithNoUser()
+    {
+        var metadata = new InboxMetadata();
+
+        metadata.IdentityKind.ShouldBe(IdentityKind.Anonymous);
+        metadata.UserId.ShouldBeNull();
+    }
+
+    [Fact]
     public void ValidateMessageId_NullMessageId_ReturnsSomeError()
     {
         // Act

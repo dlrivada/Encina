@@ -32,6 +32,9 @@ namespace Encina.Messaging.Inbox;
 /// </remarks>
 public sealed class InboxOrchestrator
 {
+    // The longest client idempotency key the pipeline accepts (the length of the HTTP header limit).
+    private const int MaxClientKeyLength = 255;
+
     // The error code of a processing attempt that threw.
     private const string InboxProcessingFailed = "inbox.processing_failed";
 
@@ -110,8 +113,11 @@ public sealed class InboxOrchestrator
     /// <param name="processCallback">The callback to process the request.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
-    /// The result of processing or the cached response. When multi-tenancy is on and the request has no tenant,
-    /// a <c>Left</c> with <see cref="InboxErrorCodes.TenantRequired"/>. When the dead letter capture of a message
+    /// The result of processing or the cached response. A <c>Left</c> with <see cref="ErrorCategory.InvalidRequest"/>
+    /// before any store call when multi-tenancy is on and the request has no tenant
+    /// (<see cref="InboxErrorCodes.TenantRequired"/>), a user identity carries no user id
+    /// (<see cref="InboxErrorCodes.UserRequired"/>) or an anonymous identity carries one
+    /// (<see cref="InboxErrorCodes.IdentityInvalid"/>). When the dead letter capture of a message
     /// that used up its retries fails, its <c>Left</c> is returned instead of the processing error.
     /// </returns>
     public ValueTask<Either<EncinaError, TResponse>> ProcessAsync<TResponse>(
@@ -273,10 +279,13 @@ public sealed class InboxOrchestrator
     /// <summary>
     /// Validates that a message ID is present for idempotent processing.
     /// </summary>
-    /// <param name="messageId">The message ID to validate.</param>
+    /// <param name="messageId">The client idempotency key to validate.</param>
     /// <param name="requestType">The request type for error messages.</param>
     /// <param name="correlationId">The correlation ID for logging.</param>
-    /// <returns>An error if the message ID is missing, otherwise None.</returns>
+    /// <returns>
+    /// An error if the key is missing (<see cref="InboxErrorCodes.MissingMessageId"/>) or longer than
+    /// <see cref="MaxClientKeyLength"/> characters (<see cref="InboxErrorCodes.MessageIdTooLong"/>), otherwise None.
+    /// </returns>
     public Option<EncinaError> ValidateMessageId(string? messageId, string requestType, string correlationId)
     {
         if (string.IsNullOrWhiteSpace(messageId))
@@ -285,6 +294,15 @@ public sealed class InboxOrchestrator
             return Some(EncinaErrors.Create(
                 InboxErrorCodes.MissingMessageId, ErrorCategory.InvalidRequest,
                 "Idempotent requests require a MessageId (IdempotencyKey)"));
+        }
+
+        // The key is hashed into a fixed-width id, so the stored column never limits it; the cap bounds the work and
+        // the memory of the hash input, as the HTTP header limit does.
+        if (messageId.Length > MaxClientKeyLength)
+        {
+            return Some(EncinaErrors.Create(
+                InboxErrorCodes.MessageIdTooLong, ErrorCategory.InvalidRequest,
+                "The idempotency key is longer than the allowed maximum"));
         }
 
         return None;
@@ -495,6 +513,11 @@ public sealed class InboxOrchestrator
 /// <summary>
 /// Metadata to store with an inbox message.
 /// </summary>
+/// <remarks>
+/// Within one tenant, anonymous and service callers share the idempotency key of a request type: only a user
+/// identity adds its user id to the key, so two services (or an anonymous caller and a service) that send the same
+/// client key receive the same cached response.
+/// </remarks>
 public sealed class InboxMetadata
 {
     /// <summary>
@@ -558,6 +581,11 @@ public static class InboxErrorCodes
     /// Missing message ID for idempotent request.
     /// </summary>
     public const string MissingMessageId = "inbox.missing_message_id";
+
+    /// <summary>
+    /// The client idempotency key is longer than the allowed maximum (255 characters).
+    /// </summary>
+    public const string MessageIdTooLong = "inbox.message_id_too_long";
 
     /// <summary>
     /// Maximum retries exceeded.

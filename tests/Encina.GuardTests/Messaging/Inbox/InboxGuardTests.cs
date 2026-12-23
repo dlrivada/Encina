@@ -228,6 +228,40 @@ public class InboxGuardTests
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("orchestrator");
     }
 
+    [Fact]
+    public async Task InboxPipelineBehavior_ContextWithNoIdentity_IsTreatedAsAnonymous()
+    {
+        // IRequestContext.Identity may be null for a context a gate did not build: the behavior must not throw.
+        var store = Substitute.For<IInboxStore>();
+        store.GetMessageAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<Either<EncinaError, Option<IInboxMessage>>>(Option<IInboxMessage>.None));
+        store.AddAsync(Arg.Any<IInboxMessage>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<Either<EncinaError, Unit>>(Unit.Default));
+        store.MarkAsProcessedAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<Either<EncinaError, Unit>>(Unit.Default));
+        var orchestrator = new InboxOrchestrator(
+            store,
+            new InboxOptions(),
+            NullLogger<InboxOrchestrator>.Instance,
+            Substitute.For<IInboxMessageFactory>(),
+            new JsonMessageSerializer());
+        var behavior = new InboxPipelineBehavior<IdempotentTestRequest, string>(orchestrator);
+        var context = Substitute.For<IRequestContext>();
+        context.IdempotencyKey.Returns("client-key");
+        context.CorrelationId.Returns("corr");
+        context.Identity.Returns((RequestIdentity)null!);
+
+        var result = await behavior.Handle(
+            new IdempotentTestRequest(), context,
+            () => ValueTask.FromResult<Either<EncinaError, string>>("ok"),
+            CancellationToken.None);
+
+        result.IsRight.ShouldBeTrue();
+        await store.Received(1).GetMessageAsync(
+            InboxMessageKey.Create(InboxMessageKey.DefaultTenant, typeof(IdempotentTestRequest), "client-key"),
+            Arg.Any<CancellationToken>());
+    }
+
     #endregion
 
     #region Helpers
@@ -243,6 +277,10 @@ public class InboxGuardTests
     }
 
     private sealed class TestRequest : IRequest<string>
+    {
+    }
+
+    private sealed class IdempotentTestRequest : IRequest<string>, IIdempotentRequest
     {
     }
 

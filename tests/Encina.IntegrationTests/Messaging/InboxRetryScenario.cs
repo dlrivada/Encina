@@ -89,6 +89,7 @@ public static class InboxRetryScenario
         runs.ShouldBe(1);
 
         var stored = (await store.GetMessageAsync(StoredKey(messageId))).ShouldBeRight();
+        stored.IsSome.ShouldBeTrue();
         stored.IfSome(m => m.RetryCount.ShouldBe(0));
     }
 
