@@ -350,7 +350,7 @@ REFERENCE FILES: .claude/skills/encina-docs/SKILL.md section 5 and 6, .github/ly
 | [Martin Fowler, CQRS](https://www.martinfowler.com/bliki/CQRS.html) | "Be careful about using CQRS" in most systems |
 | [Greg Young, CQRS Documents](https://cqrs.files.wordpress.com/2010/11/cqrs_documents.pdf) | Origin of the separation and its link to event sourcing |
 | [Jimmy Bogard, Vertical Slice Architecture](https://www.jimmybogard.com/vertical-slice-architecture/) | Each slice chooses its own complexity |
-| [Don't use MediatR by default](https://goatreview.com/dont-use-mediatr-by-default-net-projects/) | The criticism the guide answers |
+| Don't use MediatR by default (site no longer available) | The criticism the guide answers |
 | ADR-019 and ADR-027 (`docs/architecture/adr/`) | Why event sourcing in Encina is Marten-based, linked not restated |
 
 ### Existing Encina Infrastructure to Leverage
