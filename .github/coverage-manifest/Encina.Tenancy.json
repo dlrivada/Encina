@@ -92,7 +92,7 @@
       "targets": { "unit": 100, "guard": 55 },
       "justifications": {
         "unit": "Unit tests drive every branch of the fail-closed resolution: unknown tenant, missing tenant with RequireTenant on and off, each isolation strategy, a DatabasePerTenant tenant with and without a connection string, store exceptions and the null-argument constructor checks.",
-        "guard": "Guard tests assert the four constructor null checks and the null tenant argument paths; connection creation, the isolation strategy branches and the default-connection branches stay with the unit flag."
+        "guard": "Guard tests assert the four constructor null checks and the null tenant argument paths (measured 57.1%); connection creation, the non-dedicated strategy, unconfigured-database and default-connection branches stay with the unit flag."
       }
     },
     "Data/TenantConnectionOptions.cs": {
@@ -172,10 +172,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Error factory with stable codes and categories",
-      "targets": { "unit": 100, "guard": 0 },
+      "targets": { "unit": 100, "guard": 65 },
       "justifications": {
         "unit": "Unit tests call all three factories and assert each code, its ErrorCategory and that the message carries no tenant id.",
-        "guard": "All three factories are parameterless static methods with no guard clause, so guard tests have nothing to reject here."
+        "guard": "Guard tests execute the not-found and required factories through the resolution paths of TenantConnectionFactoryBase (measured 66.7%); the database-not-configured factory is driven by the unit flag."
       }
     },
     "Stores/InMemoryTenantStore.cs": {
