@@ -1,5 +1,6 @@
 using Encina.Compliance.Retention;
 using Encina.Compliance.Retention.Abstractions;
+using Encina.Compliance.Retention.Services;
 
 using LanguageExt;
 
@@ -105,6 +106,37 @@ public sealed class RetentionValidationPipelineBehaviorGuardTests
             CancellationToken.None);
 
         handled.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Handle_NullRequest_ThrowsArgumentNullException()
+    {
+        var sut = new RetentionValidationPipelineBehavior<TestRequest, TestResponse>(
+            _recordService, _policyService, _options, _logger);
+
+        var act = async () => await sut.Handle(
+            null!,
+            Substitute.For<IRequestContext>(),
+            () => new ValueTask<Either<EncinaError, TestResponse>>(
+                Prelude.Right<EncinaError, TestResponse>(new TestResponse())),
+            CancellationToken.None);
+
+        (await Should.ThrowAsync<ArgumentNullException>(act)).ParamName.ShouldBe("request");
+    }
+
+    [Fact]
+    public void RefusesMissingTenant_NullOptions_ThrowsArgumentNullException()
+    {
+        Action act = () => _ = RetentionTenantScope.RefusesMissingTenant(null!, true, "tenant-a");
+
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("options");
+    }
+
+    [Fact]
+    public void RefusesMissingTenant_NullTenantId_RefusesOnlyWhenATenantIsRequired()
+    {
+        RetentionTenantScope.RefusesMissingTenant(new RetentionOptions(), true, null).ShouldBeTrue();
+        RetentionTenantScope.RefusesMissingTenant(new RetentionOptions(), false, null).ShouldBeFalse();
     }
 
     // Test types for guard tests
