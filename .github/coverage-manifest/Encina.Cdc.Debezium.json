@@ -37,7 +37,15 @@
         "unit"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO with defaults and validation"
+      "reason": "Configuration POCO with defaults and validation",
+      "targets": {
+        "unit": 100,
+        "guard": 66
+      },
+      "justifications": {
+        "unit": "Unit tests set and read every property and the redacted ToString (measured 100%).",
+        "guard": "The file has no guarded parameters; guard tests reach only the properties that registration and listener construction use (measured 66.67%)."
+      }
     },
     "DebeziumCdcOptionsValidator.cs": {
       "defaultTests": [
@@ -92,7 +100,7 @@
         "guard": 10
       },
       "justifications": {
-        "unit": "Unit tests drive the real loopback listener through 200, 400, 401, 405 and 503 responses and, in host tests, a dropped client, stop, port release and the start retry (measured 84.62%); only the failed-accept and abort fallbacks are uncovered, as they cannot be provoked with a real listener.",
+        "unit": "Unit tests drive the real loopback listener through 200, 400, 401, 405 and 503 responses and, in host tests, a dropped client, stop (idle and mid-body), port release and the start retry (measured 87.5%); the failed-accept path is uncovered, as it cannot be provoked with a real listener, and which response-failure fallbacks run depends on the platform's listener.",
         "guard": "Only the constructor checks its arguments (measured 10.58%); the running listener is covered by the unit flag."
       }
     },
@@ -149,7 +157,15 @@
         "guard"
       ],
       "defaultRule": "*Extensions.cs",
-      "reason": "ServiceCollection extensions with conditional registration"
+      "reason": "ServiceCollection extensions with conditional registration",
+      "targets": {
+        "unit": 100,
+        "guard": 30
+      },
+      "justifications": {
+        "unit": "Unit tests register both modes, including the option validation failures (measured 100%).",
+        "guard": "Guard tests assert the null arguments and the rejected Kafka option values (measured 34.3%); the HTTP registration body is covered by the unit tests."
+      }
     }
   }
 }

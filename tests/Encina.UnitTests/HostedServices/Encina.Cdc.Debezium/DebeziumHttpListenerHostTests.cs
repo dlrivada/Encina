@@ -67,6 +67,39 @@ public sealed class DebeziumHttpListenerHostTests
     }
 
     [Fact]
+    public async Task StopAsync_WhileReadingABody_AbortsTheRequestWithoutReportingAFailure()
+    {
+        await using var sut = await HostHarness.StartAsync();
+
+        using var tcp = new TcpClient { SendBufferSize = 64 * 1024 };
+        await tcp.ConnectAsync(IPAddress.Loopback, sut.Port).WaitAsync(Bound);
+        var stream = tcp.GetStream();
+        var chunk = new byte[64 * 1024];
+        Array.Fill(chunk, (byte)' ');
+        const int sentChunks = 256;
+
+        // The declared length is never reached, so the request stays in the body read.
+        var head = $"POST {Path}/ HTTP/1.1\r\nHost: 127.0.0.1:{sut.Port}\r\nContent-Type: application/json\r\nContent-Length: {chunk.Length * (sentChunks + 2)}\r\n\r\n";
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(head)).AsTask().WaitAsync(Bound);
+
+        // 16 MB is more than the socket buffers hold: these writes complete only if the listener is reading the body.
+        for (var i = 0; i < sentChunks; i++)
+        {
+            await stream.WriteAsync(chunk).AsTask().WaitAsync(Bound);
+        }
+
+        using var cts = new CancellationTokenSource(Bound);
+        var stop = sut.Service.StopAsync(cts.Token); // cancels the stopping token before it returns
+        await SendIgnoringAbortAsync(stream, chunk); // completes a pending read, so the next one sees the token
+        await stop;
+
+        sut.Service.ExecuteTask!.IsCompletedSuccessfully.ShouldBeTrue();
+        (await ReadAnswerAsync(stream)).ShouldBeEmpty();
+        sut.Channel.Reader.TryRead(out _).ShouldBeFalse();
+        sut.Logger.Collector.GetSnapshot().ShouldNotContain(r => r.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
     public async Task ExhaustedStartRetries_StillFailTheService()
     {
         var port = HostHarness.GetFreePort();
@@ -132,6 +165,35 @@ public sealed class DebeziumHttpListenerHostTests
         {
             await service.StopAsync(CancellationToken.None);
         }
+    }
+
+    /// <summary>Writes to a connection the listener may already have aborted.</summary>
+    private static async Task SendIgnoringAbortAsync(NetworkStream stream, byte[] bytes)
+    {
+        try
+        {
+            await stream.WriteAsync(bytes).AsTask().WaitAsync(Bound);
+        }
+        catch (IOException)
+        {
+            // The listener already dropped the connection.
+        }
+    }
+
+    /// <summary>Reads until the server closes or resets the connection.</summary>
+    private static async Task<string> ReadAnswerAsync(NetworkStream stream)
+    {
+        using var answer = new MemoryStream();
+        try
+        {
+            await stream.CopyToAsync(answer).WaitAsync(Bound);
+        }
+        catch (IOException)
+        {
+            // A reset is how an aborted connection can end.
+        }
+
+        return Encoding.ASCII.GetString(answer.ToArray());
     }
 
     private static async Task WaitForLogAsync(FakeLogger<DebeziumHttpListener> logger, int eventId)
