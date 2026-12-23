@@ -7043,6 +7043,23 @@ The fluent builder chain described in the documentation is fictional. The parame
     $env:CLAUDE_PROJECT_DIR = $savedProjectDir5105
     # ---- end #5105 block ----
 
+    # #5595: a PreToolUse command hook that times out lets the call through unchecked, so every one must carry a
+    # timeout of at least 60 s (measured worst case on a saturated machine: about 4.5 s per hook, six in parallel).
+    $minimumTimeout5595 = 60
+    $settings5595 = Get-Content -LiteralPath (Join-Path $repo '.claude\settings.json') -Raw | ConvertFrom-Json
+    $weak5595 = [System.Collections.Generic.List[string]]::new()
+    $checked5595 = 0
+    foreach ($group5595 in @($settings5595.hooks.PreToolUse)) {
+        foreach ($hook5595 in @($group5595.hooks | Where-Object { $_.type -eq 'command' })) {
+            $checked5595++
+            $timeout5595 = $hook5595.timeout
+            if ($null -eq $timeout5595 -or $timeout5595 -lt $minimumTimeout5595) {
+                $weak5595.Add("$($group5595.matcher): $($hook5595.command) timeout=$(if ($null -eq $timeout5595) { 'missing' } else { $timeout5595 })")
+            }
+        }
+    }
+    Write-CaseResult ($checked5595 -gt 0 -and $weak5595.Count -eq 0) "every PreToolUse command hook of settings.json has timeout >= $minimumTimeout5595 s (#5595, $checked5595 hooks)" ($weak5595 -join '; ')
+
     # #5477: the control board tools have self-tests that no workflow runs; this is the only place that does.
     foreach ($boardSelfTest in @(
             @('tools/ai/board/check-board.ps1', '-SelfTest'),

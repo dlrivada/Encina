@@ -119,7 +119,7 @@ Procedures the main session loads on demand, in `.claude/skills/<name>/SKILL.md`
 
 ## Hooks
 
-Project hooks are wired in `.claude/settings.json`. They run for the main session and, per Claude Code, for every subagent's tool calls too. Each reads the hook input from stdin and exits 2 to block the call, with the reason shown to the session:
+Project hooks are wired in `.claude/settings.json`. They run for the main session and, per Claude Code, for every subagent's tool calls too. Each reads the hook input from stdin and exits 2 to block the call, with the reason shown to the session. Every PreToolUse hook of `.claude/settings.json` has `"timeout": 60` (#5595): a hook that times out lets the call through unchecked, and on a saturated machine one PowerShell hook took up to about 4.5 s with six running per shell call, so the old 15 s was too tight; agent frontmatter hooks use the Claude Code default of 600 s. `onFailure: "block"` (which would make a timeout deny) is not set because it needs Claude Code 2.1.295 or later and 2.1.287 is installed; after updating the CLI, set it on the guards that must never be skipped. `Test-Hooks.ps1` fails when a PreToolUse command hook has a timeout below 60 s.
 
 | Hook | Event | Blocks |
 |---|---|---|
