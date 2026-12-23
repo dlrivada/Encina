@@ -148,6 +148,39 @@ public sealed class TenantResolutionMiddlewareClaimWinsTests
     }
 
     [Fact]
+    public async Task ConflictingAuthenticatedTenantClaims_Answers403_AndDoesNotCallNext()
+    {
+        var context = Request(claim: null, header: null, peer: UntrustedPeer);
+        context.User = PrincipalWithTenants("tenant-a", "tenant-b");
+
+        await Create().InvokeAsync(context, _accessor, TimeProvider.System);
+
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
+        _nextCalled.ShouldBeFalse();
+        var body = await BodyOf(context);
+        body.ShouldContain("Tenant mismatch");
+        body.ShouldNotContain("tenant-a");
+        body.ShouldNotContain("tenant-b");
+        var record = _middlewareLogger.Collector.GetSnapshot().ShouldHaveSingleItem();
+        record.Id.Id.ShouldBe(11751);
+        record.Message.ShouldContain(nameof(ClaimTenantResolver));
+    }
+
+    [Fact]
+    public async Task ConflictingAuthenticatedTenantClaimsAndHeader_Answers403_HeaderNeverWins()
+    {
+        // The header agrees with the first claim, so only the conflict between the identities can deny.
+        var context = Request(claim: null, header: "tenant-a", peer: TrustedPeer);
+        context.User = PrincipalWithTenants("tenant-a", "tenant-b");
+
+        await Create().InvokeAsync(context, _accessor, TimeProvider.System);
+
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
+        _nextCalled.ShouldBeFalse();
+        (await BodyOf(context)).ShouldContain("Tenant mismatch");
+    }
+
+    [Fact]
     public async Task Mismatch_IsCheckedBeforeTenantStoreValidation()
     {
         _tenancyOptions.ValidateTenantOnRequest = true; // the store is empty: "tenant-a" is unknown
@@ -381,6 +414,9 @@ public sealed class TenantResolutionMiddlewareClaimWinsTests
 
         return context;
     }
+
+    private static ClaimsPrincipal PrincipalWithTenants(params string[] tenants) =>
+        new(tenants.Select(tenant => new ClaimsIdentity([new Claim("tenant_id", tenant)], "test")));
 
     private static async Task<string> BodyOf(HttpContext context)
     {

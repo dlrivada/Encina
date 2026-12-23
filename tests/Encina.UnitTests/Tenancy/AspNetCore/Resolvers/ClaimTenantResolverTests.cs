@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Encina.UnitTests.Tenancy.AspNetCore.Resolvers;
 
@@ -142,6 +143,45 @@ public class ClaimTenantResolverTests
 
         // Assert
         resolver.Priority.ShouldBe(50);
+    }
+
+    [Fact]
+    public async Task ResolveAsync_UnauthenticatedIdentityCarriesTenant_ReturnsNull()
+    {
+        // Arrange
+        var context = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(
+            [
+                new ClaimsIdentity([new Claim("sub", "user-123")], "TestAuthentication"),
+                new ClaimsIdentity([new Claim("tenant_id", "t2")]),
+            ])
+        };
+
+        // Act
+        var result = await _resolver.ResolveAsync(context);
+
+        // Assert
+        result.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ResolveAsync_ClaimTypeFromRequestIdentityOptions_ReturnsTenantId()
+    {
+        // Arrange
+        var services = new ServiceCollection();
+        services.AddEncinaTenancy();
+        services.AddEncinaTenancyAspNetCore();
+        services.AddEncinaRequestIdentity(o => o.TenantIdClaimTypes.Add("org_id"));
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        var resolver = provider.GetServices<ITenantResolver>().OfType<ClaimTenantResolver>().ShouldHaveSingleItem();
+        var context = CreateContextWithClaims(new Claim("org_id", "contoso"));
+
+        // Act
+        var result = await resolver.ResolveAsync(context);
+
+        // Assert
+        result.ShouldBe("contoso");
     }
 
     private static DefaultHttpContext CreateContextWithClaims(params Claim[] claims)

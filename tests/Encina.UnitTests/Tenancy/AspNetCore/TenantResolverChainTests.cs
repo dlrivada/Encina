@@ -197,6 +197,32 @@ public class TenantResolverChainTests
         order.ShouldBe([5, 10, 20, 30]);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("t1")]
+    public async Task ResolveAsync_ConflictingAuthenticatedTenantClaims_IsMismatchWithoutTenant(string? otherValue)
+    {
+        var context = new DefaultHttpContext
+        {
+            User = new System.Security.Claims.ClaimsPrincipal(
+            [
+                new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("tenant_id", "t1")], "test"),
+                new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("tenant_id", "t2")], "test"),
+            ])
+        };
+        var chain = new TenantResolverChain([new TestResolver(100, otherValue), CreateClaimResolver()]);
+
+        var result = await chain.ResolveAsync(context);
+
+        result.IsMismatch.ShouldBeTrue();
+        result.TenantId.ShouldBeNull();
+        result.AuthoritativeResolver.ShouldBe(nameof(ClaimTenantResolver));
+        result.ConflictingResolver.ShouldBe(nameof(ClaimTenantResolver));
+    }
+
+    private static ClaimTenantResolver CreateClaimResolver() =>
+        new(Microsoft.Extensions.Options.Options.Create(new TenancyAspNetCoreOptions()));
+
     private sealed class TestResolver(int priority, string? tenantId, bool authoritative = false) : ITenantResolver
     {
         public int Priority { get; } = priority;
