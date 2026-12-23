@@ -578,12 +578,15 @@ public sealed class RoutingSlipRunnerTests
         // Arrange
         var runner = CreateRunner();
         using var cts = new CancellationTokenSource();
+        var stepException = new InvalidOperationException("secret step message");
+        var definition = CreateFailingCompensationDefinition(trigger, [], cts, stepException);
 
         // Act
-        var result = await runner.RunAsync(CreateFailingCompensationDefinition(trigger, [], cts), new TestData(), cts.Token);
+        var result = await runner.RunAsync(definition, new TestData(), cts.Token);
 
         // Assert
-        result.LeftAsEnumerable().First().GetCause().IsSome.ShouldBe(attached);
+        var cause = result.LeftAsEnumerable().First().GetCause().MatchUnsafe(ex => ex, () => null);
+        cause.ShouldBeSameAs(attached ? stepException : null);
     }
 
     [Fact]
@@ -676,7 +679,8 @@ public sealed class RoutingSlipRunnerTests
     private static BuiltRoutingSlipDefinition<TestData> CreateFailingCompensationDefinition(
         Trigger trigger,
         List<string> calls,
-        CancellationTokenSource? caller = null) =>
+        CancellationTokenSource? caller = null,
+        Exception? stepException = null) =>
         CreateDefinition(stepsWithCompensation:
         [
             ("Step1",
@@ -690,7 +694,7 @@ public sealed class RoutingSlipRunnerTests
              {
                  if (trigger == Trigger.StepThrows)
                  {
-                     throw new InvalidOperationException("secret step message");
+                     throw stepException ?? new InvalidOperationException("secret step message");
                  }
 
                  if (trigger == Trigger.StepCancels)

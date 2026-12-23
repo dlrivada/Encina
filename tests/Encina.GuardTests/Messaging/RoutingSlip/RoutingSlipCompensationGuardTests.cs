@@ -23,7 +23,7 @@ public class RoutingSlipCompensationGuardTests
         var sut = CreateSut(new RoutingSlipOptions { ContinueCompensationOnFailure = continueOnFailure });
 
         // Act
-        var result = await sut.RunAsync(CreateDefinition(stepThrows: false), new Data());
+        var result = await sut.RunAsync(CreateDefinition(), new Data());
 
         // Assert
         result.LeftAsEnumerable().First().GetCode().IfNone(string.Empty)
@@ -35,18 +35,21 @@ public class RoutingSlipCompensationGuardTests
     {
         // Arrange
         var sut = CreateSut(new RoutingSlipOptions());
+        var stepException = new InvalidOperationException("step failed");
 
         // Act
-        var result = await sut.RunAsync(CreateDefinition(stepThrows: true), new Data());
+        var result = await sut.RunAsync(CreateDefinition(stepException), new Data());
 
         // Assert
-        result.LeftAsEnumerable().First().GetCause().IsSome.ShouldBeTrue();
+        result.LeftAsEnumerable().First().GetCause().MatchUnsafe(ex => ex, () => null)
+            .ShouldBeSameAs(stepException);
     }
 
     private static RoutingSlipRunner CreateSut(RoutingSlipOptions options) =>
         new(Substitute.For<IRequestContextAccessor>(), options, NullLogger<RoutingSlipRunner>.Instance);
 
-    private static BuiltRoutingSlipDefinition<Data> CreateDefinition(bool stepThrows) =>
+    /// <summary>The last step throws <paramref name="stepException"/>, or returns a <c>Left</c> without one.</summary>
+    private static BuiltRoutingSlipDefinition<Data> CreateDefinition(Exception? stepException = null) =>
         RoutingSlipBuilder.Create<Data>("FailingCompensation")
             .Step("Step1")
                 .Execute((data, _, _) => ValueTask.FromResult(Right<EncinaError, Data>(data)))
@@ -55,8 +58,8 @@ public class RoutingSlipCompensationGuardTests
                 .Execute((data, _, _) => ValueTask.FromResult(Right<EncinaError, Data>(data)))
                 .Compensate((_, _, _) => throw new InvalidOperationException("undo failed"))
             .Step("Step3")
-                .Execute((_, _, _) => stepThrows
-                    ? throw new InvalidOperationException("step failed")
+                .Execute((_, _, _) => stepException is not null
+                    ? throw stepException
                     : ValueTask.FromResult(Left<EncinaError, Data>(EncinaError.New("step failed"))))
             .Build();
 
