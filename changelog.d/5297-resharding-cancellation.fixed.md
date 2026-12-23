@@ -1,0 +1,1 @@
+- Resharding no longer reports the caller's cancellation inside the `OnCutoverStarting` predicate as `cutover_failed`: the `OperationCanceledException` propagates. (#5297)
