@@ -476,38 +476,7 @@ internal sealed class UnitOfWorkRepositoryADO<TEntity, TId> : IFunctionalReposit
             // Handle versioned entities for optimistic concurrency
             if (entity is IVersionedEntity versionedEntity)
             {
-                var originalVersion = versionedEntity.Version;
-                versionedEntity.Version = originalVersion + 1;
-
-                var versionedSql = BuildVersionedUpdateSql();
-
-                using var command = CreateCommand(versionedSql);
-                AddEntityParameters(command, entity, forInsert: false);
-                AddParameter(command, "@Id", id);
-                AddParameter(command, "@OriginalVersion", originalVersion);
-
-                rowsAffected = await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false);
-
-                if (rowsAffected == 0)
-                {
-                    // Check if entity exists to distinguish NotFound from ConcurrencyConflict
-                    using var existsCommand = CreateCommand($"SELECT CASE WHEN EXISTS (SELECT 1 FROM {_mapping.TableName} WHERE [{_mapping.IdColumnName}] = @Id) THEN 1 ELSE 0 END");
-                    AddParameter(existsCommand, "@Id", id);
-
-                    var exists = Convert.ToInt32(await ExecuteScalarAsync(existsCommand, cancellationToken).ConfigureAwait(false), CultureInfo.InvariantCulture);
-
-                    if (exists == 1)
-                    {
-                        // Entity exists but version mismatch - concurrency conflict
-                        return Left<EncinaError, TEntity>(
-                            RepositoryErrors.ConcurrencyConflict<TEntity>(
-                                new ConcurrencyConflictInfo<TEntity>(entity, entity, default)));
-                    }
-
-                    return Left<EncinaError, TEntity>(RepositoryErrors.NotFound<TEntity, TId>(id));
-                }
-
-                return Right<EncinaError, TEntity>(entity);
+                return await UpdateVersionedAsync(entity, versionedEntity, id, cancellationToken).ConfigureAwait(false);
             }
 
             // Non-versioned entity - use standard update
@@ -649,38 +618,7 @@ internal sealed class UnitOfWorkRepositoryADO<TEntity, TId> : IFunctionalReposit
             if (hasVersionedEntities)
             {
                 // Handle versioned entities with optimistic concurrency
-                var versionedSql = BuildVersionedUpdateSql();
-                var totalUpdated = 0;
-
-                foreach (var entity in entityList)
-                {
-                    if (entity is IVersionedEntity versionedEntity)
-                    {
-                        var originalVersion = versionedEntity.Version;
-                        versionedEntity.Version = originalVersion + 1;
-
-                        using var command = CreateCommand(versionedSql);
-                        AddEntityParameters(command, entity, forInsert: false);
-
-                        var id = _mapping.GetId(entity);
-                        AddParameter(command, "@Id", id);
-                        AddParameter(command, "@OriginalVersion", originalVersion);
-
-                        var rowsAffected = await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false);
-                        totalUpdated += rowsAffected;
-                    }
-                }
-
-                // Check for concurrency conflicts
-                if (totalUpdated < entityList.Count)
-                {
-                    var conflictCount = entityList.Count - totalUpdated;
-                    return Left<EncinaError, Unit>(
-                        RepositoryErrors.ConcurrencyConflict<TEntity>(
-                            new InvalidOperationException($"{conflictCount} entities had version conflicts")));
-                }
-
-                return Right<EncinaError, Unit>(Unit.Default);
+                return await UpdateVersionedRangeAsync(entityList, cancellationToken).ConfigureAwait(false);
             }
 
             // Non-versioned entities - use standard update
@@ -782,6 +720,91 @@ internal sealed class UnitOfWorkRepositoryADO<TEntity, TId> : IFunctionalReposit
         var setClauses = string.Join(", ", updatableProperties.Select(kvp => $"[{kvp.Value}] = @{kvp.Key}"));
 
         return $"UPDATE {_mapping.TableName} SET {setClauses} WHERE [{_mapping.IdColumnName}] = @Id";
+    }
+
+    // Runs the versioned update of one entity. Its Version advances only when the statement affected a row inside
+    // the transaction; on every other path the caller's object keeps the version it had (#5659).
+    private async Task<Either<EncinaError, TEntity>> UpdateVersionedAsync(
+        TEntity entity,
+        IVersionedEntity versionedEntity,
+        TId id,
+        CancellationToken cancellationToken)
+    {
+        using var command = CreateCommand(BuildVersionedUpdateSql());
+        AddVersionedEntityParameters(command, entity, versionedEntity);
+        AddParameter(command, "@Id", id);
+
+        if (await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false) != 0)
+        {
+            versionedEntity.Version++;
+            return Right<EncinaError, TEntity>(entity);
+        }
+
+        // Check if entity exists to distinguish NotFound from ConcurrencyConflict
+        using var existsCommand = CreateCommand($"SELECT CASE WHEN EXISTS (SELECT 1 FROM {_mapping.TableName} WHERE [{_mapping.IdColumnName}] = @Id) THEN 1 ELSE 0 END");
+        AddParameter(existsCommand, "@Id", id);
+
+        var exists = Convert.ToInt32(await ExecuteScalarAsync(existsCommand, cancellationToken).ConfigureAwait(false), CultureInfo.InvariantCulture);
+
+        // Entity exists but version mismatch - concurrency conflict
+        return Left<EncinaError, TEntity>(exists == 1
+            ? RepositoryErrors.ConcurrencyConflict<TEntity>(new ConcurrencyConflictInfo<TEntity>(entity, entity, default))
+            : RepositoryErrors.NotFound<TEntity, TId>(id));
+    }
+
+    // One statement per entity: each entity advances only if its own statement affected a row (#5659).
+    private async Task<Either<EncinaError, Unit>> UpdateVersionedRangeAsync(
+        IReadOnlyList<TEntity> entityList,
+        CancellationToken cancellationToken)
+    {
+        var versionedSql = BuildVersionedUpdateSql();
+        var totalUpdated = 0;
+
+        foreach (var entity in entityList)
+        {
+            if (entity is IVersionedEntity versionedEntity)
+            {
+                using var command = CreateCommand(versionedSql);
+                AddVersionedEntityParameters(command, entity, versionedEntity);
+                AddParameter(command, "@Id", _mapping.GetId(entity));
+
+                var rowsAffected = await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false);
+                totalUpdated += rowsAffected;
+
+                if (rowsAffected > 0)
+                {
+                    versionedEntity.Version++;
+                }
+            }
+        }
+
+        // Check for concurrency conflicts
+        if (totalUpdated < entityList.Count)
+        {
+            var conflictCount = entityList.Count - totalUpdated;
+            return Left<EncinaError, Unit>(
+                RepositoryErrors.ConcurrencyConflict<TEntity>(
+                    new InvalidOperationException($"{conflictCount} entities had version conflicts")));
+        }
+
+        return Right<EncinaError, Unit>(Unit.Default);
+    }
+
+    // The new version travels only in the parameters: the object is back to its own version before the command runs.
+    private void AddVersionedEntityParameters(IDbCommand command, TEntity entity, IVersionedEntity versionedEntity)
+    {
+        var originalVersion = versionedEntity.Version;
+        try
+        {
+            versionedEntity.Version = originalVersion + 1;
+            AddEntityParameters(command, entity, forInsert: false);
+        }
+        finally
+        {
+            versionedEntity.Version = originalVersion;
+        }
+
+        AddParameter(command, "@OriginalVersion", originalVersion);
     }
 
     private string BuildVersionedUpdateSql()
