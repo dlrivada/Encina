@@ -18,11 +18,14 @@ public static class ServiceCollectionExtensions
     /// <param name="configure">Optional Quartz configuration action.</param>
     /// <param name="configureOptions">Optional Encina options configuration action.</param>
     /// <returns>The service collection for chaining.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="services"/> is <c>null</c>.</exception>
     public static IServiceCollection AddEncinaQuartz(
         this IServiceCollection services,
         Action<IServiceCollectionQuartzConfigurator>? configure = null,
         Action<EncinaQuartzOptions>? configureOptions = null)
     {
+        ArgumentNullException.ThrowIfNull(services);
+
         var options = new EncinaQuartzOptions();
         configureOptions?.Invoke(options);
 
@@ -62,6 +65,9 @@ public static class ServiceCollectionExtensions
     /// <param name="jobKey">Optional job key. If not provided, a unique key will be generated.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The scheduled job's trigger key.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="scheduler"/>, <paramref name="request"/> or <paramref name="trigger"/> is <c>null</c>.
+    /// </exception>
     public static async Task<TriggerKey> ScheduleRequest<TRequest, TResponse>(
         this IScheduler scheduler,
         TRequest request,
@@ -70,6 +76,10 @@ public static class ServiceCollectionExtensions
         CancellationToken cancellationToken = default)
         where TRequest : IRequest<TResponse>
     {
+        ArgumentNullException.ThrowIfNull(scheduler);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(trigger);
+
         var effectiveJobKey = jobKey ?? new JobKey($"Request-{typeof(TRequest).Name}-{Guid.NewGuid():N}");
 
         var job = JobBuilder.Create<QuartzRequestJob<TRequest, TResponse>>()
@@ -93,6 +103,9 @@ public static class ServiceCollectionExtensions
     /// <param name="jobKey">Optional job key. If not provided, a unique key will be generated.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The scheduled job's trigger key.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="scheduler"/>, <paramref name="notification"/> or <paramref name="trigger"/> is <c>null</c>.
+    /// </exception>
     public static async Task<TriggerKey> ScheduleNotification<TNotification>(
         this IScheduler scheduler,
         TNotification notification,
@@ -101,6 +114,10 @@ public static class ServiceCollectionExtensions
         CancellationToken cancellationToken = default)
         where TNotification : INotification
     {
+        ArgumentNullException.ThrowIfNull(scheduler);
+        ArgumentNullException.ThrowIfNull(notification);
+        ArgumentNullException.ThrowIfNull(trigger);
+
         var effectiveJobKey = jobKey ?? new JobKey($"Notification-{typeof(TNotification).Name}-{Guid.NewGuid():N}");
 
         var job = JobBuilder.Create<QuartzNotificationJob<TNotification>>()
@@ -124,6 +141,9 @@ public static class ServiceCollectionExtensions
     /// <param name="configureTrigger">Action to configure the trigger.</param>
     /// <param name="jobKey">Optional job key.</param>
     /// <returns>The Quartz configurator for chaining.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="configurator"/>, <paramref name="request"/> or <paramref name="configureTrigger"/> is <c>null</c>.
+    /// </exception>
     public static IServiceCollectionQuartzConfigurator AddRequestJob<TRequest, TResponse>(
         this IServiceCollectionQuartzConfigurator configurator,
         TRequest request,
@@ -131,6 +151,10 @@ public static class ServiceCollectionExtensions
         JobKey? jobKey = null)
         where TRequest : IRequest<TResponse>
     {
+        ArgumentNullException.ThrowIfNull(configurator);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(configureTrigger);
+
         var effectiveJobKey = jobKey ?? new JobKey($"Request-{typeof(TRequest).Name}-{Guid.NewGuid():N}");
 
         configurator.AddJob<QuartzRequestJob<TRequest, TResponse>>(effectiveJobKey, job =>
@@ -158,6 +182,9 @@ public static class ServiceCollectionExtensions
     /// <param name="configureTrigger">Action to configure the trigger.</param>
     /// <param name="jobKey">Optional job key.</param>
     /// <returns>The Quartz configurator for chaining.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="configurator"/>, <paramref name="notification"/> or <paramref name="configureTrigger"/> is <c>null</c>.
+    /// </exception>
     public static IServiceCollectionQuartzConfigurator AddNotificationJob<TNotification>(
         this IServiceCollectionQuartzConfigurator configurator,
         TNotification notification,
@@ -165,6 +192,10 @@ public static class ServiceCollectionExtensions
         JobKey? jobKey = null)
         where TNotification : INotification
     {
+        ArgumentNullException.ThrowIfNull(configurator);
+        ArgumentNullException.ThrowIfNull(notification);
+        ArgumentNullException.ThrowIfNull(configureTrigger);
+
         var effectiveJobKey = jobKey ?? new JobKey($"Notification-{typeof(TNotification).Name}-{Guid.NewGuid():N}");
 
         configurator.AddJob<QuartzNotificationJob<TNotification>>(effectiveJobKey, job =>

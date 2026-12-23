@@ -140,7 +140,8 @@ public sealed class TenancyAspNetCoreGuardTests
             Options.Create(new TenancyOptions()),
             Options.Create(new TenancyAspNetCoreOptions()),
             Substitute.For<ITenantStore>(),
-            NullLogger<TenantResolutionMiddleware>.Instance);
+            NullLogger<TenantResolutionMiddleware>.Instance,
+            Substitute.For<IInternalRequestContextScopeFactory>());
 
     [Fact]
     public void TenantResolutionMiddleware_Constructor_NullParameter_Throws()
@@ -150,13 +151,15 @@ public sealed class TenancyAspNetCoreGuardTests
         var aspNetCore = Options.Create(new TenancyAspNetCoreOptions());
         var store = Substitute.For<ITenantStore>();
         var logger = NullLogger<TenantResolutionMiddleware>.Instance;
+        var scopes = Substitute.For<IInternalRequestContextScopeFactory>();
 
-        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(null!, [], tenancy, aspNetCore, store, logger));
-        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(next, null!, tenancy, aspNetCore, store, logger));
-        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(next, [], null!, aspNetCore, store, logger));
-        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(next, [], tenancy, null!, store, logger));
-        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(next, [], tenancy, aspNetCore, null!, logger));
-        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(next, [], tenancy, aspNetCore, store, null!));
+        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(null!, [], tenancy, aspNetCore, store, logger, scopes));
+        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(next, null!, tenancy, aspNetCore, store, logger, scopes));
+        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(next, [], null!, aspNetCore, store, logger, scopes));
+        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(next, [], tenancy, null!, store, logger, scopes));
+        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(next, [], tenancy, aspNetCore, null!, logger, scopes));
+        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(next, [], tenancy, aspNetCore, store, null!, scopes));
+        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(next, [], tenancy, aspNetCore, store, logger, null!));
     }
 
     [Fact]

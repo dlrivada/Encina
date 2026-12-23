@@ -43,7 +43,13 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "guard": 3
+      },
+      "justifications": {
+        "guard": "ApplicationServiceRegistrationGuardTests reach only the argument checks of the two registration methods (3 of 80 lines, 3.75%, measured in Release, 2026-12-22); the scanning and registration bodies and the error factories belong to the unit flag."
+      }
     },
     "AuditFieldPopulator.cs": {
       "defaultTests": [
@@ -96,7 +102,13 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "guard": 15
+      },
+      "justifications": {
+        "guard": "BoundedContextGuardTests call the attribute constructor, every ContextMap add and query method, AddContext and the BoundedContextExtensions registration methods with null and blank arguments (measured 17.1% in Release, 2026-12-22); the diagram, validation and registration bodies take no further argument check and belong to the unit flag."
+      }
     },
     "BulkOperations/BulkConfig.cs": {
       "defaultTests": [
@@ -411,7 +423,13 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "guard": 10
+      },
+      "justifications": {
+        "guard": "FeatureSliceGuardTests call every FeatureSliceConfiguration, FeatureSliceExtensions and UseCaseHandlerExtensions method with null and blank arguments (measured 13.8% in Release, 2026-12-22); the registration and dependency validation bodies belong to the unit flag."
+      }
     },
     "FunctionalRepository.cs": {
       "defaultTests": [
@@ -420,7 +438,13 @@
         "contract"
       ],
       "defaultRule": "*Repository.cs",
-      "reason": "Abstract/base repository"
+      "reason": "Abstract/base repository",
+      "targets": {
+        "guard": 20
+      },
+      "justifications": {
+        "guard": "FunctionalRepositoryExtensionsGuardTests call both GetByIdAndMapAsync overloads, GetAndUpdateAsync and AddIfNotExistsAsync with null arguments (measured 22.5% in Release, 2026-12-22); the Either matching bodies belong to the unit flag."
+      }
     },
     "GlobalSuppressions.cs": {
       "defaultTests": [],
@@ -478,9 +502,18 @@
       "reason": "Interface — no implementation"
     },
     "IntegrationEventExtensions.cs": {
-      "defaultTests": [],
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
       "defaultRule": "*Extensions.cs",
-      "reason": "Interface — no implementation"
+      "reason": "Static extension methods that map domain events to integration events",
+      "targets": {
+        "guard": 15
+      },
+      "justifications": {
+        "guard": "IntegrationEventMappingGuardTests call MapTo, MapToAsync, MapAll, MapAllAsync and Compose with null arguments and assert None from TryMapTo (measured 15.0% in Release, 2026-12-22); the mapping bodies and error factories belong to the unit flag."
+      }
     },
     "IReadAuditable.cs": {
       "defaultTests": [],
@@ -604,7 +637,13 @@
         "contract"
       ],
       "defaultRule": "*Repository.cs",
-      "reason": "Abstract/base repository"
+      "reason": "Abstract/base repository",
+      "targets": {
+        "guard": 10
+      },
+      "justifications": {
+        "guard": "RepositoryExtensionsGuardTests call the five RepositoryExtensions methods with null arguments (measured 11.5% in Release, 2026-12-22); the repository interfaces, error factories and extension bodies belong to the unit flag."
+      }
     },
     "RepositoryErrors.cs": {
       "defaultTests": [

@@ -8,9 +8,7 @@ namespace Encina.Compliance.DataResidency.Diagnostics;
 /// <remarks>
 /// <para>
 /// Uses the <c>[LoggerMessage]</c> source generator for zero-allocation logging in hot paths.
-/// Event IDs are allocated in the 8600-8699 range to avoid collisions with other
-/// Encina subsystems (GDPR uses 8100-8199, Consent uses 8200-8299, DSR uses 8300-8399,
-/// Anonymization uses 8400-8499, Retention uses 8500-8599).
+/// Event IDs are allocated in the 8600-8699 range (see <c>EventIdRanges.ComplianceDataResidency</c>).
 /// </para>
 /// <para>
 /// Allocation blocks:
@@ -166,6 +164,20 @@ internal static partial class DataResidencyLogMessages
         Level = LogLevel.Warning,
         Message = "Failed to auto-register data residency policy. DataCategory={DataCategory}")]
     internal static partial void ResidencyAutoRegistrationPolicyFailed(this ILogger logger, string dataCategory, Exception exception);
+
+    /// <summary>Two declarations of one data category disagree, so the category is not seeded (fail closed).</summary>
+    [LoggerMessage(
+        EventId = 8626,
+        Level = LogLevel.Error,
+        Message = "Data residency category declared with different regions or adequacy; the category is not seeded. DataCategory={DataCategory}, FirstSource={FirstSource}, ConflictingSource={ConflictingSource}")]
+    internal static partial void ResidencyCategoryConflict(this ILogger logger, string dataCategory, string firstSource, string conflictingSource);
+
+    /// <summary>A data category declares no allowed regions, so it is not seeded (fail closed).</summary>
+    [LoggerMessage(
+        EventId = 8627,
+        Level = LogLevel.Error,
+        Message = "Data residency category declares no allowed regions; the category is not seeded. DataCategory={DataCategory}, Source={Source}")]
+    internal static partial void ResidencyCategoryWithoutRegions(this ILogger logger, string dataCategory, string source);
 
     // ========================================================================
     // Health check log messages (8630-8639)
@@ -365,4 +377,18 @@ internal static partial class DataResidencyLogMessages
         Level = LogLevel.Debug,
         Message = "Residency cache invalidated. CacheKey={CacheKey}")]
     internal static partial void ResidencyCacheInvalidated(this ILogger logger, string cacheKey);
+
+    /// <summary>Policy query refused because tenant isolation is required and no tenant is present (#5246).</summary>
+    [LoggerMessage(
+        EventId = 8693,
+        Level = LogLevel.Warning,
+        Message = "Residency policy query rejected: no tenant in the ambient request context. Operation={Operation}")]
+    internal static partial void ResidencyTenantContextMissing(this ILogger logger, string operation);
+
+    /// <summary>A multi-tenant application explicitly opted out of residency tenant-context enforcement (#5246).</summary>
+    [LoggerMessage(
+        EventId = 8694,
+        Level = LogLevel.Warning,
+        Message = "Residency tenant context enforcement explicitly disabled (RequireTenantContext=false) while Encina.Tenancy is registered. A missing ambient tenant will query only tenantless residency policies instead of failing closed.")]
+    internal static partial void ResidencyTenantEnforcementOptedOut(this ILogger logger);
 }

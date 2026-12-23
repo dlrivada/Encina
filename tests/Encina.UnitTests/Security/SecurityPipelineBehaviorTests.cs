@@ -498,6 +498,76 @@ public class SecurityPipelineBehaviorTests
         result.IsRight.ShouldBeTrue();
     }
 
+    // -- Evaluation order of attributes sharing the same Order --
+
+    [Fact]
+    public async Task Handle_SameOrder_PermissionIsEvaluatedBeforeClaimAndOwnership()
+    {
+        // Arrange — declared in reverse priority; the user is authenticated but lacks everything
+        var behavior = CreateBehavior<ReversedOwnershipClaimPermissionCommand, Unit>();
+        _accessor.SecurityContext.Returns(CreateAuthenticatedContext("user-1"));
+
+        // Act
+        var result = await behavior.Handle(
+            new ReversedOwnershipClaimPermissionCommand(), RequestContext.CreateForTest(), Next(Unit.Default), CancellationToken.None);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        var error = result.Match(_ => default, e => e);
+        error.GetCode().IfNone("").ShouldBe(EncinaErrorCodes.AuthorizationPermissionDenied);
+    }
+
+    [Fact]
+    public async Task Handle_SameOrder_ClaimIsEvaluatedBeforeOwnership()
+    {
+        // Arrange
+        var behavior = CreateBehavior<ReversedOwnershipClaimCommand, Unit>();
+        _accessor.SecurityContext.Returns(CreateAuthenticatedContext("user-1"));
+
+        // Act
+        var result = await behavior.Handle(
+            new ReversedOwnershipClaimCommand(), RequestContext.CreateForTest(), Next(Unit.Default), CancellationToken.None);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        var error = result.Match(_ => default, e => e);
+        error.GetCode().IfNone("").ShouldBe(EncinaErrorCodes.AuthorizationClaimMissing);
+    }
+
+    [Fact]
+    public async Task Handle_SameOrder_AllRolesIsEvaluatedBeforePermission()
+    {
+        // Arrange
+        var behavior = CreateBehavior<ReversedPermissionAllRolesCommand, Unit>();
+        _accessor.SecurityContext.Returns(CreateAuthenticatedContext("user-1"));
+
+        // Act
+        var result = await behavior.Handle(
+            new ReversedPermissionAllRolesCommand(), RequestContext.CreateForTest(), Next(Unit.Default), CancellationToken.None);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        var error = result.Match(_ => default, e => e);
+        error.GetCode().IfNone("").ShouldBe(EncinaErrorCodes.AuthorizationInsufficientRoles);
+    }
+
+    [Fact]
+    public async Task Handle_SameOrder_DenyAnonymousIsEvaluatedFirstAmongAllAttributeTypes()
+    {
+        // Arrange
+        var behavior = CreateBehavior<AllAttributeTypesReversedCommand, Unit>();
+        _accessor.SecurityContext.Returns(SecurityContext.Anonymous);
+
+        // Act
+        var result = await behavior.Handle(
+            new AllAttributeTypesReversedCommand(), RequestContext.CreateForTest(), Next(Unit.Default), CancellationToken.None);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        var error = result.Match(_ => default, e => e);
+        error.GetCode().IfNone("").ShouldBe(EncinaErrorCodes.AuthorizationUnauthenticated);
+    }
+
     // -- Error metadata --
 
     [Fact]
@@ -633,6 +703,36 @@ public class SecurityPipelineBehaviorTests
     [DenyAnonymous]
     [RequireRole("Admin")]
     public sealed class AuthAndRoleCommand : ICommand<Unit> { }
+
+    [RequireOwnership("OwnerId")]
+    [RequireClaim("department")]
+    [RequirePermission("orders:read")]
+    public sealed class ReversedOwnershipClaimPermissionCommand : ICommand<Unit>
+    {
+        public string OwnerId { get; init; } = string.Empty;
+    }
+
+    [RequireOwnership("OwnerId")]
+    [RequireClaim("department")]
+    public sealed class ReversedOwnershipClaimCommand : ICommand<Unit>
+    {
+        public string OwnerId { get; init; } = string.Empty;
+    }
+
+    [RequirePermission("orders:read")]
+    [RequireAllRoles("Admin", "Manager")]
+    public sealed class ReversedPermissionAllRolesCommand : ICommand<Unit> { }
+
+    [RequireOwnership("OwnerId")]
+    [RequireClaim("department")]
+    [RequirePermission("orders:read")]
+    [RequireAllRoles("Admin", "Manager")]
+    [RequireRole("Admin")]
+    [DenyAnonymous]
+    public sealed class AllAttributeTypesReversedCommand : ICommand<Unit>
+    {
+        public string OwnerId { get; init; } = string.Empty;
+    }
 
     #endregion
 }

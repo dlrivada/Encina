@@ -169,7 +169,8 @@ public class CursorPaginationHelperGuardTests
             cursor: null,
             pageSize: 10,
             isDescending: false);
-        await Should.ThrowAsync<ArgumentException>(act);
+        var ex = await Should.ThrowAsync<ArgumentException>(act);
+        ex.ParamName.ShouldBe("tableName");
     }
 
     /// <summary>
@@ -188,7 +189,8 @@ public class CursorPaginationHelperGuardTests
             cursor: null,
             pageSize: 10,
             isDescending: false);
-        await Should.ThrowAsync<ArgumentException>(act);
+        var ex = await Should.ThrowAsync<ArgumentException>(act);
+        ex.ParamName.ShouldBe("keyColumn");
     }
 
     /// <summary>
@@ -207,7 +209,8 @@ public class CursorPaginationHelperGuardTests
             cursor: null,
             pageSize: 0,
             isDescending: false);
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(act);
+        var ex = await Should.ThrowAsync<ArgumentOutOfRangeException>(act);
+        ex.ParamName.ShouldBe("pageSize");
     }
 
     /// <summary>
@@ -226,7 +229,8 @@ public class CursorPaginationHelperGuardTests
             cursor: null,
             pageSize: -1,
             isDescending: false);
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(act);
+        var ex = await Should.ThrowAsync<ArgumentOutOfRangeException>(act);
+        ex.ParamName.ShouldBe("pageSize");
     }
 
     /// <summary>
@@ -246,7 +250,8 @@ public class CursorPaginationHelperGuardTests
             cursor: null,
             pageSize: maxPageSize + 1,
             isDescending: false);
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(act);
+        var ex = await Should.ThrowAsync<ArgumentOutOfRangeException>(act);
+        ex.ParamName.ShouldBe("pageSize");
     }
 
     /// <summary>
@@ -265,7 +270,8 @@ public class CursorPaginationHelperGuardTests
             cursor: null,
             pageSize: 10,
             keyDescending: [false]);
-        await Should.ThrowAsync<ArgumentException>(act);
+        var ex = await Should.ThrowAsync<ArgumentException>(act);
+        ex.ParamName.ShouldBe("tableName");
     }
 
     /// <summary>
@@ -284,7 +290,8 @@ public class CursorPaginationHelperGuardTests
             cursor: null,
             pageSize: 10,
             keyDescending: []);
-        await Should.ThrowAsync<ArgumentException>(act);
+        var ex = await Should.ThrowAsync<ArgumentException>(act);
+        ex.ParamName.ShouldBe("keyColumns");
     }
 
     /// <summary>
@@ -303,7 +310,9 @@ public class CursorPaginationHelperGuardTests
             cursor: null,
             pageSize: 10,
             keyDescending: [false]); // Only 1 element, should match 2
-        await Should.ThrowAsync<ArgumentException>(act);
+        var ex = await Should.ThrowAsync<ArgumentException>(act);
+        ex.ParamName.ShouldBe("keyDescending");
+        ex.Message.ShouldContain("length");
     }
 
     /// <summary>
@@ -322,7 +331,8 @@ public class CursorPaginationHelperGuardTests
             cursor: null,
             pageSize: 0,
             keyDescending: [false]);
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(act);
+        var ex = await Should.ThrowAsync<ArgumentOutOfRangeException>(act);
+        ex.ParamName.ShouldBe("pageSize");
     }
 
     /// <summary>
@@ -342,7 +352,8 @@ public class CursorPaginationHelperGuardTests
             cursor: null,
             pageSize: maxPageSize + 1,
             keyDescending: [false]);
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(act);
+        var ex = await Should.ThrowAsync<ArgumentOutOfRangeException>(act);
+        ex.ParamName.ShouldBe("pageSize");
     }
 
     #region Helper Methods

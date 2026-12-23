@@ -240,7 +240,7 @@
       "targets": { "unit": 100, "guard": 100, "property": 100 },
       "justifications": {
         "unit": "Every denial reason and its code are asserted by the unit tests (measured 100%).",
-        "guard": "Guard tests run IsOverridable for an overridable code, an ABAC literal, an unrelated code and an error without a code; the struct parameter has no null check (measured 100%).",
+        "guard": "Guard tests run IsOverridable for a null denial (ParamName denial), an overridable code, an ABAC literal, an unrelated code and an error without a code (measured 100%).",
         "property": "Covered incidentally by the FsCheck gate property BreakTheGlassGateProperties, which uses a fixed Forbidden denial; no generated denials are checked here (measured 100%)."
       }
     },
@@ -441,7 +441,7 @@
       },
       "justifications": {
         "unit": "Unit tests call every public status description directly and check each returned text.",
-        "guard": "Guard tests cover the argument checks of the helper; the remaining lines are driven by unit tests."
+        "guard": "Guard tests cover the null-argument checks of ForError and ForException; the remaining lines are driven by unit tests."
       }
     },
     "Diagnostics/ActivityTagNames.cs": {
@@ -562,7 +562,13 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 100, "guard": 40, "contract": 70 },
+      "justifications": {
+        "unit": "Empty, single, throttled, failing, cancelled and aggregated dispatches are all driven by ParallelWhenAllDispatchStrategyTests and CoreErrorCategoryTests (measured 100%).",
+        "guard": "The strategy checks no argument, so the guard tests pin the accepted inputs (an empty list, a single handler, null entries, an explicit degree of parallelism) (measured 41.43%).",
+        "contract": "The contract tests run every handler once and check that one failure is returned unchanged and several are aggregated with their count (measured 72.86%); the cancellation path is left to the unit tests."
+      }
     },
     "Dispatchers/Strategies/SequentialDispatchStrategy.cs": {
       "defaultTests": [
@@ -637,7 +643,7 @@
       "justifications": {
         "unit": "Every category, every reason phrase, the Retry-After rounding, zero, negative and non-TimeSpan cases and the challenge fallbacks are unit-tested (measured 100% on 2026-11-13, #3683).",
         "property": "Properties cover the 400-599 range for every category, the Retry-After gate and rounding, and the challenge fallback (measured 96.67% on 2026-12-08, #3683).",
-        "guard": "Guard tests pin the undefined-category, unknown-status, missing and malformed header metadata fallbacks; the parameters are an enum, an int and a struct with no null check, and the full category and status table stays with the unit and property tests (measured 95%).",
+        "guard": "Guard tests pin the undefined-category, unknown-status, missing and malformed header metadata fallbacks; the null-error checks of GetStatusCode and GetResponseHeaders are asserted by the extension guard tests, and the full category and status table stays with the unit and property tests (measured 93.8% on 2026-12-09, #4881).",
         "contract": "Contract tests that convert real errors run the category status and reason-phrase lookups (measured 60% on 2026-12-08, #4567); the Retry-After and challenge branches stay with the unit and property tests."
       }
     },
@@ -682,10 +688,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Scope issuer token: one-time binding and liveness (unit), null holder guard (guard)",
-      "targets": { "unit": 100, "guard": 15 },
+      "targets": { "unit": 100, "guard": 60 },
       "justifications": {
         "unit": "Two members (IsLive, Bind), fully driven by binding and liveness tests.",
-        "guard": "Only the null-holder guard of Bind is guard-reachable (measured 20%)."
+        "guard": "The null-holder guard of Bind with its parameter name is the guard-reachable code (measured 60%)."
       }
     },
     "Identity/IdentityKind.cs": {
@@ -803,10 +809,10 @@
       ],
       "defaultRule": "*Factory.cs",
       "reason": "Security-critical scope factory: refusals, frame, logs (unit), argument guards (guard), invalidate-on-completion and no-work-on-Left contract",
-      "targets": { "unit": 95, "guard": 40, "contract": 80 },
+      "targets": { "unit": 95, "guard": 69, "contract": 80 },
       "justifications": {
-        "unit": "Security-critical: every refusal (including conflicting principal tenant claims and the four subject refusals on both paths), the frame, the logs 10066-10075 and the tenant rules have unit tests (measured 100%).",
-        "guard": "The constructor and member null guards plus the inbound tenant-resolution guard test reach this file (measured 52%).",
+        "unit": "Security-critical: every refusal (including conflicting principal tenant claims and the four subject refusals on both paths), the frame, the logs 10066-10075 and the tenant rules have unit tests (measured 99.5%, 183/184).",
+        "guard": "Constructor, member and anonymous-marker argument guards, the inbound tenant-resolution guard case and one successful service scope reach this file (measured 69.6%).",
         "contract": "The contract drives every member, refusals (including conflicting principal tenant claims, the four subject refusals on both paths and subject-over-tenant precedence) and invalidation (measured 80.69% on 2026-10-28)."
       }
     },
@@ -847,10 +853,10 @@
       ],
       "defaultRule": "*Entity.cs",
       "reason": "Identity value type: invariant and user-id rule (unit), argument guards (guard)",
-      "targets": { "unit": 95, "guard": 45 },
+      "targets": { "unit": 95, "guard": 81 },
       "justifications": {
         "unit": "Identity value type: user-id rule, ForService, principal copies and IsSameAs are pure logic (measured 98%).",
-        "guard": "Guard tests reach ForUser, ForService, HasClaim and ToPersisted guards plus the constructor path they run (measured 54%)."
+        "guard": "Guard tests reach the ForUser, ForService (including blank claim types), HasClaim and ToPersisted guards plus the constructor path they run (measured 81.4%)."
       }
     },
     "Identity/RequestIdentityErrorCodes.cs": {
@@ -899,10 +905,10 @@
       ],
       "defaultRule": "*Extensions.cs",
       "reason": "*Extensions.cs default; DI tests with ValidateOnBuild and ValidateScopes",
-      "targets": { "unit": 90, "guard": 30 },
+      "targets": { "unit": 90, "guard": 91 },
       "justifications": {
         "unit": "Registration of the identity model, the validated option maps and the scope factory aliases is driven by the DI registration tests with ValidateOnBuild and ValidateScopes.",
-        "guard": "The null services guard and the invalid name guard of the public AddEncinaServiceIdentity are the only argument guards; the internal built-in overload is reached through unit tests."
+        "guard": "Null services and invalid name guards plus the registrations run by the guard success tests (measured 91.9%)."
       }
     },
     "Identity/ServiceIdentityBuilder.cs": {
@@ -912,10 +918,10 @@
       ],
       "defaultRule": "*Builder.cs",
       "reason": "Declaration builder: entries and blank-entry guards",
-      "targets": { "unit": 100, "guard": 30 },
+      "targets": { "unit": 100, "guard": 100 },
       "justifications": {
         "unit": "Builder entries, blank-entry checks and Build are fully driven.",
-        "guard": "Null and blank entry guards (measured 35%)."
+        "guard": "Null and blank entry guards of WithRoles, WithPermissions and WithClaim with their parameter names, plus one valid chain (measured 100%)."
       }
     },
     "Identity/ServiceIdentityCatalog.cs": {
@@ -925,10 +931,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Frozen catalog lookup (unit) and null guards (guard)",
-      "targets": { "unit": 100, "guard": 60 },
+      "targets": { "unit": 100, "guard": 100 },
       "justifications": {
         "unit": "Lookup and construction are fully driven.",
-        "guard": "Constructor and TryGet null guards (measured 67%)."
+        "guard": "Constructor and TryGet null guards plus one successful lookup through a service scope (measured 100%)."
       }
     },
     "Identity/ServiceIdentityCatalogOptions.cs": {
@@ -938,10 +944,10 @@
       ],
       "defaultRule": "*Options.cs",
       "reason": "*Options.cs default; idempotent declarations and conflicts",
-      "targets": { "unit": 100, "guard": 30 },
+      "targets": { "unit": 100, "guard": 72 },
       "justifications": {
         "unit": "Declare (new, identical repeat, conflict) is fully driven.",
-        "guard": "Only the Declare null guard is guard-reachable (measured 36%)."
+        "guard": "The Declare null guard and the declaration registered by the successful service scope test (measured 72.7%)."
       }
     },
     "Identity/ServiceIdentityCatalogOptionsValidator.cs": {
@@ -952,10 +958,10 @@
       ],
       "defaultRule": "*Validator.cs",
       "reason": "*Validator.cs default; generated declarations (name pattern, built-in prefix, wildcards) in property tests",
-      "targets": { "unit": 100, "guard": 20, "property": 75 },
+      "targets": { "unit": 100, "guard": 58, "property": 75 },
       "justifications": {
         "unit": "Every rule (pattern, prefix, wildcard, conflicts, forbidden claim types) has a unit test.",
-        "guard": "Constructor and Validate null guards (measured 25%).",
+        "guard": "Constructor and Validate null guards plus the validation run by the successful service scope test (measured 58.6%).",
         "property": "Generated declarations drive the name, prefix and wildcard rules; the forbidden-claim rule is unit-only (measured 83%)."
       }
     },
@@ -1083,7 +1089,13 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 85, "guard": 70, "contract": 80 },
+      "justifications": {
+        "unit": "The constructors, message building and ToEncinaError are driven by the module isolation unit tests and CoreErrorCategoryTests (measured 97.73%).",
+        "guard": "Guard tests cover the null module name and the null schema lists of the constructors and the accepted null SQL statement; the constructors taking a validation result check nothing of their own and are left to the unit tests (measured 77.27%).",
+        "contract": "The contract tests check the stable error code and the module name, unauthorized schemas and SQL statement carried in the error details (measured 81.82%)."
+      }
     },
     "Modules/Isolation/ModuleSchemaOptions.cs": {
       "defaultTests": [
@@ -1098,7 +1110,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 100, "guard": 75 },
+      "justifications": {
+        "unit": "The ModuleSchemaRegistry unit tests run every line, including the fail-closed catch of a regex timeout through the internal extractor seam (measured 100% on 2026-12-22, #5459).",
+        "guard": "The guard tests cover the constructors, ValidateSqlAccess and the null and blank inputs of every query member; the shared-schema, additional-schema and found-module lookup paths and the timeout catch are behavior, not argument guards (measured 78.9% on 2026-12-22, #5459)."
+      }
     },
     "Modules/Isolation/PostgreSqlPermissionScriptGenerator.cs": {
       "defaultTests": [
@@ -1114,7 +1131,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 95, "guard": 95 },
+      "justifications": {
+        "unit": "The unit tests run every public method, prefix-style names and the real regex timeout; only the no-group fallback of the private group helper is not reached (measured 98.1% on 2026-12-22, #5459).",
+        "guard": "The guard tests run null, blank and well-formed SQL through every public method; only the no-group fallback of the private group helper is not reached (measured 98.1% on 2026-12-22, #5459)."
+      }
     },
     "Modules/Isolation/SqlServerPermissionScriptGenerator.cs": {
       "defaultTests": [
@@ -1690,7 +1712,13 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 90, "guard": 75, "contract": 95 },
+      "justifications": {
+        "unit": "CoreErrorCategoryTests runs all four TryAsync overloads on the success path, on the failure path and with a cancelled operation, which must propagate (measured 100%).",
+        "guard": "CoreErrorCategoryGuardTests calls all four overloads with valid arguments, with a null operation (a Left with the caller's code) and with a null, empty or blank error code on a failing operation (ArgumentException), plus a null message on the two message overloads; the cancellation rethrow is left to the unit and contract tests (measured 86.36%).",
+        "contract": "NotificationStrategyAndIsolationContractTests checks on all four overloads the success values, the Internal category and caller code of a failure, and that cancellation propagates (measured 100%)."
+      }
     },
     "Results/EncinaErrors.cs": {
       "defaultTests": [
@@ -2847,10 +2875,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 79, "guard": 19 },
+      "targets": { "unit": 79, "guard": 32 },
       "justifications": {
         "unit": "Unit tests cover mapped, unmapped and partial-key routing and the error categories (measured 79%); the remaining lines are directory-store failure branches.",
-        "guard": "Guard tests execute the constructor and GetShardId null guards (measured 19%); routing logic is covered by unit tests."
+        "guard": "Guard tests execute the constructor, GetShardId, GetShardConnectionString, AddMapping, RemoveMapping and GetMapping null guards (measured 32%); routing logic is covered by unit tests."
       }
     },
     "Sharding/Routing/GeoRegion.cs": {
@@ -2868,10 +2896,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 54, "guard": 16 },
+      "targets": { "unit": 54, "guard": 23 },
       "justifications": {
         "unit": "Unit tests cover region resolution, exact match, default region and the fallback chain (measured 54%); compound-key and colocation members are covered by property and contract tests.",
-        "guard": "Guard tests execute the constructor and GetShardId null guards (measured 16%); routing logic is covered by unit tests."
+        "guard": "Guard tests execute the constructor, GetShardId and GetShardConnectionString null guards and the GeoRegion argument guards (measured 23%); routing logic is covered by unit tests."
       }
     },
     "Sharding/Routing/GeoShardRouterOptions.cs": {
@@ -2888,10 +2916,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 98, "guard": 30 },
+      "targets": { "unit": 98, "guard": 35 },
       "justifications": {
         "unit": "Unit tests cover hash routing, empty-ring errors and compound keys (measured 98%).",
-        "guard": "Guard tests execute the constructor and routing null guards (measured 30%); routing logic is covered by unit tests."
+        "guard": "Guard tests execute the constructor, GetShardId, GetShardConnectionString and CalculateAffectedKeyRanges null guards (measured 35%); routing logic is covered by unit tests."
       }
     },
     "Sharding/Routing/HashShardRouterOptions.cs": {
@@ -2907,7 +2935,12 @@
         "guard"
       ],
       "defaultRule": "*Store.cs",
-      "reason": "Abstract/base store with mockeable deps"
+      "reason": "Abstract/base store with mockeable deps",
+      "targets": { "unit": 95, "guard": 45 },
+      "justifications": {
+        "unit": "Unit tests cover the constructors, GetMapping, AddMapping, RemoveMapping and GetAllMappings including case-insensitivity and concurrency (measured 100%).",
+        "guard": "Guard tests execute the null guards of the initial-mappings constructor, GetMapping, AddMapping and RemoveMapping (measured 45%); the rest is covered by unit tests."
+      }
     },
     "Sharding/Routing/IShardDirectoryStore.cs": {
       "defaultTests": [],
@@ -2926,10 +2959,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 85, "guard": 19 },
+      "targets": { "unit": 85, "guard": 25 },
       "justifications": {
         "unit": "Unit tests cover range lookup, out-of-range, empty-range and partial-key errors (measured 85%); the rest is covered by property tests.",
-        "guard": "Guard tests execute the constructor and routing null guards (measured 19%); routing logic is covered by unit tests."
+        "guard": "Guard tests execute the constructor, GetShardId and GetShardConnectionString null guards (measured 25%); routing logic is covered by unit tests."
       }
     },
     "Sharding/Routing/ShardRange.cs": {
@@ -3060,7 +3093,11 @@
         "guard"
       ],
       "defaultRule": "*Result.cs",
-      "reason": "Result type"
+      "reason": "Result type",
+      "targets": { "guard": 55 },
+      "justifications": {
+        "guard": "Guard tests pin the null-error check of the ShardFailure record's validated initialization and its positional shape; the ShardedQueryResult properties and the remaining lines stay with the unit tests (measured 55.6% on 2026-12-09, #4881)."
+      }
     },
     "Sharding/ShardedReadWriteOptions.cs": {
       "defaultTests": [

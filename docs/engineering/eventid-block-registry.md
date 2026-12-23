@@ -123,19 +123,19 @@ Every field of `EventIdRanges.cs`. Zone is `historical` below 10000 and `zone` i
 | GRpc | 4500-4549 | Transports | historical |
 | GraphQL | 4550-4599 | Transports | historical |
 | SignalR | 4600-4649 | Transports | historical |
-| Sanitization | 1-99 | Security and compliance | historical |
+| Sanitization | 50000-50099 | Security and compliance | zone |
 | SecurityAuditRead | 50100-50199 | Security and compliance | zone |
 | SecurityAudit | 50200-50299 | Security and compliance | zone |
-| Security | 8000-8009 | Security and compliance | historical |
+| Security | 50600-50649 | Security and compliance | zone |
 | SecurityPII | 8010-8029 | Security and compliance | historical |
 | SecuritySecrets | 50300-50399 | Security and compliance | zone |
-| SecuritySecretsAzureKeyVault | 5200-5249 | Security and compliance | historical |
-| SecuritySecretsAwsSecretsManager | 5250-5299 | Security and compliance | historical |
-| SecuritySecretsHashiCorpVault | 5300-5349 | Security and compliance | historical |
-| SecuritySecretsGoogleCloudSecretManager | 5350-5399 | Security and compliance | historical |
-| SecurityABAC | 9000-9099 | Security and compliance | historical |
-| SecurityAntiTampering | 9100-9199 | Security and compliance | historical |
-| SecurityBreakTheGlass | 9750-9799 | Security and compliance | historical |
+| SecuritySecretsAzureKeyVault | 50400-50449 | Security and compliance | zone |
+| SecuritySecretsAwsSecretsManager | 50450-50499 | Security and compliance | zone |
+| SecuritySecretsHashiCorpVault | 50500-50549 | Security and compliance | zone |
+| SecuritySecretsGoogleCloudSecretManager | 50550-50599 | Security and compliance | zone |
+| SecurityABAC | 51550-51649 | Security and compliance | zone |
+| SecurityAntiTampering | 51650-51749 | Security and compliance | zone |
+| SecurityBreakTheGlass | 52300-52349 | Security and compliance | zone |
 | ComplianceGDPR | 8100-8199 | Security and compliance | historical |
 | ComplianceConsent | 8200-8299 | Security and compliance | historical |
 | ComplianceDSR | 8300-8349 | Security and compliance | historical |
@@ -377,15 +377,15 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 40400-40449 | Transports | #4007 GRpc (TR-2) | reserved |
 | 40450-40499 | Transports | #4007 GraphQL (TR-2) | reserved |
 | 40500-40549 | Transports | #4007 SignalR (TR-2) | reserved |
-| 50000-50099 | Security and compliance | #4007 Sanitization (SC-1) | reserved |
+| 50000-50099 | Security and compliance | #4007 Sanitization (SC-1) | registered |
 | 50100-50199 | Security and compliance | #4007 SecurityAuditRead (SC-1) | registered |
 | 50200-50299 | Security and compliance | #4007 SecurityAudit (SC-1) | registered |
 | 50300-50399 | Security and compliance | #4007 SecuritySecrets (SC-2) | registered |
-| 50400-50449 | Security and compliance | #4007 SecuritySecretsAzureKeyVault (SC-2) | reserved |
-| 50450-50499 | Security and compliance | #4007 SecuritySecretsAwsSecretsManager (SC-2) | reserved |
-| 50500-50549 | Security and compliance | #4007 SecuritySecretsHashiCorpVault (SC-2) | reserved |
-| 50550-50599 | Security and compliance | #4007 SecuritySecretsGoogleCloudSecretManager (SC-2) | reserved |
-| 50600-50649 | Security and compliance | #4007 Security (SC-1) | reserved |
+| 50400-50449 | Security and compliance | #4007 SecuritySecretsAzureKeyVault (SC-2) | registered |
+| 50450-50499 | Security and compliance | #4007 SecuritySecretsAwsSecretsManager (SC-2) | registered |
+| 50500-50549 | Security and compliance | #4007 SecuritySecretsHashiCorpVault (SC-2) | registered |
+| 50550-50599 | Security and compliance | #4007 SecuritySecretsGoogleCloudSecretManager (SC-2) | registered |
+| 50600-50649 | Security and compliance | #4007 Security (SC-1) | registered |
 | 50650-50699 | Security and compliance | #4007 SecurityPII (SC-1) | reserved |
 | 50700-50799 | Security and compliance | #4007 ComplianceGDPR (SC-4) | reserved |
 | 50800-50899 | Security and compliance | #4007 ComplianceConsent (SC-4) | reserved |
@@ -398,14 +398,14 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 51300-51399 | Security and compliance | #4007 ComplianceBreachNotification (SC-5) | reserved |
 | 51400-51499 | Security and compliance | #4007 ComplianceDPIA (SC-5) | reserved |
 | 51500-51549 | Security and compliance | #4007 CompliancePrivacyByDesign (SC-5) | reserved |
-| 51550-51649 | Security and compliance | #4007 SecurityABAC (SC-3) | reserved |
-| 51650-51749 | Security and compliance | #4007 SecurityAntiTampering (SC-3) | reserved |
+| 51550-51649 | Security and compliance | #4007 SecurityABAC (SC-3) | registered |
+| 51650-51749 | Security and compliance | #4007 SecurityAntiTampering (SC-3) | registered |
 | 51750-51849 | Security and compliance | #4007 ComplianceNIS2 (SC-6) | reserved |
 | 51850-51949 | Security and compliance | #4007 ComplianceCrossBorderTransfer (SC-6) | reserved |
 | 52000-52099 | Security and compliance | #4007 ComplianceProcessorAgreements (SC-6) | reserved |
 | 52100-52199 | Security and compliance | #4007 ComplianceAIAct (SC-6) | reserved |
 | 52200-52299 | Security and compliance | #4007 ComplianceAttestation (SC-6) | reserved |
-| 52300-52349 | Security and compliance | #4007 SecurityBreakTheGlass (SC-3) | reserved |
+| 52300-52349 | Security and compliance | #4007 SecurityBreakTheGlass (SC-3) | registered |
 | 60000-60049 | Observability and platform | #4007 AspNetCore (OP-1) | reserved |
 | 60050-60099 | Observability and platform | #4007 Polly (OP-2) | reserved |
 | 60100-60149 | Observability and platform | #4007 ExtensionsResilience (OP-2) | reserved |
@@ -444,7 +444,7 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | Marten | 11481-11495 | #584 (if D2 keeps it in Encina.Marten) |
 | Cdc 11800-11899 | 11854-11891 | #2393, #634, #635, #636 |
 | Kafka | 40056-40075 | #587 |
-| Security 8000-8009 | 8005-8007 | #204 |
+| Security 50600-50649 | 50605-50607 | #204 |
 | Tenancy | 10605-10610 | #711 |
 | SecurityAuditRead | 50150-50155 | #1194 |
 | AspNetCore 200-249 | 226-229 | #454 |
