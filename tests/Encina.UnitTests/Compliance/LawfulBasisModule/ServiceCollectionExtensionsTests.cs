@@ -188,7 +188,8 @@ public class ServiceCollectionExtensionsTests
 
         await using var scope = provider.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<ILawfulBasisService>().ShouldNotBeNull();
-        scope.ServiceProvider.GetServices<IHostedService>().ShouldNotBeEmpty();
+        scope.ServiceProvider.GetServices<IHostedService>()
+            .ShouldContain(s => s.GetType().Name == "LawfulBasisAutoRegistrationHostedService");
 
         // ValidateOnBuild skips open generics, so close the pipeline behavior here.
         scope.ServiceProvider.GetServices<IPipelineBehavior<ProbeCommand, string>>()

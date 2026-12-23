@@ -54,6 +54,8 @@ public sealed class ComplianceProjectionRegistrationTests
     [Fact]
     public void Rule_FailsForAProjectionNobodyRegisters()
     {
+        // The fixture derives from a Marten base type, so this also proves that branch of the predicate.
+        IsProjection(typeof(UnregisteredProjection)).ShouldBeTrue();
         FindUnregistered([typeof(UnregisteredProjection)], []).ShouldHaveSingleItem()
             .ShouldContain(nameof(UnregisteredProjection));
     }

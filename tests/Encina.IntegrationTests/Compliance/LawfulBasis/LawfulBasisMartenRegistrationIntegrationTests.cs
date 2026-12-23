@@ -41,19 +41,19 @@ public sealed class LawfulBasisMartenRegistrationIntegrationTests
 
         (await InScopeAsync(provider, service => service.RegisterAsync(
             id, requestTypeName, GDPR.LawfulBasis.Contract,
-            "Order fulfilment", null, null, "CONTRACT-5613"))).ShouldSucceed();
+            "Order fulfilment", null, null, "CONTRACT-5613"))).ShouldBeSuccess();
         (await InScopeAsync(provider, service => service.ChangeBasisAsync(
             id, GDPR.LawfulBasis.LegalObligation,
-            "Tax records", null, "LEGAL-5613", null))).ShouldSucceed();
+            "Tax records", null, "LEGAL-5613", null))).ShouldBeSuccess();
 
-        var byId = (await InScopeAsync(provider, service => service.GetRegistrationAsync(id))).ShouldSucceed();
+        var byId = (await InScopeAsync(provider, service => service.GetRegistrationAsync(id))).ShouldBeSuccess();
         byId.RequestTypeName.ShouldBe(requestTypeName);
         byId.Basis.ShouldBe(GDPR.LawfulBasis.LegalObligation);
         byId.LegalReference.ShouldBe("LEGAL-5613");
 
         // The query that feeds the pipeline gate.
         var byType = (await InScopeAsync(provider, service => service.GetRegistrationByRequestTypeAsync(requestTypeName)))
-            .ShouldSucceed();
+            .ShouldBeSuccess();
         byType.IsSome.ShouldBeTrue("the registration must be found by request type");
         byType.IfSome(registration => registration.Id.ShouldBe(id));
     }
@@ -68,13 +68,13 @@ public sealed class LawfulBasisMartenRegistrationIntegrationTests
         (await InScopeAsync(provider, service => service.CreateLIAAsync(
             id, reference, "Fraud prevention", "Prevent fraud", "Protect the business", "Fewer losses",
             "Fraud goes undetected", "No less intrusive way", ["Manual review"], "Only what is needed",
-            "Transaction data", "Customers expect it", "Low", ["Access control"], "dpo", true))).ShouldSucceed();
+            "Transaction data", "Customers expect it", "Low", ["Access control"], "dpo", true))).ShouldBeSuccess();
         (await InScopeAsync(provider, service => service.ApproveLIAAsync(id, "Interest prevails", "dpo")))
-            .ShouldSucceed();
+            .ShouldBeSuccess();
 
         // The query that feeds the pipeline gate for the legitimate-interests basis.
         var byReference = (await InScopeAsync(provider, service => service.GetLIAByReferenceAsync(reference)))
-            .ShouldSucceed();
+            .ShouldBeSuccess();
         byReference.IsSome.ShouldBeTrue("the assessment must be found by reference");
         byReference.IfSome(lia =>
         {
@@ -113,12 +113,4 @@ public sealed class LawfulBasisMartenRegistrationIntegrationTests
 
         return services.BuildServiceProvider();
     }
-}
-
-internal static class LawfulBasis5613EitherExtensions
-{
-    public static T ShouldSucceed<T>(this Either<EncinaError, T> result) =>
-        result.Match(
-            Right: value => value,
-            Left: error => throw new ShouldAssertException($"expected success, got error: {error.Message}"));
 }
