@@ -523,6 +523,39 @@ public class ModuleSchemaRegistryTests
         result.UnauthorizedSchemas.ShouldContain(schema);
     }
 
+    [Theory]
+    [InlineData("SELECT [o].[Id] FROM [orders].[Orders] AS [o]")]
+    [InlineData("SELECT o.\"Id\" FROM orders.\"Orders\" AS o")]
+    [InlineData("SELECT `o`.`Id` FROM `orders`.`Orders` AS `o`")]
+    public void ValidateSqlAccess_QuotedAliasColumn_ShouldReturnSuccess(string sql)
+    {
+        // Arrange
+        var options = new ModuleIsolationOptions();
+        options.AddModuleSchema(new ModuleSchemaOptions { ModuleName = "Orders", SchemaName = "orders" });
+        var registry = new ModuleSchemaRegistry(options);
+
+        // Act
+        var result = registry.ValidateSqlAccess("Orders", sql);
+
+        // Assert
+        result.IsValid.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void ValidateSqlAccess_SeparatorMatchReachingTheNextKeyword_ShouldStillReportTheSchema()
+    {
+        // Arrange
+        var options = new ModuleIsolationOptions();
+        options.AddModuleSchema(new ModuleSchemaOptions { ModuleName = "Orders", SchemaName = "orders" });
+        var registry = new ModuleSchemaRegistry(options);
+
+        // Act
+        var result = registry.ValidateSqlAccess("Orders", "-- pulled from cache.\nFROM 2billing.invoices");
+
+        // Assert
+        result.UnauthorizedSchemas.ShouldContain("2billing");
+    }
+
     #endregion
 
     #region Extraction timeout

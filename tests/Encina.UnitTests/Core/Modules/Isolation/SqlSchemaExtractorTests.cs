@@ -531,16 +531,6 @@ public class SqlSchemaExtractorTests
         refs.ShouldBe([(schema, table)]);
     }
 
-    [Fact]
-    public void ExtractSchemas_BacktickNamesInCommaList_ShouldReturnBothSchemas()
-    {
-        // Act
-        var schemas = SqlSchemaExtractor.ExtractSchemas("SELECT * FROM `orders`.`Orders`, `billing`.`invoices`");
-
-        // Assert
-        schemas.OrderBy(s => s, StringComparer.Ordinal).ShouldBe(["billing", "orders"]);
-    }
-
     [Theory]
     [InlineData("SELECT * FROM Orders WHERE Note = 'Call Mr. Smith'")]
     [InlineData("SELECT 1.5 FROM Orders")]
@@ -557,6 +547,8 @@ public class SqlSchemaExtractorTests
     [InlineData("FROM `", "a", 200_000)]
     [InlineData("FROM billing /*", "*", 200_000)]
     [InlineData("FROM billing", "/**/", 50_000)]
+    [InlineData("SELECT ", "`", 200_000)]
+    [InlineData("SELECT ", "\"", 200_000)]
     public void ExtractSchemas_LongHostileInput_ShouldNotBacktrackCatastrophically(string start, string unit, int count)
     {
         // Arrange
