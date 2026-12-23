@@ -35,6 +35,8 @@ builder.Services.AddEncinaEntityFrameworkCore<AppDbContext>(config =>
 });
 ```
 
+> **Note:** `UseSoftDelete = true` is all that is needed. Encina attaches `SoftDeleteInterceptor` to `AppDbContext` itself, so do not call `AddInterceptors` for it by hand. This works when `AppDbContext` is registered with `AddDbContext`, `AddDbContextPool` or `AddDbContextFactory`, in any registration order; a context you build with `new` and your own options is not covered. If your own configuration already attaches `SoftDeleteInterceptor` before Encina's registration, Encina does not attach it a second time. If your configuration attaches it after Encina's registration runs, EF Core runs it twice.
+
 ### Entity Implementation
 
 Choose one of these approaches based on your needs:
