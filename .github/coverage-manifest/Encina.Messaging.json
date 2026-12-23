@@ -1260,6 +1260,13 @@
       "defaultRule": "*ErrorCodes.cs",
       "reason": "Error code constants"
     },
+    "RoutingSlip/RoutingSlipErrorDetails.cs": {
+      "defaultTests": [
+        "unit"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Public constant keys of the error details, no executable code"
+    },
     "RoutingSlip/RoutingSlipOptions.cs": {
       "defaultTests": [
         "unit"
@@ -1284,11 +1291,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 95,
-        "guard": 70
+        "guard": 90
       },
       "justifications": {
         "unit": "Unit tests run whole slips, steps, compensation and the cancellation and failure error categories; the unreachable Right branch that builds routingslip.step_failed cannot be asserted through a public result, so the completeness static scan is its check (measured 99%).",
-        "guard": "Guard tests reach the constructor and RunAsync argument checks and the runs they start (measured 72%)."
+        "guard": "Guard tests reach the constructor and RunAsync argument checks, the runs they start and the fail-closed compensation paths (measured 92%)."
       }
     },
     "RoutingSlip/RoutingSlipStatus.cs": {
