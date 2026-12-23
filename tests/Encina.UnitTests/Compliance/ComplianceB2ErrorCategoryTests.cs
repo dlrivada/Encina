@@ -37,7 +37,7 @@ public sealed class ComplianceB2ErrorCategoryTests
         yield return R("Pbd.PurposeNotFound (module)", PrivacyByDesignErrors.PurposeNotFound("p", "m"), PrivacyByDesignErrors.PurposeNotFoundCode, ErrorCategory.NotFound, 404);
         yield return R("Pbd.PurposeNotRegistered", PrivacyByDesignErrors.PurposeNotRegistered("p"), PrivacyByDesignErrors.PurposeNotRegisteredCode, ErrorCategory.Internal, 500);
         yield return R("Pbd.PurposeNotRegistered (module)", PrivacyByDesignErrors.PurposeNotRegistered("p", "m"), PrivacyByDesignErrors.PurposeNotRegisteredCode, ErrorCategory.Internal, 500);
-        yield return R("Pbd.DuplicatePurpose",PrivacyByDesignErrors.DuplicatePurpose("p"), PrivacyByDesignErrors.DuplicatePurposeCode, ErrorCategory.AlreadyExists, 409);
+        yield return R("Pbd.DuplicatePurpose", PrivacyByDesignErrors.DuplicatePurpose("p"), PrivacyByDesignErrors.DuplicatePurposeCode, ErrorCategory.AlreadyExists, 409);
         yield return R("Pbd.DuplicatePurpose (module)", PrivacyByDesignErrors.DuplicatePurpose("p", "m"), PrivacyByDesignErrors.DuplicatePurposeCode, ErrorCategory.AlreadyExists, 409);
         yield return R("Pbd.PurposeExpired (held D30)", PrivacyByDesignErrors.PurposeExpired("p", DateTimeOffset.UnixEpoch), PrivacyByDesignErrors.PurposeExpiredCode, ErrorCategory.Internal, 500);
         yield return R("Pbd.StoreError", PrivacyByDesignErrors.StoreError("op", "m", ex), PrivacyByDesignErrors.StoreErrorCode, ErrorCategory.Internal, 500);
