@@ -45,6 +45,8 @@ namespace Encina.Security.PII;
 /// </remarks>
 public sealed class PIIMasker : IPIIMasker, IPiiMasker
 {
+    private const string RedactedValue = "[REDACTED]";
+
     private readonly Dictionary<PIIType, IMaskingStrategy> _strategies;
     private readonly PIIOptions _options;
     private readonly ILogger<PIIMasker> _logger;
@@ -355,7 +357,7 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
             MaskSensitiveFieldsInNode(jsonObj);
 
             var result = node.Deserialize<T>(_jsonOptions) ?? obj;
-            EnsureMasked(result!, type, applied);
+            EnsureMasked(result!, type, ExpectAfterFieldPatterns(applied));
             return result;
         }
         catch (JsonException ex)
@@ -364,6 +366,25 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
             PIILogMessages.SerializationFailed(_logger, ex.ForLogging(), type.Name);
             throw;
         }
+    }
+
+    /// <summary>
+    /// Returns the value each attribute-masked property must hold once the sensitive field patterns have
+    /// run. The patterns run last and win (they redact the whole root-level key whose name matches), so a
+    /// property whose name matches a pattern must end up as <see cref="RedactedValue"/>; any other keeps its
+    /// attribute mask. Nothing else is accepted, so an unmasked property still fails the check.
+    /// </summary>
+    private List<(PropertyMaskingMetadata Property, string MaskedValue)> ExpectAfterFieldPatterns(
+        List<(PropertyMaskingMetadata Property, string MaskedValue)> applied)
+    {
+        var expected = new List<(PropertyMaskingMetadata Property, string MaskedValue)>(applied.Count);
+        foreach (var (property, maskedValue) in applied)
+        {
+            var final = IsSensitiveField(ResolveJsonPropertyName(property)) ? RedactedValue : maskedValue;
+            expected.Add((property, final));
+        }
+
+        return expected;
     }
 
     /// <summary>
@@ -577,7 +598,7 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
         MaskSensitiveFieldsInNode(jsonObj);
 
         var result = node.Deserialize(type, _jsonOptions) ?? obj;
-        EnsureMasked(result, type, applied);
+        EnsureMasked(result, type, ExpectAfterFieldPatterns(applied));
         return result;
     }
 
@@ -622,7 +643,7 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
 
         foreach (var key in keysToRedact)
         {
-            obj[key] = "[REDACTED]";
+            obj[key] = RedactedValue;
             modified = true;
         }
 
