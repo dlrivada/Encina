@@ -83,7 +83,7 @@ public sealed class IdentityMintingArchitectureTests
         Dictionary<string, string[]> allowedHosts = new(StringComparer.Ordinal)
         {
             [nameof(IInternalRequestContextScopeFactory.RunHostInboundAsync)] = ["Encina.AspNetCore", "Encina.AspNetCore.Blazor"],
-            [nameof(IInternalRequestContextScopeFactory.RunAnonymousMarkerAsync)] = ["Encina.AspNetCore", "Encina.AspNetCore.Blazor"],
+            [nameof(IInternalRequestContextScopeFactory.RunAnonymousMarkerAsync)] = ["Encina.AspNetCore", "Encina.AspNetCore.Blazor", "Encina.Tenancy.AspNetCore"],
             [nameof(IInternalRequestContextScopeFactory.RunAsBuiltInAsync)] = ["Encina.Security.ABAC", "Encina.Security.BreakTheGlass"]
         };
         var internalMembers = typeof(IInternalRequestContextScopeFactory).GetMethods(AllDeclared)
@@ -114,6 +114,7 @@ public sealed class IdentityMintingArchitectureTests
         hostCallers.ShouldContain("Encina.AspNetCore:RunAnonymousMarkerAsync");
         hostCallers.ShouldContain("Encina.AspNetCore.Blazor:RunHostInboundAsync");
         hostCallers.ShouldContain("Encina.AspNetCore.Blazor:RunAnonymousMarkerAsync");
+        hostCallers.ShouldContain("Encina.Tenancy.AspNetCore:RunAnonymousMarkerAsync");
 
         // The built-in identity hosts really call it, so a stale allowlist entry fails; and the
         // break-the-glass package (D31) opens only a built-in identity, never an inbound or anonymous one.
