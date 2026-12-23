@@ -107,10 +107,7 @@ public sealed class TenantDbContextFactoryTests
             Strategy: TenantIsolationStrategy.DatabasePerTenant,
             ConnectionString: "Server=tenant1;Database=tenant1_db;");
 
-#pragma warning disable CA2012 // Use ValueTasks correctly - Required for NSubstitute mocking
-        _ = _tenantProvider.GetCurrentTenantAsync(Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<TenantInfo?>(tenantInfo));
-#pragma warning restore CA2012
+        SetCurrentTenant("tenant-1", tenantInfo);
 
         var factory = new TenantDbContextFactory<TestDbContext>(
             _serviceProvider,
@@ -134,32 +131,7 @@ public sealed class TenantDbContextFactoryTests
             Name: "Tenant One",
             Strategy: TenantIsolationStrategy.SharedSchema);
 
-#pragma warning disable CA2012 // Use ValueTasks correctly - Required for NSubstitute mocking
-        _ = _tenantProvider.GetCurrentTenantAsync(Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<TenantInfo?>(tenantInfo));
-#pragma warning restore CA2012
-
-        var factory = new TenantDbContextFactory<TestDbContext>(
-            _serviceProvider,
-            _tenantProvider,
-            _tenantStore,
-            _tenancyOptions);
-
-        // Act
-        var result = await factory.GetConnectionStringAsync();
-
-        // Assert
-        result.ShouldBeRight().ShouldBe("Server=test;Database=default;");
-    }
-
-    [Fact]
-    public async Task GetConnectionStringAsync_NoTenantContext_ReturnsDefaultConnectionString()
-    {
-        // Arrange
-#pragma warning disable CA2012 // Use ValueTasks correctly - Required for NSubstitute mocking
-        _ = _tenantProvider.GetCurrentTenantAsync(Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<TenantInfo?>(result: null));
-#pragma warning restore CA2012
+        SetCurrentTenant("tenant-1", tenantInfo);
 
         var factory = new TenantDbContextFactory<TestDbContext>(
             _serviceProvider,
@@ -178,12 +150,9 @@ public sealed class TenantDbContextFactoryTests
     public async Task GetConnectionStringAsync_NoConnectionStringAvailable_ReturnsError()
     {
         // Arrange
-#pragma warning disable CA2012 // Use ValueTasks correctly - Required for NSubstitute mocking
-        _ = _tenantProvider.GetCurrentTenantAsync(Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<TenantInfo?>(result: null));
-#pragma warning restore CA2012
+        SetCurrentTenant(tenantId: null, stored: null);
 
-        var options = Options.Create(new TenancyOptions { DefaultConnectionString = null });
+        var options = Options.Create(new TenancyOptions { DefaultConnectionString = null, RequireTenant = false });
         var factory = new TenantDbContextFactory<TestDbContext>(
             _serviceProvider,
             _tenantProvider,
@@ -247,11 +216,7 @@ public sealed class TenantDbContextFactoryTests
         // Arrange
         _tenantProvider.GetCurrentTenantId().Returns((string?)null);
 
-        var factory = new TenantDbContextFactory<TestDbContext>(
-            _serviceProvider,
-            _tenantProvider,
-            _tenantStore,
-            _tenancyOptions);
+        var factory = CreateFactory(requireTenant: false);
 
         var optionsBuilder = new DbContextOptionsBuilder<TestDbContext>();
 

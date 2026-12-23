@@ -24,6 +24,12 @@ namespace Encina.EntityFrameworkCore.Tenancy;
 /// <item><description><see cref="TenantIsolationStrategy.SharedSchema"/>: Uses default connection</description></item>
 /// </list>
 /// </para>
+/// <para>
+/// <b>Fail closed:</b> a tenant id that the store does not know is rejected with
+/// <see cref="TenancyErrors.TenantNotFoundCode"/>. A blank tenant id (null, empty or whitespace) is rejected
+/// with <see cref="TenancyErrors.TenantRequiredCode"/> while <see cref="TenancyOptions.RequireTenant"/> is
+/// <c>true</c>, and uses the default connection string only when it is <c>false</c>.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>
@@ -75,30 +81,38 @@ public sealed class TenantDbContextFactory<TContext>
     /// </summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>
-    /// An <see cref="Either{EncinaError, TContext}"/> containing a new DbContext instance on success,
-    /// or an <see cref="EncinaError"/> if no connection string can be resolved.
+    /// An <see cref="Either{EncinaError, TContext}"/> containing a new DbContext instance on success.
+    /// <see cref="TenancyErrors.TenantNotFoundCode"/> when the store does not know the current tenant id,
+    /// <see cref="TenancyErrors.TenantRequiredCode"/> when there is no tenant id and
+    /// <see cref="TenancyOptions.RequireTenant"/> is <c>true</c>, or an error when no connection string
+    /// can be resolved.
     /// </returns>
     public async ValueTask<Either<EncinaError, TContext>> CreateDbContextAsync(CancellationToken cancellationToken = default)
     {
-        var tenantInfo = await _tenantProvider.GetCurrentTenantAsync(cancellationToken);
-        return CreateDbContextForTenant(tenantInfo);
+        var tenant = await ResolveCurrentTenantAsync(cancellationToken);
+        return tenant.Bind(resolved => CreateDbContextForTenant(resolved.Info));
     }
 
     /// <summary>
     /// Creates a new DbContext instance for a specific tenant.
     /// </summary>
-    /// <param name="tenantId">The tenant ID.</param>
+    /// <param name="tenantId">The tenant ID. Null, empty or whitespace means no tenant.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>
-    /// An <see cref="Either{EncinaError, TContext}"/> containing a new DbContext instance on success,
-    /// or an <see cref="EncinaError"/> if no connection string can be resolved.
+    /// An <see cref="Either{EncinaError, TContext}"/> containing a new DbContext instance on success.
+    /// <see cref="TenancyErrors.TenantNotFoundCode"/> when the store does not know <paramref name="tenantId"/>,
+    /// <see cref="TenancyErrors.TenantRequiredCode"/> when it is blank and
+    /// <see cref="TenancyOptions.RequireTenant"/> is <c>true</c>, or an error when no connection string
+    /// can be resolved.
     /// </returns>
     public async ValueTask<Either<EncinaError, TContext>> CreateDbContextForTenantAsync(
         string tenantId,
         CancellationToken cancellationToken = default)
     {
-        var tenantInfo = await _tenantStore.GetTenantAsync(tenantId, cancellationToken);
-        return CreateDbContextForTenant(tenantInfo);
+        var tenant = string.IsNullOrWhiteSpace(tenantId)
+            ? NoTenant()
+            : KnownTenant(await _tenantStore.GetTenantAsync(tenantId, cancellationToken));
+        return tenant.Bind(resolved => CreateDbContextForTenant(resolved.Info));
     }
 
     /// <summary>
@@ -106,13 +120,16 @@ public sealed class TenantDbContextFactory<TContext>
     /// </summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>
-    /// An <see cref="Either{EncinaError, String}"/> containing the connection string on success,
-    /// or an <see cref="EncinaError"/> if no connection string can be resolved.
+    /// An <see cref="Either{EncinaError, String}"/> containing the connection string on success.
+    /// <see cref="TenancyErrors.TenantNotFoundCode"/> when the store does not know the current tenant id,
+    /// <see cref="TenancyErrors.TenantRequiredCode"/> when there is no tenant id and
+    /// <see cref="TenancyOptions.RequireTenant"/> is <c>true</c>, or an error when no connection string
+    /// can be resolved.
     /// </returns>
     public async ValueTask<Either<EncinaError, string>> GetConnectionStringAsync(CancellationToken cancellationToken = default)
     {
-        var tenantInfo = await _tenantProvider.GetCurrentTenantAsync(cancellationToken);
-        return GetConnectionStringForTenant(tenantInfo);
+        var tenant = await ResolveCurrentTenantAsync(cancellationToken);
+        return tenant.Bind(resolved => GetConnectionStringForTenant(resolved.Info));
     }
 
     /// <summary>
@@ -125,33 +142,68 @@ public sealed class TenantDbContextFactory<TContext>
     /// For async scenarios, use <see cref="CreateDbContextAsync"/>.
     /// </para>
     /// <para>
-    /// Since this is used during DI registration (startup), it throws
-    /// <see cref="InvalidOperationException"/> on failure rather than returning Either.
+    /// Since this is used during DI registration (startup) and by design-time and migration tooling, it throws
+    /// <see cref="InvalidOperationException"/> on failure rather than returning Either. An unknown tenant id
+    /// (<see cref="TenancyErrors.TenantNotFoundCode"/>) and a missing one while
+    /// <see cref="TenancyOptions.RequireTenant"/> is <c>true</c>
+    /// (<see cref="TenancyErrors.TenantRequiredCode"/>) throw before any custom configurator runs. The
+    /// exception message carries the error code, never a tenant id.
     /// </para>
     /// </remarks>
+    /// <exception cref="InvalidOperationException">The tenant or the connection string cannot be resolved.</exception>
     public void ConfigureOptions(DbContextOptionsBuilder<TContext> optionsBuilder)
     {
         var tenantId = _tenantProvider.GetCurrentTenantId();
-        TenantInfo? tenantInfo = null;
 
-        if (!string.IsNullOrWhiteSpace(tenantId))
-        {
-            // Sync lookup - consider caching in production
-            tenantInfo = _tenantStore.GetTenantAsync(tenantId).AsTask().GetAwaiter().GetResult();
-        }
+        // Sync lookup - consider caching in production
+        var tenant = string.IsNullOrWhiteSpace(tenantId)
+            ? NoTenant()
+            : KnownTenant(_tenantStore.GetTenantAsync(tenantId).AsTask().GetAwaiter().GetResult());
 
+        // ROP boundary: DI configuration errors must prevent application startup per .NET conventions.
+        _ = tenant
+            .Bind(resolved => ApplyOptions(optionsBuilder, resolved.Info))
+            .Match(
+                Right: unit => unit,
+                Left: error => throw new InvalidOperationException(Describe(error)));
+    }
+
+    private Either<EncinaError, Unit> ApplyOptions(DbContextOptionsBuilder<TContext> optionsBuilder, TenantInfo? tenantInfo)
+    {
         if (_configureOptions is not null)
         {
             _configureOptions(optionsBuilder, _serviceProvider, tenantInfo);
-            return;
+            return Unit.Default;
         }
 
-        // ROP boundary: DI configuration errors must prevent application startup per .NET conventions.
-        _ = GetConnectionStringForTenant(tenantInfo)
-            .Match(
-                Right: cs => cs,
-                Left: error => throw new InvalidOperationException(error.Message));
+        return GetConnectionStringForTenant(tenantInfo).Map(_ => Unit.Default);
     }
+
+    private static string Describe(EncinaError error)
+        => error.GetCode().Match(
+            Some: code => $"Tenant resolution failed with error code '{code}'.",
+            None: () => error.Message);
+
+    private async ValueTask<Either<EncinaError, ResolvedTenant>> ResolveCurrentTenantAsync(CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(_tenantProvider.GetCurrentTenantId()))
+        {
+            return NoTenant();
+        }
+
+        return KnownTenant(await _tenantProvider.GetCurrentTenantAsync(cancellationToken));
+    }
+
+    // No tenant id: fail closed unless the application opted out with RequireTenant = false.
+    private Either<EncinaError, ResolvedTenant> NoTenant()
+        => _tenancyOptions.RequireTenant ? TenancyErrors.TenantRequired() : new ResolvedTenant(null);
+
+    // A tenant id the store does not know never falls back to the default database.
+    private static Either<EncinaError, ResolvedTenant> KnownTenant(TenantInfo? tenantInfo)
+        => tenantInfo is null ? TenancyErrors.TenantNotFound() : new ResolvedTenant(tenantInfo);
+
+    /// <summary>The outcome of tenant resolution: <see cref="Info"/> is null only when no tenant is required.</summary>
+    private readonly record struct ResolvedTenant(TenantInfo? Info);
 
     private Either<EncinaError, TContext> CreateDbContextForTenant(TenantInfo? tenantInfo)
     {
