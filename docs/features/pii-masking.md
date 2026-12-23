@@ -263,16 +263,18 @@ services.AddEncinaPII(options =>
 
 ### Sensitive Field Patterns
 
-Automatically mask fields matching these patterns (convention-based):
+Automatically mask fields matching these patterns (convention-based). A pattern matches when the JSON field name contains it, compared case-insensitively.
 
 ```csharp
 // Default patterns (9):
-// password, secret, token, key, credential, authorization, ssn, creditcard, cvv
+// password, token, secret, apikey, api_key, creditcard, credit_card, ssn, socialSecurity
 
 // Add custom patterns:
-options.AddSensitiveFieldPattern("apiKey");
-options.AddSensitiveFieldPattern("accessToken");
+options.AddSensitiveFieldPattern("iban");
+options.AddSensitiveFieldPattern("accessKey");
 ```
+
+The patterns run after the attribute strategies (steps 4 and 5 of the [pipeline](#pipeline-integration)) and win over them. A property decorated `[PII(PIIType.CreditCard)]` whose name matches a default pattern (`CreditCard` matches `creditcard`) ends as `[REDACTED]` with the default options, not as the strategy's partial mask. The post-masking check expects that final value. A property that was not masked at all still fails closed with `InvalidOperationException`.
 
 ---
 
