@@ -1,5 +1,6 @@
 using BenchmarkDotNet.Attributes;
 using Encina.Compliance.Anonymization;
+using Encina.Benchmarks.Infrastructure;
 using Encina.Compliance.Anonymization.Model;
 using LanguageExt;
 using Microsoft.Extensions.DependencyInjection;
@@ -45,6 +46,18 @@ public class AnonymizationPipelineBenchmarks
         _blockProvider = BuildProvider(AnonymizationEnforcementMode.Block);
         _warnProvider = BuildProvider(AnonymizationEnforcementMode.Warn);
         _disabledProvider = BuildProvider(AnonymizationEnforcementMode.Disabled);
+
+        AssertExpectedBranch();
+    }
+
+    // Runs every scenario once outside the measured loop: each body throws when its request lands on the wrong
+    // branch (a Left, or a response the anonymizer did not transform), so a broken setup fails here by error code.
+    private void AssertExpectedBranch()
+    {
+        Pipeline_BlockMode_WithAnonymize().GetAwaiter().GetResult();
+        Pipeline_WarnMode().GetAwaiter().GetResult();
+        Pipeline_DisabledMode().GetAwaiter().GetResult();
+        Pipeline_NoAttribute().GetAwaiter().GetResult();
     }
 
     [GlobalCleanup]
@@ -65,8 +78,8 @@ public class AnonymizationPipelineBenchmarks
         using var scope = _blockProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
         var command = new AnonymizeBenchCommand("John Smith", "john@example.com");
-        var result = await encina.Send(command);
-        return result.Match(Left: _ => -1, Right: v => v);
+        var response = BenchmarkResult.Unwrap(await encina.Send(command));
+        return Transformed(response, command);
     }
 
     // ────────────────────────────────────────────────────────────
@@ -79,8 +92,8 @@ public class AnonymizationPipelineBenchmarks
         using var scope = _warnProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
         var command = new AnonymizeBenchCommand("Maria Garcia", "maria@company.org");
-        var result = await encina.Send(command);
-        return result.Match(Left: _ => -1, Right: v => v);
+        var response = BenchmarkResult.Unwrap(await encina.Send(command));
+        return Transformed(response, command);
     }
 
     // ────────────────────────────────────────────────────────────
@@ -93,8 +106,10 @@ public class AnonymizationPipelineBenchmarks
         using var scope = _disabledProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
         var command = new AnonymizeBenchCommand("Wei Zhang", "wei@university.edu");
-        var result = await encina.Send(command);
-        return result.Match(Left: _ => -1, Right: v => v);
+        var response = BenchmarkResult.Unwrap(await encina.Send(command));
+        return response.Name == command.Name
+            ? response.Name.Length
+            : throw new InvalidOperationException("Disabled mode transformed the response.");
     }
 
     // ────────────────────────────────────────────────────────────
@@ -107,9 +122,14 @@ public class AnonymizationPipelineBenchmarks
         using var scope = _blockProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
         var command = new NoAnonymizeBenchCommand("any-data");
-        var result = await encina.Send(command);
-        return result.Match(Left: _ => -1, Right: v => v);
+        return BenchmarkResult.Unwrap(await encina.Send(command));
     }
+
+    // Warn and Block modes must have replaced the [Anonymize] value; otherwise the skip branch was measured.
+    private static int Transformed(AnonymizeBenchResponse response, AnonymizeBenchCommand command) =>
+        response.Name != command.Name
+            ? response.Name.Length
+            : throw new InvalidOperationException("The [Anonymize] property was not transformed.");
 
     // ────────────────────────────────────────────────────────────
     //  Infrastructure
@@ -130,7 +150,7 @@ public class AnonymizationPipelineBenchmarks
             options.AutoRegisterFromAttributes = false;
         });
 
-        services.AddScoped<IRequestHandler<AnonymizeBenchCommand, int>, AnonymizeBenchHandler>();
+        services.AddScoped<IRequestHandler<AnonymizeBenchCommand, AnonymizeBenchResponse>, AnonymizeBenchHandler>();
         services.AddScoped<IRequestHandler<NoAnonymizeBenchCommand, int>, NoAnonymizeBenchHandler>();
 
         return services.BuildServiceProvider(new ServiceProviderOptions
@@ -140,13 +160,24 @@ public class AnonymizationPipelineBenchmarks
         });
     }
 
-    // Command WITH response type that has [Anonymize] attributes
-    private sealed record AnonymizeBenchCommand(string Name, string Email) : IRequest<int>;
+    // Command whose RESPONSE type has [Anonymize] attributes: the pipeline scans the response type, so the
+    // attribute must sit there for the transformation branch to run.
+    private sealed record AnonymizeBenchCommand(string Name, string Email) : IRequest<AnonymizeBenchResponse>;
 
-    private sealed class AnonymizeBenchHandler : IRequestHandler<AnonymizeBenchCommand, int>
+    private sealed class AnonymizeBenchResponse
     {
-        public Task<Either<EncinaError, int>> Handle(AnonymizeBenchCommand request, CancellationToken cancellationToken)
-            => Task.FromResult(Right<EncinaError, int>(42));
+        [Anonymize(Technique = AnonymizationTechnique.DataMasking)]
+        public string Name { get; set; } = "";
+
+        [Anonymize(Technique = AnonymizationTechnique.DataMasking)]
+        public string Email { get; set; } = "";
+    }
+
+    private sealed class AnonymizeBenchHandler : IRequestHandler<AnonymizeBenchCommand, AnonymizeBenchResponse>
+    {
+        public Task<Either<EncinaError, AnonymizeBenchResponse>> Handle(AnonymizeBenchCommand request, CancellationToken cancellationToken)
+            => Task.FromResult(Right<EncinaError, AnonymizeBenchResponse>(
+                new AnonymizeBenchResponse { Name = request.Name, Email = request.Email }));
     }
 
     // Command WITHOUT any anonymization attributes — measures the "no attribute" branch

@@ -1,5 +1,7 @@
 using BenchmarkDotNet.Attributes;
+using Encina.Benchmarks.Infrastructure;
 using Encina.Compliance.CrossBorderTransfer;
+using Encina.Compliance.CrossBorderTransfer.Errors;
 using Encina.Compliance.CrossBorderTransfer.Abstractions;
 using Encina.Compliance.CrossBorderTransfer.Attributes;
 using Encina.Compliance.CrossBorderTransfer.Model;
@@ -55,6 +57,19 @@ public class TransferPipelineBenchmarks
         _blockNonAdequateProvider = BuildProvider(CrossBorderTransferEnforcementMode.Block);
         _warnProvider = BuildProvider(CrossBorderTransferEnforcementMode.Warn);
         _disabledProvider = BuildProvider(CrossBorderTransferEnforcementMode.Disabled);
+
+        AssertExpectedBranch();
+    }
+
+    // Runs every scenario once outside the measured loop: each body throws when its request lands on the wrong
+    // branch (a Left where Right is expected, a Right where the denial is the measured outcome).
+    private void AssertExpectedBranch()
+    {
+        Pipeline_BlockMode_Adequate().GetAwaiter().GetResult();
+        Pipeline_BlockMode_Blocked().GetAwaiter().GetResult();
+        Pipeline_WarnMode().GetAwaiter().GetResult();
+        Pipeline_DisabledMode().GetAwaiter().GetResult();
+        Pipeline_NoAttribute().GetAwaiter().GetResult();
     }
 
     [GlobalCleanup]
@@ -76,8 +91,7 @@ public class TransferPipelineBenchmarks
         using var scope = _blockAdequateProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
         var command = new TransferBenchCommand("JP");
-        var result = await encina.Send(command);
-        return result.Match(Left: _ => -1, Right: v => v);
+        return BenchmarkResult.Unwrap(await encina.Send(command));
     }
 
     // ────────────────────────────────────────────────────────────
@@ -90,8 +104,7 @@ public class TransferPipelineBenchmarks
         using var scope = _blockNonAdequateProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
         var command = new TransferBenchCommand("CN");
-        var result = await encina.Send(command);
-        return result.Match(Left: _ => -1, Right: v => v);
+        return BenchmarkResult.ExpectDenied(await encina.Send(command), CrossBorderTransferErrors.TransferBlockedCode);
     }
 
     // ────────────────────────────────────────────────────────────
@@ -104,8 +117,7 @@ public class TransferPipelineBenchmarks
         using var scope = _warnProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
         var command = new TransferBenchCommand("CN");
-        var result = await encina.Send(command);
-        return result.Match(Left: _ => -1, Right: v => v);
+        return BenchmarkResult.Unwrap(await encina.Send(command));
     }
 
     // ────────────────────────────────────────────────────────────
@@ -118,8 +130,7 @@ public class TransferPipelineBenchmarks
         using var scope = _disabledProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
         var command = new TransferBenchCommand("CN");
-        var result = await encina.Send(command);
-        return result.Match(Left: _ => -1, Right: v => v);
+        return BenchmarkResult.Unwrap(await encina.Send(command));
     }
 
     // ────────────────────────────────────────────────────────────
@@ -132,8 +143,7 @@ public class TransferPipelineBenchmarks
         using var scope = _blockAdequateProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
         var command = new NoTransferBenchCommand("any-data");
-        var result = await encina.Send(command);
-        return result.Match(Left: _ => -1, Right: v => v);
+        return BenchmarkResult.Unwrap(await encina.Send(command));
     }
 
     // ────────────────────────────────────────────────────────────
