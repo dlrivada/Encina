@@ -396,15 +396,15 @@ public sealed class CryptoShreddingWiringTests
 
     private static PersonalDataLocation Location(
         Type? entityType = null, PersonalDataOrigin origin = PersonalDataOrigin.ApplicationStore) => new()
-    {
-        EntityType = entityType ?? typeof(NoPiiEvent),
-        EntityId = Subject,
-        SubjectId = Subject,
-        Origin = origin,
-        FieldName = "Email",
-        Category = PersonalDataCategory.Contact,
-        IsErasable = true,
-        IsPortable = true,
-        HasLegalRetention = false,
-    };
+        {
+            EntityType = entityType ?? typeof(NoPiiEvent),
+            EntityId = Subject,
+            SubjectId = Subject,
+            Origin = origin,
+            FieldName = "Email",
+            Category = PersonalDataCategory.Contact,
+            IsErasable = true,
+            IsPortable = true,
+            HasLegalRetention = false,
+        };
 }
