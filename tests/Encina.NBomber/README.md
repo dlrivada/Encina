@@ -18,7 +18,19 @@ This project provides comprehensive load testing scenarios for five categories:
 
 ### Database Load Tests
 
-The database runner is not wired into the harness yet. `db-uow`, `db-tenancy` and `db-readwrite` are not in the scenario table below, so they exit with code 2 as unknown scenarios until a follow-up change adds the runner. The profiles `tests/Encina.LoadTests/profiles/nbomber.database-uow.json`, `nbomber.database-tenancy.json` and `nbomber.database-readwrite.json` name those `db-*` scenarios, so `--profile` with one of them, or the `--nbomber` alias of `run-load-harness` (for example `--nbomber database-uow`), also exits with code 2 until then. The database steps of `.github/workflows/load-tests.yml` have `continue-on-error: true`: the three steps exit with code 2, their `outcome` is `failure` but their `conclusion` is `success`, so the run and the job stay green until `continue-on-error` is dropped from those steps (#2048). The `--provider` and `--feature` options are parsed but no scenario uses them today; the change that adds the runner also removes `--feature`.
+The database runner (`DatabaseScenarioRunner`) is wired into the harness. The scenario name selects the function: `--scenario db-uow` runs the Unit of Work scenarios, `db-tenancy` the Tenancy scenarios and `db-readwrite` the Read/Write separation scenarios. `db-all` is not a scenario and exits with code 2 as unknown.
+
+```bash
+dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
+    --scenario db-uow \
+    --provider efcore-postgresql
+```
+
+- `--provider` is required for the three `db-*` names and accepts a comma-separated list. A missing or unrecognised value exits with code 2 and prints `Valid providers: ...`.
+- The 10 valid providers are `ado`, `dapper` and `efcore`, each with `sqlserver`, `postgresql` and `mysql` (for example `ado-mysql`), plus `mongodb`. SQLite is outside the provider matrix (ADR-024). `mongodb` is skipped for `db-readwrite`, because it has no read/write separation.
+- Each provider starts its own Testcontainers container, so a Docker host is required. A run where no provider initialises builds zero scenarios and exits with code 1.
+- `--duration` and `--warmup` are not honoured by the three database scenario factories yet: they use a hard-coded one-minute injection and no warmup.
+- The profiles `tests/Encina.LoadTests/profiles/nbomber.database-uow.json`, `nbomber.database-tenancy.json` and `nbomber.database-readwrite.json` name these scenarios; they no longer list SQLite providers or a `features` key. `--feature` was removed.
 
 ### Scenario table
 
@@ -116,8 +128,7 @@ dotnet run --project tests/Encina.NBomber -- \
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `--provider` | Database provider name | `efcore-sqlserver` |
-| `--feature` | Feature: `UnitOfWork`, `Tenancy`, `ReadWrite`, `All` | `All` |
+| `--provider` | Database provider name or comma-separated list; required for `db-uow`, `db-tenancy` and `db-readwrite` | none |
 
 ### Messaging Options
 

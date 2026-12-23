@@ -3934,7 +3934,7 @@ The `Encina.NBomber` project provides comprehensive load testing infrastructure 
 
 ```bash
 # Database load tests
-dotnet run --project tests/Encina.NBomber -- --scenario db-uow --provider efcore-sqlite
+dotnet run --project tests/Encina.NBomber -- --scenario db-uow --provider efcore-postgresql
 
 # Messaging load tests
 dotnet run --project tests/Encina.NBomber -- --scenario messaging --messaging-feature InMemoryBus
@@ -3955,7 +3955,7 @@ Load tests run via `.github/workflows/load-tests.yml`:
 
 | Job | Schedule | Matrix |
 |-----|----------|--------|
-| `run-database-load-tests` | Weekly (Sat 2:00 AM UTC) | efcore-sqlite, efcore-sqlserver, efcore-postgresql, efcore-mysql |
+| `run-database-load-tests` | Weekly (Sat 2:00 AM UTC) | efcore-sqlserver, efcore-postgresql, efcore-mysql |
 | `run-messaging-load-tests` | Weekly | InMemoryBus, Dispatcher |
 | `run-caching-load-tests` | Weekly | memory, redis, hybrid |
 | `run-locking-load-tests` | Weekly | inmemory, redis, sqlserver |

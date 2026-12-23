@@ -34,15 +34,12 @@ The Encina database load tests exercise three key features under concurrent load
 
 | Provider | Category | Expected Ops/Sec | Mean Latency | P95 Latency |
 |----------|----------|------------------|--------------|-------------|
-| `ado-sqlite` | ADO.NET | 3,000+ | <15ms | <60ms |
 | `ado-sqlserver` | ADO.NET | 1,000+ | <45ms | <180ms |
 | `ado-postgresql` | ADO.NET | 1,200+ | <40ms | <160ms |
 | `ado-mysql` | ADO.NET | 1,100+ | <42ms | <170ms |
-| `dapper-sqlite` | Dapper | 2,500+ | <18ms | <70ms |
 | `dapper-sqlserver` | Dapper | 900+ | <48ms | <190ms |
 | `dapper-postgresql` | Dapper | 1,100+ | <42ms | <170ms |
 | `dapper-mysql` | Dapper | 1,000+ | <45ms | <180ms |
-| `efcore-sqlite` | EF Core | 2,000+ | <20ms | <80ms |
 | `efcore-sqlserver` | EF Core | 800+ | <50ms | <200ms |
 | `efcore-postgresql` | EF Core | 1,000+ | <45ms | <180ms |
 | `efcore-mysql` | EF Core | 900+ | <48ms | <190ms |
@@ -171,7 +168,14 @@ dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
     --duration 00:01:00
 ```
 
-The database scenarios are not runnable today. `db-uow`, `db-tenancy` and `db-readwrite` exit with code 2 as unknown scenarios until the database runner lands. The profiles `tests/Encina.LoadTests/profiles/nbomber.database-uow.json`, `nbomber.database-tenancy.json` and `nbomber.database-readwrite.json` have `scenario` set to those `db-*` names, so `--profile <file>` and the `--nbomber database-uow` (or `database-tenancy`, `database-readwrite`) alias of `.github/scripts/run-load-harness.cs`, which resolves to `nbomber.<alias>.json`, exit 2 as well. The change that adds the runner also removes the `--feature` flag.
+```bash
+# Database scenarios: the scenario name selects the function, --provider is required
+dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
+    --scenario db-uow \
+    --provider efcore-postgresql
+```
+
+`--scenario db-uow` runs the Unit of Work scenarios, `db-tenancy` the Tenancy scenarios and `db-readwrite` the Read/Write separation scenarios. `--provider` is required for these names and may be a comma-separated list; a missing or unrecognised value exits with code 2 and prints `Valid providers: ...`. The 10 providers are `ado`, `dapper` and `efcore` with `sqlserver`, `postgresql` and `mysql`, plus `mongodb` (skipped for `db-readwrite`, which has no read/write separation). SQLite is outside the provider matrix (ADR-024). Each provider starts its own Testcontainers container, so a Docker host is required; a run where no provider initialises builds zero scenarios and exits with code 1. `db-all` stays unknown (exit 2) and `--feature` was removed. `--duration` and `--warmup` are not honoured by the three database scenario factories yet (hard-coded one-minute injection, no warmup). The profiles `tests/Encina.LoadTests/profiles/nbomber.database-*.json` no longer list SQLite or a `features` key.
 
 ### .github/ci/CD
 
@@ -441,12 +445,12 @@ dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
     --duration 00:01:00
 ```
 
-`--scenario` takes one name from a closed table: `send-burst` (the default), `mixed-traffic`, `idgen-snowflake`, `idgen-ulid`, `idgen-uuidv7`, `idgen-shardprefixed`, `idgen-all`, `messaging`, `caching`, `locking` and `brokers`. The feature or provider of the four family names comes from `--messaging-feature`, `--caching-provider`, `--locking-provider` and `--broker-provider`, not from the scenario name. There are no prefixed names (`msg-inmemory`, `cache-redis`, `lock-sqlserver`, `broker-kafka`, `db-all`) and no aliases.
+`--scenario` takes one name from a closed table: `send-burst` (the default), `mixed-traffic`, `idgen-snowflake`, `idgen-ulid`, `idgen-uuidv7`, `idgen-shardprefixed`, `idgen-all`, `messaging`, `caching`, `locking`, `brokers`, `db-uow`, `db-tenancy` and `db-readwrite`. The feature or provider of the four family names comes from `--messaging-feature`, `--caching-provider`, `--locking-provider` and `--broker-provider`, not from the scenario name. There are no prefixed names (`msg-inmemory`, `cache-redis`, `lock-sqlserver`, `broker-kafka`, `db-all`) and no aliases.
 
 - An unknown name prints `Unknown scenario '<x>'. Known scenarios: <list>.` to stderr and exits with code 2.
 - A run whose dispatch builds zero scenarios exits with code 1.
-- `db-uow`, `db-tenancy` and `db-readwrite` are unknown until a follow-up change adds the database runner, so they exit with code 2. The profiles `nbomber.database-uow.json`, `nbomber.database-tenancy.json` and `nbomber.database-readwrite.json` in `tests/Encina.LoadTests/profiles/` name those scenarios, so `--profile` with one of them, or the `--nbomber` alias of `run-load-harness` that resolves to it, also exits with code 2 until then.
-- The database steps of `.github/workflows/load-tests.yml` run these scenarios with `continue-on-error: true`: until the runner lands the three steps exit with code 2, their `outcome` is `failure` but their `conclusion` is `success`, so the run and the job stay green until `continue-on-error` is dropped from those steps (#2048).
+- `db-uow`, `db-tenancy` and `db-readwrite` run the database scenarios (Unit of Work, Tenancy, Read/Write separation) and require `--provider` (comma-separated list allowed); a missing or unrecognised provider exits with code 2 and prints `Valid providers: ...`. Each provider starts its own Testcontainers container, so a Docker host is required, and `mongodb` is skipped for `db-readwrite`. `db-all` stays unknown (exit 2). `--duration` and `--warmup` are not honoured by these three scenario factories yet (hard-coded one-minute injection, no warmup).
+- The profiles `nbomber.database-uow.json`, `nbomber.database-tenancy.json` and `nbomber.database-readwrite.json` in `tests/Encina.LoadTests/profiles/` name those scenarios and no longer list SQLite or a `features` key.
 
 See `tests/Encina.NBomber/README.md` for the full option list.
 
