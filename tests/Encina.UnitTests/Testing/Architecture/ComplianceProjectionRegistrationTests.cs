@@ -66,7 +66,7 @@ public sealed class ComplianceProjectionRegistrationTests
         FindUnregistered([typeof(UnregisteredProjection)], [typeof(UnregisteredProjection)]).ShouldBeEmpty();
     }
 
-    private static IEnumerable<string> FindUnregistered(IEnumerable<Type> projections, IEnumerable<Type> registered)
+    private static List<string> FindUnregistered(IEnumerable<Type> projections, IEnumerable<Type> registered)
     {
         var registeredSet = registered.ToHashSet();
         return projections.Where(t => !registeredSet.Contains(t)).Select(t => t.FullName!).ToList();
