@@ -269,7 +269,7 @@ Screened as Settled (open to the maintainer's veto). The Q1 decision requires th
 
 Class: Settled
 Settled by: maintainer decision of Q1 (https://github.com/dlrivada/Encina/issues/5427#issuecomment-7950504863, "the moment the tenant was informed is stored as evidence"); S22; AGENTS.md section 3 line 28 (fail closed); ADR-050 line 80 (same principle for `IBreachNotifier`); S2
-Verified: adversarial-reviewer pending
+Verified: adversarial-reviewer 2026-12-23
 </details>
 
 ## Implementation Phases
