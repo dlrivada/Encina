@@ -602,7 +602,7 @@ result.Match(
 
 ## Best Practices
 
-1. **Start with `Warn` mode, switch to `Block` when ready** -- `Warn` mode lets you observe detection behavior without blocking requests; switch to `Block` once you have checked in `Warn` mode that the events you submit and the requests you mark are worth denying
+1. **Start with `Warn` mode, switch to `Block` when ready** -- `Warn` mode lets you observe detection behavior without blocking requests; switch to `Block` once you have checked in `Warn` mode that every request you mark is worth answering with an error when a rule detects it (the handler has already run by then)
 2. **Configure `SupervisoryAuthority` for production** -- set the authority contact before going live; the options validator warns if missing
 3. **Enable deadline monitoring** -- set `EnableDeadlineMonitoring = true` and subscribe to `DeadlineWarningNotification` for proactive alerting
 4. **Use phased reporting** -- don't wait for all information; submit initial reports within 72 hours and follow up with phased reports per Article 33(4)
