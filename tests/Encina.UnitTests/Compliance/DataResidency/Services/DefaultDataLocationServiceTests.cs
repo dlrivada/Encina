@@ -477,6 +477,17 @@ public class DefaultDataLocationServiceTenantScopeTests
     }
 
     [Fact]
+    public void AddDataResidencyAggregates_RegistersTheLocationProjectionAndItsReadModelRepository()
+    {
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+
+        services.AddDataResidencyAggregates();
+
+        services.ShouldContain(d => d.ServiceType == typeof(DataLocationProjection));
+        services.ShouldContain(d => d.ServiceType == typeof(IReadModelRepository<DataLocationReadModel>));
+    }
+
+    [Fact]
     public void TenantMismatch_Error_CarriesCodeAndOperationButNoTenant()
     {
         var error = DataResidencyErrors.TenantMismatch("RegisterLocation");

@@ -142,6 +142,32 @@ internal sealed class DefaultDataLocationService : IDataLocationService
         return true;
     }
 
+    /// <summary>
+    /// Resolves the tenant a new location is recorded under: the ambient tenant; an explicit tenant
+    /// that contradicts it is refused, never stored (#5329). With no ambient tenant (single-tenant
+    /// application or logged opt-out) the explicit one is stored as given.
+    /// </summary>
+    private bool TryResolveRegistrationTenant(string? explicitTenantId, out string? tenantId, out EncinaError? error)
+    {
+        if (!TryResolveTenantScope("RegisterLocation", out var ambientTenant, out error))
+        {
+            tenantId = null;
+            return false;
+        }
+
+        var explicitTenant = string.IsNullOrEmpty(explicitTenantId) ? null : explicitTenantId;
+        if (ambientTenant is not null && explicitTenant is not null && !TenantsMatch(ambientTenant, explicitTenant))
+        {
+            _logger.ResidencyTenantMismatch("RegisterLocation");
+            tenantId = null;
+            error = DataResidencyErrors.TenantMismatch("RegisterLocation");
+            return false;
+        }
+
+        tenantId = ambientTenant ?? explicitTenant;
+        return true;
+    }
+
     private static bool TenantsMatch(string? left, string? right)
     {
         var leftTenant = string.IsNullOrEmpty(left) ? null : left;
@@ -175,18 +201,9 @@ internal sealed class DefaultDataLocationService : IDataLocationService
             "Registering data location. EntityId='{EntityId}', DataCategory='{DataCategory}', Region='{Region}'",
             entityId, dataCategory, regionCode);
 
-        if (!TryResolveTenantScope("RegisterLocation", out var ambientTenant, out var tenantError))
+        if (!TryResolveRegistrationTenant(tenantId, out var recordedTenant, out var tenantError))
         {
             return (EncinaError)tenantError!;
-        }
-
-        // The location is recorded under the ambient tenant; an explicit tenant that contradicts it
-        // is refused, never stored (#5329). With no ambient tenant the explicit one is stored as given.
-        var explicitTenant = string.IsNullOrEmpty(tenantId) ? null : tenantId;
-        if (ambientTenant is not null && explicitTenant is not null && !TenantsMatch(ambientTenant, explicitTenant))
-        {
-            _logger.ResidencyTenantMismatch("RegisterLocation");
-            return DataResidencyErrors.TenantMismatch("RegisterLocation");
         }
 
         try
@@ -196,7 +213,7 @@ internal sealed class DefaultDataLocationService : IDataLocationService
 
             var aggregate = DataLocationAggregate.Register(
                 id, entityId, dataCategory, regionCode, storageType,
-                storedAtUtc, metadata, ambientTenant ?? explicitTenant, moduleId);
+                storedAtUtc, metadata, recordedTenant, moduleId);
 
             var result = await _repository.CreateAsync(aggregate, cancellationToken);
 
