@@ -127,17 +127,14 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
         // An explicit opt-out in a multi-tenant application is never silent (SPEC-002 DEC-006).
         if (configured == false && multiTenant)
         {
-            LogTenantOptOut();
+            _logger?.LogWarning(
+                "Encryption tenant enforcement explicitly disabled (RequireTenant=false) while Encina.Tenancy is registered. "
+                + "A value without a tenant will be encrypted and decrypted instead of failing closed.");
         }
     }
 
     private static bool IsTenancyRegistered(IServiceProviderIsService? serviceProviderIsService) =>
         serviceProviderIsService?.IsService(typeof(ITenantProvider)) ?? false;
-
-    private void LogTenantOptOut() =>
-        _logger?.LogWarning(
-            "Encryption tenant enforcement explicitly disabled (RequireTenant=false) while Encina.Tenancy is registered. "
-            + "A value without a tenant will be encrypted and decrypted instead of failing closed.");
 
     /// <inheritdoc />
     public async ValueTask<Either<EncinaError, EncryptedValue>> EncryptStringAsync(
@@ -350,18 +347,14 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
             return EncryptionErrors.TenantRequired();
         }
 
-        LogMessageWithoutTenantOnce();
-        return null;
-    }
-
-    private void LogMessageWithoutTenantOnce()
-    {
         if (Interlocked.Exchange(ref _messageWithoutTenantLogged, 1) == 0)
         {
             _logger?.LogWarning(
                 "A message payload is encrypted without a tenant although a tenant is required: the message pipeline "
                 + "carries no tenant yet (#1164), so the payload key is not tenant-scoped.");
         }
+
+        return null;
     }
 
     private static EncinaError? ValidateEncryptedValue(EncryptedValue encryptedValue)
