@@ -83,6 +83,13 @@ public sealed class BulkOperationsEFMySqlGuardTests
     }
 
     [Fact]
+    public void Constructor_NullDbContext_ThrowsArgumentNullException()
+    {
+        var ex = Should.Throw<ArgumentNullException>(() => new BulkOperationsEFMySql<Row>(null!));
+        ex.ParamName.ShouldBe("dbContext");
+    }
+
+    [Fact]
     public void IsDuplicateKeyException_NullException_ThrowsArgumentNullException()
     {
         var ex = Should.Throw<ArgumentNullException>(() => BulkOperationsEFMySql<Row>.IsDuplicateKeyException(null!));
