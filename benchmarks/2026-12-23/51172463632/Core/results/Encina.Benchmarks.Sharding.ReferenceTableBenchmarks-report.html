@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Benchmarks.Sharding.ReferenceTableBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+INTEL XEON PLATINUM 8573C 3.04GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 10.83 GB Available
+.NET SDK 11.0.101
+  [Host]     : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  DefaultJob : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  ShortRun   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code></code></pre>
+
+<table>
+<thead><tr><th>Method                              </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>WarmupCount</th><th>Mean      </th><th>Error    </th><th>StdDev  </th><th>Ratio</th><th>RatioSD</th><th>Rank</th><th>Gen0</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>&#39;Hash 100 rows&#39;</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>68,383.916 ns</td><td>308.2484 ns</td><td>288.3357 ns</td><td>1.000</td><td>0.00</td><td>6</td><td>0.1221</td><td>14544 B</td><td>1.000</td>
+</tr><tr><td>&#39;Hash 1000 rows&#39;</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>764,055.152 ns</td><td>1,774.5510 ns</td><td>1,659.9161 ns</td><td>11.173</td><td>0.05</td><td>7</td><td>0.9766</td><td>140544 B</td><td>9.663</td>
+</tr><tr><td>&#39;Hash 5000 rows&#39;</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>4,149,410.814 ns</td><td>22,563.2695 ns</td><td>21,105.6963 ns</td><td>60.679</td><td>0.39</td><td>8</td><td>7.8125</td><td>700544 B</td><td>48.167</td>
+</tr><tr><td>&#39;Hash empty collection&#39;</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>13.046 ns</td><td>0.0218 ns</td><td>0.0204 ns</td><td>0.000</td><td>0.00</td><td>3</td><td>0.0003</td><td>24 B</td><td>0.002</td>
+</tr><tr><td>&#39;Registry.IsRegistered (hit)&#39;</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>9.772 ns</td><td>0.0471 ns</td><td>0.0441 ns</td><td>0.000</td><td>0.00</td><td>1</td><td>-</td><td>-</td><td>0.000</td>
+</tr><tr><td>Registry.GetConfiguration</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>10.755 ns</td><td>0.0214 ns</td><td>0.0189 ns</td><td>0.000</td><td>0.00</td><td>2</td><td>-</td><td>-</td><td>0.000</td>
+</tr><tr><td>Registry.GetAllConfigurations</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>123.614 ns</td><td>0.3941 ns</td><td>0.3686 ns</td><td>0.002</td><td>0.00</td><td>5</td><td>0.0012</td><td>112 B</td><td>0.008</td>
+</tr><tr><td>&#39;EntityMetadataCache.GetOrCreate (cached)&#39;</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>18.891 ns</td><td>0.0928 ns</td><td>0.0868 ns</td><td>0.000</td><td>0.00</td><td>4</td><td>-</td><td>-</td><td>0.000</td>
+</tr><tr><td>&#39;Hash 100 rows&#39;</td><td>ShortRun</td><td>3</td><td>1</td><td>3</td><td>68,839.532 ns</td><td>21,241.9520 ns</td><td>1,164.3431 ns</td><td>1.000</td><td>0.00</td><td>4</td><td>0.1221</td><td>14544 B</td><td>1.000</td>
+</tr><tr><td>&#39;Hash 1000 rows&#39;</td><td>ShortRun</td><td>3</td><td>1</td><td>3</td><td>740,000.571 ns</td><td>15,095.6991 ns</td><td>827.4462 ns</td><td>10.752</td><td>0.16</td><td>5</td><td>0.9766</td><td>140544 B</td><td>9.663</td>
+</tr><tr><td>&#39;Hash 5000 rows&#39;</td><td>ShortRun</td><td>3</td><td>1</td><td>3</td><td>4,064,049.833 ns</td><td>175,595.3408 ns</td><td>9,624.9732 ns</td><td>59.048</td><td>0.87</td><td>6</td><td>7.8125</td><td>700544 B</td><td>48.167</td>
+</tr><tr><td>&#39;Hash empty collection&#39;</td><td>ShortRun</td><td>3</td><td>1</td><td>3</td><td>12.104 ns</td><td>1.1021 ns</td><td>0.0604 ns</td><td>0.000</td><td>0.00</td><td>1</td><td>0.0003</td><td>24 B</td><td>0.002</td>
+</tr><tr><td>&#39;Registry.IsRegistered (hit)&#39;</td><td>ShortRun</td><td>3</td><td>1</td><td>3</td><td>9.335 ns</td><td>0.3590 ns</td><td>0.0197 ns</td><td>0.000</td><td>0.00</td><td>1</td><td>-</td><td>-</td><td>0.000</td>
+</tr><tr><td>Registry.GetConfiguration</td><td>ShortRun</td><td>3</td><td>1</td><td>3</td><td>10.735 ns</td><td>0.3069 ns</td><td>0.0168 ns</td><td>0.000</td><td>0.00</td><td>1</td><td>-</td><td>-</td><td>0.000</td>
+</tr><tr><td>Registry.GetAllConfigurations</td><td>ShortRun</td><td>3</td><td>1</td><td>3</td><td>121.103 ns</td><td>8.8309 ns</td><td>0.4841 ns</td><td>0.002</td><td>0.00</td><td>3</td><td>0.0012</td><td>112 B</td><td>0.008</td>
+</tr><tr><td>&#39;EntityMetadataCache.GetOrCreate (cached)&#39;</td><td>ShortRun</td><td>3</td><td>1</td><td>3</td><td>20.036 ns</td><td>2.3566 ns</td><td>0.1292 ns</td><td>0.000</td><td>0.00</td><td>2</td><td>-</td><td>-</td><td>0.000</td>
+</tr></tbody></table>
+</body>
+</html>

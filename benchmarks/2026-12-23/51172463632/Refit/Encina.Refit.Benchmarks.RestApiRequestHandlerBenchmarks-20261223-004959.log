@@ -1,0 +1,444 @@
+// Validating benchmarks:
+// ***** BenchmarkRunner: Start   *****
+// ***** Found 6 benchmark(s) in total *****
+// ***** Building 1 exe(s) in Parallel: Start   *****
+// start dotnet restore gen.csproj /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Refit.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Refit.Benchmarks/.bdn/1
+// command took 1.87 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Refit.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --no-restore --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Refit.Benchmarks/.bdn/1
+// command took 23.34 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Refit.Benchmarks/.bdn/1/a --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Refit.Benchmarks/.bdn/1
+// command took 6.18 sec and exited with 0
+// ***** Done, took 00:00:31 (31.67 sec)   *****
+// Found 6 benchmarks:
+//   RestApiRequestHandlerBenchmarks.DirectRefitCall_Baseline: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+//   RestApiRequestHandlerBenchmarks.EncinaRefitCall: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+//   RestApiRequestHandlerBenchmarks.DirectRefitCall_Batch10: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+//   RestApiRequestHandlerBenchmarks.EncinaRefitCall_Batch10: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+//   RestApiRequestHandlerBenchmarks.DirectRefitCall_Sequential5: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+//   RestApiRequestHandlerBenchmarks.EncinaRefitCall_Sequential5: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+// **************************
+// Benchmark: RestApiRequestHandlerBenchmarks.DirectRefitCall_Baseline: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Refit.Benchmarks-gen.dll --ipcPort 36305 --benchmarkName Encina.Refit.Benchmarks.RestApiRequestHandlerBenchmarks.DirectRefitCall_Baseline --job ShortRun --diagnoserRunMode 3 --benchmarkId 0 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Refit.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 406547277.00 ns, 406.5473 ms/op
+
+WorkloadPilot    1: 1 op, 22649560.00 ns, 22.6496 ms/op
+
+WorkloadPilot    1: 16 op, 283108449.00 ns, 17.6943 ms/op
+WorkloadPilot    2: 32 op, 543265946.00 ns, 16.9771 ms/op
+
+WorkloadWarmup   1: 32 op, 609368572.00 ns, 19.0428 ms/op
+WorkloadWarmup   2: 32 op, 548532641.00 ns, 17.1416 ms/op
+WorkloadWarmup   3: 32 op, 547645606.00 ns, 17.1139 ms/op
+
+// BeforeActualRun
+WorkloadActual   1: 32 op, 632325490.00 ns, 19.7602 ms/op
+WorkloadActual   2: 32 op, 573951922.00 ns, 17.9360 ms/op
+WorkloadActual   3: 32 op, 599187490.00 ns, 18.7246 ms/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 32 op, 535101474.00 ns, 16.7219 ms/op
+WorkloadResult   1: 32 op, 632325490.00 ns, 19.7602 ms/op
+WorkloadResult   2: 32 op, 573951922.00 ns, 17.9360 ms/op
+WorkloadResult   3: 32 op, 599187490.00 ns, 18.7246 ms/op
+// GC:  0 0 0 303792 32
+
+// AfterAll
+// Benchmark Process 2839 has exited with code 0.
+
+Mean = 18.807 ms, StdErr = 0.528 ms (2.81%), N = 3, StdDev = 0.915 ms
+Min = 17.936 ms, Q1 = 18.330 ms, Median = 18.725 ms, Q3 = 19.242 ms, Max = 19.760 ms
+IQR = 0.912 ms, LowerFence = 16.962 ms, UpperFence = 20.611 ms
+ConfidenceInterval = [2.116 ms; 35.498 ms] (CI 99.9%), Margin = 16.691 ms (88.75% of Mean)
+Skewness = 0.09, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 5 (83.3 %) benchmark(s) to run. Estimated finish 2026-12-23 0:51 (0h 0m from now) **
+// **************************
+// Benchmark: RestApiRequestHandlerBenchmarks.EncinaRefitCall: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Refit.Benchmarks-gen.dll --ipcPort 46291 --benchmarkName Encina.Refit.Benchmarks.RestApiRequestHandlerBenchmarks.EncinaRefitCall --job ShortRun --diagnoserRunMode 3 --benchmarkId 1 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Refit.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+
+LanguageExt.ResultIsNullException: Result is null.
+   at Encina.Refit.Benchmarks.RestApiRequestHandlerBenchmarks.EncinaRefitCall()
+   at BenchmarkDotNet.Autogenerated.Runnable_1.WorkloadCore() in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Refit.Benchmarks/.bdn/1/gen.cs:line 628
+   at BenchmarkDotNet.Engines.WorkloadValueTaskSource.System.Threading.Tasks.Sources.IValueTaskSource<Perfolizer.Horology.ClockSpan>.GetResult(Int16 token)
+   at BenchmarkDotNet.Engines.Engine.RunCore()
+   at BenchmarkDotNet.Engines.Engine.RunCore()
+   at BenchmarkDotNet.Engines.Engine.RunAsync()
+   at BenchmarkDotNet.Engines.Engine.RunAsync()
+   at BenchmarkDotNet.Autogenerated.Runner_1.Run(IHost host, String benchmarkName, RunMode diagnoserRunMode) in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Refit.Benchmarks/.bdn/1/gen.cs:line 489
+   at BenchmarkDotNet.Autogenerated.UniqueProgramName.MainCore(String[] args) in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Refit.Benchmarks/.bdn/1/gen.cs:line 75
+// AfterAll
+No Workload Results were obtained from the run.
+// Benchmark Process 2851 has exited with code 255.
+
+// ** Remained 4 (66.7 %) benchmark(s) to run. Estimated finish 2026-12-23 0:50 (0h 0m from now) **
+// **************************
+// Benchmark: RestApiRequestHandlerBenchmarks.DirectRefitCall_Batch10: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Refit.Benchmarks-gen.dll --ipcPort 33353 --benchmarkName Encina.Refit.Benchmarks.RestApiRequestHandlerBenchmarks.DirectRefitCall_Batch10 --job ShortRun --diagnoserRunMode 3 --benchmarkId 2 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Refit.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 252426830.00 ns, 252.4268 ms/op
+
+WorkloadPilot    1: 1 op, 25221598.00 ns, 25.2216 ms/op
+
+WorkloadPilot    1: 16 op, 378568905.00 ns, 23.6606 ms/op
+WorkloadPilot    2: 32 op, 1323448844.00 ns, 41.3578 ms/op
+
+WorkloadWarmup   1: 32 op, 842959664.00 ns, 26.3425 ms/op
+WorkloadWarmup   2: 32 op, 868005348.00 ns, 27.1252 ms/op
+WorkloadWarmup   3: 32 op, 757560933.00 ns, 23.6738 ms/op
+
+// BeforeActualRun
+WorkloadActual   1: 32 op, 795459910.00 ns, 24.8581 ms/op
+WorkloadActual   2: 32 op, 792333172.00 ns, 24.7604 ms/op
+WorkloadActual   3: 32 op, 984783441.00 ns, 30.7745 ms/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 32 op, 872876023.00 ns, 27.2774 ms/op
+WorkloadResult   1: 32 op, 795459910.00 ns, 24.8581 ms/op
+WorkloadResult   2: 32 op, 792333172.00 ns, 24.7604 ms/op
+WorkloadResult   3: 32 op, 984783441.00 ns, 30.7745 ms/op
+// GC:  0 0 0 3136648 32
+
+// AfterAll
+// Benchmark Process 2862 has exited with code 0.
+
+Mean = 26.798 ms, StdErr = 1.989 ms (7.42%), N = 3, StdDev = 3.444 ms
+Min = 24.760 ms, Q1 = 24.809 ms, Median = 24.858 ms, Q3 = 27.816 ms, Max = 30.774 ms
+IQR = 3.007 ms, LowerFence = 20.299 ms, UpperFence = 32.327 ms
+ConfidenceInterval = [-36.040 ms; 89.636 ms] (CI 99.9%), Margin = 62.838 ms (234.49% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 3 (50.0 %) benchmark(s) to run. Estimated finish 2026-12-23 0:51 (0h 0m from now) **
+// **************************
+// Benchmark: RestApiRequestHandlerBenchmarks.EncinaRefitCall_Batch10: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Refit.Benchmarks-gen.dll --ipcPort 40587 --benchmarkName Encina.Refit.Benchmarks.RestApiRequestHandlerBenchmarks.EncinaRefitCall_Batch10 --job ShortRun --diagnoserRunMode 3 --benchmarkId 3 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Refit.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 48362865.00 ns, 48.3629 ms/op
+
+WorkloadPilot    1: 1 op, 246869.00 ns, 246.8690 us/op
+
+WorkloadPilot    1: 16 op, 712035.00 ns, 44.5022 us/op
+WorkloadPilot    2: 32 op, 968468.00 ns, 30.2646 us/op
+WorkloadPilot    3: 64 op, 1738357.00 ns, 27.1618 us/op
+WorkloadPilot    4: 128 op, 3606845.00 ns, 28.1785 us/op
+WorkloadPilot    5: 256 op, 7618858.00 ns, 29.7612 us/op
+WorkloadPilot    6: 512 op, 13947468.00 ns, 27.2411 us/op
+WorkloadPilot    7: 1024 op, 28113715.00 ns, 27.4548 us/op
+WorkloadPilot    8: 2048 op, 44946510.00 ns, 21.9465 us/op
+WorkloadPilot    9: 4096 op, 87909337.00 ns, 21.4622 us/op
+WorkloadPilot   10: 8192 op, 179038574.00 ns, 21.8553 us/op
+WorkloadPilot   11: 16384 op, 360233045.00 ns, 21.9869 us/op
+WorkloadPilot   12: 32768 op, 718657673.00 ns, 21.9317 us/op
+
+WorkloadWarmup   1: 32768 op, 711051391.00 ns, 21.6996 us/op
+WorkloadWarmup   2: 32768 op, 708705832.00 ns, 21.6280 us/op
+WorkloadWarmup   3: 32768 op, 712562445.00 ns, 21.7457 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 32768 op, 716236469.00 ns, 21.8578 us/op
+WorkloadActual   2: 32768 op, 714968660.00 ns, 21.8191 us/op
+WorkloadActual   3: 32768 op, 715385450.00 ns, 21.8318 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 32768 op, 714840957.00 ns, 21.8152 us/op
+WorkloadResult   1: 32768 op, 716236469.00 ns, 21.8578 us/op
+WorkloadResult   2: 32768 op, 714968660.00 ns, 21.8191 us/op
+WorkloadResult   3: 32768 op, 715385450.00 ns, 21.8318 us/op
+// GC:  37 0 0 624817296 32768
+
+// AfterAll
+// Benchmark Process 2877 has exited with code 0.
+
+Mean = 21.836 μs, StdErr = 0.011 μs (0.05%), N = 3, StdDev = 0.020 μs
+Min = 21.819 μs, Q1 = 21.825 μs, Median = 21.832 μs, Q3 = 21.845 μs, Max = 21.858 μs
+IQR = 0.019 μs, LowerFence = 21.796 μs, UpperFence = 21.874 μs
+ConfidenceInterval = [21.476 μs; 22.196 μs] (CI 99.9%), Margin = 0.360 μs (1.65% of Mean)
+Skewness = 0.21, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 2 (33.3 %) benchmark(s) to run. Estimated finish 2026-12-23 0:51 (0h 0m from now) **
+// **************************
+// Benchmark: RestApiRequestHandlerBenchmarks.DirectRefitCall_Sequential5: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Refit.Benchmarks-gen.dll --ipcPort 46125 --benchmarkName Encina.Refit.Benchmarks.RestApiRequestHandlerBenchmarks.DirectRefitCall_Sequential5 --job ShortRun --diagnoserRunMode 3 --benchmarkId 4 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Refit.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 278967128.00 ns, 278.9671 ms/op
+
+WorkloadPilot    1: 1 op, 89204974.00 ns, 89.2050 ms/op
+
+WorkloadPilot    1: 2 op, 175210661.00 ns, 87.6053 ms/op
+WorkloadPilot    2: 3 op, 294747562.00 ns, 98.2492 ms/op
+WorkloadPilot    3: 4 op, 375055271.00 ns, 93.7638 ms/op
+WorkloadPilot    4: 5 op, 443759379.00 ns, 88.7519 ms/op
+WorkloadPilot    5: 6 op, 513900197.00 ns, 85.6500 ms/op
+
+WorkloadWarmup   1: 6 op, 562606064.00 ns, 93.7677 ms/op
+WorkloadWarmup   2: 6 op, 535135313.00 ns, 89.1892 ms/op
+WorkloadWarmup   3: 6 op, 548251602.00 ns, 91.3753 ms/op
+
+// BeforeActualRun
+WorkloadActual   1: 6 op, 512904980.00 ns, 85.4842 ms/op
+WorkloadActual   2: 6 op, 513220413.00 ns, 85.5367 ms/op
+WorkloadActual   3: 6 op, 499463308.00 ns, 83.2439 ms/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 6 op, 517766179.00 ns, 86.2944 ms/op
+WorkloadResult   1: 6 op, 512904980.00 ns, 85.4842 ms/op
+WorkloadResult   2: 6 op, 513220413.00 ns, 85.5367 ms/op
+WorkloadResult   3: 6 op, 499463308.00 ns, 83.2439 ms/op
+// GC:  0 0 0 286120 6
+
+// AfterAll
+// Benchmark Process 2890 has exited with code 0.
+
+Mean = 84.755 ms, StdErr = 0.756 ms (0.89%), N = 3, StdDev = 1.309 ms
+Min = 83.244 ms, Q1 = 84.364 ms, Median = 85.484 ms, Q3 = 85.510 ms, Max = 85.537 ms
+IQR = 1.146 ms, LowerFence = 82.644 ms, UpperFence = 87.230 ms
+ConfidenceInterval = [60.876 ms; 108.634 ms] (CI 99.9%), Margin = 23.879 ms (28.17% of Mean)
+Skewness = -0.38, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 1 (16.7 %) benchmark(s) to run. Estimated finish 2026-12-23 0:51 (0h 0m from now) **
+// **************************
+// Benchmark: RestApiRequestHandlerBenchmarks.EncinaRefitCall_Sequential5: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.Refit.Benchmarks-gen.dll --ipcPort 38395 --benchmarkName Encina.Refit.Benchmarks.RestApiRequestHandlerBenchmarks.EncinaRefitCall_Sequential5 --job ShortRun --diagnoserRunMode 3 --benchmarkId 5 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Refit.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 46307709.00 ns, 46.3077 ms/op
+
+WorkloadPilot    1: 1 op, 76323.00 ns, 76.3230 us/op
+
+WorkloadPilot    1: 16 op, 215277.00 ns, 13.4548 us/op
+WorkloadPilot    2: 32 op, 297910.00 ns, 9.3097 us/op
+WorkloadPilot    3: 64 op, 593945.00 ns, 9.2804 us/op
+WorkloadPilot    4: 128 op, 1180841.00 ns, 9.2253 us/op
+WorkloadPilot    5: 256 op, 2356344.00 ns, 9.2045 us/op
+WorkloadPilot    6: 512 op, 4708570.00 ns, 9.1964 us/op
+WorkloadPilot    7: 1024 op, 9356571.00 ns, 9.1373 us/op
+WorkloadPilot    8: 2048 op, 17458384.00 ns, 8.5246 us/op
+WorkloadPilot    9: 4096 op, 24772335.00 ns, 6.0479 us/op
+WorkloadPilot   10: 8192 op, 48671573.00 ns, 5.9414 us/op
+WorkloadPilot   11: 16384 op, 94969067.00 ns, 5.7965 us/op
+WorkloadPilot   12: 32768 op, 191066395.00 ns, 5.8309 us/op
+WorkloadPilot   13: 65536 op, 389163825.00 ns, 5.9382 us/op
+WorkloadPilot   14: 131072 op, 774180698.00 ns, 5.9065 us/op
+
+WorkloadWarmup   1: 131072 op, 782672596.00 ns, 5.9713 us/op
+WorkloadWarmup   2: 131072 op, 788307111.00 ns, 6.0143 us/op
+WorkloadWarmup   3: 131072 op, 794841012.00 ns, 6.0642 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 131072 op, 811221286.00 ns, 6.1891 us/op
+WorkloadActual   2: 131072 op, 823155668.00 ns, 6.2802 us/op
+WorkloadActual   3: 131072 op, 782293857.00 ns, 5.9684 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 131072 op, 781915730.00 ns, 5.9655 us/op
+WorkloadResult   1: 131072 op, 811221286.00 ns, 6.1891 us/op
+WorkloadResult   2: 131072 op, 823155668.00 ns, 6.2802 us/op
+WorkloadResult   3: 131072 op, 782293857.00 ns, 5.9684 us/op
+// GC:  71 0 0 1194381056 131072
+
+// AfterAll
+// Benchmark Process 2907 has exited with code 0.
+
+Mean = 6.146 μs, StdErr = 0.093 μs (1.51%), N = 3, StdDev = 0.160 μs
+Min = 5.968 μs, Q1 = 6.079 μs, Median = 6.189 μs, Q3 = 6.235 μs, Max = 6.280 μs
+IQR = 0.156 μs, LowerFence = 5.845 μs, UpperFence = 6.468 μs
+ConfidenceInterval = [3.221 μs; 9.070 μs] (CI 99.9%), Margin = 2.925 μs (47.59% of Mean)
+Skewness = -0.25, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 0 (0.0 %) benchmark(s) to run. Estimated finish 2026-12-23 0:51 (0h 0m from now) **
+// ***** BenchmarkRunner: Finish  *****
+
+// * Export *
+  artifacts/performance/Refit/results/Encina.Refit.Benchmarks.RestApiRequestHandlerBenchmarks-report.csv
+  artifacts/performance/Refit/results/Encina.Refit.Benchmarks.RestApiRequestHandlerBenchmarks-report-github.md
+  artifacts/performance/Refit/results/Encina.Refit.Benchmarks.RestApiRequestHandlerBenchmarks-report.html
+  artifacts/performance/Refit/results/Encina.Refit.Benchmarks.RestApiRequestHandlerBenchmarks-report-full-compressed.json
+
+// * Detailed results *
+RestApiRequestHandlerBenchmarks.EncinaRefitCall: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+There are not any results runs
+
+RestApiRequestHandlerBenchmarks.EncinaRefitCall_Sequential5: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 6.146 μs, StdErr = 0.093 μs (1.51%), N = 3, StdDev = 0.160 μs
+Min = 5.968 μs, Q1 = 6.079 μs, Median = 6.189 μs, Q3 = 6.235 μs, Max = 6.280 μs
+IQR = 0.156 μs, LowerFence = 5.845 μs, UpperFence = 6.468 μs
+ConfidenceInterval = [3.221 μs; 9.070 μs] (CI 99.9%), Margin = 2.925 μs (47.59% of Mean)
+Skewness = -0.25, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[5.823 μs ; 6.089 μs) | @
+[6.089 μs ; 6.426 μs) | @@
+---------------------------------------------------
+
+RestApiRequestHandlerBenchmarks.EncinaRefitCall_Batch10: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 21.836 μs, StdErr = 0.011 μs (0.05%), N = 3, StdDev = 0.020 μs
+Min = 21.819 μs, Q1 = 21.825 μs, Median = 21.832 μs, Q3 = 21.845 μs, Max = 21.858 μs
+IQR = 0.019 μs, LowerFence = 21.796 μs, UpperFence = 21.874 μs
+ConfidenceInterval = [21.476 μs; 22.196 μs] (CI 99.9%), Margin = 0.360 μs (1.65% of Mean)
+Skewness = 0.21, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[21.801 μs ; 21.876 μs) | @@@
+---------------------------------------------------
+
+RestApiRequestHandlerBenchmarks.DirectRefitCall_Baseline: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 18.807 ms, StdErr = 0.528 ms (2.81%), N = 3, StdDev = 0.915 ms
+Min = 17.936 ms, Q1 = 18.330 ms, Median = 18.725 ms, Q3 = 19.242 ms, Max = 19.760 ms
+IQR = 0.912 ms, LowerFence = 16.962 ms, UpperFence = 20.611 ms
+ConfidenceInterval = [2.116 ms; 35.498 ms] (CI 99.9%), Margin = 16.691 ms (88.75% of Mean)
+Skewness = 0.09, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[17.498 ms ; 19.163 ms) | @@
+[19.163 ms ; 20.593 ms) | @
+---------------------------------------------------
+
+RestApiRequestHandlerBenchmarks.DirectRefitCall_Batch10: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 26.798 ms, StdErr = 1.989 ms (7.42%), N = 3, StdDev = 3.444 ms
+Min = 24.760 ms, Q1 = 24.809 ms, Median = 24.858 ms, Q3 = 27.816 ms, Max = 30.774 ms
+IQR = 3.007 ms, LowerFence = 20.299 ms, UpperFence = 32.327 ms
+ConfidenceInterval = [-36.040 ms; 89.636 ms] (CI 99.9%), Margin = 62.838 ms (234.49% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[24.633 ms ; 30.902 ms) | @@@
+---------------------------------------------------
+
+RestApiRequestHandlerBenchmarks.DirectRefitCall_Sequential5: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 84.755 ms, StdErr = 0.756 ms (0.89%), N = 3, StdDev = 1.309 ms
+Min = 83.244 ms, Q1 = 84.364 ms, Median = 85.484 ms, Q3 = 85.510 ms, Max = 85.537 ms
+IQR = 1.146 ms, LowerFence = 82.644 ms, UpperFence = 87.230 ms
+ConfidenceInterval = [60.876 ms; 108.634 ms] (CI 99.9%), Margin = 23.879 ms (28.17% of Mean)
+Skewness = -0.38, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[83.199 ms ; 85.581 ms) | @@@
+---------------------------------------------------
+
+// * Summary *
+
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V74 3.69GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.13 GB Available
+.NET SDK 11.0.101
+  [Host]   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  ShortRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+
+| Method                      | Mean          | Error          | StdDev        | Ratio | RatioSD | Rank | Gen0   | Allocated | Alloc Ratio |
+|---------------------------- |--------------:|---------------:|--------------:|------:|--------:|-----:|-------:|----------:|------------:|
+| EncinaRefitCall             |            NA |             NA |            NA |     ? |       ? |    ? |     NA |        NA |           ? |
+| EncinaRefitCall_Sequential5 |      6.146 μs |      2.9246 μs |     0.1603 μs | 0.000 |    0.00 |    1 | 0.5417 |    8.9 KB |        0.96 |
+| EncinaRefitCall_Batch10     |     21.836 μs |      0.3598 μs |     0.0197 μs | 0.001 |    0.00 |    2 | 1.1292 |  18.62 KB |        2.01 |
+| DirectRefitCall_Baseline    | 18,806.926 μs | 16,690.6110 μs |   914.8687 μs | 1.000 |    0.00 |    3 |      - |   9.27 KB |        1.00 |
+| DirectRefitCall_Batch10     | 26,797.672 μs | 62,838.0459 μs | 3,444.3653 μs | 1.427 |    0.17 |    4 |      - |  95.72 KB |       10.32 |
+| DirectRefitCall_Sequential5 | 84,754.928 μs | 23,878.5836 μs | 1,308.8657 μs | 4.514 |    0.20 |    5 |      - |  46.57 KB |        5.02 |
+
+Benchmarks with issues:
+  RestApiRequestHandlerBenchmarks.EncinaRefitCall: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+// * Warnings *
+BaselineCustomAnalyzer
+  Summary -> A question mark '?' symbol indicates that it was not possible to compute the (Ratio, RatioSD, Alloc Ratio) column(s) because the baseline or benchmark could not be found, or the baseline value is too close to zero.
+
+// * Legends *
+  Mean        : Arithmetic mean of all measurements
+  Error       : Half of 99.9% confidence interval
+  StdDev      : Standard deviation of all measurements
+  Ratio       : Mean of the ratio distribution ([Current]/[Baseline])
+  RatioSD     : Standard deviation of the ratio distribution ([Current]/[Baseline])
+  Rank        : Relative position of current benchmark mean among all benchmarks (Arabic style)
+  Gen0        : GC Generation 0 collects per 1000 operations
+  Allocated   : Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)
+  Alloc Ratio : Allocated memory ratio distribution ([Current]/[Baseline])
+  1 μs        : 1 Microsecond (0.000001 sec)
+
+// * Diagnostic Output - MemoryDiagnoser *
+
+
+// ***** BenchmarkRunner: End *****
+Run time: 00:00:35 (35.3 sec), executed benchmarks: 6
+
+Global total time: 00:01:07 (67.33 sec), executed benchmarks: 6
+// * Artifacts cleanup *
+Artifacts cleanup is finished
