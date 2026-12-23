@@ -1083,7 +1083,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 95, "guard": 0 },
+      "justifications": {
+        "unit": "Every constructor, the message builder and ToEncinaError are driven by ModuleIsolationViolationExceptionTests.",
+        "guard": "No guard tests: the argument checks are asserted in the unit tests (ModuleIsolationViolationExceptionTests); a guard flag adds no further lines."
+      }
     },
     "Modules/Isolation/ModuleSchemaOptions.cs": {
       "defaultTests": [
@@ -3191,7 +3196,12 @@
         "guard"
       ],
       "defaultRule": "*Store.cs",
-      "reason": "Abstract/base store with mockeable deps"
+      "reason": "Abstract/base store with mockeable deps",
+      "targets": { "unit": 95, "guard": 40 },
+      "justifications": {
+        "unit": "Every member is driven by InMemoryTierStoreTests.",
+        "guard": "Guard tests (TimeBasedShardingGuardTests) reach only the argument checks and the duplicate-shard throw."
+      }
     },
     "Sharding/TimeBased/IReadOnlyEnforcer.cs": {
       "defaultTests": [],
