@@ -59,9 +59,9 @@ namespace Encina.Compliance.Retention;
 /// <see cref="RetentionOptions.RequireTenantContext"/> is <c>true</c>) and
 /// <see cref="IRequestContext.TenantId"/> is missing, a request whose response is tracked is refused with
 /// <c>tenancy.tenant_required</c> before the handler runs, in both
-/// <see cref="RetentionEnforcementMode.Block"/> and <see cref="RetentionEnforcementMode.Warn"/>, so that
-/// no data is stored without a retention record. <see cref="RetentionOptions.RequireTenantContext"/>
-/// set to <c>false</c> opts out.
+/// <see cref="RetentionEnforcementMode.Block"/> and <see cref="RetentionEnforcementMode.Warn"/>: the
+/// request never reaches its handler. <see cref="RetentionOptions.RequireTenantContext"/> set to
+/// <c>false</c> opts out.
 /// </para>
 /// </remarks>
 /// <example>
@@ -169,7 +169,7 @@ public sealed class RetentionValidationPipelineBehavior<TRequest, TResponse> : I
         var startTimestamp = Stopwatch.GetTimestamp();
 
         // A tracked request without a required tenant is refused before the handler stores anything.
-        if (RetentionTenantScope.RefusesMissingTenant(_options, _isMultiTenantApplication, context?.TenantId))
+        if (RetentionTenantScope.RefusesMissingTenant(_options, _isMultiTenantApplication, TenantOf(context)))
         {
             return RefuseWithoutTenant(requestTypeName, activity, startTimestamp);
         }
@@ -196,6 +196,9 @@ public sealed class RetentionValidationPipelineBehavior<TRequest, TResponse> : I
             response!, attrInfo, requestTypeName, responseTypeName, activity, startTimestamp,
             context, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>The tenant of the request; an absent request context carries none.</summary>
+    private static string? TenantOf(IRequestContext? context) => context?.TenantId;
 
     /// <summary>
     /// Refuses a tracked request that has no tenant: logs the error code and records the blocked outcome.
