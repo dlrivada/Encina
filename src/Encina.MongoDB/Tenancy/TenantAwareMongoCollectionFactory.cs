@@ -118,12 +118,16 @@ public sealed class TenantAwareMongoCollectionFactory : IMongoCollectionFactory
         string? tenantId,
         CancellationToken cancellationToken)
     {
-        // A blank identifier means there is no tenant
+        // A blank identifier means there is no tenant.
+        // No ternaries here: EncinaError converts implicitly from string, so "error : name" would type as an error.
         if (string.IsNullOrWhiteSpace(tenantId))
         {
-            return _tenancyOptions.RequireTenantContext
-                ? TenancyErrors.TenantRequired()
-                : GetDefaultDatabaseName();
+            if (_tenancyOptions.RequireTenantContext)
+            {
+                return TenancyErrors.TenantRequired();
+            }
+
+            return GetDefaultDatabaseName();
         }
 
         // Without database-per-tenant every tenant shares the default database; the store is not consulted
@@ -134,9 +138,12 @@ public sealed class TenantAwareMongoCollectionFactory : IMongoCollectionFactory
 
         var tenant = await _tenantStore.GetTenantAsync(tenantId, cancellationToken).ConfigureAwait(false);
 
-        return tenant is null
-            ? TenancyErrors.TenantNotFound()
-            : GetTenantDatabaseName(tenant, tenantId);
+        if (tenant is null)
+        {
+            return TenancyErrors.TenantNotFound();
+        }
+
+        return GetTenantDatabaseName(tenant, tenantId);
     }
 
     private string GetTenantDatabaseName(TenantInfo tenant, string tenantId)
