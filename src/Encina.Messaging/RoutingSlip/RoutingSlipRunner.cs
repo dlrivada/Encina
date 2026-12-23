@@ -336,27 +336,13 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
                 continue;
             }
 
-            if (undone.Count > 0 && !_options.ContinueCompensationOnFailure)
-            {
-                undone.Add(UndoneStep(i, entry.StepName, RoutingSlipErrorCodes.CompensationNotAttempted));
-                continue;
-            }
+            var failure = undone.Count > 0 && !_options.ContinueCompensationOnFailure
+                ? RoutingSlipErrorCodes.CompensationNotAttempted
+                : await TryCompensateAsync(context, entry, entry.Compensate, i + 1).ConfigureAwait(false);
 
-            try
+            if (failure is not null)
             {
-                RoutingSlipLog.StepCompensating(_logger, i + 1, entry.StepName);
-
-                // Use the data state from when this step executed
-                await entry.Compensate(entry.DataAfterExecution, context, CancellationToken.None)
-                    .ConfigureAwait(false);
-
-                RoutingSlipLog.StepCompensated(_logger, i + 1, entry.StepName);
-            }
-            catch (Exception ex)
-            {
-                // Never rethrow: the catch blocks of RunAsync would compensate a second time.
-                RoutingSlipLog.CompensationFailed(_logger, i + 1, entry.StepName, ex.GetType().Name, ex.ForLogging());
-                undone.Add(UndoneStep(i, entry.StepName, ex.GetType().Name));
+                undone.Add(UndoneStep(i, entry.StepName, failure));
             }
         }
 
@@ -366,6 +352,35 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         }
 
         return undone;
+    }
+
+    /// <summary>
+    /// Runs one compensation.
+    /// </summary>
+    /// <returns><see langword="null"/> when it succeeded; otherwise the exception type name.</returns>
+    private async Task<string?> TryCompensateAsync<TData>(
+        RoutingSlipContext<TData> context,
+        RoutingSlipActivityEntry<TData> entry,
+        Func<TData, RoutingSlipContext<TData>, CancellationToken, Task> compensate,
+        int stepNumber)
+        where TData : class
+    {
+        try
+        {
+            RoutingSlipLog.StepCompensating(_logger, stepNumber, entry.StepName);
+
+            // Use the data state from when this step executed
+            await compensate(entry.DataAfterExecution, context, CancellationToken.None).ConfigureAwait(false);
+
+            RoutingSlipLog.StepCompensated(_logger, stepNumber, entry.StepName);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            // Never rethrow: the catch blocks of RunAsync would compensate a second time.
+            RoutingSlipLog.CompensationFailed(_logger, stepNumber, entry.StepName, ex.GetType().Name, ex.ForLogging());
+            return ex.GetType().Name;
+        }
     }
 
     private static Dictionary<string, object?> UndoneStep(int stepIndex, string stepName, string failure) =>
