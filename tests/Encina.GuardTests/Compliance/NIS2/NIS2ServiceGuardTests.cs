@@ -177,7 +177,11 @@ public sealed class NIS2IncidentHandlerValidArgumentGuardTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddScoped(_ => breachService);
-        services.AddEncinaNIS2();
+        services.AddEncinaNIS2(o =>
+        {
+            o.EnforceEncryption = false;
+            o.CompetentAuthority = "csirt@test.eu";
+        });
         return services.BuildServiceProvider();
     }
 
@@ -201,7 +205,7 @@ public sealed class NIS2IncidentHandlerValidArgumentGuardTests
         var within = await handler.IsWithinNotificationDeadlineAsync(incident, NIS2NotificationPhase.EarlyWarning);
         var next = await handler.GetNextDeadlineAsync(incident);
 
-        reported.IsRight.ShouldBeTrue();
+        reported.IsRight.ShouldBeTrue(reported.Match(_ => string.Empty, error => error.Message));
         within.IsRight.ShouldBeTrue();
         next.IsRight.ShouldBeTrue();
     }
