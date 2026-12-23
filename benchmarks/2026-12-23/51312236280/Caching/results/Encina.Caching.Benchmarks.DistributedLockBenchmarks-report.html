@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Caching.Benchmarks.DistributedLockBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V74 2.87GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.55 GB Available
+.NET SDK 11.0.101
+  [Host]     : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  Job-YFEFPZ : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  ShortRun   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method            </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>concurrencyLevel</th><th>Mean      </th><th>Error    </th><th>StdDev </th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>AcquireAndReleaseLock</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>?</td><td>499.0 ns</td><td>5.52 ns</td><td>3.65 ns</td><td>1.00</td><td>0.00</td><td>0.0229</td><td>392 B</td><td>1.00</td>
+</tr><tr><td>TryAcquireAsync_Success</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>?</td><td>539.7 ns</td><td>1.18 ns</td><td>0.70 ns</td><td>1.08</td><td>0.01</td><td>0.0229</td><td>392 B</td><td>1.00</td>
+</tr><tr><td>IsLockedAsync_NotLocked</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>?</td><td>163.1 ns</td><td>0.80 ns</td><td>0.53 ns</td><td>0.33</td><td>0.00</td><td>0.0062</td><td>104 B</td><td>0.27</td>
+</tr><tr><td>IsLockedAsync_Locked</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>?</td><td>556.8 ns</td><td>1.98 ns</td><td>1.04 ns</td><td>1.12</td><td>0.01</td><td>0.0238</td><td>400 B</td><td>1.02</td>
+</tr><tr><td>ExtendLock</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>?</td><td>625.2 ns</td><td>2.34 ns</td><td>1.39 ns</td><td>1.25</td><td>0.01</td><td>0.0257</td><td>432 B</td><td>1.10</td>
+</tr><tr><td>AcquireAndReleaseLock</td><td>ShortRun</td><td>3</td><td>1</td><td>?</td><td>510.3 ns</td><td>234.08 ns</td><td>12.83 ns</td><td>1.00</td><td>0.00</td><td>0.0229</td><td>392 B</td><td>1.00</td>
+</tr><tr><td>TryAcquireAsync_Success</td><td>ShortRun</td><td>3</td><td>1</td><td>?</td><td>669.9 ns</td><td>49.84 ns</td><td>2.73 ns</td><td>1.31</td><td>0.03</td><td>0.0229</td><td>392 B</td><td>1.00</td>
+</tr><tr><td>IsLockedAsync_NotLocked</td><td>ShortRun</td><td>3</td><td>1</td><td>?</td><td>166.0 ns</td><td>12.44 ns</td><td>0.68 ns</td><td>0.33</td><td>0.01</td><td>0.0062</td><td>104 B</td><td>0.27</td>
+</tr><tr><td>IsLockedAsync_Locked</td><td>ShortRun</td><td>3</td><td>1</td><td>?</td><td>567.0 ns</td><td>13.23 ns</td><td>0.73 ns</td><td>1.11</td><td>0.02</td><td>0.0238</td><td>400 B</td><td>1.02</td>
+</tr><tr><td>ExtendLock</td><td>ShortRun</td><td>3</td><td>1</td><td>?</td><td>630.0 ns</td><td>139.92 ns</td><td>7.67 ns</td><td>1.23</td><td>0.03</td><td>0.0257</td><td>432 B</td><td>1.10</td>
+</tr><tr><td>ConcurrentLockContention</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>10</td><td>46,474,813.9 ns</td><td>1,433,416.23 ns</td><td>749,704.40 ns</td><td>?</td><td>?</td><td>-</td><td>17837 B</td><td>?</td>
+</tr><tr><td>ConcurrentLockContention</td><td>ShortRun</td><td>3</td><td>1</td><td>10</td><td>53,566,964.2 ns</td><td>6,729,667.88 ns</td><td>368,875.81 ns</td><td>?</td><td>?</td><td>-</td><td>17842 B</td><td>?</td>
+</tr><tr><td>ConcurrentLockContention</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>50</td><td>102,146,858.5 ns</td><td>468,931.85 ns</td><td>310,169.38 ns</td><td>?</td><td>?</td><td>-</td><td>181675 B</td><td>?</td>
+</tr><tr><td>ConcurrentLockContention</td><td>ShortRun</td><td>3</td><td>1</td><td>50</td><td>101,869,974.1 ns</td><td>8,121,358.56 ns</td><td>445,159.07 ns</td><td>?</td><td>?</td><td>-</td><td>187211 B</td><td>?</td>
+</tr><tr><td>ConcurrentLockContention</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>100</td><td>101,587,281.9 ns</td><td>339,376.51 ns</td><td>224,476.55 ns</td><td>?</td><td>?</td><td>-</td><td>413288 B</td><td>?</td>
+</tr><tr><td>ConcurrentLockContention</td><td>ShortRun</td><td>3</td><td>1</td><td>100</td><td>101,321,869.2 ns</td><td>5,274,264.17 ns</td><td>289,100.22 ns</td><td>?</td><td>?</td><td>-</td><td>416629 B</td><td>?</td>
+</tr></tbody></table>
+</body>
+</html>

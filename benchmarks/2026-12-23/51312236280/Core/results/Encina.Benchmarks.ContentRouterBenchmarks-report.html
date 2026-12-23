@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Benchmarks.ContentRouterBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 3.24GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 10.89 GB Available
+.NET SDK 11.0.101
+  [Host]     : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  Job-YFEFPZ : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  ShortRun   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>SimpleRoute_SingleCondition</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>1,127.6 ns</td><td>11.48 ns</td><td>7.60 ns</td><td>1.00</td><td>0.00</td><td>0.0534</td><td>904 B</td><td>1.00</td>
+</tr><tr><td>ComplexRoute_FirstMatch</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>673.2 ns</td><td>9.23 ns</td><td>5.49 ns</td><td>0.60</td><td>0.01</td><td>0.0315</td><td>536 B</td><td>0.59</td>
+</tr><tr><td>ComplexRoute_DefaultFallback</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>682.6 ns</td><td>9.85 ns</td><td>6.51 ns</td><td>0.61</td><td>0.01</td><td>0.0315</td><td>536 B</td><td>0.59</td>
+</tr><tr><td>ManyRoutes_FirstMatch</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>1,272.4 ns</td><td>9.37 ns</td><td>5.58 ns</td><td>1.13</td><td>0.01</td><td>0.0553</td><td>944 B</td><td>1.04</td>
+</tr><tr><td>ManyRoutes_LateMatch</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>1,218.3 ns</td><td>8.99 ns</td><td>5.94 ns</td><td>1.08</td><td>0.01</td><td>0.0553</td><td>944 B</td><td>1.04</td>
+</tr><tr><td>BuildDefinition_Simple</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>346.8 ns</td><td>5.64 ns</td><td>3.73 ns</td><td>0.31</td><td>0.00</td><td>0.0343</td><td>576 B</td><td>0.64</td>
+</tr><tr><td>BuildDefinition_Complex</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>603.2 ns</td><td>8.24 ns</td><td>5.45 ns</td><td>0.53</td><td>0.01</td><td>0.0763</td><td>1280 B</td><td>1.42</td>
+</tr><tr><td>SimpleRoute_SingleCondition</td><td>ShortRun</td><td>3</td><td>1</td><td>1,127.9 ns</td><td>133.53 ns</td><td>7.32 ns</td><td>1.00</td><td>0.00</td><td>0.0534</td><td>904 B</td><td>1.00</td>
+</tr><tr><td>ComplexRoute_FirstMatch</td><td>ShortRun</td><td>3</td><td>1</td><td>653.1 ns</td><td>58.08 ns</td><td>3.18 ns</td><td>0.58</td><td>0.00</td><td>0.0315</td><td>536 B</td><td>0.59</td>
+</tr><tr><td>ComplexRoute_DefaultFallback</td><td>ShortRun</td><td>3</td><td>1</td><td>634.1 ns</td><td>87.07 ns</td><td>4.77 ns</td><td>0.56</td><td>0.00</td><td>0.0315</td><td>536 B</td><td>0.59</td>
+</tr><tr><td>ManyRoutes_FirstMatch</td><td>ShortRun</td><td>3</td><td>1</td><td>1,209.5 ns</td><td>144.13 ns</td><td>7.90 ns</td><td>1.07</td><td>0.01</td><td>0.0553</td><td>944 B</td><td>1.04</td>
+</tr><tr><td>ManyRoutes_LateMatch</td><td>ShortRun</td><td>3</td><td>1</td><td>1,225.0 ns</td><td>1,096.78 ns</td><td>60.12 ns</td><td>1.09</td><td>0.05</td><td>0.0553</td><td>944 B</td><td>1.04</td>
+</tr><tr><td>BuildDefinition_Simple</td><td>ShortRun</td><td>3</td><td>1</td><td>362.1 ns</td><td>89.20 ns</td><td>4.89 ns</td><td>0.32</td><td>0.00</td><td>0.0343</td><td>576 B</td><td>0.64</td>
+</tr><tr><td>BuildDefinition_Complex</td><td>ShortRun</td><td>3</td><td>1</td><td>593.3 ns</td><td>181.50 ns</td><td>9.95 ns</td><td>0.53</td><td>0.01</td><td>0.0763</td><td>1280 B</td><td>1.42</td>
+</tr></tbody></table>
+</body>
+</html>

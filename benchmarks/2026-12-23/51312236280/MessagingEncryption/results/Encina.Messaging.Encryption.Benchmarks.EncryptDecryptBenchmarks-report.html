@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Messaging.Encryption.Benchmarks.EncryptDecryptBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V74 3.66GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.24 GB Available
+.NET SDK 11.0.101
+  [Host]     : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  Job-YFEFPZ : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  ShortRun   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method   </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Gen1</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>Encrypt_Medium</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3.534 μs</td><td>0.0509 μs</td><td>0.0337 μs</td><td>1.17</td><td>0.01</td><td>0.2174</td><td>-</td><td>3656 B</td><td>5.19</td>
+</tr><tr><td>Encrypt_Large</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>17.926 μs</td><td>0.2241 μs</td><td>0.1334 μs</td><td>5.96</td><td>0.06</td><td>11.7493</td><td>-</td><td>197195 B</td><td>280.11</td>
+</tr><tr><td>Decrypt_Medium</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>2.540 μs</td><td>0.0180 μs</td><td>0.0107 μs</td><td>0.84</td><td>0.01</td><td>0.1411</td><td>-</td><td>2384 B</td><td>3.39</td>
+</tr><tr><td>Decrypt_Large</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>13.360 μs</td><td>0.3250 μs</td><td>0.2150 μs</td><td>4.44</td><td>0.08</td><td>7.8430</td><td>0.9766</td><td>131410 B</td><td>186.66</td>
+</tr><tr><td>Decrypt_Short</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>1.932 μs</td><td>0.0161 μs</td><td>0.0107 μs</td><td>0.64</td><td>0.01</td><td>0.0229</td><td>-</td><td>416 B</td><td>0.59</td>
+</tr><tr><td>Encrypt_Short</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3.009 μs</td><td>0.0379 μs</td><td>0.0251 μs</td><td>1.00</td><td>0.00</td><td>0.0420</td><td>-</td><td>704 B</td><td>1.00</td>
+</tr><tr><td>Roundtrip_Short</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>5.033 μs</td><td>0.0538 μs</td><td>0.0356 μs</td><td>1.67</td><td>0.02</td><td>0.0610</td><td>-</td><td>1120 B</td><td>1.59</td>
+</tr><tr><td>Encrypt_Medium</td><td>ShortRun</td><td>3</td><td>1</td><td>3.550 μs</td><td>0.8957 μs</td><td>0.0491 μs</td><td>1.11</td><td>0.01</td><td>0.2174</td><td>-</td><td>3656 B</td><td>5.19</td>
+</tr><tr><td>Encrypt_Large</td><td>ShortRun</td><td>3</td><td>1</td><td>17.644 μs</td><td>15.2269 μs</td><td>0.8346 μs</td><td>5.49</td><td>0.23</td><td>11.7493</td><td>-</td><td>197195 B</td><td>280.11</td>
+</tr><tr><td>Decrypt_Medium</td><td>ShortRun</td><td>3</td><td>1</td><td>2.360 μs</td><td>0.8308 μs</td><td>0.0455 μs</td><td>0.73</td><td>0.01</td><td>0.1411</td><td>-</td><td>2384 B</td><td>3.39</td>
+</tr><tr><td>Decrypt_Large</td><td>ShortRun</td><td>3</td><td>1</td><td>13.841 μs</td><td>4.5015 μs</td><td>0.2467 μs</td><td>4.31</td><td>0.07</td><td>7.8430</td><td>0.9766</td><td>131410 B</td><td>186.66</td>
+</tr><tr><td>Decrypt_Short</td><td>ShortRun</td><td>3</td><td>1</td><td>1.930 μs</td><td>0.0603 μs</td><td>0.0033 μs</td><td>0.60</td><td>0.00</td><td>0.0229</td><td>-</td><td>416 B</td><td>0.59</td>
+</tr><tr><td>Encrypt_Short</td><td>ShortRun</td><td>3</td><td>1</td><td>3.211 μs</td><td>0.1795 μs</td><td>0.0098 μs</td><td>1.00</td><td>0.00</td><td>0.0420</td><td>-</td><td>704 B</td><td>1.00</td>
+</tr><tr><td>Roundtrip_Short</td><td>ShortRun</td><td>3</td><td>1</td><td>5.100 μs</td><td>0.8804 μs</td><td>0.0483 μs</td><td>1.59</td><td>0.01</td><td>0.0610</td><td>-</td><td>1120 B</td><td>1.59</td>
+</tr></tbody></table>
+</body>
+</html>
