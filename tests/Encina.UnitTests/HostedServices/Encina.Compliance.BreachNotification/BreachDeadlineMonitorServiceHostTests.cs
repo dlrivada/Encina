@@ -451,8 +451,10 @@ public sealed class BreachDeadlineMonitorServiceHostTests : IDisposable
         SetupFirstCycle(Breach(5));
         using var release = new ManualResetEventSlim();
         var callbackReturned = false;
+        var callbackEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var hangingStarted = SetupHangingFirstPublish(() =>
         {
+            callbackEntered.TrySetResult();
             release.Wait(SafetyTimeout);
             Volatile.Write(ref callbackReturned, true);
         });
@@ -460,6 +462,7 @@ public sealed class BreachDeadlineMonitorServiceHostTests : IDisposable
         using var host = BuildHost();
         await TimeOutThenRunNextCycleAsync(host, hangingStarted);
         await host.StopAsync();
+        await callbackEntered.Task.WaitAsync(SafetyTimeout);
 
         // Both cycles and the stop ran while the callback was still blocked: nothing of the monitor waited for it
         Volatile.Read(ref callbackReturned).ShouldBeFalse();
