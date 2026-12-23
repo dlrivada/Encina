@@ -77,8 +77,21 @@ public sealed class RoutingSlipResultBookkeepingTests
         result.StepsRemoved.ShouldBe(0);
     }
 
+    [Fact]
+    public async Task RunAsync_CompletionHandlerChangesTheItinerary_IsNotCounted()
+    {
+        var result = await RunThreeStepsAsync(
+            _ => { },
+            context => context.AddStep(Step("never runs")));
+
+        result.StepsExecuted.ShouldBe(3);
+        result.StepsAdded.ShouldBe(0);
+        result.StepsRemoved.ShouldBe(0);
+    }
+
     private static async Task<RoutingSlipResult<TestData>> RunThreeStepsAsync(
-        Action<RoutingSlipContext<TestData>> onFirstStep)
+        Action<RoutingSlipContext<TestData>> onFirstStep,
+        Action<RoutingSlipContext<TestData>>? onCompletion = null)
     {
         var definition = RoutingSlipBuilder.Create<TestData>("Bookkeeping")
             .Step("one")
@@ -89,6 +102,11 @@ public sealed class RoutingSlipResultBookkeepingTests
                 })
             .Step("two").Execute(data => Right<EncinaError, TestData>(data))
             .Step("three").Execute(data => Right<EncinaError, TestData>(data))
+            .OnCompletion((_, context, _) =>
+            {
+                onCompletion?.Invoke(context);
+                return Task.CompletedTask;
+            })
             .Build();
         var accessor = Substitute.For<IRequestContextAccessor>();
         accessor.RequestContext.Returns(Substitute.For<IRequestContext>());

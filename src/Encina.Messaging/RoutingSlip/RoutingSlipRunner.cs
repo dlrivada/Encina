@@ -107,6 +107,10 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
                 return stepError;
             }
 
+            // Read before the completion handler: nothing it adds to the itinerary ever runs
+            var stepsAdded = context.StepsAddedCount;
+            var stepsRemoved = context.StepsRemovedCount;
+
             // Run completion handler if defined
             if (definition.OnCompletion is not null)
             {
@@ -123,8 +127,8 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
                 routingSlipId,
                 progress.CurrentData,
                 progress.StepsExecuted,
-                context.StepsAddedCount,
-                context.StepsRemovedCount,
+                stepsAdded,
+                stepsRemoved,
                 stopwatch.Elapsed,
                 activityLog);
         }
