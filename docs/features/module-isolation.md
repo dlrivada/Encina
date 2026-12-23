@@ -749,7 +749,7 @@ Each part of a `schema.table` name can take any of these forms:
 
 After `FROM`, `JOIN`, `INTO`, `UPDATE`, `DELETE FROM` and `MERGE INTO`, whitespace and `/* */` comments are allowed on either side of the dot. A comment between the keyword and the name, combined with space around the dot (`FROM /* c */ billing . Invoices`), is not detected.
 
-`ExtractSchemas` also finds references without one of these keywords, such as the second table in a comma-separated list. These accept the quoted forms, but nothing may surround the dot and a plain name must start with a letter or underscore. `ExtractTableReferences` returns only references that follow a keyword.
+`ExtractSchemas` also finds references without one of these keywords, such as the second table in a comma-separated list. Nothing may surround the dot, and a plain name must start with a letter or underscore. Without a keyword, a quoted second name followed by a space, a comma or `=` is not detected, so quoted `alias.column` references such as `[o].[Id]` are not read as schemas. The second table of a list is therefore found when its name is plain, not when it is quoted. `ExtractTableReferences` returns only references that follow a keyword.
 
 ### Validation
 
@@ -779,7 +779,8 @@ The SQL schema extractor is designed for development-time validation, not produc
 - Does not handle dynamic SQL or string concatenation
 - May produce false positives for schema-like patterns in strings
 - Does not parse CTEs or derived table aliases
-- Alias.column patterns may be matched as schema.table
+- Unquoted `alias.column` patterns may be matched as `schema.table`
+- After a table keyword, whitespace is allowed on either side of the dot, so a sentence such as `from legacy. Check` inside a string literal or comment is reported as a schema (false positive)
 - Does not see a session schema change (`USE billing`, or `SET search_path TO billing`) followed by an unqualified table name. This limit is not solved
 
 `DevelopmentValidationOnly`, the default strategy, relies on these patterns and is a development aid. Real isolation comes from database permissions, as in [`SchemaWithPermissions`](#schemawithpermissions-recommended-for-production).
