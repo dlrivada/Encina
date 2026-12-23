@@ -738,6 +738,19 @@ var schemas3 = SqlSchemaExtractor.ExtractSchemas(sql3);
 // Returns: ["inventory"]
 ```
 
+Each part of a `schema.table` name can take any of these forms:
+
+| Form | Example | Escape |
+| ---- | ------- | ------ |
+| Plain | `orders` | none |
+| Bracketed | `[orders]` | `]]` for `]` |
+| Double quoted | `"orders"` | `""` for `"` |
+| Backtick quoted (MySQL) | `` `orders` `` | ``` `` ``` for `` ` `` |
+
+After `FROM`, `JOIN`, `INTO`, `UPDATE`, `DELETE FROM` and `MERGE INTO`, whitespace and `/* */` comments are allowed on either side of the dot. A comment between the keyword and the name, combined with space around the dot (`FROM /* c */ billing . Invoices`), is not detected.
+
+`ExtractSchemas` also finds references without one of these keywords, such as the second table in a comma-separated list. These accept the quoted forms, but nothing may surround the dot and a plain name must start with a letter or underscore. `ExtractTableReferences` returns only references that follow a keyword.
+
 ### Validation
 
 ```csharp
@@ -767,6 +780,9 @@ The SQL schema extractor is designed for development-time validation, not produc
 - May produce false positives for schema-like patterns in strings
 - Does not parse CTEs or derived table aliases
 - Alias.column patterns may be matched as schema.table
+- Does not see a session schema change (`USE billing`, or `SET search_path TO billing`) followed by an unqualified table name. This limit is not solved
+
+`DevelopmentValidationOnly`, the default strategy, relies on these patterns and is a development aid. Real isolation comes from database permissions, as in [`SchemaWithPermissions`](#schemawithpermissions-recommended-for-production).
 
 ---
 
