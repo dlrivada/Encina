@@ -1,8 +1,11 @@
 using System.Data;
 using Encina.Dapper.MySQL.Repository;
+using Encina.Dapper.MySQL.Tenancy;
 using Encina.Dapper.MySQL.UnitOfWork;
+using Encina.DomainModeling;
 using Encina.EntityFrameworkCore.BulkOperations;
 using Encina.Messaging.Transactions;
+using Encina.Tenancy;
 
 namespace Encina.GuardTests.Dapper.MySQL.UnitOfWork;
 
@@ -55,6 +58,87 @@ public sealed class UnitOfWorkRepositoryDapperGuardTests
                 Substitute.For<IDbConnection>(), CreateMapping(), null!));
         ex.ParamName.ShouldBe("unitOfWork");
     }
+
+    [Theory]
+    [MemberData(nameof(RepositoryGuardTargets.Targets), MemberType = typeof(RepositoryGuardTargets))]
+    public async Task AddAsync_NullEntity_ThrowsArgumentNullException(RepositoryGuardTarget target)
+    {
+        var repository = RepositoryGuardTargets.Create(target);
+
+        var ex = await Should.ThrowAsync<ArgumentNullException>(() => repository.AddAsync(null!));
+        ex.ParamName.ShouldBe("entity");
+    }
+
+    [Theory]
+    [MemberData(nameof(RepositoryGuardTargets.Targets), MemberType = typeof(RepositoryGuardTargets))]
+    public async Task AddRangeAsync_NullEntities_ThrowsArgumentNullException(RepositoryGuardTarget target)
+    {
+        var repository = RepositoryGuardTargets.Create(target);
+
+        var ex = await Should.ThrowAsync<ArgumentNullException>(() => repository.AddRangeAsync(null!));
+        ex.ParamName.ShouldBe("entities");
+    }
+}
+
+public enum RepositoryGuardTarget
+{
+    Repository,
+    TenantAware,
+    UnitOfWork,
+}
+
+internal sealed class GuardTenantEntity : ITenantEntity
+{
+    public Guid Id { get; set; }
+
+    public string TenantId { get; set; } = string.Empty;
+
+    public string Name { get; set; } = string.Empty;
+}
+
+internal static class RepositoryGuardTargets
+{
+    public static TheoryData<RepositoryGuardTarget> Targets => new()
+    {
+        RepositoryGuardTarget.Repository,
+        RepositoryGuardTarget.TenantAware,
+        RepositoryGuardTarget.UnitOfWork,
+    };
+
+    public static IFunctionalRepository<GuardTenantEntity, Guid> Create(RepositoryGuardTarget target)
+    {
+        var connection = Substitute.For<IDbConnection>();
+        switch (target)
+        {
+            case RepositoryGuardTarget.TenantAware:
+                var tenantMapping = new TenantEntityMappingBuilder<GuardTenantEntity, Guid>()
+                    .ToTable("TestEntities")
+                    .HasId(e => e.Id)
+                    .HasTenantId(e => e.TenantId)
+                    .MapProperty(e => e.Name)
+                    .Build()
+                    .ShouldBeSuccess();
+                return new TenantAwareFunctionalRepositoryDapper<GuardTenantEntity, Guid>(
+                    connection, tenantMapping, Substitute.For<ITenantProvider>(), new DapperTenancyOptions());
+
+            case RepositoryGuardTarget.UnitOfWork:
+                return new UnitOfWorkRepositoryDapper<GuardTenantEntity, Guid>(connection, CreateMapping(), CreateUnitOfWork());
+
+            default:
+                return new FunctionalRepositoryDapper<GuardTenantEntity, Guid>(connection, CreateMapping());
+        }
+    }
+
+    private static IEntityMapping<GuardTenantEntity, Guid> CreateMapping() =>
+        new EntityMappingBuilder<GuardTenantEntity, Guid>()
+            .ToTable("TestEntities")
+            .HasId(e => e.Id)
+            .MapProperty(e => e.Name)
+            .Build()
+            .ShouldBeSuccess();
+
+    private static UnitOfWorkDapper CreateUnitOfWork() =>
+        new(Substitute.For<IDbTransactionAccessor>(), Substitute.For<IServiceProvider>());
 }
 
 /// <summary>
