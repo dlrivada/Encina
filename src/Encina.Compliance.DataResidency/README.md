@@ -90,6 +90,8 @@ services.AddEncinaDataResidency(options =>
 });
 ```
 
+> **Warning**: in a multi-tenant application (`Encina.Tenancy` registered and `RequireTenantContext` not `false`), startup has no tenant, so these policies are not seeded. Each category logs a warning (EventId 8695). Create each tenant's policy with `IResidencyPolicyService.CreatePolicyAsync`, passing `tenantId`, as described in [Startup policies in multi-tenant applications](#startup-policies-in-multi-tenant-applications).
+
 #### Startup policies in multi-tenant applications
 
 Policy queries are scoped to the ambient tenant. With `RequireTenantContext` left at `null` (the default), a missing tenant fails closed when `Encina.Tenancy` is registered.
@@ -211,7 +213,7 @@ regionResult.Match(
 | `BlockNonCompliantTransfers` | `bool` | `true` | Deny transfers without adequate legal basis |
 | `AddHealthCheck` | `bool` | `false` | Register health check with `IHealthChecksBuilder` |
 | `AutoRegisterFromAttributes` | `bool` | `true` | Scan assemblies for `[DataResidency]` at startup |
-| `RequireTenantContext` | `bool?` | `null` | Fail policy queries closed without a tenant; `null` means only when `Encina.Tenancy` is registered |
+| `RequireTenantContext` | `bool?` | `null` | Fail policy queries closed without a tenant; `null` (auto-detect) means only when `Encina.Tenancy` is registered, `true` always, `false` never (logged as a warning; startup policies are created without a tenant and tenant requests do not see them) |
 | `AssembliesToScan` | `List<Assembly>` | `[]` | Assemblies to scan for `[DataResidency]` attributes |
 | `AdditionalAdequateRegions` | `List<Region>` | `[]` | Custom regions to treat as having adequacy decisions |
 
