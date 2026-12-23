@@ -2,6 +2,8 @@
 
 using Encina.Caching;
 using Encina.Compliance.DataResidency;
+using Encina.Compliance.DataResidency.Abstractions;
+using Encina.Compliance.DataResidency.Attributes;
 using Encina.Compliance.DataResidency.Aggregates;
 using Encina.Compliance.DataResidency.Model;
 using Encina.Compliance.DataResidency.ReadModels;
@@ -166,6 +168,90 @@ public class DefaultDataLocationServiceTests
     }
 
     #endregion
+}
+
+/// <summary>
+/// The pipeline behavior records each data location under the tenant of the request (#5329).
+/// </summary>
+public class DataResidencyPipelineLocationTenantTests
+{
+    private readonly IDataLocationService _locations = Substitute.For<IDataLocationService>();
+
+    private DataResidencyPipelineBehavior<TrackedRequest, TrackedResponse> CreateBehavior()
+    {
+        var regions = Substitute.For<IRegionContextProvider>();
+        regions.GetCurrentRegionAsync(Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Region>(RegionRegistry.DE));
+
+        return new DataResidencyPipelineBehavior<TrackedRequest, TrackedResponse>(
+            regions,
+            Substitute.For<IResidencyPolicyService>(),
+            Substitute.For<ICrossBorderTransferValidator>(),
+            _locations,
+            Substitute.For<IAdequacyDecisionProvider>(),
+            Substitute.For<IRecipientCertificationResolver>(),
+            Microsoft.Extensions.Options.Options.Create(new DataResidencyOptions
+            {
+                EnforcementMode = DataResidencyEnforcementMode.Warn,
+                TrackDataLocations = true
+            }),
+            TimeProvider.System,
+            NullLogger<DataResidencyPipelineBehavior<TrackedRequest, TrackedResponse>>.Instance);
+    }
+
+    private Task<LanguageExt.Either<EncinaError, TrackedResponse>> RunAsync(string? tenantId, string entityId = "customer-42") =>
+        CreateBehavior().Handle(
+            new TrackedRequest(),
+            RequestContext.CreateForTest(tenantId: tenantId),
+            () => ValueTask.FromResult<LanguageExt.Either<EncinaError, TrackedResponse>>(new TrackedResponse(entityId)),
+            CancellationToken.None).AsTask();
+
+    [Fact]
+    public async Task Handle_RequestOfATenant_RecordsTheLocationUnderThatTenant()
+    {
+        _locations.RegisterLocationAsync(
+                Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<StorageType>(),
+                Arg.Any<IReadOnlyDictionary<string, string>?>(), Arg.Any<string?>(), Arg.Any<string?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Guid>(Guid.NewGuid()));
+
+        var result = await RunAsync("tenant-a");
+
+        result.IsRight.ShouldBeTrue();
+        await _locations.Received(1).RegisterLocationAsync(
+            "customer-42", Arg.Any<string>(), "DE", StorageType.Primary,
+            Arg.Any<IReadOnlyDictionary<string, string>?>(), "tenant-a", Arg.Any<string?>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_RecordingFails_StillReturnsTheHandlerResponse()
+    {
+        _locations.RegisterLocationAsync(
+                Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<StorageType>(),
+                Arg.Any<IReadOnlyDictionary<string, string>?>(), Arg.Any<string?>(), Arg.Any<string?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, Guid>(DataResidencyErrors.TenantRequired("RegisterLocation")));
+
+        var result = await RunAsync("tenant-a");
+
+        result.IsRight.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Handle_ResponseWithoutEntityId_RecordsNothing()
+    {
+        var result = await RunAsync("tenant-a", entityId: " ");
+
+        result.IsRight.ShouldBeTrue();
+        await _locations.DidNotReceiveWithAnyArgs().RegisterLocationAsync(
+            default!, default!, default!, default, default, default, default, default);
+    }
+
+    [NoCrossBorderTransfer]
+    private sealed record TrackedRequest : IRequest<TrackedResponse>;
+
+    private sealed record TrackedResponse(string EntityId);
 }
 
 /// <summary>
