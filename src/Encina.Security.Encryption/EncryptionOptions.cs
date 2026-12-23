@@ -63,7 +63,7 @@ public sealed class EncryptionOptions
     /// <para>
     /// Set explicitly to override: <c>true</c> always requires a tenant; <c>false</c> is an explicit
     /// opt-out that allows a value without a tenant even in a multi-tenant application, and the encryptor
-    /// logs it once at startup so it is never silent. Whatever the flag, the key of every value is
+    /// logs it once, when the encryptor is first created, so it is never silent. Whatever the flag, the key of every value is
     /// derived per tenant and purpose; the flag only decides whether a value without a tenant is allowed.
     /// </para>
     /// <para>
