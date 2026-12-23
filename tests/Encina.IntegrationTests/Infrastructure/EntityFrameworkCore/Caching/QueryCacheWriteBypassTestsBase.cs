@@ -218,6 +218,21 @@ public abstract class QueryCacheWriteBypassTestsBase : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SqlQueryRaw_RunAsWritten_IsNeitherLookedUpNorStored()
+    {
+        await SeedTokenAsync(1, "seed");
+        await using var context = Cached();
+        var sql = $"SELECT {Column(context, "Status")} AS {Column(context, "Value")} FROM {Table(context)}";
+
+        context.Database.SqlQueryRaw<string>(sql).ToList().ShouldBe(["seed"]);
+        await SetTokenStatusDirectlyAsync(1, "changed");
+
+        context.Database.SqlQueryRaw<string>(sql).ToList().ShouldBe(["changed"]);
+        (await context.Database.SqlQueryRaw<string>(sql).ToListAsync()).ShouldBe(["changed"]);
+        await ShouldNotHaveUsedTheCacheAsync();
+    }
+
+    [Fact]
     public async Task LinqQuery_IsStillAnsweredFromTheCache()
     {
         // Control: proves that the cache of this class is live, so the tests above are not passing vacuously.

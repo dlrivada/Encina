@@ -21,7 +21,8 @@ namespace Encina.EntityFrameworkCore.Caching;
 /// commands of <c>SaveChanges</c>, <c>ExecuteUpdate</c>, <c>ExecuteDelete</c>, <c>ExecuteSqlRaw</c>,
 /// migrations and raw SQL queries run as written always reach the database. Raw SQL with LINQ composed
 /// over it (a filter, an ordering, <c>First</c>, a global query filter) is a LINQ query for EF Core, so
-/// it is cached. During query execution (<see cref="ReaderExecutingAsync"/>), the interceptor generates a cache key from the SQL command, checks the cache for
+/// it is cached.
+/// During query execution (<see cref="ReaderExecutingAsync"/>), the interceptor generates a cache key from the SQL command, checks the cache for
 /// existing results, and short-circuits database execution on cache hits by returning a
 /// <see cref="CachedDataReader"/>. On cache misses, the executed result is captured in
 /// <see cref="ReaderExecutedAsync"/>, serialized as a <see cref="CachedQueryResult"/>,
