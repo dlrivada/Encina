@@ -6,6 +6,7 @@ using Encina.Compliance.DPIA.Abstractions;
 using Encina.Compliance.DPIA.Model;
 using Encina.Compliance.DPIA.ReadModels;
 using LanguageExt;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -160,7 +161,8 @@ public class DPIAAutoRegistrationHostedServiceTests
         var descriptor = new DPIAAutoRegistrationDescriptor(assemblies);
 
         return new DPIAAutoRegistrationHostedService(
-            _service,
+            new ServiceCollection().AddScoped(_ => _service).BuildServiceProvider()
+                .GetRequiredService<IServiceScopeFactory>(),
             Options.Create(options),
             descriptor,
             _logger);

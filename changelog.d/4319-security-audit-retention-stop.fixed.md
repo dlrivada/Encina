@@ -1,0 +1,2 @@
+- `OperationAuditRetentionService` and `ReadAuditRetentionService` no longer log a purge failure when the store returns an error because the host is stopping: the purge is logged as cancelled, and the read audit purge activity ends without an error status (#4319).
+- A read audit purge whose scope disposal throws now ends its activity as failed instead of successful (#4319).

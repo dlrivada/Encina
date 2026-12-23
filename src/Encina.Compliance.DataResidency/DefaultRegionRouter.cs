@@ -157,15 +157,11 @@ public sealed class DefaultRegionRouter : IRegionRouter
     // Same derivation as DataResidencyPipelineBehavior; null only without [DataResidency].
     private static string? ResolveDataCategory(Type requestType)
     {
-        var residency = requestType.GetCustomAttribute<DataResidencyAttribute>();
-
-        if (residency is null)
+        if (!requestType.IsDefined(typeof(DataResidencyAttribute), inherit: true))
         {
             return null;
         }
 
-        return residency.DataCategory
-            ?? requestType.GetCustomAttribute<NoCrossBorderTransferAttribute>()?.DataCategory
-            ?? requestType.Name;
+        return DataResidencyCategoryResolver.Resolve(requestType);
     }
 }
