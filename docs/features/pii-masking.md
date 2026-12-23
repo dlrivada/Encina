@@ -181,7 +181,7 @@ Behaviour:
 - The log context masks everything the response context masks (`[PII]`, `[SensitiveData]`) plus the `[MaskInLogs]` properties.
 - Precedence: an always-masked attribute (`[PII]`, `[SensitiveData]`) on the property or the class wins over `[MaskInLogs]`, so adding `[MaskInLogs]` never stops masking in responses or audit entries. Within each kind, the property-level attribute wins over the class-level one.
 - A property decorated directly with `[MaskInLogs]` that is not a `string` makes the log line fail closed. A class-level `[MaskInLogs]` does not: it silently skips non-`string` properties, which stay unmasked (the same limit as `[PII]` and `[SensitiveData]`, tracked in [#3032](https://github.com/dlrivada/Encina/issues/3032)). The fail-closed case: `MaskForLog` logs one warning (EventId 8023) and throws, and the log helpers write the `[MASKING FAILED]` placeholder instead of the object. So does a get-only or computed `string` property, whether decorated directly or covered by a class-level `[MaskInLogs]`: when the deserializer does not populate the property, the copy keeps a value different from the masked one, so the masker throws rather than return the unmasked copy. See [the failure rule](#pipeline-integration) for the exact condition.
-- A property decorated `[MaskInLogs]` is located under the JSON key the serializer uses, as for `[PII]` (see [Pipeline Integration](#pipeline-integration)). Nested objects, collections and interface-typed members are not masked: a decorated one fails closed, an undecorated nested one is not inspected.
+- A property decorated `[MaskInLogs]` is located under the JSON key the serializer uses, as for `[PII]` (see [Pipeline Integration](#pipeline-integration)). Nested objects, collections and interface-typed members are not masked: a decorated one fails closed, an undecorated nested one is redacted by the field patterns but not verified on the copy.
 - With `PIIOptions.MaskInLogs = false` nothing is masked in the log context; see the [options table](#piioptions-reference).
 
 A Hash attribute (`[PII(..., Mode = MaskingMode.Hash)]` or `[MaskInLogs(MaskingMode.Hash)]`) needs a usable `PIIOptions.HashKey`. Without one (missing or blank, and no `AllowUnkeyedHash`) the value becomes `[REDACTED]`; a key set must be at least 32 UTF-8 bytes to pass validation; a blank key still redacts when `AllowUnkeyedHash` is `true`. See [Hash mode and its key](#hash-mode-and-its-key).
@@ -279,10 +279,10 @@ The patterns run after the attribute strategies (steps 4 and 5 of the [pipeline]
 Failure rule for a member WITHOUT a masking attribute whose JSON name matches a pattern and whose value is not null or empty:
 
 - With a public setter, `init` or a constructor parameter bound to it, the copy takes the redacted value and the member is `[REDACTED]`.
-- Get-only (computed by its getter, so the copy recomputes it): masking fails closed with `InvalidOperationException`, naming the property and type, never a value. This holds in every flow (`MaskObject`, `MaskForAudit<T>`, `MaskForAudit(object)` and `MaskForLog`), including types with no decorated member. A get-only `BusinessName` or `ClassName` therefore fails; with a setter it is redacted as before.
+- Get-only or private-set (computed by its getter or not writable, so the copy recomputes or keeps it): masking fails closed with `InvalidOperationException`, naming the property and type, never a value. This holds in every flow (`MaskObject`, `MaskForAudit<T>`, `MaskForAudit(object)` and `MaskForLog`), including types with no decorated member. A get-only `BusinessName` or `ClassName` therefore fails; with a setter it is redacted as before.
 - A null or empty value never fails.
 
-The same check covers an attribute-masked property whose masked value does not take effect on the copy (for example a get-only property). Scope: only root-level members are verified; nested members are not (separate issues).
+The same check covers an attribute-masked property whose masked value does not take effect on the copy (for example a get-only property). Scope: only `string` members at the root level are verified; the pattern still redacts matching keys in nested objects and arrays and in non-string members of the JSON, but those are not verified on the copy.
 
 ---
 
