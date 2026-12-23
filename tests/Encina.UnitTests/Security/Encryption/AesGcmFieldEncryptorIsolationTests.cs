@@ -167,6 +167,39 @@ public sealed class AesGcmFieldEncryptorIsolationTests
     }
 
     [Fact]
+    public async Task AddEncinaEncryption_WithAddEncinaTenancyAndOptionUnset_RequiresTenant()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddEncinaTenancy();
+        services.AddSingleton<IKeyProvider>(_keys);
+        services.AddEncinaEncryption();
+        await using var provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+
+        var result = await provider.GetRequiredService<IFieldEncryptor>().EncryptStringAsync("x", Ctx(null, "p"));
+
+        Code(result).ShouldBe(EncryptionErrors.TenantRequiredCode);
+    }
+
+    [Fact]
+    public async Task AddEncinaEncryption_OnlyTheMultiTenancyMarkerRegisteredAndOptionUnset_RequiresTenant()
+    {
+        // The application resolves tenants itself and registers only the marker (its contract in Encina core).
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<MultiTenancyMarker>();
+        services.AddSingleton<IKeyProvider>(_keys);
+        services.AddEncinaEncryption();
+        await using var provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+
+        var result = await provider.GetRequiredService<IFieldEncryptor>().EncryptStringAsync("x", Ctx(null, "p"));
+
+        Code(result).ShouldBe(EncryptionErrors.TenantRequiredCode);
+    }
+
+    [Fact]
     public async Task AddEncinaEncryption_TenancyNotRegisteredAndOptionUnset_AllowsNoTenantWithoutWarning()
     {
         var logs = new CapturingLoggerProvider();
