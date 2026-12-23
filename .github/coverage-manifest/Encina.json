@@ -562,7 +562,13 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 100, "guard": 40, "contract": 70 },
+      "justifications": {
+        "unit": "Empty, single, throttled, failing, cancelled and aggregated dispatches are all driven by ParallelWhenAllDispatchStrategyTests and CoreErrorCategoryTests (measured 100%).",
+        "guard": "The strategy checks no argument, so the guard tests pin the accepted inputs (an empty list, a single handler, null entries, an explicit degree of parallelism) (measured 41.43%).",
+        "contract": "The contract tests run every handler once and check that one failure is returned unchanged and several are aggregated with their count (measured 72.86%); the cancellation path is left to the unit tests."
+      }
     },
     "Dispatchers/Strategies/SequentialDispatchStrategy.cs": {
       "defaultTests": [
@@ -1083,7 +1089,13 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 85, "guard": 70, "contract": 80 },
+      "justifications": {
+        "unit": "The constructors, message building and ToEncinaError are driven by the module isolation unit tests and CoreErrorCategoryTests (measured 97.73%).",
+        "guard": "Guard tests cover the null module name and the null schema lists of the constructors and the accepted null SQL statement; the constructors taking a validation result check nothing of their own and are left to the unit tests (measured 77.27%).",
+        "contract": "The contract tests check the stable error code and the module name, unauthorized schemas and SQL statement carried in the error details (measured 81.82%)."
+      }
     },
     "Modules/Isolation/ModuleSchemaOptions.cs": {
       "defaultTests": [
@@ -1700,7 +1712,13 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 90, "guard": 75, "contract": 95 },
+      "justifications": {
+        "unit": "CoreErrorCategoryTests runs all four TryAsync overloads on the success path, on the failure path and with a cancelled operation, which must propagate (measured 100%).",
+        "guard": "CoreErrorCategoryGuardTests calls all four overloads with valid arguments, with a null operation (a Left with the caller's code) and with a null, empty or blank error code on a failing operation (ArgumentException), plus a null message on the two message overloads; the cancellation rethrow is left to the unit and contract tests (measured 86.36%).",
+        "contract": "NotificationStrategyAndIsolationContractTests checks on all four overloads the success values, the Internal category and caller code of a failure, and that cancellation propagates (measured 100%)."
+      }
     },
     "Results/EncinaErrors.cs": {
       "defaultTests": [

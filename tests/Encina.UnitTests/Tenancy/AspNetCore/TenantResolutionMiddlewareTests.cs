@@ -50,26 +50,31 @@ public sealed class TenantResolutionMiddlewareTests
     private readonly FakeTenantStore _tenantStore = new();
     private readonly FakeLogger<TenantResolutionMiddleware> _logger = new();
 
+    private readonly global::Encina.UnitTests.Core.Identity.ScopeTestHost _host = new();
+
     private TenantResolutionMiddleware CreateMiddleware(
         IEnumerable<ITenantResolver>? resolvers = null,
         TenancyOptions? tenancyOptions = null,
-        TenancyAspNetCoreOptions? aspNetCoreOptions = null)
+        TenancyAspNetCoreOptions? aspNetCoreOptions = null,
+        RequestDelegate? next = null,
+        IInternalRequestContextScopeFactory? scopes = null)
     {
         resolvers ??= Enumerable.Empty<ITenantResolver>();
         tenancyOptions ??= new TenancyOptions { RequireTenant = false };
         aspNetCoreOptions ??= new TenancyAspNetCoreOptions();
 
         return new TenantResolutionMiddleware(
-            _ =>
+            next ?? (_ =>
             {
                 _nextCalled = true;
                 return Task.CompletedTask;
-            },
+            }),
             resolvers,
             Options.Create(tenancyOptions),
             Options.Create(aspNetCoreOptions),
             _tenantStore,
-            _logger);
+            _logger,
+            scopes ?? _host.Factory);
     }
 
     private static DefaultHttpContext CreateHttpContext()
@@ -188,14 +193,16 @@ public sealed class TenantResolutionMiddlewareTests
     [Fact]
     public async Task InvokeAsync_PostThatStreams_IsNotAConnectionRequest_AndGetsTheTenantWritten()
     {
-        var middleware = CreateMiddleware(resolvers: [ResolverOf("tenant-abc")]);
+        var accessor = new RequestContextAccessor();
+        IRequestContext? written = null;
+        var middleware = CreateMiddleware(resolvers: [ResolverOf("tenant-abc")], next: _ =>
+        {
+            written = accessor.RequestContext;
+            return Task.CompletedTask;
+        });
         var context = CreateHttpContext();
         context.Request.Method = HttpMethods.Post;
         context.Request.Headers.Accept = "text/event-stream";
-        IRequestContext? written = null;
-        var accessor = Substitute.For<IRequestContextAccessor>();
-        accessor.RequestContext.Returns((IRequestContext?)null);
-        accessor.When(a => a.RequestContext = Arg.Any<IRequestContext?>()).Do(call => written = call.Arg<IRequestContext?>());
 
         await middleware.InvokeAsync(context, accessor, TimeProvider.System);
 
@@ -219,7 +226,8 @@ public sealed class TenantResolutionMiddlewareTests
             Options.Create(new TenancyOptions()),
             Options.Create(new TenancyAspNetCoreOptions()),
             _tenantStore,
-            _logger);
+            _logger,
+            host.Factory);
 
         await host.InInboundScope(global::Encina.Testing.Identity.TestIdentity.Principal("alice"), async _ =>
         {
@@ -240,41 +248,38 @@ public sealed class TenantResolutionMiddlewareTests
     public async Task InvokeAsync_TenantResolved_ShouldUpdateRequestContext()
     {
         // Arrange
-        var resolver = Substitute.For<ITenantResolver>();
-        resolver.Priority.Returns(100);
-        resolver.ResolveAsync(Arg.Any<HttpContext>(), Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<string?>("tenant-abc"));
-
-        var middleware = CreateMiddleware(resolvers: [resolver]);
-        var context = CreateHttpContext();
-        var requestContext = Substitute.For<IRequestContext>();
-        requestContext.WithTenantId(Arg.Any<string?>()).Returns(requestContext);
-        var accessor = Substitute.For<IRequestContextAccessor>();
-        accessor.RequestContext.Returns(requestContext);
+        var accessor = new RequestContextAccessor();
+        IRequestContext? seen = null;
+        var middleware = CreateMiddleware(resolvers: [ResolverOf("tenant-abc")], next: _ =>
+        {
+            _nextCalled = true;
+            seen = accessor.RequestContext;
+            return Task.CompletedTask;
+        });
 
         // Act
-        await middleware.InvokeAsync(context, accessor, TimeProvider.System);
+        await middleware.InvokeAsync(CreateHttpContext(), accessor, TimeProvider.System);
 
         // Assert
         _nextCalled.ShouldBeTrue();
-        requestContext.Received(1).WithTenantId("tenant-abc");
+        seen.ShouldNotBeNull().TenantId.ShouldBe("tenant-abc");
     }
 
     [Fact]
-    public async Task InvokeAsync_TenantResolved_WithoutAContext_StampsTheNewContextFromTheInjectedTimeProvider()
+    public async Task InvokeAsync_TenantResolved_WithoutAContext_StampsTheNewContextFromTheFactoryClock()
     {
-        // Arrange
-        var now = new DateTimeOffset(2026, 10, 5, 9, 30, 0, TimeSpan.Zero);
-        var (middleware, accessor, captured) = ArrangeTenantResolvedWithoutContext();
-        var context = CreateHttpContext();
+        var accessor = new RequestContextAccessor();
+        IRequestContext? seen = null;
+        var middleware = CreateMiddleware(resolvers: [ResolverOf("tenant-abc")], next: _ =>
+        {
+            seen = accessor.RequestContext;
+            return Task.CompletedTask;
+        });
 
-        // Act
-        await middleware.InvokeAsync(context, accessor, new FakeTimeProvider(now));
+        await middleware.InvokeAsync(CreateHttpContext(), accessor, new FakeTimeProvider(DateTimeOffset.UnixEpoch));
 
-        // Assert
-        captured().ShouldNotBeNull();
-        captured()!.Timestamp.ShouldBe(now);
-        captured()!.TenantId.ShouldBe("tenant-abc");
+        seen.ShouldNotBeNull().Timestamp.ShouldBe(_host.Time.GetUtcNow());
+        seen.TenantId.ShouldBe("tenant-abc");
     }
 
     [Fact]
@@ -299,20 +304,115 @@ public sealed class TenantResolutionMiddlewareTests
         provider.GetRequiredService<TimeProvider>().ShouldBeSameAs(TimeProvider.System);
     }
 
-    private (TenantResolutionMiddleware Middleware, IRequestContextAccessor Accessor, Func<IRequestContext?> Captured) ArrangeTenantResolvedWithoutContext()
+    [Fact]
+    public void AddEncinaTenancyAspNetCore_RegistersTheScopeFactory_TheMiddlewareNeeds()
     {
-        var resolver = Substitute.For<ITenantResolver>();
-        resolver.Priority.Returns(100);
-        resolver.ResolveAsync(Arg.Any<HttpContext>(), Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<string?>("tenant-abc"));
-        _tenantStore.AddTenant("tenant-abc");
+        var services = new ServiceCollection();
+        services.AddEncinaTenancy();
+        services.AddEncinaTenancyAspNetCore();
 
-        IRequestContext? set = null;
-        var accessor = Substitute.For<IRequestContextAccessor>();
-        accessor.RequestContext.Returns((IRequestContext?)null);
-        accessor.When(a => a.RequestContext = Arg.Any<IRequestContext?>()).Do(ci => set = ci.Arg<IRequestContext?>());
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
 
-        return (CreateMiddleware(resolvers: [resolver]), accessor, () => set);
+        provider.GetRequiredService<IInternalRequestContextScopeFactory>().ShouldNotBeNull();
+    }
+
+    #endregion
+
+    #region Request-Lifetime Scope (#5490)
+
+    [Fact]
+    public async Task InvokeAsync_WithoutAScope_AFreshContextSetByALaterMiddleware_IsRefused()
+    {
+        var accessor = new RequestContextAccessor();
+        var middleware = CreateMiddleware(resolvers: [ResolverOf("tenant-abc")], next: _ =>
+        {
+            Should.Throw<InvalidOperationException>(() =>
+                accessor.RequestContext = global::Encina.RequestContext.CreateAnonymousAt(DateTimeOffset.UnixEpoch, "other"));
+            _nextCalled = true;
+            return Task.CompletedTask;
+        });
+
+        await middleware.InvokeAsync(CreateHttpContext(), accessor, TimeProvider.System);
+
+        _nextCalled.ShouldBeTrue();
+        accessor.RequestContext.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task InvokeAsync_OverAValueSetInsideAScope_OpensNoScope_AndKeepsTheIdentity()
+    {
+        // A host middleware between UseEncinaContext and UseTenantResolution sets a derived context.
+        IRequestContext? seen = null;
+        var middleware = CreateMiddleware(resolvers: [ResolverOf("tenant-abc")], next: _ =>
+        {
+            seen = _host.Accessor.RequestContext;
+            return Task.CompletedTask;
+        });
+
+        await _host.InInboundScope(global::Encina.Testing.Identity.TestIdentity.Principal("alice"), async _ =>
+        {
+            _host.Accessor.RequestContext = _host.Accessor.RequestContext!.WithMetadata("host", "value");
+            await middleware.InvokeAsync(CreateHttpContext(), _host.Accessor, TimeProvider.System);
+            return 0;
+        });
+
+        seen.ShouldNotBeNull().TenantId.ShouldBe("tenant-abc");
+        global::Encina.UnitTests.Core.Identity.IssuedIdentityReads.Issued(seen).UserId.ShouldBe("alice");
+    }
+
+    [Fact]
+    public async Task InvokeAsync_NextThrows_TheScopeStillEnds()
+    {
+        var accessor = new RequestContextAccessor();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<IRequestContext?>? captured = null;
+        var middleware = CreateMiddleware(resolvers: [ResolverOf("tenant-abc")], next: _ =>
+        {
+            accessor.RequestContext.ShouldNotBeNull().TenantId.ShouldBe("tenant-abc");
+            captured = Task.Run<IRequestContext?>(async () =>
+            {
+                await release.Task;
+                return accessor.RequestContext;
+            });
+            throw new InvalidOperationException("next failed");
+        });
+
+        var thrown = await Should.ThrowAsync<InvalidOperationException>(
+            () => middleware.InvokeAsync(CreateHttpContext(), accessor, TimeProvider.System));
+        release.SetResult();
+
+        thrown.Message.ShouldBe("next failed");
+        (await captured.ShouldNotBeNull()).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task InvokeAsync_NoTenantOrConnectionRequest_OpensNoScope()
+    {
+        var scopes = Substitute.For<IInternalRequestContextScopeFactory>();
+        var accessor = new RequestContextAccessor();
+
+        await CreateMiddleware(scopes: scopes).InvokeAsync(CreateHttpContext(), accessor, TimeProvider.System);
+        await CreateMiddleware(resolvers: [ResolverOf("tenant-abc")], scopes: scopes)
+            .InvokeAsync(CreateSseContext(), accessor, TimeProvider.System);
+
+        scopes.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(EncinaErrorCodes.RequestCancelled, 200)]
+    [InlineData("identity.unsupported_accessor", 500)]
+    public async Task InvokeAsync_ScopeRefused_FailsClosed_WithoutCallingNext(string code, int expectedStatus)
+    {
+        var scopes = Substitute.For<IInternalRequestContextScopeFactory>();
+        scopes.RunAnonymousMarkerAsync(Arg.Any<AnonymousMarker>(), Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(LanguageExt.Prelude.Left<EncinaError, LanguageExt.Unit>(EncinaErrors.Create(code, "refused"))));
+        var context = CreateHttpContext();
+
+        await CreateMiddleware(resolvers: [ResolverOf("tenant-abc")], scopes: scopes)
+            .InvokeAsync(context, new RequestContextAccessor(), TimeProvider.System);
+
+        context.Response.StatusCode.ShouldBe(expectedStatus);
+        _nextCalled.ShouldBeFalse();
     }
 
     #endregion
@@ -357,31 +457,25 @@ public sealed class TenantResolutionMiddlewareTests
     public async Task InvokeAsync_ValidateTenant_TenantExists_ShouldProceedNormally()
     {
         // Arrange
-        var resolver = Substitute.For<ITenantResolver>();
-        resolver.Priority.Returns(100);
-        resolver.ResolveAsync(Arg.Any<HttpContext>(), Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<string?>("valid-tenant"));
-
         // Add tenant to fake store so ExistsAsync returns true
         _tenantStore.AddTenant("valid-tenant");
 
-        var tenancyOptions = new TenancyOptions { ValidateTenantOnRequest = true };
+        var accessor = new RequestContextAccessor();
+        IRequestContext? seen = null;
         var middleware = CreateMiddleware(
-            resolvers: [resolver],
-            tenancyOptions: tenancyOptions);
-
-        var context = CreateHttpContext();
-        var requestContext = Substitute.For<IRequestContext>();
-        requestContext.WithTenantId(Arg.Any<string?>()).Returns(requestContext);
-        var accessor = Substitute.For<IRequestContextAccessor>();
-        accessor.RequestContext.Returns(requestContext);
+            resolvers: [ResolverOf("valid-tenant")],
+            tenancyOptions: new TenancyOptions { ValidateTenantOnRequest = true },
+            next: _ =>
+            {
+                seen = accessor.RequestContext;
+                return Task.CompletedTask;
+            });
 
         // Act
-        await middleware.InvokeAsync(context, accessor, TimeProvider.System);
+        await middleware.InvokeAsync(CreateHttpContext(), accessor, TimeProvider.System);
 
         // Assert
-        _nextCalled.ShouldBeTrue();
-        requestContext.Received(1).WithTenantId("valid-tenant");
+        seen.ShouldNotBeNull().TenantId.ShouldBe("valid-tenant");
     }
 
     #endregion
@@ -410,7 +504,8 @@ public sealed class TenantResolutionMiddlewareTests
             Options.Create(new TenancyOptions()),
             Options.Create(new TenancyAspNetCoreOptions()),
             _tenantStore,
-            _logger);
+            _logger,
+            _host.Factory);
         var context = CreateHttpContext();
         context.TraceIdentifier = "trace-42";
 
@@ -442,7 +537,8 @@ public sealed class TenantResolutionMiddlewareTests
             Options.Create(new TenancyOptions { RequireTenant = false }),
             Options.Create(new TenancyAspNetCoreOptions()),
             _tenantStore,
-            _logger);
+            _logger,
+            _host.Factory);
 
         // Act
         await middleware.InvokeAsync(CreateHttpContext(), accessor, TimeProvider.System);

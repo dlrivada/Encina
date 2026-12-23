@@ -1,5 +1,6 @@
 using Encina.Cdc.Debezium;
 using Encina.Cdc.Debezium.Kafka;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 
 namespace Encina.UnitTests.Cdc.Debezium;
@@ -138,6 +139,43 @@ public sealed class DebeziumKafkaOptionsTests
         options.SaslUsername.ShouldBe("user");
         options.SaslPassword.ShouldBe("pass");
         options.SslCaLocation.ShouldBe("/etc/ssl/ca.pem");
+    }
+
+    #endregion
+
+    #region Registration Validation
+
+    /// <summary>
+    /// An unrecognized value fails at registration, naming the property and the accepted values
+    /// without echoing the text or any credential.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(DebeziumKafkaOptions.SecurityProtocol), "Ssl-Typo", "SASL_SSL")]
+    [InlineData(nameof(DebeziumKafkaOptions.SecurityProtocol), "   ", "SASL_SSL")]
+    [InlineData(nameof(DebeziumKafkaOptions.SaslMechanism), "Plainn", "SCRAM-SHA-512")]
+    [InlineData(nameof(DebeziumKafkaOptions.AutoOffsetReset), "oldest", "earliest")]
+    public void Registration_UnrecognizedValue_ShouldThrowArgumentException(
+        string property, string value, string acceptedValue)
+    {
+        var services = new ServiceCollection();
+
+        var exception = Should.Throw<ArgumentException>(() => services.AddEncinaCdcDebeziumKafka(options =>
+        {
+            options.SaslUsername = "secret-user";
+            options.SaslPassword = "secret-password";
+            typeof(DebeziumKafkaOptions).GetProperty(property)!.SetValue(options, value);
+        }));
+
+        exception.ParamName.ShouldBe(property);
+        exception.Message.ShouldContain(property);
+        exception.Message.ShouldContain(acceptedValue);
+        exception.Message.ShouldNotContain("secret-");
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            exception.Message.ShouldNotContain(value);
+        }
+
+        services.ShouldNotContain(d => d.ServiceType == typeof(DebeziumKafkaOptions));
     }
 
     #endregion
