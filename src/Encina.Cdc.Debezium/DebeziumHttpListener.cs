@@ -99,12 +99,15 @@ internal sealed class DebeziumHttpListener : BackgroundService
         {
             listener.Prefixes.Clear();
             var next = _pendingAccept ?? listener.GetContextAsync();
-            while (await Task.WhenAny(next, Task.Delay(UnservedRequestWait)).ConfigureAwait(false) == next &&
-                next.IsCompletedSuccessfully)
+            while (true)
             {
-                TryAbort(next.Result);
+                TryAbort(await next.WaitAsync(UnservedRequestWait).ConfigureAwait(false));
                 next = listener.GetContextAsync();
             }
+        }
+        catch (TimeoutException)
+        {
+            // No request is left in the listener.
         }
         catch (Exception)
         {
