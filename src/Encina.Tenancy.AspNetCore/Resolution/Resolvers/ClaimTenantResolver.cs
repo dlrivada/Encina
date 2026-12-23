@@ -95,7 +95,8 @@ public sealed class ClaimTenantResolver : ITenantResolver, IConflictAwareTenantR
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">
     /// Thrown when the authenticated identities carry conflicting tenant claims. The resolver chain
-    /// detects the conflict before it calls this method, so only a resolver that wraps this one sees it.
+    /// detects the conflict before it calls this method, so the exception reaches direct callers and
+    /// resolvers that wrap this one.
     /// </exception>
     public ValueTask<string?> ResolveAsync(HttpContext context, CancellationToken cancellationToken = default)
     {

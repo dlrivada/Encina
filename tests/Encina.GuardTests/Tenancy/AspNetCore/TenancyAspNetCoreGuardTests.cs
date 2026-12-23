@@ -50,6 +50,16 @@ public sealed class TenancyAspNetCoreGuardTests
             () => sut.ResolveAsync(null!).AsTask());
     }
 
+    [Fact]
+    public async Task ClaimTenantResolver_ContextWithoutClaims_ReturnsNull()
+    {
+        var sut = new ClaimTenantResolver(
+            Options.Create(new TenancyAspNetCoreOptions()),
+            new ClaimsRequestIdentityFactory(Options.Create(new RequestIdentityOptions())));
+
+        (await sut.ResolveAsync(new DefaultHttpContext())).ShouldBeNull();
+    }
+
     // ─── HeaderTenantResolver guards ───
 
     [Fact]
