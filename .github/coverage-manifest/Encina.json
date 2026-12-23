@@ -516,8 +516,8 @@
       "targets": { "unit": 92, "guard": 75, "contract": 50 },
       "justifications": {
         "unit": "Publish dispatch, handler resolution, cancellation, thrown exceptions, a missing Handle method and activities are driven by the notification unit tests (measured 93.10%).",
-        "guard": "DispatcherGuardTests and the other guard tests publish a null notification, one without handlers, a valid one, a cancelled one and one whose handler throws through IEncina.Publish (measured 76.44%).",
-        "contract": "The contract tests publish to handlers that succeed and fail (measured 51.72%); the exception, cancellation and missing-method paths are left to the unit and guard tests."
+        "guard": "DispatcherGuardTests and the other guard tests publish a notification without handlers, a valid one, a cancelled one and one whose handler throws through IEncina.Publish (measured 76.44%).",
+        "contract": "The contract tests publish to handlers that succeed (measured 51.72%); handler failure, exception and cancellation paths are left to the unit and guard tests, and the missing-method path to the unit tests."
       }
     },
     "Dispatchers/Encina.RequestDispatcher.cs": {
@@ -530,8 +530,8 @@
       "targets": { "unit": 96, "guard": 94, "contract": 70 },
       "justifications": {
         "unit": "Send dispatch, both handler rejections, the cancellation path and the outcome metrics are exercised by the request dispatcher unit tests (measured 97.80%); only the command and query request kinds are left.",
-        "guard": "DispatcherGuardTests sends a null request, an unhandled request, a handler of the wrong type, a valid request and a cancelled one through IEncina.Send (measured 95.60%).",
-        "contract": "The contract tests send commands, queries and requests through the successful and failing pipeline (measured 72.53%); the handler rejections and the cancellation path are left to the unit and guard tests."
+        "guard": "DispatcherGuardTests sends an unhandled request, a handler of the wrong type, a valid request and a cancelled one through IEncina.Send (measured 95.60%).",
+        "contract": "The contract tests send plain requests through IEncina.Send, successful and failing (measured 72.53%); the handler rejections, the cancellation path and the command and query kinds are not reached by them."
       }
     },
     "Dispatchers/MediatorAssemblyScanner.cs": {
