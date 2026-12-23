@@ -466,7 +466,10 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
 
     private static bool LeavesAValueOnCopy(MaskedNode masked, PropertyMaskingMetadata property, object copy)
     {
-        if (!AppliesToContext(property, masked.LogContextOnly) || IsApplied(masked.Applied, property))
+        // An indexer has no value to read without arguments and is never serialized.
+        if (!AppliesToContext(property, masked.LogContextOnly)
+            || IsApplied(masked.Applied, property)
+            || property.Property.GetIndexParameters().Length > 0)
         {
             return false;
         }

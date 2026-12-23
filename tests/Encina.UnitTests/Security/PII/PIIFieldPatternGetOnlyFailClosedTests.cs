@@ -68,6 +68,34 @@ public sealed class PIIFieldPatternGetOnlyFailClosedTests : IDisposable
         public string BusinessName { get; set; } = "Acme";
     }
 
+    [PII(PIIType.Custom)]
+    private sealed class ClassLevelIndexerDto
+    {
+        public string Name { get; set; } = "visible";
+
+        public string this[int index] => "indexed";
+    }
+
+    private sealed class PrivateSetTokenDto
+    {
+        public string ResetToken { get; private set; } = SecretValue;
+    }
+
+    [Fact]
+    public void MaskObject_ClassLevelAttributeWithAnIndexer_IgnoresTheIndexer()
+    {
+        var result = CreateSut().MaskObject(new ClassLevelIndexerDto());
+
+        result.Name.ShouldNotBe("visible");
+    }
+
+    [Fact]
+    public void MaskObject_PrivateSetMemberMatchingAPattern_FailsClosedAsDocumented()
+    {
+        // The deserializer cannot bind a private setter, so the copy cannot hold the redacted value.
+        AssertFailsClosed(() => CreateSut().MaskObject(new PrivateSetTokenDto()), nameof(PrivateSetTokenDto.ResetToken));
+    }
+
     private sealed record TokenRequest : IRequest<TokenDto>;
 
     private static PIIMasker CreateSut() =>
