@@ -213,7 +213,7 @@ The Model, Ordering, Persistence, Replay and Consumer Model columns describe the
 
 | Transport | Model | Ordering | Persistence | Replay | Consumer Model | Encina today (publish / subscribe / dead letter) | Use Case |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **RabbitMQ** | Broker | Per-queue FIFO | Until consumed | No | Push | publish, request / no / no | Task distribution |
+| **RabbitMQ** | Broker | Per-queue FIFO | Until consumed | No | Push | publish / no / no | Task distribution |
 | **Kafka** | Stream | Per-partition | Time/size | Yes | Pull | publish / no / no | Event streaming |
 | **NATS Core** | Pub/Sub | Subject-based | No | No | Push | publish, request / no / no | Real-time |
 | **NATS JetStream** | Stream | Per-stream | Yes | Yes | Pull/Push | publish with acknowledgment / no / no | Event streaming |
