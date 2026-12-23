@@ -91,8 +91,8 @@
       "reason": "Default: assume testable with mocks",
       "targets": { "unit": 100, "guard": 55 },
       "justifications": {
-        "unit": "Unit tests drive every branch of the fail-closed resolution: unknown tenant, missing tenant with RequireTenant on and off, known tenant with and without a connection string, store exceptions and the null-argument constructor checks.",
-        "guard": "Guard tests assert the four constructor null checks and the null tenant argument paths (measured 57.5%); connection creation and the default-connection branches stay with the unit flag."
+        "unit": "Unit tests drive every branch of the fail-closed resolution: unknown tenant, missing tenant with RequireTenant on and off, each isolation strategy, a DatabasePerTenant tenant with and without a connection string, store exceptions and the null-argument constructor checks.",
+        "guard": "Guard tests assert the four constructor null checks and the null tenant argument paths; connection creation, the isolation strategy branches and the default-connection branches stay with the unit flag."
       }
     },
     "Data/TenantConnectionOptions.cs": {
@@ -174,8 +174,8 @@
       "reason": "Error factory with stable codes and categories",
       "targets": { "unit": 100, "guard": 0 },
       "justifications": {
-        "unit": "Unit tests call both factories and assert each code, its ErrorCategory and that the message carries no tenant id.",
-        "guard": "Both factories are parameterless static methods with no guard clause, so guard tests have nothing to reject here."
+        "unit": "Unit tests call all three factories and assert each code, its ErrorCategory and that the message carries no tenant id.",
+        "guard": "All three factories are parameterless static methods with no guard clause, so guard tests have nothing to reject here."
       }
     },
     "Stores/InMemoryTenantStore.cs": {
