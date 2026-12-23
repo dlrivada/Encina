@@ -48,6 +48,11 @@ internal sealed class DataResidencyFluentPolicyHostedService : IHostedService
         var (policies, _) = DataResidencyFluentPolicyReconciler.Reconcile(_descriptor.Policies, _logger);
 
         await using var scope = _scopeFactory.CreateAsyncScope();
+        if (DataResidencyAutoRegistrationHostedService.HasAmbientTenant(scope.ServiceProvider, _logger))
+        {
+            return;
+        }
+
         var policyService = scope.ServiceProvider.GetRequiredService<IResidencyPolicyService>();
         var policiesCreated = 0;
 

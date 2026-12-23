@@ -342,9 +342,33 @@ public class DataResidencyFluentPolicyHostedServiceTests
         }
     }
 
-    private static IServiceScopeFactory CreateScopeFactory(IResidencyPolicyService? policyService = null)
+    [Fact]
+    public async Task StartAsync_AmbientTenantInTheStartupScope_SeedsNothing()
+    {
+        var policyService = CreateSeedingPolicyService();
+        var accessor = Substitute.For<IRequestContextAccessor>();
+        accessor.RequestContext.Returns(RequestContext.CreateForTest(tenantId: "tenant-a"));
+        var descriptor = new DataResidencyFluentPolicyDescriptor(
+            [new DataResidencyFluentPolicyEntry("data", [RegionRegistry.DE], false, [])]);
+        var sut = new DataResidencyFluentPolicyHostedService(
+            descriptor, CreateScopeFactory(policyService, accessor),
+            NullLogger<DataResidencyFluentPolicyHostedService>.Instance);
+
+        await sut.StartAsync(CancellationToken.None);
+
+        await policyService.DidNotReceiveWithAnyArgs().GetPolicyByCategoryAsync(default!, default);
+        await policyService.DidNotReceiveWithAnyArgs().CreatePolicyAsync(default!, default!, default, default!);
+    }
+
+    private static IServiceScopeFactory CreateScopeFactory(
+        IResidencyPolicyService? policyService = null, IRequestContextAccessor? accessor = null)
     {
         var services = new ServiceCollection();
+        if (accessor is not null)
+        {
+            services.AddSingleton(accessor);
+        }
+
         services.AddSingleton(policyService ?? Substitute.For<IResidencyPolicyService>());
         var provider = services.BuildServiceProvider();
         return provider.GetRequiredService<IServiceScopeFactory>();

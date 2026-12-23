@@ -10,6 +10,9 @@ using Encina.Marten;
 using Encina.Marten.Projections;
 using Encina.Tenancy;
 
+using Marten;
+
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace Encina.IntegrationTests.Compliance.DataResidency;
@@ -134,6 +137,54 @@ public sealed class ResidencyPolicyTenantScopingIntegrationTests : IAsyncLifetim
 
         (await SeedAsync(category, multiTenant: false)).ShouldBeFalse();
         await _repository.DidNotReceiveWithAnyArgs().CreateAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task StartupSeeding_ThroughTheRealRegistration_SecondStartDoesNotCreateAnotherPolicy()
+    {
+        // Regression of #5326 M1: AddDataResidencyAggregates must register the projections that
+        // write the read model the lookup reads, or every start seeds again. The real aggregate
+        // repository and registration are used, and the read model is never written by hand.
+        var category = $"seeded-di-{Guid.NewGuid():N}";
+        await using var provider = BuildRegisteredProvider();
+
+        var first = await SeedInNewScopeAsync(provider, category);
+        var second = await SeedInNewScopeAsync(provider, category);
+
+        first.ShouldBeTrue();
+        second.ShouldBeFalse();
+        using var scope = provider.CreateScope();
+        var readModels = scope.ServiceProvider.GetRequiredService<IReadModelRepository<ResidencyPolicyReadModel>>();
+        var policies = await readModels.QueryAsync(q => q.Where(p => p.DataCategory == category));
+        policies.IsRight.ShouldBeTrue($"the policy read model should be queryable: {policies}");
+        policies.IfRight(found => found.Count.ShouldBe(1));
+    }
+
+    private ServiceProvider BuildRegisteredProvider()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(_fixture.Store!);
+        services.AddScoped(sp => sp.GetRequiredService<IDocumentStore>().LightweightSession());
+        services.AddScoped(_ => Substitute.For<IRequestContext>());
+        services.AddEncinaMarten(_ => { });
+        services.AddDataResidencyAggregates();
+
+        services.AddSingleton(Substitute.For<ICacheProvider>());
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton(Substitute.For<IRequestContextAccessor>());
+        services.AddSingleton(Options.Create(new DataResidencyOptions()));
+        services.AddScoped<IResidencyPolicyService, DefaultResidencyPolicyService>();
+
+        return services.BuildServiceProvider();
+    }
+
+    private static async Task<bool> SeedInNewScopeAsync(ServiceProvider provider, string category)
+    {
+        using var scope = provider.CreateScope();
+        return await DataResidencyAutoRegistrationHostedService.SeedPolicyAsync(
+            scope.ServiceProvider.GetRequiredService<IResidencyPolicyService>(),
+            category, ["DE"], false, [], NullLogger.Instance, CancellationToken.None);
     }
 
     private async Task<bool> SeedAsync(string category, bool multiTenant = true) =>

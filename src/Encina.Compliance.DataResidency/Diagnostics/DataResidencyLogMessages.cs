@@ -412,4 +412,11 @@ internal static partial class DataResidencyLogMessages
         Level = LogLevel.Error,
         Message = "Residency policy for data category '{DataCategory}' was not seeded at startup.")]
     internal static partial void ResidencySeedingThrew(this ILogger logger, string dataCategory, Exception exception);
+
+    /// <summary>Startup seeding was skipped because the startup scope carries an ambient tenant (#5326).</summary>
+    [LoggerMessage(
+        EventId = 8698,
+        Level = LogLevel.Warning,
+        Message = "Residency startup seeding skipped: the startup scope carries an ambient tenant, and startup policies are tenantless. Create each tenant's policy with IResidencyPolicyService.CreatePolicyAsync, passing the tenant id.")]
+    internal static partial void ResidencySeedingSkippedAmbientTenant(this ILogger logger);
 }

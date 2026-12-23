@@ -265,6 +265,15 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
         CancellationToken cancellationToken)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
+
+        // Startup policies are tenantless (the precedent of every other compliance module's startup
+        // seeding). A tenant-scoped lookup would never find a tenantless policy, so under an ambient
+        // tenant each start would create another one: nothing is seeded instead.
+        if (HasAmbientTenant(scope.ServiceProvider, _logger))
+        {
+            return 0;
+        }
+
         var policyService = scope.ServiceProvider.GetRequiredService<IResidencyPolicyService>();
         var policiesCreated = 0;
 
@@ -284,6 +293,22 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
         }
 
         return policiesCreated;
+    }
+
+    /// <summary>
+    /// Whether the startup scope carries an ambient tenant, which makes startup seeding skip (logged):
+    /// startup policies are tenantless, and a tenant-scoped lookup never finds a tenantless policy.
+    /// </summary>
+    internal static bool HasAmbientTenant(IServiceProvider scopeServices, ILogger logger)
+    {
+        var ambientTenant = scopeServices.GetService<IRequestContextAccessor>()?.RequestContext?.TenantId;
+        if (string.IsNullOrEmpty(ambientTenant))
+        {
+            return false;
+        }
+
+        logger.ResidencySeedingSkippedAmbientTenant();
+        return true;
     }
 
     /// <summary>
@@ -325,6 +350,7 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
             var lookupCode = CodeOf((EncinaError)existing);
             if (lookupCode != DataResidencyErrors.PolicyNotFoundCode)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 LogNotSeeded(logger, dataCategory, lookupCode);
                 return false;
             }
@@ -337,11 +363,18 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
                 cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
 
-            created.IfLeft(error => LogNotSeeded(logger, dataCategory, CodeOf(error)));
+            if (created.IsLeft)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                created.IfLeft(error => LogNotSeeded(logger, dataCategory, CodeOf(error)));
+            }
+
             return created.IsRight;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
+            // Cancellation of the stopping token propagates; a timeout-style cancellation that did not
+            // come from the token is a failure of this category and is logged like any other.
             logger.ResidencySeedingThrew(dataCategory, ex.ForLogging());
             return false;
         }
