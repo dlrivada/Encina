@@ -530,10 +530,11 @@ public sealed class RoutingSlipRunnerTests
         // Arrange
         var runner = CreateRunner(new RoutingSlipOptions { ContinueCompensationOnFailure = false });
         var calls = new List<string>();
-        var definition = CreateFailingCompensationDefinition(trigger, calls);
+        using var cts = new CancellationTokenSource();
+        var definition = CreateFailingCompensationDefinition(trigger, calls, cts);
 
         // Act
-        var result = await runner.RunAsync(definition, new TestData());
+        var result = await runner.RunAsync(definition, new TestData(), cts.Token);
 
         // Assert
         result.IsLeft.ShouldBeTrue();
@@ -553,9 +554,10 @@ public sealed class RoutingSlipRunnerTests
         // Arrange
         var runner = CreateRunner();
         var calls = new List<string>();
+        using var cts = new CancellationTokenSource();
 
         // Act
-        var result = await runner.RunAsync(CreateFailingCompensationDefinition(trigger, calls), new TestData());
+        var result = await runner.RunAsync(CreateFailingCompensationDefinition(trigger, calls, cts), new TestData(), cts.Token);
 
         // Assert
         var error = result.LeftAsEnumerable().First();
@@ -575,9 +577,10 @@ public sealed class RoutingSlipRunnerTests
     {
         // Arrange
         var runner = CreateRunner();
+        using var cts = new CancellationTokenSource();
 
         // Act
-        var result = await runner.RunAsync(CreateFailingCompensationDefinition(trigger, []), new TestData());
+        var result = await runner.RunAsync(CreateFailingCompensationDefinition(trigger, [], cts), new TestData(), cts.Token);
 
         // Assert
         result.LeftAsEnumerable().First().GetCause().IsSome.ShouldBe(attached);
@@ -665,12 +668,15 @@ public sealed class RoutingSlipRunnerTests
         /// <summary>The step throws.</summary>
         StepThrows,
 
-        /// <summary>The step throws <see cref="OperationCanceledException"/>.</summary>
+        /// <summary>The step cancels the caller's token and throws <see cref="OperationCanceledException"/>.</summary>
         StepCancels
     }
 
     /// <summary>Step 1 compensates cleanly, the compensation of step 2 throws, step 3 starts compensation.</summary>
-    private static BuiltRoutingSlipDefinition<TestData> CreateFailingCompensationDefinition(Trigger trigger, List<string> calls) =>
+    private static BuiltRoutingSlipDefinition<TestData> CreateFailingCompensationDefinition(
+        Trigger trigger,
+        List<string> calls,
+        CancellationTokenSource? caller = null) =>
         CreateDefinition(stepsWithCompensation:
         [
             ("Step1",
@@ -680,11 +686,20 @@ public sealed class RoutingSlipRunnerTests
              (data, _, _) => ValueTask.FromResult(Right<EncinaError, TestData>(data)),
              (_, _, _) => { calls.Add("Compensate2"); throw new InvalidOperationException("secret compensation message"); }),
             ("Step3",
-             (_, _, _) => trigger switch
+             (_, _, _) =>
              {
-                 Trigger.StepThrows => throw new InvalidOperationException("secret step message"),
-                 Trigger.StepCancels => throw new OperationCanceledException(),
-                 _ => ValueTask.FromResult(Left<EncinaError, TestData>(EncinaErrors.Create("STEP_FAILED", "Step 3 failed")))
+                 if (trigger == Trigger.StepThrows)
+                 {
+                     throw new InvalidOperationException("secret step message");
+                 }
+
+                 if (trigger == Trigger.StepCancels)
+                 {
+                     caller!.Cancel();
+                     throw new OperationCanceledException(caller.Token);
+                 }
+
+                 return ValueTask.FromResult(Left<EncinaError, TestData>(EncinaErrors.Create("STEP_FAILED", "Step 3 failed")));
              },
              null)
         ]);

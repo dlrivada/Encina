@@ -1258,21 +1258,39 @@
         "unit"
       ],
       "defaultRule": "*ErrorCodes.cs",
-      "reason": "Error code constants"
+      "reason": "Error code constants",
+      "targets": {
+        "unit": 0
+      },
+      "justifications": {
+        "unit": "Only public string constants, which compile to no executable line, so no flag can cover anything."
+      }
     },
     "RoutingSlip/RoutingSlipErrorDetails.cs": {
       "defaultTests": [
         "unit"
       ],
       "defaultRule": "*.cs",
-      "reason": "Public constant keys of the error details, no executable code"
+      "reason": "Public constant keys of the error details, no executable code",
+      "targets": {
+        "unit": 0
+      },
+      "justifications": {
+        "unit": "Only public string constants, which compile to no executable line, so no flag can cover anything."
+      }
     },
     "RoutingSlip/RoutingSlipOptions.cs": {
       "defaultTests": [
         "unit"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO with defaults and validation"
+      "reason": "Configuration POCO with defaults and validation",
+      "targets": {
+        "unit": 100
+      },
+      "justifications": {
+        "unit": "Unit tests read every default and set every property of the options (measured 100%)."
+      }
     },
     "RoutingSlip/RoutingSlipResult.cs": {
       "defaultTests": [
