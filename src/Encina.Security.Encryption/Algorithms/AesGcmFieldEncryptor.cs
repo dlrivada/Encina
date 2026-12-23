@@ -189,6 +189,15 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
                 EncryptionErrors.KeyNotFound(keyId));
         }
 
+        return EncryptWithKey(key, keyId, plaintext, context);
+    }
+
+    private Either<EncinaError, EncryptedValue> EncryptWithKey(
+        byte[] key,
+        string keyId,
+        byte[] plaintext,
+        EncryptionContext context)
+    {
         try
         {
             // Generate cryptographic nonce
