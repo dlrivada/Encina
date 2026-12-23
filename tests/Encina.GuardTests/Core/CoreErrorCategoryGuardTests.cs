@@ -9,8 +9,8 @@ namespace Encina.GuardTests.Core;
 /// <summary>
 /// Guard tests for the files #3718 touches: <see cref="ModuleIsolationViolationException"/> checks its arguments,
 /// <c>ParallelWhenAllDispatchStrategy</c> checks none (its entry point takes the handler list as given), so its
-/// tests pin the accepted inputs, <c>EitherHelpers</c> validates only the error code, when a failure is turned into
-/// an error, and <c>StreamDispatcher</c> is driven through a valid stream.
+/// tests pin the accepted inputs, <c>EitherHelpers</c> rejects a null operation up front and validates the error code
+/// only when a failure is turned into an error, and <c>StreamDispatcher</c> is driven through a valid stream.
 /// </summary>
 public sealed class CoreErrorCategoryGuardTests
 {
@@ -179,15 +179,18 @@ public sealed class CoreErrorCategoryGuardTests
     private static readonly Func<Task<int>> FailingValueOperation =
         () => Task.FromException<int>(new InvalidOperationException("boom"));
 
-    // The helpers check no argument before running: a null operation fails inside the guarded block and comes back
-    // as a Left carrying the caller's code.
+    // A null operation is a programming error: it is rejected before the guarded block and never becomes a Left.
     [Fact]
-    public async Task TryAsync_NullOperation_ReturnsLeftWithTheCallerCode()
+    public async Task TryAsync_NullOperation_ThrowsArgumentNullException()
     {
-        AssertHelperLeft(await EitherHelpers.TryAsync((Func<Task>)null!, HelperCode));
-        AssertHelperLeft(await EitherHelpers.TryAsync((Func<Task>)null!, HelperCode, "context"));
-        AssertHelperLeft(await EitherHelpers.TryAsync((Func<Task<int>>)null!, HelperCode));
-        AssertHelperLeft(await EitherHelpers.TryAsync((Func<Task<int>>)null!, HelperCode, "context"));
+        (await Should.ThrowAsync<ArgumentNullException>(
+            () => EitherHelpers.TryAsync((Func<Task>)null!, HelperCode))).ParamName.ShouldBe("operation");
+        (await Should.ThrowAsync<ArgumentNullException>(
+            () => EitherHelpers.TryAsync((Func<Task>)null!, HelperCode, "context"))).ParamName.ShouldBe("operation");
+        (await Should.ThrowAsync<ArgumentNullException>(
+            () => EitherHelpers.TryAsync((Func<Task<int>>)null!, HelperCode))).ParamName.ShouldBe("operation");
+        (await Should.ThrowAsync<ArgumentNullException>(
+            () => EitherHelpers.TryAsync((Func<Task<int>>)null!, HelperCode, "context"))).ParamName.ShouldBe("operation");
     }
 
     // The error code is validated when the failure is turned into an error.
@@ -220,12 +223,6 @@ public sealed class CoreErrorCategoryGuardTests
         (await EitherHelpers.TryAsync(() => Task.CompletedTask, HelperCode, "context")).IsRight.ShouldBeTrue();
         (await EitherHelpers.TryAsync(() => Task.FromResult(1), HelperCode)).IsRight.ShouldBeTrue();
         (await EitherHelpers.TryAsync(() => Task.FromResult(1), HelperCode, "context")).IsRight.ShouldBeTrue();
-    }
-
-    private static void AssertHelperLeft<T>(Either<EncinaError, T> result)
-    {
-        result.IsLeft.ShouldBeTrue();
-        _ = result.IfLeft(error => error.GetCode().IfNone(string.Empty).ShouldBe(HelperCode));
     }
 
     #endregion
