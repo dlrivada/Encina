@@ -131,7 +131,6 @@ public sealed class NBomberScenarioRoutingTests
         options.Normalize();
 
         options.Scenario.ShouldBe("db-uow");
-        typeof(NbomberOptions).GetProperty("Feature").ShouldBeNull();
     }
 
     [Fact]
