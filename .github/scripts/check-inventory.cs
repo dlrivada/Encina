@@ -1,0 +1,464 @@
+// check-inventory.cs — Closed-world inventory gate (#2896, EPIC #2845).
+//
+// Walks the inventory of src/**/*.csproj and asks, for every package, whether its obligations
+// exist: a coverage manifest (INV-1, INV-2), a project for every tracked source folder (INV-3), a
+// benchmark (INV-4) and a load test (INV-5), or the Not Implemented justification file that
+// AGENTS.md section 9 allows. Gaps that already existed when the gate landed are listed in
+// .github/inventory/known-gaps.json, which can only shrink (INV-6) and must be empty to release 1.0.
+//
+// Usage (from the repository root; the scan is produced first, the gate does not fork its heuristics):
+//   dotnet run --file .github/scripts/perf-coverage-scan.cs -- --output artifacts/inventory/benchmark-coverage.json
+//   dotnet run --file .github/scripts/check-inventory.cs -- --scan artifacts/inventory/benchmark-coverage.json \
+//     --known-gaps .github/inventory/known-gaps.json [--base-ref <git ref>] [--summary <file>] [--root <dir>]
+//   dotnet run --file .github/scripts/check-inventory.cs -- --self-test
+//
+// --base-ref compares the baseline with the one at that commit and fails on an added entry (a base
+// without the file is the first landing and passes). --root defaults to the nearest ancestor of the
+// current directory that holds Encina.slnx.
+//
+// Exit codes: 0 clean; 1 findings, or an input that cannot be read (never a vacuous pass); 2 invalid arguments.
+// Requires: .NET 10+ (C# 14 file-based app).
+#pragma warning disable CA1305, CA1310, CA1852, CA1859
+
+using System.Diagnostics;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+const string BaselinePath = ".github/inventory/known-gaps.json";
+
+string? rootArg = null, scanPath = null, gapsPath = null, baseRef = null, summaryPath = null;
+var selfTest = false;
+
+for (var i = 0; i < args.Length; i++)
+{
+    var hasValue = i + 1 < args.Length;
+    if (args[i] == "--self-test") selfTest = true;
+    else if (args[i] == "--root" && hasValue) rootArg = args[++i];
+    else if (args[i] == "--scan" && hasValue) scanPath = args[++i];
+    else if (args[i] == "--known-gaps" && hasValue) gapsPath = args[++i];
+    else if (args[i] == "--base-ref" && hasValue) baseRef = args[++i];
+    else if (args[i] == "--summary" && hasValue) summaryPath = args[++i];
+    else
+    {
+        Console.Error.WriteLine($"Unknown or incomplete argument: {args[i]}");
+        return 2;
+    }
+}
+
+IRule[] rules = [new ManifestRule(), new OrphanManifestRule(), new ProjectlessDirectoryRule(), new BenchmarkRule(), new LoadTestRule(), new BaselineRule()];
+
+if (selfTest) return SelfTest.Run(rules);
+
+if (scanPath is null || gapsPath is null)
+{
+    Console.Error.WriteLine("--scan and --known-gaps are required (or use --self-test).");
+    return 2;
+}
+
+var root = Path.GetFullPath(rootArg ?? FindRoot(Directory.GetCurrentDirectory()));
+Inventory inventory;
+try
+{
+    inventory = Load(root, Path.GetFullPath(scanPath), Path.GetFullPath(gapsPath), baseRef);
+}
+catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException or KeyNotFoundException or System.ComponentModel.Win32Exception)
+{
+    Console.Error.WriteLine($"ERROR: the inventory could not be read, nothing was checked: {ex.Message}");
+    return 1;
+}
+
+var findings = rules.SelectMany(r => r.Check(inventory)).ToList();
+foreach (var f in findings) Console.Error.WriteLine($"ERROR: {f.Rule} {f.Subject}: {f.Message}");
+
+var gaps = Gaps.All(inventory).ToList();
+var line = $"Known gaps: {gaps.Count} ({gaps.Count(g => g.Kind == Gaps.Benchmark)} benchmark, {gaps.Count(g => g.Kind == Gaps.Load)} load)";
+Console.WriteLine(findings.Count == 0 ? $"OK: {inventory.Projects.Count} projects checked." : $"{findings.Count} finding(s).");
+Console.WriteLine(line);
+if (!string.IsNullOrEmpty(summaryPath))
+{
+    File.AppendAllText(summaryPath, $"### Closed-world inventory\n\n{line}; {findings.Count} finding(s).\n\n"
+        + string.Concat(findings.Select(f => $"- `{f.Rule}` {f.Subject}: {f.Message}\n")));
+}
+
+return findings.Count == 0 ? 0 : 1;
+
+static string FindRoot(string start)
+{
+    for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
+    {
+        if (File.Exists(Path.Combine(dir.FullName, "Encina.slnx"))) return dir.FullName;
+    }
+
+    return start;
+}
+
+static Inventory Load(string root, string scanPath, string gapsPath, string? baseRef)
+{
+    static bool IsBuildOutput(string relative) => relative.Split('/').Any(s => s is "bin" or "obj");
+    IEnumerable<(string Relative, string Full)> Files(string folder, string pattern) =>
+        Directory.EnumerateFiles(Path.Combine(root, folder), pattern, SearchOption.AllDirectories)
+            .Select(f => (Path.GetRelativePath(root, f).Replace('\\', '/'), f))
+            .Where(f => !IsBuildOutput(f.Item1));
+
+    var projects = Files("src", "*.csproj").Select(f => Path.GetFileNameWithoutExtension(f.Full)).ToHashSet(StringComparer.Ordinal);
+    if (projects.Count == 0) throw new InvalidOperationException($"no project under '{root}/src'.");
+
+    var manifests = Directory.EnumerateFiles(Path.Combine(root, ".github", "coverage-manifest"), "*.json")
+        .Select(f => Path.GetFileNameWithoutExtension(f))
+        .ToHashSet(StringComparer.Ordinal);
+
+    var tracked = Git(root, "ls-files", "--", "src").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    if (tracked.Length == 0) throw new InvalidOperationException("git tracks no file under src/.");
+
+    var justifications = Files("tests/Encina.BenchmarkTests", "*.md")
+        .Concat(Files("tests/Encina.LoadTests", "*.md"))
+        .ToDictionary(f => f.Relative, f => File.ReadAllText(f.Full), StringComparer.Ordinal);
+
+    using var scanDocument = JsonDocument.Parse(File.ReadAllText(scanPath));
+    var scan = scanDocument.RootElement.GetProperty("packages").EnumerateArray()
+        .Select(p => new ScanPackage(
+            p.GetProperty("name").GetString()!,
+            p.GetProperty("status").GetString() == "N/A",
+            p.GetProperty("hasBenchmarks").GetBoolean(),
+            p.GetProperty("hasLoadTests").GetBoolean()))
+        .ToDictionary(p => p.Name, StringComparer.Ordinal);
+
+    var baseline = Gaps.Parse(File.ReadAllText(gapsPath));
+
+    List<Entry>? baseBaseline = null;
+    if (baseRef is not null)
+    {
+        Git(root, "rev-parse", "--verify", "--quiet", baseRef + "^{commit}");
+        if (Git(root, "ls-tree", "--name-only", baseRef, "--", BaselinePath).Trim().Length > 0)
+            baseBaseline = Gaps.Parse(Git(root, "show", $"{baseRef}:{BaselinePath}"));
+        else
+            Console.WriteLine($"No {BaselinePath} at {baseRef}: first landing, additions are not compared.");
+    }
+
+    return new Inventory(projects, manifests, tracked, justifications, scan, baseline, baseBaseline);
+}
+
+static string Git(string root, params string[] arguments)
+{
+    var psi = new ProcessStartInfo("git") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+    psi.ArgumentList.Add("-C");
+    psi.ArgumentList.Add(root);
+    foreach (var a in arguments) psi.ArgumentList.Add(a);
+    using var process = Process.Start(psi) ?? throw new InvalidOperationException("git did not start.");
+    var error = process.StandardError.ReadToEndAsync();
+    var output = process.StandardOutput.ReadToEnd();
+    process.WaitForExit();
+    return process.ExitCode == 0
+        ? output
+        : throw new InvalidOperationException($"git {string.Join(' ', arguments)} exited {process.ExitCode}: {error.Result.Trim()}");
+}
+
+sealed record Finding(string Rule, string Subject, string Message);
+
+sealed record ScanPackage(string Name, bool NotApplicable, bool HasBenchmarks, bool HasLoadTests);
+
+sealed record Entry(string Package, string Rule, int Issue);
+
+sealed record Inventory(
+    IReadOnlySet<string> Projects,
+    IReadOnlySet<string> Manifests,
+    IReadOnlyList<string> TrackedSourceFiles,
+    IReadOnlyDictionary<string, string> Justifications,
+    IReadOnlyDictionary<string, ScanPackage> Scan,
+    IReadOnlyList<Entry> Baseline,
+    IReadOnlyList<Entry>? BaseBaseline);
+
+interface IRule
+{
+    string Name { get; }
+
+    IEnumerable<Finding> Check(Inventory inventory);
+
+    // Self-test fixture: inventories that differ from the clean one and the subjects this rule must report.
+    IEnumerable<Case> Cases();
+}
+
+sealed record Case(string Name, Inventory Input, params string[] ExpectedSubjects);
+
+// The gap definition shared by INV-4, INV-5, INV-6 and the summary line.
+static class Gaps
+{
+    public const string Benchmark = "benchmark";
+    public const string Load = "load";
+
+    public static List<Entry> Parse(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.EnumerateArray()
+            .Select(e => new Entry(
+                e.GetProperty("package").GetString() ?? "",
+                e.GetProperty("rule").GetString() ?? "",
+                e.TryGetProperty("issue", out var issue) && issue.ValueKind == JsonValueKind.Number ? issue.GetInt32() : 0))
+            .ToList();
+    }
+
+    // A Not Implemented file closes a gap only for its own test project, and only for a package
+    // whose src/<Package>/ path is written in its "Related Files" section (wildcards close nothing).
+    public static bool IsJustified(Inventory inventory, string package, string kind)
+    {
+        var folder = kind == Benchmark ? "tests/Encina.BenchmarkTests/" : "tests/Encina.LoadTests/";
+        return inventory.Justifications.Any(file =>
+            file.Key.StartsWith(folder, StringComparison.Ordinal)
+            && IsJustifiedText(StripFencedBlocks(file.Value), package));
+    }
+
+    static bool IsJustifiedText(string text, string package) =>
+        Regex.IsMatch(text, @"^##\s*Status:\s*Not Implemented\b", RegexOptions.Multiline)
+        && Regex.Match(text, @"^##\s*Related Files\s*$(?<body>.*?)(?=^##\s|\z)", RegexOptions.Multiline | RegexOptions.Singleline)
+            .Groups["body"].Value.Contains($"src/{package}/", StringComparison.Ordinal);
+
+    // Removes fenced code blocks (``` or ~~~, length >= 3, indented up to 3 spaces; the closing fence is the same
+    // character, at least as long, with nothing after it; an unclosed fence runs to the end) so that headings and
+    // paths in an example are never read as the real sections.
+    static string StripFencedBlocks(string text)
+    {
+        var kept = new List<string>();
+        char fenceChar = '\0';
+        var fenceLength = 0;
+        foreach (var line in text.Split('\n'))
+        {
+            var fence = Regex.Match(line.TrimEnd('\r'), @"^ {0,3}(?<run>`{3,}|~{3,})(?<rest>.*)$");
+            if (fenceLength == 0)
+            {
+                if (fence.Success && !(fence.Groups["run"].Value[0] == '`' && fence.Groups["rest"].Value.Contains('`')))
+                {
+                    fenceChar = fence.Groups["run"].Value[0];
+                    fenceLength = fence.Groups["run"].Length;
+                }
+                else
+                {
+                    kept.Add(line);
+                }
+            }
+            else if (fence.Success && fence.Groups["run"].Value[0] == fenceChar
+                && fence.Groups["run"].Length >= fenceLength && string.IsNullOrWhiteSpace(fence.Groups["rest"].Value))
+            {
+                fenceLength = 0;
+            }
+        }
+
+        return string.Join('\n', kept);
+    }
+
+    public static bool IsGap(Inventory inventory, ScanPackage package, string kind) =>
+        !package.NotApplicable
+        && !(kind == Benchmark ? package.HasBenchmarks : package.HasLoadTests)
+        && !IsJustified(inventory, package.Name, kind);
+
+    public static IEnumerable<(string Package, string Kind)> All(Inventory inventory) =>
+        from name in inventory.Projects.Order(StringComparer.Ordinal)
+        where inventory.Scan.ContainsKey(name)
+        from kind in new[] { Benchmark, Load }
+        where IsGap(inventory, inventory.Scan[name], kind)
+        select (name, kind);
+}
+
+sealed class ManifestRule : IRule
+{
+    public string Name => "INV-1";
+
+    public IEnumerable<Finding> Check(Inventory inventory) =>
+        from project in inventory.Projects.Order(StringComparer.Ordinal)
+        where !inventory.Manifests.Contains(project)
+        select new Finding(Name, project, $"no .github/coverage-manifest/{project}.json; generate it with generate-coverage-manifest.cs.");
+
+    public IEnumerable<Case> Cases()
+    {
+        yield return new("a project without a manifest", SelfTest.Clean() with { Manifests = SelfTest.Set("defaults") }, "Encina.A");
+    }
+}
+
+sealed class OrphanManifestRule : IRule
+{
+    public string Name => "INV-2";
+
+    public IEnumerable<Finding> Check(Inventory inventory) =>
+        from manifest in inventory.Manifests.Order(StringComparer.Ordinal)
+        where manifest != "defaults" && !inventory.Projects.Contains(manifest)
+        select new Finding(Name, manifest, $"the manifest has no src/**/{manifest}.csproj; delete or rename it.");
+
+    public IEnumerable<Case> Cases()
+    {
+        yield return new("a manifest without a project (defaults.json exempt)",
+            SelfTest.Clean() with { Manifests = SelfTest.Set("defaults", "Encina.A", "Encina.Gone") }, "Encina.Gone");
+    }
+}
+
+sealed class ProjectlessDirectoryRule : IRule
+{
+    public string Name => "INV-3";
+
+    public IEnumerable<Finding> Check(Inventory inventory) =>
+        from folder in inventory.TrackedSourceFiles.Select(f => f.Split('/')).Where(s => s.Length > 2).GroupBy(s => s[1], StringComparer.Ordinal)
+        where folder.Any(s => s[^1].EndsWith(".cs", StringComparison.Ordinal))
+            && !folder.Any(s => s.Length == 3 && s[2].EndsWith(".csproj", StringComparison.Ordinal))
+        select new Finding(Name, $"src/{folder.Key}", "tracked .cs files and no .csproj; add the project or remove the files.");
+
+    public IEnumerable<Case> Cases()
+    {
+        yield return new("a tracked folder with .cs files and no project",
+            SelfTest.Clean() with { TrackedSourceFiles = ["src/Encina.A/Encina.A.csproj", "src/Encina.A/A.cs", "src/Encina.Loose/Sub/B.cs"] },
+            "src/Encina.Loose");
+        yield return new("a tracked folder without .cs files is not reported",
+            SelfTest.Clean() with { TrackedSourceFiles = ["src/Encina.Docs/README.md"] });
+    }
+}
+
+abstract class PresenceRule(string name, string kind, string what) : IRule
+{
+    public string Name => name;
+
+    public IEnumerable<Finding> Check(Inventory inventory)
+    {
+        foreach (var project in inventory.Projects.Order(StringComparer.Ordinal))
+        {
+            if (!inventory.Scan.TryGetValue(project, out var package))
+            {
+                yield return new(Name, project, "missing from the perf-coverage-scan output (a project directly under src/<Package>/ is expected).");
+            }
+            else if (Gaps.IsGap(inventory, package, kind) && !inventory.Baseline.Any(e => e.Package == project && e.Rule == kind))
+            {
+                var folder = kind == Gaps.Benchmark ? "tests/Encina.BenchmarkTests" : "tests/Encina.LoadTests";
+                yield return new(Name, project, $"no {what} and no justification; add one, or a 'Status: Not Implemented' file under {folder} naming src/{project}/ in 'Related Files'.");
+            }
+        }
+    }
+
+    public IEnumerable<Case> Cases()
+    {
+        var gap = SelfTest.Clean() with { Scan = SelfTest.Package("Encina.A", hasBenchmarks: kind != Gaps.Benchmark, hasLoadTests: kind != Gaps.Load) };
+        var folder = kind == Gaps.Benchmark ? "tests/Encina.BenchmarkTests/A.md" : "tests/Encina.LoadTests/A.md";
+        var otherFolder = kind == Gaps.Benchmark ? "tests/Encina.LoadTests/A.md" : "tests/Encina.BenchmarkTests/A.md";
+
+        yield return new($"a {kind} gap that is not in the baseline", gap, "Encina.A");
+        yield return new($"a {kind} gap in the baseline", gap with { Baseline = [new("Encina.A", kind, 1)] });
+        yield return new($"a {kind} justification closes the gap", gap with { Justifications = SelfTest.Justification(folder, "`src/Encina.A/`") });
+        yield return new("a justification of the other test project closes nothing", gap with { Justifications = SelfTest.Justification(otherFolder, "`src/Encina.A/`") }, "Encina.A");
+        yield return new("a status with a suffix and CRLF line endings still counts",
+            gap with { Justifications = new Dictionary<string, string> { [folder] = "## Status: Not Implemented (Pending)\r\n\r\n## Related Files\r\n\r\n- `src/Encina.A/`\r\n" } });
+        yield return new("a wildcard path closes nothing",gap with { Justifications = SelfTest.Justification(folder, "`src/Encina.*/A/`") }, "Encina.A");
+        yield return new("a package with a longer name is another package", gap with { Justifications = SelfTest.Justification(folder, "`src/Encina.A.Extra/`") }, "Encina.A");
+        yield return new("a path outside Related Files closes nothing",
+            gap with { Justifications = SelfTest.Justification(folder, "none\n\n## Notes\n`src/Encina.A/`") }, "Encina.A");
+        var real = "\n## Status: Not Implemented\n\n## Related Files\n\n- `src/Encina.A/`\n";
+        var example = "# T\n\n```markdown\n## Status: Not Implemented\n\n## Related Files\n\n- `src/Encina.A/`\n```\n";
+        yield return new("a fenced example naming the package closes nothing",
+            gap with { Justifications = new Dictionary<string, string> { [folder] = example } }, "Encina.A");
+        yield return new("a fenced example before the real section does not hide it",
+            gap with { Justifications = new Dictionary<string, string> { [folder] = example.Replace("src/Encina.A/", "src/Encina.B/") + real } });
+        yield return new("a fenced example before the real section closes no other package",
+            gap with { Justifications = new Dictionary<string, string> { [folder] = example + real.Replace("src/Encina.A/", "src/Encina.B/") } }, "Encina.A");
+        yield return new("a tilde fence indented three spaces hides its content",
+            gap with { Justifications = new Dictionary<string, string> { [folder] = "   ~~~\n## Status: Not Implemented\n## Related Files\n`src/Encina.A/`\n   ~~~\n" } }, "Encina.A");
+        yield return new("a shorter fence inside a longer one does not end it",
+            gap with { Justifications = new Dictionary<string, string> { [folder] = "````\n```\n## Status: Not Implemented\n## Related Files\n`src/Encina.A/`\n```\n````\n" } }, "Encina.A");
+        yield return new("a four-space indent is not a fence",
+            gap with { Justifications = new Dictionary<string, string> { [folder] = "    ```\n" + real } });
+        yield return new("a tilde line does not close a backtick fence",
+            gap with { Justifications = new Dictionary<string, string> { [folder] = "```\n~~~\n" + real + "```\n" } }, "Encina.A");
+        yield return new("a closer with trailing text does not close the fence",
+            gap with { Justifications = new Dictionary<string, string> { [folder] = "```\n``` x\n" + real + "```\n" } }, "Encina.A");
+        yield return new("a longer closer closes the fence, CRLF included",
+            gap with { Justifications = new Dictionary<string, string> { [folder] = ("```\n## Related Files\n`src/Encina.B/`\n`````\n" + real).Replace("\n", "\r\n") } });
+        yield return new("an unclosed fence hides the rest of the file",
+            gap with { Justifications = new Dictionary<string, string> { [folder] = "```\n" + real } }, "Encina.A");
+        yield return new("a fence after the real section does not close the section early",
+            gap with { Justifications = new Dictionary<string, string> { [folder] = "## Status: Not Implemented\n\n## Related Files\n\n```\n## Example\n```\n- `src/Encina.A/`\n" } });
+        yield return new("an N/A package has no gap", gap with { Scan = SelfTest.Package("Encina.A", notApplicable: true) });
+        yield return new("a project the scan does not list", SelfTest.Clean() with { Scan = new Dictionary<string, ScanPackage>() }, "Encina.A");
+    }
+}
+
+sealed class BenchmarkRule() : PresenceRule("INV-4", Gaps.Benchmark, "benchmark");
+
+sealed class LoadTestRule() : PresenceRule("INV-5", Gaps.Load, "load test");
+
+sealed class BaselineRule : IRule
+{
+    public string Name => "INV-6";
+
+    public IEnumerable<Finding> Check(Inventory inventory)
+    {
+        var seen = new HashSet<(string, string)>();
+        foreach (var entry in inventory.Baseline)
+        {
+            var subject = $"{entry.Package} ({entry.Rule})";
+            if (entry.Rule is not (Gaps.Benchmark or Gaps.Load))
+                yield return new(Name, subject, "the rule must be 'benchmark' or 'load'.");
+            else if (!seen.Add((entry.Package, entry.Rule)))
+                yield return new(Name, subject, "listed twice.");
+            else if (!inventory.Projects.Contains(entry.Package))
+                yield return new(Name, subject, "no such package; remove the entry.");
+            else if (inventory.Scan.TryGetValue(entry.Package, out var package) && !Gaps.IsGap(inventory, package, entry.Rule))
+                yield return new(Name, subject, "the gap is resolved (or the package is N/A); remove the entry.");
+
+            if (entry.Issue <= 0)
+                yield return new(Name, subject, "no issue number; every entry links the issue that will close it.");
+
+            if (inventory.BaseBaseline is { } before && !before.Any(e => e.Package == entry.Package && e.Rule == entry.Rule))
+                yield return new(Name, subject, "added to the baseline; it can only shrink. Add the test or the justification instead.");
+        }
+    }
+
+    public IEnumerable<Case> Cases()
+    {
+        var gap = SelfTest.Clean() with { Scan = SelfTest.Package("Encina.A", hasBenchmarks: false), Baseline = [new("Encina.A", Gaps.Benchmark, 1)] };
+
+        yield return new("a live entry with an issue", gap);
+        yield return new("an entry whose gap was closed by a benchmark", gap with { Scan = SelfTest.Package("Encina.A") }, "Encina.A (benchmark)");
+        yield return new("an entry whose gap was closed by a justification",
+            gap with { Justifications = SelfTest.Justification("tests/Encina.BenchmarkTests/A.md", "`src/Encina.A/`") }, "Encina.A (benchmark)");
+        yield return new("an entry with issue 0", gap with { Baseline = [new("Encina.A", Gaps.Benchmark, 0)] }, "Encina.A (benchmark)");
+        yield return new("an entry for a package that does not exist",
+            gap with { Baseline = [new("Encina.Gone", Gaps.Load, 1)] }, "Encina.Gone (load)");
+        yield return new("an entry listed twice", gap with { Baseline = [.. gap.Baseline, .. gap.Baseline] }, "Encina.A (benchmark)");
+        yield return new("an unknown rule", gap with { Baseline = [new("Encina.A", "mutation", 1)] }, "Encina.A (mutation)");
+        yield return new("an entry added to the base baseline", gap with { BaseBaseline = [] }, "Encina.A (benchmark)");
+        yield return new("an entry already in the base baseline", gap with { BaseBaseline = gap.Baseline });
+    }
+}
+
+static class SelfTest
+{
+    public static HashSet<string> Set(params string[] items) => new(items, StringComparer.Ordinal);
+
+    public static Dictionary<string, ScanPackage> Package(string name, bool notApplicable = false, bool hasBenchmarks = true, bool hasLoadTests = true) =>
+        new() { [name] = new(name, notApplicable, hasBenchmarks, hasLoadTests) };
+
+    public static Dictionary<string, string> Justification(string path, string relatedFiles) =>
+        new() { [path] = $"# Test\n\n## Status: Not Implemented\n\n## Related Files\n\n- {relatedFiles}\n\n## Date: 2026-01-01\n" };
+
+    public static Inventory Clean() => new(
+        Set("Encina.A"), Set("defaults", "Encina.A"), ["src/Encina.A/Encina.A.csproj", "src/Encina.A/A.cs"],
+        new Dictionary<string, string>(), Package("Encina.A"), [], null);
+
+    public static int Run(IEnumerable<IRule> rules)
+    {
+        var total = 0;
+        var failures = 0;
+        foreach (var rule in rules)
+        {
+            var cases = rule.Cases().ToList();
+
+            // A rule that reports nothing on the clean inventory and has no failing fixture proves nothing.
+            if (!cases.Any(c => c.ExpectedSubjects.Length > 0)) failures++;
+
+            foreach (var c in cases.Prepend(new Case("the clean inventory", Clean())))
+            {
+                total++;
+                var actual = rule.Check(c.Input).Select(f => f.Subject).ToList();
+                var ok = actual.SequenceEqual(c.ExpectedSubjects);
+                if (!ok) failures++;
+                Console.WriteLine($"{(ok ? "PASS" : "FAIL")}: {rule.Name} {c.Name}{(ok ? "" : $" (reported: {string.Join(", ", actual)})")}");
+            }
+        }
+
+        Console.WriteLine(failures == 0 ? $"Self-test passed: {total} cases." : $"Self-test failed: {failures} of {total} cases.");
+        return failures == 0 ? 0 : 1;
+    }
+}
