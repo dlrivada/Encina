@@ -22,10 +22,11 @@ namespace Encina.UnitTests.Core;
 /// </summary>
 /// <remarks>
 /// The identity refusals are produced by the public factories of <c>RequestIdentityErrors</c> (the scope factory
-/// calls them with fixed arguments), and <c>SequenceExhausted</c> has no caller: those codes are asserted through
-/// the real public factory. Every other code is reached through its producer, including the id types, the
-/// Snowflake generator and the resharding phases and orchestrator (#5296), which also assert the HTTP status and
-/// headers of <see cref="ErrorCategoryHttp"/>.
+/// calls them with fixed arguments), <c>SequenceExhausted</c> and the <c>IdParseFailure</c> overload that takes
+/// an exception have no caller, and <c>InvalidShardId</c> needs no producer: those are asserted through the real
+/// public factory. Every other code is reached through its producer, including the id types, the Snowflake
+/// generator and the resharding phases and orchestrator (#5296), which also assert the HTTP status and headers
+/// of <see cref="ErrorCategoryHttp"/>.
 /// </remarks>
 public sealed class CoreErrorCategoryTests
 {
@@ -190,7 +191,8 @@ public sealed class CoreErrorCategoryTests
         var executor = new ReshardingPhaseExecutor(Substitute.For<IReshardingStateStore>(), logger);
         var options = new ReshardingOptions { OnCutoverStarting = (_, _) => Task.FromResult(false) };
         var state = ReshardingTestBuilders.CreateState() with { LastCompletedPhase = ReshardingPhase.Verifying };
-        var context = ReshardingTestBuilders.CreatePhaseContext(state.Id) with { Options = options };
+        var context = new PhaseContext(
+            state.Id, state.Plan, options, state.Progress, Checkpoint: null, Substitute.For<IReshardingServices>());
         var phases = new Dictionary<ReshardingPhase, IReshardingPhase>
         {
             [ReshardingPhase.CuttingOver] = new CuttingOverPhase(logger, Substitute.For<IShardTopologyProvider>()),
