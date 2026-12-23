@@ -1,0 +1,1 @@
+- `Encina.AzureFunctions` now reads the user id and the tenant claim only from authenticated identities, as the core request identity factory does: claims of unauthenticated identities are ignored by `GetUserId(httpRequest)` and `ResolveTenantId`. An identity without an authentication type therefore no longer supplies a tenant or a user id (#5460).

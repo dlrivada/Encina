@@ -24,6 +24,8 @@ public static class ServiceCollectionExtensions
     /// <item>Default tenant resolvers (header, claim, route, subdomain); the header resolver is disabled by default</item>
     /// <item><see cref="TenancyAspNetCoreOptions"/> configuration, validated on start: enabling
     /// the header resolver without <c>TrustedProxies</c> or <c>TrustAnyPeer</c> fails startup</item>
+    /// <item>The request identity services (<c>AddEncinaRequestIdentity</c>), which the middleware uses
+    /// to open the request-lifetime scope; a custom <c>IRequestContextAccessor</c> fails startup</item>
     /// </list>
     /// </para>
     /// <para>
@@ -82,8 +84,9 @@ public static class ServiceCollectionExtensions
         // The header resolver and the middleware log through ILogger<T>
         services.AddLogging();
 
-        // TenantResolutionMiddleware stamps the contexts it creates with the injected clock.
-        services.TryAddSingleton(TimeProvider.System);
+        // TenantResolutionMiddleware opens a request-lifetime scope (and reads the injected clock,
+        // which this call registers too).
+        services.AddEncinaRequestIdentity();
 
         // Register built-in resolvers (they check Enabled flag internally)
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ITenantResolver, HeaderTenantResolver>());

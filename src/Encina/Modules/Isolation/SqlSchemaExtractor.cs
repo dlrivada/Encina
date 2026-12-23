@@ -94,6 +94,10 @@ public static partial class SqlSchemaExtractor
     /// A set of unique schema names found in the SQL statement, normalized to lowercase.
     /// Returns an empty set if no schemas are found or if the SQL is null/empty.
     /// </returns>
+    /// <exception cref="RegexMatchTimeoutException">
+    /// Thrown when the SQL cannot be analysed within the pattern timeout. No partial result is returned,
+    /// because it could not be told from a complete one.
+    /// </exception>
     /// <remarks>
     /// <para>
     /// Schema names are normalized to lowercase for case-insensitive comparison.
@@ -125,26 +129,18 @@ public static partial class SqlSchemaExtractor
 
         var schemas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        try
-        {
-            // Extract from standard SQL keywords (FROM, JOIN, INTO, UPDATE, MERGE)
-            ExtractFromMatches(SchemaTablePatternRegex().Matches(sql), schemas);
+        // Extract from standard SQL keywords (FROM, JOIN, INTO, UPDATE, MERGE)
+        ExtractFromMatches(SchemaTablePatternRegex().Matches(sql), schemas);
 
-            // Extract from DELETE FROM statements
-            ExtractFromMatches(DeleteFromPatternRegex().Matches(sql), schemas);
+        // Extract from DELETE FROM statements
+        ExtractFromMatches(DeleteFromPatternRegex().Matches(sql), schemas);
 
-            // Extract from generic schema.table patterns (catches edge cases)
-            ExtractFromMatches(GenericSchemaTablePatternRegex().Matches(sql), schemas);
+        // Extract from generic schema.table patterns (catches edge cases)
+        ExtractFromMatches(GenericSchemaTablePatternRegex().Matches(sql), schemas);
 
-            // Extract from SQLite prefix-style table names (prefix_TableName)
-            ExtractFromPrefixMatches(PrefixTablePatternRegex().Matches(sql), schemas);
-            ExtractFromPrefixMatches(DeleteFromPrefixPatternRegex().Matches(sql), schemas);
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            // If regex times out on complex SQL, return what we have
-            // This is development-time validation, so failing open is acceptable
-        }
+        // Extract from SQLite prefix-style table names (prefix_TableName)
+        ExtractFromPrefixMatches(PrefixTablePatternRegex().Matches(sql), schemas);
+        ExtractFromPrefixMatches(DeleteFromPrefixPatternRegex().Matches(sql), schemas);
 
         return schemas.ToImmutableHashSet(StringComparer.OrdinalIgnoreCase);
     }
@@ -222,6 +218,9 @@ public static partial class SqlSchemaExtractor
     /// <returns>
     /// A tuple indicating whether the access is valid and the set of unauthorized schemas.
     /// </returns>
+    /// <exception cref="RegexMatchTimeoutException">
+    /// Thrown when the SQL cannot be analysed within the pattern timeout (see <see cref="ExtractSchemas"/>).
+    /// </exception>
     /// <example>
     /// <code>
     /// var sql = "SELECT * FROM orders.Orders JOIN payments.Payments ON ...";
@@ -256,6 +255,9 @@ public static partial class SqlSchemaExtractor
     /// <returns>
     /// A collection of (schema, table) tuples representing the referenced tables.
     /// </returns>
+    /// <exception cref="RegexMatchTimeoutException">
+    /// Thrown when the SQL cannot be analysed within the pattern timeout. No partial result is returned.
+    /// </exception>
     /// <remarks>
     /// This method provides more detailed information than <see cref="ExtractSchemas"/>,
     /// including the table names. Useful for detailed violation reporting.
@@ -269,15 +271,8 @@ public static partial class SqlSchemaExtractor
 
         var references = new List<(string Schema, string Table)>();
 
-        try
-        {
-            ExtractTableRefsFromMatches(SchemaTablePatternRegex().Matches(sql), references);
-            ExtractTableRefsFromMatches(DeleteFromPatternRegex().Matches(sql), references);
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            // Return what we have
-        }
+        ExtractTableRefsFromMatches(SchemaTablePatternRegex().Matches(sql), references);
+        ExtractTableRefsFromMatches(DeleteFromPatternRegex().Matches(sql), references);
 
         return references
             .Distinct()

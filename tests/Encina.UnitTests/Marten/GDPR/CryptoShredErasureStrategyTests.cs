@@ -117,6 +117,50 @@ public sealed class CryptoShredErasureStrategyTests
     }
 
     [Fact]
+    public async Task EraseFieldAsync_SubjectHasNoKeys_ReturnsError()
+    {
+        // Arrange (#5404): the provider refuses to erase a subject that has no keys
+        var error = EncinaErrors.Create("crypto.subject_has_no_keys", "No keys.");
+        _mockKeyProvider
+            .DeleteSubjectKeysAsync("user-42", Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, CryptoShreddingResult>(error));
+
+        // Act
+        var result = await _sut.EraseFieldAsync(Location("user-42"));
+
+        // Assert: the field is not counted as erased
+        result.IsLeft.ShouldBeTrue();
+        result.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe("crypto.subject_has_no_keys"));
+    }
+
+    [Fact]
+    public async Task EraseFieldAsync_InMemoryProviderWithoutKeys_FailsEveryTime()
+    {
+        // Arrange (#5404)
+        var keys = new InMemorySubjectKeyProvider(TimeProvider.System, NullLogger<InMemorySubjectKeyProvider>.Instance);
+        var sut = new CryptoShredErasureStrategy(keys, NullLogger<CryptoShredErasureStrategy>.Instance);
+
+        // Act: a second location of the same id must not pass as "already forgotten"
+        var first = await sut.EraseFieldAsync(Location("user-42"));
+        var second = await sut.EraseFieldAsync(Location("user-42"));
+
+        // Assert
+        first.IsLeft.ShouldBeTrue();
+        second.IsLeft.ShouldBeTrue();
+    }
+
+    private static PersonalDataLocation Location(string entityId) => new()
+    {
+        EntityType = typeof(string),
+        EntityId = entityId,
+        FieldName = "Email",
+        Category = PersonalDataCategory.Contact,
+        IsErasable = true,
+        IsPortable = false,
+        HasLegalRetention = false
+    };
+
+    [Fact]
     public async Task EraseFieldAsync_ExtractsSubjectIdFromEntityId()
     {
         // Arrange
