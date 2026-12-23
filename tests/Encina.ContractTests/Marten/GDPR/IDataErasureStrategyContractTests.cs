@@ -159,7 +159,7 @@ public sealed class IDataErasureStrategyContractTests : IDisposable
     }
 
     [Fact]
-    public async Task Contract_EraseField_DelegatesSubjectIdFromEntityId()
+    public async Task Contract_EraseField_DestroysTheKeysOfSubjectId_NotOfEntityId()
     {
         // Arrange — create a subject with specific ID
         await _keyProvider.GetOrCreateSubjectKeyAsync("subject-abc");
@@ -171,7 +171,7 @@ public sealed class IDataErasureStrategyContractTests : IDisposable
         var location = new PersonalDataLocation
         {
             EntityType = typeof(string),
-            EntityId = "subject-abc",
+            EntityId = "row-7",
             SubjectId = "subject-abc",
             Origin = PersonalDataOrigin.EventStore,
             FieldName = "Name",
@@ -184,11 +184,39 @@ public sealed class IDataErasureStrategyContractTests : IDisposable
         // Act
         await sut.EraseFieldAsync(location);
 
-        // Assert — verify subject is now forgotten (proves it used the entity ID as subject ID)
+        // Assert — the subject is forgotten, so the keys deleted were those of SubjectId
         var forgottenResult = await _keyProvider.IsSubjectForgottenAsync("subject-abc");
         forgottenResult.IsRight.ShouldBeTrue();
         forgottenResult.IfRight(f => f.ShouldBeTrue(
-            "Contract: EraseField should delete keys using entity ID as subject ID"));
+            "Contract: EraseField deletes the keys of SubjectId, never of EntityId"));
+    }
+
+    [Fact]
+    public async Task Contract_EraseField_ApplicationStoreLocation_KeepsTheKeys()
+    {
+        await _keyProvider.GetOrCreateSubjectKeyAsync("subject-app");
+
+        var sut = new CryptoShredErasureStrategy(
+            _keyProvider,
+            NullLogger<CryptoShredErasureStrategy>.Instance);
+
+        var result = await sut.EraseFieldAsync(new PersonalDataLocation
+        {
+            EntityType = typeof(string),
+            EntityId = "row-8",
+            SubjectId = "subject-app",
+            Origin = PersonalDataOrigin.ApplicationStore,
+            FieldName = "Name",
+            Category = PersonalDataCategory.Other,
+            IsErasable = true,
+            IsPortable = false,
+            HasLegalRetention = false
+        });
+
+        result.IsLeft.ShouldBeTrue("Contract: only event-store locations are crypto-shredded");
+        var forgotten = await _keyProvider.IsSubjectForgottenAsync("subject-app");
+        forgotten.IsRight.ShouldBeTrue();
+        forgotten.IfRight(f => f.ShouldBeFalse("Contract: no key is destroyed"));
     }
 
     #endregion

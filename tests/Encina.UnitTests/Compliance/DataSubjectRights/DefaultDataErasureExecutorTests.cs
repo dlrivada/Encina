@@ -360,6 +360,24 @@ public class DefaultDataErasureExecutorTests
         await _strategy.DidNotReceive().EraseFieldAsync(Arg.Any<PersonalDataLocation>(), Arg.Any<CancellationToken>());
     }
 
+    // Each refusal is logged with its own code and never with a subject id (#5405).
+    [Theory]
+    [InlineData("subject-b", PersonalDataOrigin.ApplicationStore, "dsr.location_subject_mismatch")]
+    [InlineData("subject-a", (PersonalDataOrigin)99, "dsr.location_origin_unknown")]
+    public async Task EraseAsync_RefusedLocation_LogsItsCodeWithoutSubjectIds(
+        string locationSubjectId, PersonalDataOrigin origin, string expectedCode)
+    {
+        var logger = new Microsoft.Extensions.Logging.Testing.FakeLogger<DefaultDataErasureExecutor>();
+        var executor = new DefaultDataErasureExecutor(_locator, _strategy, logger);
+        SetupLocator("subject-a", [CreateLocation("Email") with { SubjectId = locationSubjectId, Origin = origin }]);
+
+        await executor.EraseAsync("subject-a", new ErasureScope { Reason = ErasureReason.ConsentWithdrawn });
+
+        var records = logger.Collector.GetSnapshot();
+        records.ShouldContain(r => r.Id.Id == 8329 && r.Message.Contains(expectedCode));
+        records.ShouldAllBe(r => !r.Message.Contains("subject-a") && !r.Message.Contains("subject-b"));
+    }
+
     // A refused location is a failure even when the field would otherwise be retained.
     [Fact]
     public async Task EraseAsync_RefusedRetainedLocation_CountsAsFailedNotRetained()
