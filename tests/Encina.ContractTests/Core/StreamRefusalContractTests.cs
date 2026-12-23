@@ -140,4 +140,37 @@ public sealed class StreamRefusalContractTests
     [Fact]
     public async Task Startup_WithANeutralStep_Succeeds()
         => await StartAsync(typeof(ContractObserver<,>));
+
+    [StreamCounterpart(typeof(ContractGate<,>))]
+    private sealed class ContractGateStream<TRequest, TItem> : IStreamPipelineBehavior<TRequest, TItem>
+        where TRequest : IStreamRequest<TItem>
+    {
+        public IAsyncEnumerable<Either<EncinaError, TItem>> Handle(
+            TRequest request,
+            IRequestContext context,
+            StreamHandlerCallback<TItem> nextStep,
+            CancellationToken cancellationToken) => nextStep();
+    }
+
+    [Fact]
+    public async Task Stream_WithAStepThatHasAStreamCounterpart_YieldsTheHandlerItems()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddEncina();
+        services.AddScoped<IStreamRequestHandler<ContractExport, int>, ContractExportHandler>();
+        services.AddScoped(typeof(IPipelineBehavior<,>), typeof(ContractGate<,>));
+        services.AddScoped(typeof(IStreamPipelineBehavior<,>), typeof(ContractGateStream<,>));
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        await using var scope = provider.CreateAsyncScope();
+        var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
+
+        var items = new List<int>();
+        await foreach (var result in encina.Stream(new ContractExport(), TestContext.Current.CancellationToken))
+        {
+            items.Add(result.Match(Right: v => v, Left: _ => -1));
+        }
+
+        items.ShouldBe([1, 2]);
+    }
 }
