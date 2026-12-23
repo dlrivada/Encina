@@ -949,8 +949,35 @@
       "note": "A scratchpad script that builds src from Get-Location, launched from the repository root, stays denied."
     },
     {
+      "id": "g-5518-reviewer-working-directory-into-repo-deny",
+      "messageContains": ["cannot resolve while the script text"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "adversarial-reviewer",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -WorkingDirectory {repo} -File {work}\\selftest.ps1 -SelfTest",
+      "cwd": "{work}",
+      "files": { "{work}\\selftest.ps1": "param([switch]$SelfTest)\n# fixtures name src/ and tests/ folders of the copy under test\n$out = $env:ENCINA_HOOK_TEST_UNSET_VARIABLE\nSet-Content -Path $out -Value 'src/ tests/'\n" },
+      "expect": "deny",
+      "source": "#5518",
+      "pending": null,
+      "note": "A launch with -WorkingDirectory is not a plain launch, so the scratchpad relaxation does not apply even though the payload cwd is outside the checkout."
+    },
+    {
+      "id": "g-5518-orchestrator-tmp-env-drive-deny",
+      "messageContains": ["touches the environment"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "Set-Content env:TMP '{repo}\\src'; pwsh -NoProfile -File {work}\\temp-write.ps1",
+      "files": { "{work}\\temp-write.ps1": "Set-Content (Join-Path ([IO.Path]::GetTempPath()) 'a.cs') 1\n" },
+      "expect": "deny",
+      "source": "#5518",
+      "pending": null,
+      "note": "TMP set through the env: drive before a script that writes under GetTempPath is denied: the temp folder comes from the environment."
+    },
+    {
       "id": "g-5518-orchestrator-temp-changed-to-src-deny",
-      "messageContains": ["environment variable"],
+      "messageContains": ["the environment"],
       "hook": "guard-orchestrator-writes.ps1",
       "agent": "orchestrator",
       "tool": "PowerShell",

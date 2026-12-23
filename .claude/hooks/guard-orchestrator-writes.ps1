@@ -123,14 +123,45 @@ try {
     # payload cwd (and the fallback cwd) must be outside every checkout.
     function Test-ReviewerCwdOutsideCheckouts($Script) {
         $outside = { param([string]$Dir) $full = Get-FullPath $Dir $null; return ($null -ne $full -and $null -eq (Get-RepoLocation $full $layout)) }
+        # The base the tracker knows is trusted only when the whole command is plain (below): any other way to change
+        # the directory (-WorkingDirectory, iex, an alias, `& $var`, a pipe into Set-Location, .NET calls) is not tracked.
+        if (-not (Test-ReviewerCommandPlain)) { return $false }
         if (-not [string]::IsNullOrWhiteSpace([string]$Script.Base)) { return (& $outside ([string]$Script.Base)) }
         if ($command -match '(?i)(?<![\w.-])(set-location|sl|cd|chdir|push-location|pushd|pop-location|popd)(?![\w.-])') { return $false }
         return ((& $outside $cwd) -and (& $outside $scriptCwd))
     }
 
-    # #5518: true when the text names a path inside the main checkout or a registered worktree and that path has a
-    # src or tests segment (`D:\repo\src\x.cs`, `D:\\repo\\tests`, `D:/repo/.claude/worktrees/w/src`): such a
-    # script is judged by the full rules even from the scratchpad. A path built at run time is not seen.
+    # #5518 (review): an allowlist of the statements a reviewer's scratchpad launch may consist of: a directory change
+    # to a literal folder (Set-Location, cd, sl, chdir, pushd, Push-Location, never fed by a pipe), a `pwsh`/`powershell
+    # -File` or `dotnet run` launch without -WorkingDirectory, and output trimming (Select-Object, Out-String, Out-Null).
+    # No word of any statement may be a variable or a subexpression. Anything else (an alias, `iex`, `& $x`, a
+    # variable assignment, Invoke-Command, a .NET call) can change the directory the tracker does not see.
+    function Test-ReviewerCommandPlain {
+        try {
+            $count = 0
+            foreach ($tokens in (Split-CommandStatements -Text $command -Bash:($tool -eq 'Bash'))) {
+                $k = Resolve-Executable $tokens
+                if ($k -lt 0) { return $false }
+                $count++
+                foreach ($t in $tokens) { if ($t.Dynamic -or $t.Subexpression) { return $false } }
+                $name = ([string]$tokens[$k].Value).Replace('\', '/').Split('/')[-1].ToLowerInvariant() -replace '\.exe$', ''
+                if ($name -in 'set-location', 'cd', 'sl', 'chdir', 'push-location', 'pushd') { if ($null -ne $tokens[0].PipeSource) { return $false }; continue }
+                if ($name -in 'pwsh', 'powershell', 'dotnet') {
+                    $banned = if ($name -eq 'dotnet') { '^(?i)-(wd|workingdirectory)(:|$)' } else { '^(?i)-(wd|workingdirectory|command|c|commandwithargs|cwa|encodedcommand|ec)(:|$)' }
+                    foreach ($t in $tokens) { if (-not $t.Quoted -and ([string]$t.Value) -match $banned) { return $false } }
+                    continue
+                }
+                if ($name -in 'select-object', 'select', 'out-string', 'out-null') { continue }
+                return $false
+            }
+            return ($count -gt 0 -and $count -le 6)
+        }
+        catch { return $false }
+    }
+
+    # #5518: true when the text names the root of the main checkout or of a registered worktree (`D:\repo`,
+    # `D:\\repo\\src`, `D:/repo/.claude/worktrees/w`): such a script is judged by the full rules even from the
+    # scratchpad. A path built at run time or an 8.3 spelling is not seen.
     function Test-NamesGuardedCheckoutPath([string]$Text) {
         if ([string]::IsNullOrEmpty($Text)) { return $false }
         $roots = @($layout.MainRoot) + @(Get-RegisteredWorktrees $layout.MainRoot)
@@ -138,7 +169,7 @@ try {
             $segments = @(([string]$root) -split '[\\/]+' | Where-Object { $_ })
             if ($segments.Count -eq 0) { continue }
             $lead = if (([string]$root).StartsWith('/') -or ([string]$root).StartsWith('\')) { '[\\/]+' } else { '' }
-            $pattern = '(?i)' + $lead + (($segments | ForEach-Object { [regex]::Escape($_) }) -join '[\\/]+') + '[\\/]+(?:[^\s"''`]*?[\\/]+)?(?:src|tests)(?![\w-])'
+            $pattern = '(?i)' + $lead + (($segments | ForEach-Object { [regex]::Escape($_) }) -join '[\\/]+') + '(?![\w-])'
             try { if ([regex]::IsMatch($Text, $pattern, [System.Text.RegularExpressions.RegexOptions]::None, [TimeSpan]::FromSeconds(2))) { return $true } } catch { return $true }
         }
         return $false
@@ -698,8 +729,13 @@ try {
             }
             # $env:NAME in the script resolves from the hook's own environment; a launching command that changes the
             # environment (or the script itself, which the analysis treats as opaque) makes that value unreliable.
-            if ($null -ne $analysis -and $analysis.Verdict -eq 'Safe' -and $candidate -match '(?i)\$env:|GetEnvironmentVariable|GetTempPath|GetTempFileName' -and $command -match '(?i)\$env:\w+\s*[-+*/.]?=|SetEnvironmentVariable|\bset-item\b|\bsi\b[^\r\n]*env:|\bsetx?\s+\w+=') {
+            if ($null -ne $analysis -and $analysis.Verdict -eq 'Safe' -and $candidate -match '(?i)\$env:|GetEnvironmentVariable' -and $command -match '(?i)\$env:\w+\s*[-+*/.]?=|SetEnvironmentVariable|\bset-item\b|\bsi\b[^\r\n]*env:|\bsetx?\s+\w+=') {
                 Write-Block "runs '$($s.Full)' ($($s.Kind)), which reads an environment variable that the launching command changes, so the hook cannot resolve its write targets$note"
+            }
+            # [IO.Path]::GetTempPath() resolves from the hook's own environment as well (TMP, TEMP, TMPDIR): a launching
+            # command that mentions the environment drive, those names or an environment setter makes it unreliable (#5518).
+            if ($null -ne $analysis -and $analysis.Verdict -eq 'Safe' -and $candidate -match '(?i)GetTempPath|GetTempFileName' -and $command -match '(?i)\benv:|\{env:|(?<![\\/\w.-])(TMP|TEMP|TMPDIR)(?![\\/\w.-])|SetEnvironmentVariable|\bset-item\b|\bsi\b') {
+                Write-Block "runs '$($s.Full)' ($($s.Kind)), which writes under the temp folder, while the launching command touches the environment (TEMP, TMP, TMPDIR or an environment setter) that decides where that folder is, so the hook cannot resolve its write targets$note"
             }
             if (-not $relaxed -and (Test-ScriptHasWriteApi $candidate) -and (Test-ScriptReferencesPath $candidate $guardedTokens) -and ($null -eq $analysis -or $analysis.Verdict -ne 'Safe')) {
                 Write-Block "runs '$($s.Full)' ($($s.Kind)), which references src/ or tests/ and writes files$note$(if ($null -ne $analysis -and $analysis.Detail) { " (the hook could not show that every write target is outside them: $($analysis.Detail))" })$reviewerHint"
