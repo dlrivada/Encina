@@ -150,11 +150,11 @@
       ],
       "defaultRule": "*Extensions.cs",
       "reason": "ServiceCollection extensions with conditional registration",
-      "targets": { "unit": 100, "guard": 13, "integration": 100 },
+      "targets": { "unit": 100, "guard": 14, "integration": 100 },
       "justifications": {
-        "unit": "Every tenant and context lookup rule of the function context extensions is unit-tested.",
-        "guard": "Guard tests run every public overload with a null context or request; the claim and header resolution rules are the unit flag's.",
-        "integration": "Integration tests resolve correlation, user and tenant ids from HTTP requests with real headers and claims identities, covering every tenant rule (claim, mismatch, empty claim, trusted and untrusted header, none)."
+        "unit": "Every tenant and context lookup rule of the function context extensions is unit-tested, including that claims of unauthenticated identities are ignored for the tenant and the user id.",
+        "guard": "Guard tests run every public overload with a null context or request; the claim and header resolution rules are the unit flag's (measured 14.86% on 2026-12-22, #5460).",
+        "integration": "Integration tests resolve correlation, user and tenant ids from HTTP requests with real headers and authenticated claims identities, covering the claim, mismatch, empty claim, trusted and untrusted header and no-tenant rules; the rule that unauthenticated identities are ignored is covered by the unit flag."
       }
     },
     "FunctionsWorkerApplicationBuilderExtensions.cs": {

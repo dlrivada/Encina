@@ -35,7 +35,6 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)]
     [string]$Since,
 
     [string]$OutDir,
@@ -44,7 +43,10 @@ param(
 
     [string]$SessionMeta,
 
-    [string]$Plan
+    [string]$Plan,
+
+    # Runs the checks of Set-UpdatedUtc on temp files and exits (no transcripts, no gh).
+    [switch]$SelfTest
 )
 
 $ErrorActionPreference = 'Stop'
@@ -53,6 +55,38 @@ function Read-Json {
     param([Parameter(Mandatory = $true)][string]$Path)
     Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -DateKind String
 }
+
+# #5477: every statistic the board publishes carries updatedUtc so check-board.ps1 can tell it is fresh. session-stats.json
+# and github.json are published as stats/session-stats and stats/github.
+function Set-UpdatedUtc {
+    param([Parameter(Mandatory = $true)][string]$Path, [string]$Utc = [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"))
+    $doc = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable -DateKind String
+    $doc['updatedUtc'] = $Utc
+    $doc | ConvertTo-Json -Depth 30 -Compress | Set-Content -Encoding utf8 -LiteralPath $Path
+}
+
+if ($SelfTest) {
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ("board-stats-selftest-" + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+    $failed = 0
+    try {
+        $file = Join-Path $tmp 'github.json'
+        '{"prs":[],"issuesOpened":[],"issuesClosed":[]}' | Set-Content -Encoding utf8 -LiteralPath $file
+        Set-UpdatedUtc -Path $file -Utc '2026-01-10T09:00:00Z'
+        $back = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable -DateKind String
+        $ok = $back['updatedUtc'] -eq '2026-01-10T09:00:00Z' -and $back.ContainsKey('prs') -and $back.ContainsKey('issuesClosed')
+        "$(if ($ok) { 'PASS' } else { 'FAIL'; $failed++ }) Set-UpdatedUtc adds updatedUtc and keeps the existing members"
+        '{"generatedUtc":"2026-01-09T09:00:00Z","updatedUtc":"2026-01-09T09:00:00Z","days":[]}' | Set-Content -Encoding utf8 -LiteralPath $file
+        Set-UpdatedUtc -Path $file -Utc '2026-01-11T09:00:00Z'
+        $back = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable -DateKind String
+        $ok = $back['updatedUtc'] -eq '2026-01-11T09:00:00Z' -and $back['generatedUtc'] -eq '2026-01-09T09:00:00Z'
+        "$(if ($ok) { 'PASS' } else { 'FAIL'; $failed++ }) Set-UpdatedUtc replaces an older updatedUtc and keeps generatedUtc"
+    }
+    finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
+    "2 checks, $failed failed"
+    exit ([int]($failed -gt 0))
+}
+if (-not $Since) { throw '-Since is required (ISO date yyyy-MM-dd)' }
 
 $repoRoot = (git -C $PSScriptRoot rev-parse --show-toplevel).Trim()
 
@@ -79,6 +113,7 @@ $sessionStatsScript = Join-Path $PSScriptRoot 'session-stats.cs'
 $sessionStatsOut = Join-Path $OutDir 'session-stats.json'
 dotnet run --file $sessionStatsScript -- $ProjectDir $sinceIsoUtc $sessionStatsOut
 if ($LASTEXITCODE -ne 0) { throw "session-stats.cs failed with exit code $LASTEXITCODE" }
+Set-UpdatedUtc -Path $sessionStatsOut
 
 # 2. GitHub activity: PRs and issues created or closed since -Since. Every value that flows into
 # a gh argument is copied to a plain variable first (a gh argument built from an expression such
@@ -128,6 +163,7 @@ $issuesClosed = @($issuesClosedRaw | ForEach-Object { [ordered]@{ number = $_.nu
 $github = [ordered]@{ prs = $prs; issuesOpened = $issuesOpened; issuesClosed = $issuesClosed }
 $githubPath = Join-Path $OutDir 'github.json'
 $github | ConvertTo-Json -Depth 6 -Compress | Set-Content -Encoding utf8 $githubPath
+Set-UpdatedUtc -Path $githubPath
 
 # 3. Local-model ledgers: every artifacts/local-ai/ledger.csv under the main root and its
 # .claude/worktrees/*, aggregated per day (Since is a date, so a string compare against the

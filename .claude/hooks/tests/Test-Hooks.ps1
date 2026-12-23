@@ -610,7 +610,22 @@ $spawnCases = @(
     @('orchestrator', $null, 'general-purpose', 0, 'orchestrator: general-purpose is allowed (covered by guard-orchestrator-writes)'),
     @('orchestrator', $null, $null, 0, 'orchestrator: missing subagent_type is general-purpose, allowed'),
     @('orchestrator', $null, 'claude', 2, 'orchestrator: claude is blocked'),
-    @('orchestrator', $null, 'statusline-setup', 2, 'orchestrator: statusline-setup is blocked'),
+    @('orchestrator', $null, 'statusline-setup', 0, 'orchestrator: statusline-setup is allowed (#5399)'),
+    @('orchestrator', $null, 'web-fetch', 0, 'orchestrator: web-fetch is allowed (#5399)'),
+    @('issue-worker', $null, 'web-fetch', 0, 'issue-worker: web-fetch is allowed (#5399)'),
+    @('docs-writer', $null, 'web-fetch', 0, 'docs-writer: web-fetch is allowed (#5399)'),
+    @('design-architect', $null, 'web-fetch', 0, 'design-architect: web-fetch is allowed (#5399)'),
+    @('security-reviewer', $null, 'web-fetch', 0, 'security-reviewer: web-fetch is allowed (#5399)'),
+    @('ci-diagnoser', $null, 'web-fetch', 0, 'ci-diagnoser: web-fetch is allowed (#5399)'),
+    @('security-reviewer', $null, 'Explore', 2, 'security-reviewer: only web-fetch, never Explore (#5399)'),
+    @('ci-diagnoser', $null, 'Explore', 2, 'ci-diagnoser: only web-fetch, never Explore (#5399)'),
+    @('researcher', $null, 'web-fetch', 2, 'researcher: web-fetch stays denied (#5399)'),
+    @('mechanical-fixer', $null, 'web-fetch', 2, 'mechanical-fixer: web-fetch stays denied (#5399)'),
+    @('pr-reviewer', $null, 'web-fetch', 2, 'pr-reviewer: web-fetch stays denied (#5399)'),
+    @('issue-auditor', $null, 'web-fetch', 2, 'issue-auditor: an audit-pipeline agent never gets web-fetch (#5399)'),
+    @('orchestrator', 'general-purpose', 'statusline-setup', 2, 'general-purpose caller: statusline-setup is blocked, orchestrator only (#5399)'),
+    @('orchestrator', 'general-purpose', 'web-fetch', 0, 'general-purpose caller: web-fetch stays allowed through the fallback (#5399)'),
+    @('orchestrator', $null, 'some-new-agent', 2, 'orchestrator: an unclassified name is denied (#5399)'),
     @('orchestrator', $null, 'searchfit-seo:seo-auditor:AGENT', 2, 'orchestrator: plugin agent is blocked'),
     @('orchestrator', 'general-purpose', 'claude', 2, 'ungoverned subagent gets the orchestrator allowlist'),
     @('orchestrator', 'general-purpose', 'Explore', 0, 'ungoverned subagent: Explore is allowed'),
@@ -2052,6 +2067,27 @@ exit 1
         Invoke-HookCase $spawn ($payload | ConvertTo-Json -Compress) $expected $label $hookAgent
     }
     Invoke-HookCase $spawn 'not json' 0 'malformed payload' 'issue-worker'
+
+    # #5399: two different messages, a denied built-in (with its reason) and an unclassified name.
+    $claudeJson = @{ tool_name = 'Agent'; cwd = $work; tool_input = @{ subagent_type = 'claude' } } | ConvertTo-Json -Compress
+    $unknownJson = @{ tool_name = 'Agent'; cwd = $work; tool_input = @{ subagent_type = 'some-new-agent' } } | ConvertTo-Json -Compress
+    Invoke-HookCase $spawn $claudeJson 2 'orchestrator: claude is denied with its reason' 'orchestrator' $null 0 'built-in agent .claude. is denied: .*bypass the specialists'
+    Invoke-HookCase $spawn $unknownJson 2 'orchestrator: an unclassified name says not classified' 'orchestrator' $null 0 'is not classified.*Tell the maintainer'
+
+    # #5399: a project agent definition must not take the name of a built-in agent (the built-in would be shadowed).
+    $hookText = Get-Content -LiteralPath $spawn -Raw
+    $builtInNames = @([regex]::Matches($hookText, "(?m)^\s+'([^']+)'\s*=\s*@\('(?:allow|deny)'") | ForEach-Object { $_.Groups[1].Value })
+    $shadowing = @(Get-ChildItem -LiteralPath (Join-Path $repo '.claude\agents') -Filter '*.md' |
+        Where-Object { $_.Name -ne 'README.md' } |
+        ForEach-Object { if ((Get-Content -LiteralPath $_.FullName -Raw) -match '(?m)^name:\s*["'']?([^\s"'']+)["'']?\s*$') { $Matches[1] } } |
+        Where-Object { $builtInNames -contains $_ })
+    $tableRead = $builtInNames.Count -ge 7
+    $script:total++
+    if ($shadowing.Count -gt 0 -or -not $tableRead) { $script:failed++ }
+    "{0} [n/a] block-worker-spawn.ps1: {1}" -f $(if ($shadowing.Count -eq 0 -and $tableRead) { 'PASS' } else { 'FAIL' }), "no project agent definition has the name of a built-in agent ($($builtInNames.Count) read from the hook table)$(if ($shadowing.Count -gt 0) { ': ' + ($shadowing -join ', ') })"
+    Invoke-HookCase $spawn $claudeJson 2 'issue-worker caller: claude is denied with the built-in reason' 'issue-worker' $null 0 "built-in agent 'claude' is denied"
+    $statuslineJson = @{ tool_name = 'Agent'; cwd = $work; tool_input = @{ subagent_type = 'statusline-setup' } } | ConvertTo-Json -Compress
+    Invoke-HookCase $spawn $statuslineJson 2 'issue-worker: statusline-setup is outside its list' 'issue-worker' $null 0 'may only spawn these subagent types.*statusline-setup. is not one of them'
 
     foreach ($case in $writeCases) {
         $tool, $toolInput, $caseCwd, $expected, $label, $caseProject, $caseEnv, $stdoutPattern = $case
@@ -7006,6 +7042,17 @@ The fluent builder chain described in the documentation is fictional. The parame
     Remove-Item -LiteralPath $message5105 -Force
     $env:CLAUDE_PROJECT_DIR = $savedProjectDir5105
     # ---- end #5105 block ----
+
+    # #5477: the control board tools have self-tests that no workflow runs; this is the only place that does.
+    foreach ($boardSelfTest in @(
+            @('tools/ai/board/check-board.ps1', '-SelfTest'),
+            @('tools/ai/board/reconcile-board-selftest.ps1'),
+            @('tools/ai/board/build-board-stats.ps1', '-SelfTest'))) {
+        $boardScript5477 = Join-Path $repo $boardSelfTest[0]
+        $boardOut5477 = Get-FlatOutput (& pwsh -NoProfile -File $boardScript5477 @($boardSelfTest | Select-Object -Skip 1) 2>&1)
+        $boardCode5477 = $LASTEXITCODE
+        Write-CaseResult ($boardCode5477 -eq 0) "board self-test (#5477): $($boardSelfTest -join ' ') exits 0" "exit $boardCode5477 $($boardOut5477.Substring([Math]::Max(0, $boardOut5477.Length - 300)))"
+    }
 }
 finally {
     Pop-Location

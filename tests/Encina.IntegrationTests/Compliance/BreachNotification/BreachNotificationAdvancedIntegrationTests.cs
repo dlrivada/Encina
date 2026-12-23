@@ -1,4 +1,3 @@
-using Encina.Caching;
 using Encina.Compliance.BreachNotification;
 using Encina.Compliance.BreachNotification.Abstractions;
 using Encina.Compliance.BreachNotification.Aggregates;
@@ -7,7 +6,6 @@ using Encina.Compliance.BreachNotification.ReadModels;
 using Encina.DomainModeling;
 using Encina.IntegrationTests.Infrastructure.Marten.Fixtures;
 using Encina.Marten;
-using Encina.Testing.Fakes.Providers;
 
 using Marten;
 
@@ -23,7 +21,7 @@ namespace Encina.IntegrationTests.Compliance.BreachNotification;
 /// - Full lifecycle via service interface (create → query → update → verify state)
 /// - Projection produces correct read model from event stream
 /// - Event stream audit trail (GetHistoryAsync)
-/// - Cache invalidation on write operations
+/// - Reads after write operations reflect the new state
 /// </summary>
 [Collection(MartenCollection.Name)]
 [Trait("Category", "Integration")]
@@ -37,8 +35,7 @@ public sealed class BreachNotificationAdvancedIntegrationTests
     }
 
     private ServiceProvider BuildServiceProvider(
-        Action<BreachNotificationOptions>? configure = null,
-        FakeCacheProvider? cacheProvider = null)
+        Action<BreachNotificationOptions>? configure = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -53,8 +50,6 @@ public sealed class BreachNotificationAdvancedIntegrationTests
             options.AddHealthCheck = true;
         }));
         services.AddBreachNotificationAggregates();
-
-        services.AddSingleton<ICacheProvider>(cacheProvider ?? new FakeCacheProvider());
 
         var requestContext = Substitute.For<IRequestContext>();
         requestContext.CorrelationId.Returns(Guid.NewGuid().ToString());
@@ -350,49 +345,47 @@ public sealed class BreachNotificationAdvancedIntegrationTests
 
     #endregion
 
-    #region Cache Invalidation on Write Operations
+    #region Reads After Write Operations
 
     [Fact]
-    public async Task Service_ModifyBreach_InvalidatesCache()
+    public async Task Service_ReadAfterAssess_ReturnsNewSeverity()
     {
         // Arrange
-        var fakeCache = new FakeCacheProvider();
-        using var provider = BuildServiceProvider(cacheProvider: fakeCache);
+        using var provider = BuildServiceProvider();
         Guid breachId;
 
-        // Create breach
         using (var scope = provider.CreateScope())
         {
             var service = scope.ServiceProvider.GetRequiredService<IBreachNotificationService>();
             var result = await service.RecordBreachAsync(
-                "cache test", BreachSeverity.Low, "CacheRule",
-                10, "Cache invalidation test", "user-cache");
+                "read after write test", BreachSeverity.Low, "ReadAfterWriteRule",
+                10, "Read after write test", "user-read");
             breachId = result.Match(id => id, _ => throw new InvalidOperationException());
         }
 
-        // First read — should populate cache
         using (var scope = provider.CreateScope())
         {
             var service = scope.ServiceProvider.GetRequiredService<IBreachNotificationService>();
-            var getResult = await service.GetBreachAsync(breachId);
-            getResult.IsRight.ShouldBeTrue();
+            var before = await service.GetBreachAsync(breachId);
+            before.Match(rm => rm.Severity, _ => throw new InvalidOperationException()).ShouldBe(BreachSeverity.Low);
         }
 
-        // Cache should have been populated
-        var cachedKeysBefore = fakeCache.CachedKeys.ToList();
-        cachedKeysBefore.ShouldContain(k => k.Contains(breachId.ToString()));
-
-        // Act — modify breach (should invalidate cache)
+        // Act
         using (var scope = provider.CreateScope())
         {
             var service = scope.ServiceProvider.GetRequiredService<IBreachNotificationService>();
-            await service.AssessBreachAsync(
-                breachId, BreachSeverity.Medium, 20, "Upgraded", "assessor-cache");
+            var assessed = await service.AssessBreachAsync(
+                breachId, BreachSeverity.Medium, 20, "Upgraded", "assessor-read");
+            assessed.IsRight.ShouldBeTrue();
         }
 
-        // Assert — cache was invalidated (key was removed)
-        var removedKeys = fakeCache.RemovedKeys.ToList();
-        removedKeys.ShouldContain(k => k.Contains(breachId.ToString()));
+        // Assert
+        using (var scope = provider.CreateScope())
+        {
+            var service = scope.ServiceProvider.GetRequiredService<IBreachNotificationService>();
+            var after = await service.GetBreachAsync(breachId);
+            after.Match(rm => rm.Severity, _ => throw new InvalidOperationException()).ShouldBe(BreachSeverity.Medium);
+        }
     }
 
     [Fact]

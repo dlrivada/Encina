@@ -14,7 +14,7 @@ This infrastructure will be implemented in Phase 6 (Full End-to-End Testing) whe
 
 ### Adequate Coverage from Other Test Types
 - **Unit Tests**: `ReferenceTableStoreEF` logic tested via mocked `DbContext`
-- **Contract Tests**: `ReferenceTableStoreContractTests` verifies interface compliance via reflection
+- **EF Core SqlServer and PostgreSQL Integration**: the same `ReferenceTableStoreEF` and factory run against real databases (#3421)
 - **ADO/Dapper Integration**: Same SQL operations verified against real MySQL databases
 
 ## Related Files

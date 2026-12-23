@@ -24,10 +24,12 @@ public sealed class InboxMessageConfiguration : IEntityTypeConfiguration<InboxMe
             .HasMaxLength(500);
 
         builder.Property(x => x.ReceivedAtUtc)
-            .IsRequired();
+            .IsRequired()
+            .HasConversion(UtcDateTimeConverter.Instance);
 
         builder.Property(x => x.ProcessedAtUtc)
-            .IsRequired(false);
+            .IsRequired(false)
+            .HasConversion(UtcDateTimeConverter.Instance);
 
         builder.Property(x => x.Response)
             .IsRequired(false);
@@ -40,13 +42,15 @@ public sealed class InboxMessageConfiguration : IEntityTypeConfiguration<InboxMe
             .HasDefaultValue(0);
 
         builder.Property(x => x.NextRetryAtUtc)
-            .IsRequired(false);
+            .IsRequired(false)
+            .HasConversion(UtcDateTimeConverter.Instance);
 
         builder.Property(x => x.Metadata)
             .IsRequired(false);
 
         builder.Property(x => x.ExpiresAtUtc)
-            .IsRequired();
+            .IsRequired()
+            .HasConversion(UtcDateTimeConverter.Instance);
 
         // Index for efficient inbox lookups by message ID
         builder.HasIndex(x => x.MessageId)
