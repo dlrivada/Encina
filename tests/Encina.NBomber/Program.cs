@@ -130,7 +130,7 @@ if (buildExitCode != 0)
     return buildExitCode;
 }
 
-NBomberRunner
+var nodeStats = NBomberRunner
     .RegisterScenarios(scenarios)
     .WithTestSuite("Encina")
     .WithTestName(options.Scenario)
@@ -145,6 +145,16 @@ Console.WriteLine();
 Console.WriteLine("NBomber run completed.");
 
 ArtifactWriter.WriteArtifacts(reportDirectory, options);
+
+var okRequests = nodeStats.ScenarioStats.Sum(s => s.Ok.Request.Count);
+if (scenarioFamily == ScenarioFamily.Database
+    && ScenarioRouter.ExitCodeForRunStats(okRequests) != 0)
+{
+    // Every database operation failed: the run measured nothing, so it is not a green run (counts only).
+    var failedRequests = nodeStats.ScenarioStats.Sum(s => s.Fail.Request.Count);
+    Console.Error.WriteLine($"Scenario '{options.Scenario}' measured nothing: {okRequests} successful and {failedRequests} failed requests.");
+    return ScenarioRouter.NoScenariosExitCode;
+}
 
 return 0;
 

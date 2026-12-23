@@ -21,8 +21,19 @@ internal sealed class DatabaseScenarioRunner : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(providers);
         _feature = feature;
-        _providers = providers;
+        _providers = DistinctProviders(providers);
     }
+
+    /// <summary>Gets the providers the runner starts, without duplicates.</summary>
+    internal IReadOnlyList<string> Providers => _providers;
+
+    /// <summary>
+    /// Removes duplicated provider names (case-insensitive), keeping the first spelling and the order.
+    /// </summary>
+    /// <param name="providers">The requested names.</param>
+    /// <returns>The names without duplicates.</returns>
+    internal static IReadOnlyList<string> DistinctProviders(IEnumerable<string> providers)
+        => providers.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
     /// <summary>
     /// Creates the scenarios of the feature for every provider that initialised.

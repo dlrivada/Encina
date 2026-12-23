@@ -106,6 +106,12 @@ internal static class ScenarioRouter
     internal static int ExitCodeForBuiltScenarios(int scenarioCount)
         => scenarioCount == 0 ? NoScenariosExitCode : 0;
 
+    /// <summary>Gets the exit code of a finished run from its successful request count.</summary>
+    /// <param name="okCount">The number of successful requests.</param>
+    /// <returns><see cref="NoScenariosExitCode"/> when no request succeeded (nothing was measured), otherwise 0.</returns>
+    internal static int ExitCodeForRunStats(int okCount)
+        => okCount <= 0 ? NoScenariosExitCode : 0;
+
     /// <summary>Builds the message printed for an unknown scenario name.</summary>
     /// <param name="name">The unknown name.</param>
     internal static string UnknownScenarioMessage(string? name)

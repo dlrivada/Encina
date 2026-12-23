@@ -141,6 +141,63 @@ public sealed class NBomberScenarioRoutingTests
     }
 
     [Fact]
+    public void DistinctProviders_RemovesDuplicatesCaseInsensitively_KeepingOrder()
+    {
+        var runner = new DatabaseScenarioRunner(
+            DatabaseFeature.UnitOfWork, ["efcore-postgresql", "ADO-MySql", "EFCore-PostgreSQL", "ado-mysql"]);
+
+        runner.Providers.ShouldBe(["efcore-postgresql", "ADO-MySql"]);
+    }
+
+    [Theory]
+    [InlineData("Server=db,1433;User Id=sa;Password=s3cret;Database=x", "s3cret")]
+    [InlineData("Host=h;Username=u;Pwd=s3cret;Database=x", "s3cret")]
+    [InlineData("Server=h;Password=a;s3cret;Database=x", "s3cret")]
+    [InlineData("mongodb://user:s3cret@host:27017/?replicaSet=rs0", "s3cret")]
+    public void TruncateConnectionString_NeverPrintsThePassword(string connectionString, string secret)
+    {
+        var shown = DatabaseWarmup.TruncateConnectionString(connectionString);
+
+        shown.ShouldNotContain(secret);
+    }
+
+    [Fact]
+    public void TruncateConnectionString_KeepsTheLocationKeys()
+    {
+        DatabaseWarmup.TruncateConnectionString("Server=db,1433;Password=x;Database=app")
+            .ShouldBe("Server=db,1433;Password=***;Database=app");
+    }
+
+    [Theory]
+    [InlineData(DatabaseType.SqlServer, "TenantId", "OBJECT_ID")]
+    [InlineData(DatabaseType.PostgreSQL, "tenant_id", "IF NOT EXISTS")]
+    [InlineData(DatabaseType.MySQL, "TenantId", "IF NOT EXISTS")]
+    public void TenantTable_IsCreatedIdempotently_WithTheColumnsTheInsertUses(DatabaseType type, string column, string guard)
+    {
+        var sql = DatabaseSchema.GetCreateTenantTableSql(type);
+
+        sql.ShouldNotBeNull();
+        sql.ShouldContain("load_test_tenants");
+        sql.ShouldContain(column);
+        sql.ShouldContain(guard);
+    }
+
+    [Fact]
+    public void TenantTable_IsNotCreatedForMongoDb()
+    {
+        DatabaseSchema.GetCreateTenantTableSql(DatabaseType.MongoDB).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(-1, 1)]
+    [InlineData(5, 0)]
+    public void RunStats_WithNoSuccessfulRequest_FailTheRun(int ok, int expected)
+    {
+        ScenarioRouter.ExitCodeForRunStats(ok).ShouldBe(expected);
+    }
+
+    [Fact]
     public void NonDatabaseScenario_NeedsNoProvider()
     {
         var options = NbomberOptions.Parse(["--scenario", "messaging"]);
