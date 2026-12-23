@@ -455,20 +455,29 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
     {
         foreach (var property in masked.Properties)
         {
-            if (!AppliesToContext(property, masked.LogContextOnly)
-                || IsApplied(masked.Applied, property)
-                || !property.Property.DeclaringType!.IsInstanceOfType(copy)
-                || string.IsNullOrEmpty(property.GetValue(masked.Original) as string)
-                || string.IsNullOrEmpty(property.GetValue(copy) as string))
+            if (LeavesAValueOnCopy(masked, property, copy))
             {
-                continue;
+                throw new InvalidOperationException(
+                    $"PII property '{property.Property.Name}' of type '{masked.Type.Name}' is marked "
+                    + $"[{DescribeAttribute(property)}] but could not be located and masked, and the copy still holds a value.");
             }
-
-            throw new InvalidOperationException(
-                $"PII property '{property.Property.Name}' of type '{masked.Type.Name}' is marked "
-                + $"[{DescribeAttribute(property)}] but could not be located and masked, and the copy still holds a value.");
         }
     }
+
+    private static bool LeavesAValueOnCopy(MaskedNode masked, PropertyMaskingMetadata property, object copy)
+    {
+        if (!AppliesToContext(property, masked.LogContextOnly) || IsApplied(masked.Applied, property))
+        {
+            return false;
+        }
+
+        return property.Property.DeclaringType!.IsInstanceOfType(copy)
+            && HasStringValue(property, masked.Original)
+            && HasStringValue(property, copy);
+    }
+
+    private static bool HasStringValue(PropertyMaskingMetadata property, object instance) =>
+        !string.IsNullOrEmpty(property.GetValue(instance) as string);
 
     private static bool IsApplied(
         List<(PropertyMaskingMetadata Property, string MaskedValue)> applied,
@@ -497,17 +506,27 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
         var members = new List<PropertyInfo>();
         foreach (var (key, value) in root)
         {
-            if (value is JsonValue jsonValue
-                && IsSensitiveField(key)
-                && !string.IsNullOrEmpty(jsonValue.ToString())
-                && GetJsonKeys(type).ByKey.TryGetValue(key, out var member)
-                && member.PropertyType == typeof(string))
+            if (TryGetRedactedMember(key, value, type, out var member))
             {
                 members.Add(member);
             }
         }
 
         return members;
+    }
+
+    private bool TryGetRedactedMember(
+        string key,
+        JsonNode? value,
+        Type type,
+        [NotNullWhen(true)] out PropertyInfo? member)
+    {
+        member = null;
+        return value is JsonValue jsonValue
+            && IsSensitiveField(key)
+            && !string.IsNullOrEmpty(jsonValue.ToString())
+            && GetJsonKeys(type).ByKey.TryGetValue(key, out member)
+            && member.PropertyType == typeof(string);
     }
 
     private static void EnsureRedacted(object copy, Type type, List<PropertyInfo> members)
@@ -576,7 +595,7 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
             return false;
         }
 
-        var originalValue = (jsonObj[propertyName] as JsonValue)?.ToString();
+        var originalValue = ReadStringValue(jsonObj, propertyName);
         if (string.IsNullOrEmpty(originalValue))
         {
             return false;
@@ -593,6 +612,9 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
 
         return true;
     }
+
+    private static string? ReadStringValue(JsonObject jsonObj, string key) =>
+        (jsonObj[key] as JsonValue)?.ToString();
 
     // Log-only properties are skipped outside the log context. A decorated value that cannot be masked
     // (not a string) must never reach a response, audit record or log in clear: fail closed, whatever
