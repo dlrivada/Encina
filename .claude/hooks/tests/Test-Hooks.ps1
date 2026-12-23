@@ -6953,6 +6953,14 @@ The fluent builder chain described in the documentation is fictional. The parame
     Invoke-Score4001 "Set-Loca${softHyphen4001}tion '$repo'; $run4001 -All" 2 'an invisible character in Set-Location stays denied' (Join-Path $repo 'tools')
     Invoke-Score4001 "pwsh -NoProfile -File tools/ai/priority/score-iss${softHyphen4001}ues.ps1 -All" 2 'an invisible character in the script path stays denied'
 
+    # #4968: a general-purpose subagent is judged like the main session. The literal run is sanctioned; the
+    # command the subagent actually ran added an Out-String pipe, which is outside the sanctioned filter.
+    foreach ($case in @(
+            @("$run4001 -Issue 329", 0, 'the literal run of a general-purpose subagent is allowed', ''),
+            @("Set-Location '$repo'; $run4001 -Issue 329 2>&1 | Out-String -Width 4000", 2, 'the same subagent piping into Out-String stays denied', 'cannot resolve'))) {
+        Invoke-HookCase $orchestrator (@{ tool_name = 'PowerShell'; cwd = $repo; agent_id = 'a4968'; agent_type = 'general-purpose'; tool_input = @{ command = $case[0] } } | ConvertTo-Json -Compress) $case[1] "#4968 $($case[2])" '' '' 0 $case[3]
+    }
+
     # The same name elsewhere, and the checkout-root rule, on the fake checkouts.
     $env:CLAUDE_PROJECT_DIR = $main
     $text4001 = "param([string]`$ScoresFile)`n# mentions src/ and tests/`nSet-Content -Path `$ScoresFile -Value x`n"
@@ -7042,6 +7050,17 @@ The fluent builder chain described in the documentation is fictional. The parame
     Remove-Item -LiteralPath $message5105 -Force
     $env:CLAUDE_PROJECT_DIR = $savedProjectDir5105
     # ---- end #5105 block ----
+
+    # #5477: the control board tools have self-tests that no workflow runs; this is the only place that does.
+    foreach ($boardSelfTest in @(
+            @('tools/ai/board/check-board.ps1', '-SelfTest'),
+            @('tools/ai/board/reconcile-board-selftest.ps1'),
+            @('tools/ai/board/build-board-stats.ps1', '-SelfTest'))) {
+        $boardScript5477 = Join-Path $repo $boardSelfTest[0]
+        $boardOut5477 = Get-FlatOutput (& pwsh -NoProfile -File $boardScript5477 @($boardSelfTest | Select-Object -Skip 1) 2>&1)
+        $boardCode5477 = $LASTEXITCODE
+        Write-CaseResult ($boardCode5477 -eq 0) "board self-test (#5477): $($boardSelfTest -join ' ') exits 0" "exit $boardCode5477 $($boardOut5477.Substring([Math]::Max(0, $boardOut5477.Length - 300)))"
+    }
 }
 finally {
     Pop-Location

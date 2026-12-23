@@ -238,15 +238,19 @@ else
 | `BootstrapServers` | `string` | `"localhost:9092"` | Kafka broker connection string |
 | `GroupId` | `string` | `"encina-cdc-debezium"` | Consumer group ID for partition assignment |
 | `Topics` | `string[]` | `[]` | Kafka topics to subscribe to |
-| `AutoOffsetReset` | `string` | `"earliest"` | Behavior when no committed offset exists: `"earliest"` or `"latest"` |
+| `AutoOffsetReset` | `string` | `"earliest"` | Behavior when no committed offset exists: `"earliest"` or `"latest"`. Empty or `null` means `"earliest"` (see [Kafka option values](#kafka-option-values)) |
 | `SessionTimeoutMs` | `int` | `45000` | Session timeout in ms — consumer removed if no heartbeat within this period |
 | `MaxPollIntervalMs` | `int` | `300000` | Max poll interval in ms — consumer removed if it doesn't poll within this period |
 | `EventFormat` | `DebeziumEventFormat` | `Flat` | Expected event format from Kafka |
-| `SecurityProtocol` | `string?` | `null` | Security protocol: `PLAINTEXT`, `SSL`, `SASL_PLAINTEXT`, `SASL_SSL` |
-| `SaslMechanism` | `string?` | `null` | SASL mechanism: `PLAIN`, `SCRAM-SHA-256`, `SCRAM-SHA-512`, `GSSAPI` |
+| `SecurityProtocol` | `string?` | `null` | Security protocol: `PLAINTEXT`, `SSL`, `SASL_PLAINTEXT`, `SASL_SSL`. Empty or `null` leaves the Kafka client default, which is plaintext: no encryption and no authentication |
+| `SaslMechanism` | `string?` | `null` | SASL mechanism: `PLAIN`, `SCRAM-SHA-256`, `SCRAM-SHA-512`, `GSSAPI`; `OAUTHBEARER` is not supported. Empty or `null` leaves the Kafka client default |
 | `SaslUsername` | `string?` | `null` | SASL username for authentication |
 | `SaslPassword` | `string?` | `null` | SASL password for authentication |
 | `SslCaLocation` | `string?` | `null` | SSL CA certificate file path for secure connections |
+
+#### Kafka option values
+
+`AutoOffsetReset`, `SecurityProtocol` and `SaslMechanism` are matched ignoring case, and `-` and `_` are interchangeable (for example `ssl`, `SASL-SSL` or `Sasl_Plaintext`). An unrecognized value makes `AddEncinaCdcDebeziumKafka` throw `ArgumentException` when it is called. The exception names the property and lists the accepted values; it does not repeat the rejected text.
 
 ### Event Formats
 

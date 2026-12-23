@@ -562,7 +562,13 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 100, "guard": 40, "contract": 70 },
+      "justifications": {
+        "unit": "Empty, single, throttled, failing, cancelled and aggregated dispatches are all driven by ParallelWhenAllDispatchStrategyTests and CoreErrorCategoryTests (measured 100%).",
+        "guard": "The strategy checks no argument, so the guard tests pin the accepted inputs (an empty list, a single handler, null entries, an explicit degree of parallelism) (measured 41.43%).",
+        "contract": "The contract tests run every handler once and check that one failure is returned unchanged and several are aggregated with their count (measured 72.86%); the cancellation path is left to the unit tests."
+      }
     },
     "Dispatchers/Strategies/SequentialDispatchStrategy.cs": {
       "defaultTests": [
@@ -1084,10 +1090,11 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 95, "guard": 0 },
+      "targets": { "unit": 100, "guard": 70, "contract": 80 },
       "justifications": {
-        "unit": "Every constructor, the message builder and ToEncinaError are driven by ModuleIsolationViolationExceptionTests.",
-        "guard": "No guard tests: the argument checks are asserted in the unit tests (ModuleIsolationViolationExceptionTests); a guard flag adds no further lines."
+        "unit": "The constructors, message building and ToEncinaError are driven by ModuleIsolationViolationExceptionTests and the module isolation unit tests (measured 100%).",
+        "guard": "Guard tests cover the null module name and the null schema lists of the constructors and the accepted null SQL statement; the constructors taking a validation result check nothing of their own and are left to the unit tests (measured 72.22%).",
+        "contract": "The contract tests check the stable error code and the module name, unauthorized schemas and SQL statement carried in the error details (measured 81.82%)."
       }
     },
     "Modules/Isolation/ModuleSchemaOptions.cs": {
@@ -1282,10 +1289,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 95, "guard": 95 },
+      "targets": { "unit": 100, "guard": 100 },
       "justifications": {
-        "unit": "Every guard branch is driven through the real pipeline producers (measured 100%).",
-        "guard": "The guard methods are reached through the pipeline behaviors exercised by the guard tests (measured 100%)."
+        "unit": "Every guard branch is driven through the real pipeline producers and EncinaBehaviorGuardsTests drives both guards for the failing and passing case (measured 100%).",
+        "guard": "The guard methods are reached through the pipeline behaviors exercised by the guard tests, and EncinaBehaviorGuardsTests drives both guards for the failing and passing case (measured 100%)."
       }
     },
     "Pipeline/EncinaNotificationGuards.cs": {
@@ -1705,7 +1712,13 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 90, "guard": 75, "contract": 95 },
+      "justifications": {
+        "unit": "CoreErrorCategoryTests runs all four TryAsync overloads on the success path, on the failure path and with a cancelled operation, which must propagate (measured 100%).",
+        "guard": "CoreErrorCategoryGuardTests calls all four overloads with valid arguments, with a null operation (a Left with the caller's code) and with a null, empty or blank error code on a failing operation (ArgumentException), plus a null message on the two message overloads; the cancellation rethrow is left to the unit and contract tests (measured 86.36%).",
+        "contract": "NotificationStrategyAndIsolationContractTests checks on all four overloads the success values, the Internal category and caller code of a failure, and that cancellation propagates (measured 100%)."
+      }
     },
     "Results/EncinaErrors.cs": {
       "defaultTests": [
@@ -1906,9 +1919,9 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 70, "guard": 20 },
+      "targets": { "unit": 100, "guard": 20 },
       "justifications": {
-        "unit": "Routing and the instrumentation of each shard lookup are driven by the unit tests (measured 81.08%).",
+        "unit": "Routing, tracing, metrics and delegation of both decorators are driven by InstrumentedShardRouterDiagnosticsTests and InstrumentedShardRouterTests (measured 100%).",
         "guard": "Guard tests cover the constructor guards of both decorators (measured 20.27%); the routing, tracing and metrics paths are left uncovered and are covered by the unit flag."
       }
     },
@@ -3197,10 +3210,10 @@
       ],
       "defaultRule": "*Store.cs",
       "reason": "Abstract/base store with mockeable deps",
-      "targets": { "unit": 95, "guard": 40 },
+      "targets": { "unit": 100, "guard": 35 },
       "justifications": {
-        "unit": "Every member is driven by InMemoryTierStoreTests.",
-        "guard": "Guard tests (TimeBasedShardingGuardTests) reach only the argument checks and the duplicate-shard throw."
+        "unit": "Every member is driven by InMemoryTierStoreTests (measured 100%).",
+        "guard": "Guard tests (TimeBasedShardingGuardTests) reach only the argument checks and the duplicate-shard throw (measured 38.3%)."
       }
     },
     "Sharding/TimeBased/IReadOnlyEnforcer.cs": {
