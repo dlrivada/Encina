@@ -296,7 +296,7 @@ public sealed class TenantAwareMongoCollectionFactoryTests
     {
         _tenantProvider.GetCurrentTenantId().Returns("acme");
         _tenantStore.GetTenantAsync("acme", Arg.Any<CancellationToken>())
-            .Returns(ValueTask.FromException<TenantInfo?>(new TimeoutException("store unavailable")));
+            .Returns<TenantInfo?>(_ => throw new TimeoutException("store unavailable"));
         var factory = CreateFactory(new MongoDbTenancyOptions { EnableDatabasePerTenant = true });
 
         await Should.ThrowAsync<TimeoutException>(() => factory.GetDatabaseNameAsync().AsTask());
