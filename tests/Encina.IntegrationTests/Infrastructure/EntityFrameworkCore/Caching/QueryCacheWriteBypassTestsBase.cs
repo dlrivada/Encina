@@ -1,6 +1,6 @@
 using Encina.Caching.Memory;
+using Encina.EntityFrameworkCore;
 using Encina.EntityFrameworkCore.Caching;
-using Encina.EntityFrameworkCore.Extensions;
 using Encina.TestInfrastructure.Fixtures.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -229,7 +229,7 @@ public abstract class QueryCacheWriteBypassTestsBase : IAsyncLifetime
         context.Tokens.AsNoTracking().Where(t => t.Id == 1).Select(t => t.Status).ToList().ShouldBe(["seed"]);
     }
 
-    private static ICacheProvider Recording(ICacheProvider real)
+    private static ICacheProvider Recording(MemoryCacheProvider real)
     {
         var recording = Substitute.For<ICacheProvider>();
         recording.GetAsync<CachedQueryResult>(Arg.Any<string>(), Arg.Any<CancellationToken>())

@@ -17,7 +17,9 @@ namespace Encina.EntityFrameworkCore.Caching;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Read Caching</b>: During query execution (<see cref="ReaderExecutingAsync"/>),
+/// <b>Read Caching</b>: Only LINQ queries (<see cref="CommandSource.LinqQuery"/>) are cached. The
+/// commands of <c>SaveChanges</c>, <c>ExecuteUpdate</c>, <c>ExecuteDelete</c>, raw SQL and migrations
+/// always reach the database. During query execution (<see cref="ReaderExecutingAsync"/>),
 /// the interceptor generates a cache key from the SQL command, checks the cache for
 /// existing results, and short-circuits database execution on cache hits by returning a
 /// <see cref="CachedDataReader"/>. On cache misses, the executed result is captured in
@@ -342,11 +344,15 @@ public sealed class QueryCacheInterceptor : DbCommandInterceptor, ISaveChangesIn
     // ──────────────────────────────────────────────
 
     /// <summary>
-    /// Determines whether the current command should be cached.
+    /// Determines whether the current command should be cached: only a LINQ query is. Every other
+    /// <see cref="CommandSource"/> (<c>SaveChanges</c>, raw SQL including <c>FromSql</c>, bulk operations,
+    /// migrations) can change data, so it is never looked up and never stored.
     /// </summary>
     private bool ShouldCache(CommandEventData eventData)
     {
-        return _options.Enabled && eventData.Context is not null;
+        return _options.Enabled
+            && eventData.Context is not null
+            && eventData.CommandSource == CommandSource.LinqQuery;
     }
 
     /// <summary>
