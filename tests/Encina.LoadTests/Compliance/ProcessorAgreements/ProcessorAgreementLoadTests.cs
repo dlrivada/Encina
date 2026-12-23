@@ -35,7 +35,7 @@ internal static class ProcessorAgreementLoadTests
     private const int OperationsPerWorker = 10_000;
 
     // The mixed scenario lists every processor (GetAllProcessorsAsync copies the store) while it grows, so its cost is
-    // quadratic in the operation count; 10_000 per worker never finished (over 5 minutes).
+    // quadratic in the operation count, so it runs fewer operations per worker than the other scenarios.
     private const int MixedOperationsPerWorker = 400;
 
     private static readonly string[] ProcessorNames =
@@ -51,7 +51,7 @@ internal static class ProcessorAgreementLoadTests
     {
         Console.WriteLine();
         Console.WriteLine("=== Processor Agreement Validation Load Tests ===");
-        Console.WriteLine($"Workers: {ConcurrentWorkers}, Operations/worker: {OperationsPerWorker:N0}");
+        Console.WriteLine($"Workers: {ConcurrentWorkers}, Operations/worker: {OperationsPerWorker:N0} ({MixedOperationsPerWorker:N0} in the mixed scenario)");
         Console.WriteLine();
 
         await RunTestAsync("Agreement Validation — Concurrent Checks",

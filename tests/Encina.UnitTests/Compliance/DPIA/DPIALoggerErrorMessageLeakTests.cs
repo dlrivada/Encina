@@ -115,7 +115,9 @@ public sealed class DPIALoggerErrorMessageLeakTests
             DefaultReviewPeriod = TimeSpan.FromDays(365)
         });
         var descriptor = new DPIAAutoRegistrationDescriptor([typeof(TestCommandWithDPIA).Assembly]);
-        var sut = new DPIAAutoRegistrationHostedService(service, options, descriptor, logger);
+        var scopeFactory = new ServiceCollection().AddScoped(_ => service).BuildServiceProvider()
+            .GetRequiredService<IServiceScopeFactory>();
+        var sut = new DPIAAutoRegistrationHostedService(scopeFactory, options, descriptor, logger);
 
         await sut.StartAsync(CancellationToken.None);
 

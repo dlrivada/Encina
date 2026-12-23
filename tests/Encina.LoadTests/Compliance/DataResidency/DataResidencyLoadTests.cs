@@ -345,6 +345,8 @@ internal static class DataResidencyLoadTests
 
         var successCount = 0L;
         var blockedCount = 0L;
+        var attributedCount = 0L; // commands that carry [DataResidency]
+        var attributedSuccessCount = 0L;
 
         var tasks = Enumerable.Range(0, ConcurrentWorkers).Select(_ => Task.Run(async () =>
         {
@@ -358,10 +360,16 @@ internal static class DataResidencyLoadTests
                 {
                     var command = new ResidencyLoadTestCommand("DE");
                     var result = await encina.Send(command);
+                    Interlocked.Increment(ref attributedCount);
                     if (result.IsRight)
+                    {
                         Interlocked.Increment(ref successCount);
+                        Interlocked.Increment(ref attributedSuccessCount);
+                    }
                     else
+                    {
                         Interlocked.Increment(ref blockedCount);
+                    }
                 }
                 else
                 {
@@ -380,7 +388,10 @@ internal static class DataResidencyLoadTests
         var total = successCount + blockedCount;
         Assert(total == ConcurrentWorkers * 1000L,
             $"Expected {ConcurrentWorkers * 1000} total operations, got {total}");
-        Assert(successCount > 0, "Expected some successful operations");
+        Assert(attributedCount == ConcurrentWorkers * 500L,
+            $"Expected {ConcurrentWorkers * 500} attribute-bearing commands, got {attributedCount}");
+        Assert(attributedSuccessCount == attributedCount,
+            $"Expected every attribute-bearing command in an allowed region to pass the pipeline, {attributedSuccessCount} of {attributedCount} did");
 
         Console.WriteLine($"  {total:N0} pipeline validations: {successCount:N0} passed, {blockedCount:N0} blocked");
     }

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Encina;
+using Encina.NBomber;
 using Encina.NBomber.Scenarios.Brokers;
 using Encina.NBomber.Scenarios.Caching;
 using Encina.NBomber.Scenarios.IdGeneration;
@@ -15,6 +16,11 @@ using static LanguageExt.Prelude;
 
 var options = NbomberOptions.Parse(Environment.GetCommandLineArgs().Skip(1).ToArray());
 options.Normalize();
+
+if (!ScenarioRouter.TryResolve(options.Scenario, out var scenarioFamily))
+{
+    return ScenarioRouter.ReportUnknown(options.Scenario, Console.Error);
+}
 
 Console.WriteLine("Encina NBomber Harness");
 Console.WriteLine($"Scenario: {options.Scenario}");
@@ -46,7 +52,7 @@ LockingScenarioRunner? lockingRunner = null;
 BrokerScenarioRunner? brokerRunner = null;
 IdGenerationScenarioRunner? idGenRunner = null;
 
-if (options.IsIdGenerationScenario)
+if (scenarioFamily == ScenarioFamily.IdGeneration)
 {
     // Auto-detect feature from scenario name if not explicitly set via --idgen-feature
     var idGenFeature = options.Scenario switch
@@ -62,27 +68,27 @@ if (options.IsIdGenerationScenario)
     idGenRunner = new IdGenerationScenarioRunner(idGenFeature, options.SendRate, options.Duration);
     scenarios = await idGenRunner.CreateScenariosAsync().ConfigureAwait(false);
 }
-else if (options.IsMessagingScenario)
+else if (scenarioFamily == ScenarioFamily.Messaging)
 {
     Console.WriteLine($"Messaging Feature: {options.MessagingFeature}");
     messagingRunner = new MessagingScenarioRunner(options.MessagingFeature);
     scenarios = await messagingRunner.CreateScenariosAsync().ConfigureAwait(false);
 }
-else if (options.IsCachingScenario)
+else if (scenarioFamily == ScenarioFamily.Caching)
 {
     Console.WriteLine($"Caching Feature: {options.CachingFeature}");
     Console.WriteLine($"Caching Provider: {options.CachingProvider ?? "default"}");
     cachingRunner = new CachingScenarioRunner(options.CachingFeature, options.CachingProvider);
     scenarios = await cachingRunner.CreateScenariosAsync().ConfigureAwait(false);
 }
-else if (options.IsLockingScenario)
+else if (scenarioFamily == ScenarioFamily.Locking)
 {
     Console.WriteLine($"Locking Feature: {options.LockingFeature}");
     Console.WriteLine($"Locking Provider: {options.LockingProvider ?? "default"}");
     lockingRunner = new LockingScenarioRunner(options.LockingFeature, options.LockingProvider);
     scenarios = await lockingRunner.CreateScenariosAsync().ConfigureAwait(false);
 }
-else if (options.IsBrokerScenario)
+else if (scenarioFamily == ScenarioFamily.Brokers)
 {
     Console.WriteLine($"Broker Feature: {options.BrokerFeature}");
     Console.WriteLine($"Broker Provider: {options.BrokerProvider ?? "default"}");
@@ -98,6 +104,15 @@ Console.WriteLine($"Report directory: {reportDirectory}");
 Console.WriteLine($"Scenarios to run: {scenarios.Length}");
 Console.WriteLine();
 
+var buildExitCode = ScenarioRouter.ExitCodeForBuiltScenarios(scenarios.Length);
+if (buildExitCode != 0)
+{
+    // A run that measures nothing is a failed run, not a green one.
+    Console.Error.WriteLine($"Scenario '{options.Scenario}' built no scenario to run (provider unavailable or misconfigured).");
+    await DisposeRunnersAsync().ConfigureAwait(false);
+    return buildExitCode;
+}
+
 NBomberRunner
     .RegisterScenarios(scenarios)
     .WithTestSuite("Encina")
@@ -107,36 +122,43 @@ NBomberRunner
     .WithReportingInterval(options.ReportingInterval)
     .Run();
 
-// Cleanup messaging/caching/locking/broker resources
-if (messagingRunner is not null)
-{
-    await messagingRunner.DisposeAsync().ConfigureAwait(false);
-}
-
-if (cachingRunner is not null)
-{
-    await cachingRunner.DisposeAsync().ConfigureAwait(false);
-}
-
-if (lockingRunner is not null)
-{
-    await lockingRunner.DisposeAsync().ConfigureAwait(false);
-}
-
-if (brokerRunner is not null)
-{
-    await brokerRunner.DisposeAsync().ConfigureAwait(false);
-}
-
-if (idGenRunner is not null)
-{
-    await idGenRunner.DisposeAsync().ConfigureAwait(false);
-}
+await DisposeRunnersAsync().ConfigureAwait(false);
 
 Console.WriteLine();
 Console.WriteLine("NBomber run completed.");
 
 ArtifactWriter.WriteArtifacts(reportDirectory, options);
+
+return 0;
+
+// Cleanup messaging/caching/locking/broker/id generation resources
+async Task DisposeRunnersAsync()
+{
+    if (messagingRunner is not null)
+    {
+        await messagingRunner.DisposeAsync().ConfigureAwait(false);
+    }
+
+    if (cachingRunner is not null)
+    {
+        await cachingRunner.DisposeAsync().ConfigureAwait(false);
+    }
+
+    if (lockingRunner is not null)
+    {
+        await lockingRunner.DisposeAsync().ConfigureAwait(false);
+    }
+
+    if (brokerRunner is not null)
+    {
+        await brokerRunner.DisposeAsync().ConfigureAwait(false);
+    }
+
+    if (idGenRunner is not null)
+    {
+        await idGenRunner.DisposeAsync().ConfigureAwait(false);
+    }
+}
 
 static async Task WarmUpEncinaAsync(IServiceProvider provider, NbomberOptions options)
 {
@@ -256,35 +278,11 @@ internal static class NbomberScenarios
     internal const string SendBurst = "send-burst";
     internal const string MixedTraffic = "mixed-traffic";
 
-    // Database scenarios
-    internal const string DatabaseUnitOfWork = "db-uow";
-    internal const string DatabaseTenancy = "db-tenancy";
-    internal const string DatabaseReadWrite = "db-readwrite";
-    internal const string DatabaseAll = "db-all";
-
-    // Messaging scenarios
-    internal const string MessagingInMemoryBus = "msg-inmemory";
-    internal const string MessagingDispatcher = "msg-dispatcher";
-    internal const string MessagingAll = "msg-all";
-
-    // Caching scenarios
-    internal const string CachingMemory = "cache-memory";
-    internal const string CachingRedis = "cache-redis";
-    internal const string CachingHybrid = "cache-hybrid";
-    internal const string CachingAll = "cache-all";
-
-    // Locking scenarios
-    internal const string LockingInMemory = "lock-inmemory";
-    internal const string LockingRedis = "lock-redis";
-    internal const string LockingSqlServer = "lock-sqlserver";
-    internal const string LockingAll = "lock-all";
-
-    // Broker scenarios
-    internal const string BrokerRabbitMQ = "broker-rabbitmq";
-    internal const string BrokerKafka = "broker-kafka";
-    internal const string BrokerNATS = "broker-nats";
-    internal const string BrokerMQTT = "broker-mqtt";
-    internal const string BrokerAll = "broker-all";
+    // Family names: the feature and provider come from the --*-feature and --*-provider flags
+    internal const string Messaging = "messaging";
+    internal const string Caching = "caching";
+    internal const string Locking = "locking";
+    internal const string Brokers = "brokers";
 
     // ID generation scenarios
     internal const string IdGenSnowflake = "idgen-snowflake";
@@ -385,36 +383,6 @@ internal sealed class NbomberOptions
     /// Gets the parsed list of provider names.
     /// </summary>
     public IReadOnlyList<string> ProviderList => Encina.NBomber.Scenarios.Database.DatabaseProviderRegistry.ParseProviderList(Providers);
-
-    /// <summary>
-    /// Gets a value indicating whether this is a database scenario.
-    /// </summary>
-    public bool IsDatabaseScenario => Scenario?.StartsWith("db-", StringComparison.OrdinalIgnoreCase) == true;
-
-    /// <summary>
-    /// Gets a value indicating whether this is a messaging scenario.
-    /// </summary>
-    public bool IsMessagingScenario => Scenario?.StartsWith("msg-", StringComparison.OrdinalIgnoreCase) == true;
-
-    /// <summary>
-    /// Gets a value indicating whether this is a caching scenario.
-    /// </summary>
-    public bool IsCachingScenario => Scenario?.StartsWith("cache-", StringComparison.OrdinalIgnoreCase) == true;
-
-    /// <summary>
-    /// Gets a value indicating whether this is a locking scenario.
-    /// </summary>
-    public bool IsLockingScenario => Scenario?.StartsWith("lock-", StringComparison.OrdinalIgnoreCase) == true;
-
-    /// <summary>
-    /// Gets a value indicating whether this is a broker scenario.
-    /// </summary>
-    public bool IsBrokerScenario => Scenario?.StartsWith("broker-", StringComparison.OrdinalIgnoreCase) == true;
-
-    /// <summary>
-    /// Gets a value indicating whether this is an ID generation scenario.
-    /// </summary>
-    public bool IsIdGenerationScenario => Scenario?.StartsWith("idgen-", StringComparison.OrdinalIgnoreCase) == true;
 
     /// <summary>
     /// ID generation feature to test (snowflake, ulid, uuidv7, shardprefixed, all).
