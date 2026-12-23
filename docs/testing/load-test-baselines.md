@@ -175,7 +175,7 @@ dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
     --provider efcore-postgresql
 ```
 
-`--scenario db-uow` runs the Unit of Work scenarios, `db-tenancy` the Tenancy scenarios and `db-readwrite` the Read/Write separation scenarios. `--provider` is required for these names and may be a comma-separated list; a missing or unrecognised value exits with code 2 and prints `Valid providers: ...`. The 10 providers are `ado`, `dapper` and `efcore` with `sqlserver`, `postgresql` and `mysql`, plus `mongodb` (skipped for `db-readwrite`, which has no read/write separation). SQLite is outside the provider matrix (ADR-024). Each provider starts its own Testcontainers container, so a Docker host is required; a run where no provider initialises builds zero scenarios and exits with code 1. `db-all` stays unknown (exit 2) and `--feature` was removed. `--duration` and `--warmup` are not honoured by the three database scenario factories yet (hard-coded one-minute injection, no warmup). The profiles `tests/Encina.LoadTests/profiles/nbomber.database-*.json` no longer list SQLite or a `features` key.
+`--scenario db-uow` runs the Unit of Work scenarios, `db-tenancy` the Tenancy scenarios and `db-readwrite` the Read/Write separation scenarios. `--provider` is required for these names and may be a comma-separated list; a missing or unrecognised value exits with code 2 and prints `Valid providers: ...`. The 10 providers are `ado`, `dapper` and `efcore` with `sqlserver`, `postgresql` and `mysql`, plus `mongodb` (skipped for `db-readwrite`, which has no read/write separation). SQLite is outside the provider matrix (ADR-024). Each provider starts its own Testcontainers container, so a Docker host is required; a run where no provider initialises builds zero scenarios and exits with code 1. `db-all` stays unknown (exit 2) and `--feature` was removed. `--duration` and `--warmup` are not honoured by the three database scenario factories yet (hard-coded one-minute injection, no warmup). The profiles `tests/Encina.LoadTests/profiles/nbomber.database-*.json` do not load today (the `providers` JSON array does not deserialize into a string, exit 1, tracked as a follow-up), so `--profile` and the `--nbomber` alias do not work for the database scenarios; pass `--scenario` and `--provider` on the command line.
 
 ### .github/ci/CD
 
@@ -450,7 +450,7 @@ dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
 - An unknown name prints `Unknown scenario '<x>'. Known scenarios: <list>.` to stderr and exits with code 2.
 - A run whose dispatch builds zero scenarios exits with code 1.
 - `db-uow`, `db-tenancy` and `db-readwrite` run the database scenarios (Unit of Work, Tenancy, Read/Write separation) and require `--provider` (comma-separated list allowed); a missing or unrecognised provider exits with code 2 and prints `Valid providers: ...`. Each provider starts its own Testcontainers container, so a Docker host is required, and `mongodb` is skipped for `db-readwrite`. `db-all` stays unknown (exit 2). `--duration` and `--warmup` are not honoured by these three scenario factories yet (hard-coded one-minute injection, no warmup).
-- The profiles `nbomber.database-uow.json`, `nbomber.database-tenancy.json` and `nbomber.database-readwrite.json` in `tests/Encina.LoadTests/profiles/` name those scenarios and no longer list SQLite or a `features` key.
+- The profiles `nbomber.database-uow.json`, `nbomber.database-tenancy.json` and `nbomber.database-readwrite.json` in `tests/Encina.LoadTests/profiles/` do not load today: their `providers` JSON array does not deserialize into a string, so `--profile` with one of them, or the `--nbomber` alias of `run-load-harness` that resolves to it, exits with code 1 (tracked as a follow-up). Pass `--scenario` and `--provider` on the command line instead.
 
 See `tests/Encina.NBomber/README.md` for the full option list.
 
@@ -460,7 +460,7 @@ All load tests run on a weekly schedule (Saturdays at 2:00 AM UTC) and can be tr
 
 | Job | Trigger | Providers |
 |-----|---------|-----------|
-| `run-database-load-tests` | Schedule or manual | Matrix of 4 EF Core providers |
+| `run-database-load-tests` | Schedule or manual | Matrix of 3 EF Core providers (efcore-sqlserver, efcore-postgresql, efcore-mysql) |
 | `run-messaging-load-tests` | Schedule or manual | InMemoryBus, Dispatcher |
 | `run-caching-load-tests` | Schedule or manual | Matrix: memory, redis, hybrid |
 | `run-locking-load-tests` | Schedule or manual | Matrix: inmemory, redis, sqlserver |

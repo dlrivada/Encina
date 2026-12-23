@@ -30,7 +30,7 @@ dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
 - The 10 valid providers are `ado`, `dapper` and `efcore`, each with `sqlserver`, `postgresql` and `mysql` (for example `ado-mysql`), plus `mongodb`. SQLite is outside the provider matrix (ADR-024). `mongodb` is skipped for `db-readwrite`, because it has no read/write separation.
 - Each provider starts its own Testcontainers container, so a Docker host is required. A run where no provider initialises builds zero scenarios and exits with code 1.
 - `--duration` and `--warmup` are not honoured by the three database scenario factories yet: they use a hard-coded one-minute injection and no warmup.
-- The profiles `tests/Encina.LoadTests/profiles/nbomber.database-uow.json`, `nbomber.database-tenancy.json` and `nbomber.database-readwrite.json` name these scenarios; they no longer list SQLite providers or a `features` key. `--feature` was removed.
+- The profiles `tests/Encina.LoadTests/profiles/nbomber.database-uow.json`, `nbomber.database-tenancy.json` and `nbomber.database-readwrite.json` do not load today: their `providers` JSON array does not deserialize into a string, so `--profile` and the `--nbomber` alias of `run-load-harness` exit with code 1 for the database scenarios (tracked as a follow-up). Pass `--scenario` and `--provider` on the command line. `--feature` was removed.
 
 ### Scenario table
 
@@ -45,6 +45,7 @@ dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
 | `caching` | Caching; the provider comes from `--caching-provider` |
 | `locking` | Distributed locking; the provider comes from `--locking-provider` |
 | `brokers` | Message brokers; the provider comes from `--broker-provider` |
+| `db-uow`, `db-tenancy`, `db-readwrite` | Database Unit of Work, Tenancy and Read/Write separation; `--provider` is required |
 
 Exit codes:
 
