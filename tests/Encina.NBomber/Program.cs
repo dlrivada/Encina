@@ -332,7 +332,6 @@ internal enum DatabaseFeature
 
     /// <summary>Read/Write Separation - replica distribution.</summary>
     ReadWrite
-
 }
 
 
@@ -629,9 +628,25 @@ internal sealed class NbomberOptions
         var invalid = providers
             .Where(p => !Encina.NBomber.Scenarios.Database.DatabaseProviderRegistry.AllProviders.Contains(p, StringComparer.OrdinalIgnoreCase))
             .ToList();
-        return invalid.Count == 0
-            ? null
-            : $"Invalid provider(s): {string.Join(", ", invalid)}{Environment.NewLine}{validList}";
+        if (invalid.Count > 0)
+        {
+            return $"Invalid provider(s): {string.Join(", ", invalid)}{Environment.NewLine}{validList}";
+        }
+
+        // Known before any container starts: reject instead of omitting the provider silently.
+        if (Scenario == NbomberScenarios.DbReadWrite)
+        {
+            var unsupported = providers
+                .Where(p => !Encina.NBomber.Scenarios.Database.DatabaseProviderRegistry.ReadWriteProviders.Contains(p, StringComparer.OrdinalIgnoreCase))
+                .ToList();
+            if (unsupported.Count > 0)
+            {
+                return $"Provider(s) without read/write separation: {string.Join(", ", unsupported)}{Environment.NewLine}"
+                    + $"Providers for {Scenario}: {string.Join(", ", Encina.NBomber.Scenarios.Database.DatabaseProviderRegistry.ReadWriteProviders)}";
+            }
+        }
+
+        return null;
     }
 
     private static MessagingFeature ParseMessagingFeature(string value)

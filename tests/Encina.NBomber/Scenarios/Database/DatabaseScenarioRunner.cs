@@ -34,6 +34,15 @@ internal sealed class DatabaseScenarioRunner : IAsyncDisposable
     {
         _contexts = await DatabaseWarmup.InitializeProvidersAsync(_providers).ConfigureAwait(false);
 
+        var missing = FindMissingProviders(_providers, _contexts.Keys);
+        if (missing.Count > 0)
+        {
+            // A provider that did not come up would be silently unmeasured: fail the run (zero scenarios, exit 1).
+            Console.Error.WriteLine($"Provider(s) not initialised: {string.Join(", ", missing)}.");
+            await DisposeAsync().ConfigureAwait(false);
+            return [];
+        }
+
         var scenarios = new List<ScenarioProps>();
         foreach (var context in _contexts.Values)
         {
@@ -52,6 +61,18 @@ internal sealed class DatabaseScenarioRunner : IAsyncDisposable
         _contexts.Clear();
     }
 
+    /// <summary>
+    /// Gets the requested providers that are not among the initialised ones.
+    /// </summary>
+    /// <param name="requested">The provider names asked for with <c>--provider</c>.</param>
+    /// <param name="initialised">The provider names that initialised.</param>
+    /// <returns>The missing names, in request order (empty when every requested provider is up).</returns>
+    internal static IReadOnlyList<string> FindMissingProviders(IEnumerable<string> requested, IEnumerable<string> initialised)
+    {
+        var up = new HashSet<string>(initialised, StringComparer.OrdinalIgnoreCase);
+        return requested.Where(name => !up.Contains(name)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
     private IEnumerable<ScenarioProps> CreateFeatureScenarios(DatabaseScenarioContext context)
     {
         switch (_feature)
@@ -61,8 +82,8 @@ internal sealed class DatabaseScenarioRunner : IAsyncDisposable
             case DatabaseFeature.Tenancy:
                 return new TenancyScenarioFactory(context).CreateScenarios();
             case DatabaseFeature.ReadWrite when !context.SupportsReadWriteSeparation:
-                Console.WriteLine($"Provider {context.ProviderName} does not support read/write separation: skipped.");
-                return [];
+                // The caller rejects these providers before initialisation (exit 2); never omit one silently.
+                throw new InvalidOperationException($"Provider '{context.ProviderName}' does not support read/write separation.");
             case DatabaseFeature.ReadWrite:
                 return new ReadWriteSeparationScenarioFactory(context).CreateScenarios();
             default:

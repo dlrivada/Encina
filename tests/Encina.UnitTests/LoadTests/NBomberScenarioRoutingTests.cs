@@ -106,6 +106,41 @@ public sealed class NBomberScenarioRoutingTests
     }
 
     [Fact]
+    public void ReadWriteScenario_WithAProviderWithoutReadWriteSeparation_IsRejectedNotOmitted()
+    {
+        var options = NbomberOptions.Parse(["--scenario", "db-readwrite", "--provider", "efcore-postgresql,mongodb"]);
+        options.Normalize();
+
+        var error = options.ValidateDatabaseSelection();
+
+        error.ShouldNotBeNull();
+        error.ShouldContain("mongodb");
+    }
+
+    [Fact]
+    public void UnitOfWorkScenario_AcceptsMongoDb()
+    {
+        var options = NbomberOptions.Parse(["--scenario", "db-uow", "--provider", "mongodb"]);
+        options.Normalize();
+
+        options.ValidateDatabaseSelection().ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("a,b", "a", "b")]
+    [InlineData("a,b,c", "A", "b,c")]
+    [InlineData("a,b", "a,b", "")]
+    [InlineData("a,b", "", "a,b")]
+    public void FindMissingProviders_NamesEveryRequestedProviderThatDidNotInitialise(string requested, string initialised, string expected)
+    {
+        var missing = DatabaseScenarioRunner.FindMissingProviders(
+            requested.Split(',', StringSplitOptions.RemoveEmptyEntries),
+            initialised.Split(',', StringSplitOptions.RemoveEmptyEntries));
+
+        string.Join(",", missing).ShouldBe(expected);
+    }
+
+    [Fact]
     public void NonDatabaseScenario_NeedsNoProvider()
     {
         var options = NbomberOptions.Parse(["--scenario", "messaging"]);
