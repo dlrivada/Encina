@@ -32,9 +32,12 @@ public static class ServiceCollectionExtensions
     /// </remarks>
     /// <exception cref="OptionsValidationException">
     /// Thrown when <see cref="DebeziumCdcOptions.ListenUrl"/> is not an <c>http</c>/<c>https</c> listener
-    /// prefix without port or path, <see cref="DebeziumCdcOptions.ListenPort"/> is outside 1-65535, or
-    /// <see cref="DebeziumCdcOptions.ListenPath"/> does not start with <c>/</c>. The same validation runs
-    /// again at host startup (<c>ValidateOnStart</c>).
+    /// prefix without port or path, <see cref="DebeziumCdcOptions.ListenPort"/> is outside 1-65535,
+    /// <see cref="DebeziumCdcOptions.ListenPath"/> does not start with <c>/</c>,
+    /// <see cref="DebeziumCdcOptions.ChannelCapacity"/> is less than 1, or
+    /// <see cref="DebeziumCdcOptions.ListenerRetryDelay"/> is not between 1 millisecond and
+    /// <c>int.MaxValue</c> milliseconds. The same validation runs again at host startup
+    /// (<c>ValidateOnStart</c>).
     /// </exception>
     public static IServiceCollection AddEncinaCdcDebezium(
         this IServiceCollection services,

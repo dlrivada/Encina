@@ -22,7 +22,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 0,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "The class is marked [ExcludeFromCodeCoverage] and holds only [LoggerMessage] source-generated declarations, so there are no lines to measure.",
+        "guard": "The class is marked [ExcludeFromCodeCoverage] and holds only [LoggerMessage] source-generated declarations, so there are no lines to measure."
+      }
     },
     "DebeziumCdcOptions.cs": {
       "defaultTests": [
@@ -33,10 +41,19 @@
     },
     "DebeziumCdcOptionsValidator.cs": {
       "defaultTests": [
-        "unit"
+        "unit",
+        "guard"
       ],
       "defaultRule": "*Validator.cs",
-      "reason": "Internal IValidateOptions validator for the inbound listener prefix (format only, #852)"
+      "reason": "Internal IValidateOptions validator for the inbound listener prefix (format only, #852)",
+      "targets": {
+        "unit": 100,
+        "guard": 3
+      },
+      "justifications": {
+        "unit": "Unit tests drive every listener-prefix, port, path, channel-capacity and retry-delay rule, accepted and rejected (measured 100%).",
+        "guard": "Guard tests reach only the null-options check, the validator's one argument check (measured 3.57%); the range rules are covered by the unit tests."
+      }
     },
     "DebeziumCdcPosition.cs": {
       "defaultTests": [
@@ -71,12 +88,12 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "unit": 80,
+        "unit": 84,
         "guard": 10
       },
       "justifications": {
-        "unit": "Unit tests drive the real loopback listener through 200, 400 (malformed and blank body), 401, 405 and 503 responses (measured 83.5%); only the listener start-retry and the 500 fallback paths are uncovered.",
-        "guard": "Guard tests assert the constructor null checks and build the service (measured 13.6%); the listener loop and request handling are covered by the unit tests."
+        "unit": "Unit tests drive the real loopback listener through 200, 400, 401, 405 and 503 responses and, in host tests, a dropped client, stop, port release and the start retry (measured 84.62%); only the failed-accept and abort fallbacks are uncovered, as they cannot be provoked with a real listener.",
+        "guard": "Only the constructor checks its arguments (measured 10.58%); the running listener is covered by the unit flag."
       }
     },
     "Health/DebeziumCdcHealthCheck.cs": {

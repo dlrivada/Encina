@@ -72,7 +72,8 @@ public sealed class DebeziumCdcOptions
 
     /// <summary>
     /// Gets or sets the base delay between listener start retries.
-    /// Exponential backoff is applied: delay * 2^(attempt-1).
+    /// Exponential backoff is applied: delay * 2^(attempt-1). It is also the pause after a failed accept.
+    /// Must be between 1 millisecond and <c>int.MaxValue</c> milliseconds.
     /// </summary>
     public TimeSpan ListenerRetryDelay { get; set; } = TimeSpan.FromSeconds(2);
 
