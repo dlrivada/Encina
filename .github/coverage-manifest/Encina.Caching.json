@@ -313,7 +313,15 @@
         "guard"
       ],
       "defaultRule": "*HostedService.cs",
-      "reason": "Hosted service — StartAsync/StopAsync testable with mocks"
+      "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 86
+      },
+      "justifications": {
+        "unit": "The host and unit tests drive start, tick, per-cycle failure, stop during a refresh, shutdown and unsubscribe failure, so every line is executed (measured 100%).",
+        "guard": "Guard tests assert the constructor null checks and the valid null directory store and TimeProvider cases, and drive start, one refresh and stop; the failure-logging catch blocks are behavior, covered by the unit flag (measured 86.89%)."
+      }
     },
     "Sharding/ShardCacheKeyGenerator.cs": {
       "defaultTests": [
