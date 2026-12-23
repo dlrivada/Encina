@@ -5,7 +5,6 @@ using Encina.Testing.Shouldly;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 using NSubstitute;
-using NSubstitute.ExceptionExtensions;
 using Shouldly;
 using Xunit;
 
@@ -297,7 +296,7 @@ public sealed class TenantAwareMongoCollectionFactoryTests
     {
         _tenantProvider.GetCurrentTenantId().Returns("acme");
         _tenantStore.GetTenantAsync("acme", Arg.Any<CancellationToken>())
-            .Throws(new TimeoutException("store unavailable"));
+            .Returns(ValueTask.FromException<TenantInfo?>(new TimeoutException("store unavailable")));
         var factory = CreateFactory(new MongoDbTenancyOptions { EnableDatabasePerTenant = true });
 
         await Should.ThrowAsync<TimeoutException>(() => factory.GetDatabaseNameAsync().AsTask());
