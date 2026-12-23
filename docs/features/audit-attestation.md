@@ -143,7 +143,7 @@ Response, any 2xx status, with a JSON object:
 | `signature` | Required. A non-blank string. Otherwise `Left` with `attestation.provider_unavailable` |
 | `proof_metadata` | Optional object. A value that is not an object is ignored |
 
-A non-2xx status is `Left` with `attestation.http_endpoint_error`, with one exception: if its `Content-Type` names an unknown charset, reading the error body fails and `AttestAsync` throws `InvalidOperationException` instead of returning a `Left` ([#5242](https://github.com/dlrivada/Encina/issues/5242)).
+A non-2xx status is `Left` with `attestation.http_endpoint_error`, with one exception: if it has a body and its `Content-Type` names a charset .NET cannot use, reading that body fails and `AttestAsync` throws (`InvalidOperationException` for an unknown name) instead of returning a `Left` ([#5242](https://github.com/dlrivada/Encina/issues/5242)).
 
 A response string that is read (`attestation_id`, `signature`, a `proof_metadata` name or string value) and is not valid UTF-16, because it holds an unpaired surrogate escape, makes the response unreadable: `Left` with `attestation.provider_unavailable`.
 

@@ -144,7 +144,7 @@ The endpoint must implement the provider's own contract (`POST` with `snake_case
 |-----------|-----------|--------|
 | `AttestAsync` | 2xx with a valid JSON object body | `Right(AttestationReceipt)` |
 | `AttestAsync` | 2xx that is malformed: empty body, non-JSON, undecodable or unknown charset, JSON root not an object, `attestation_id` or `signature` absent, null or of the wrong type, `attestation_id` not a valid GUID, or a string that is read (including `proof_metadata` names and string values) holding an unpaired surrogate escape (not valid UTF-16) | `Left` with `attestation.provider_unavailable` |
-| `AttestAsync` | Non-2xx | `Left` with `attestation.http_endpoint_error`. Exception: an unknown charset in its `Content-Type` makes `AttestAsync` throw `InvalidOperationException` ([#5242](https://github.com/dlrivada/Encina/issues/5242)) |
+| `AttestAsync` | Non-2xx | `Left` with `attestation.http_endpoint_error`. Exception: if it has a body and its `Content-Type` names a charset .NET cannot use, `AttestAsync` throws (`InvalidOperationException` for an unknown name) ([#5242](https://github.com/dlrivada/Encina/issues/5242)) |
 | `VerifyAsync` | 2xx with `"is_valid": true` and matching `proof_metadata` | `Right` with `IsValid = true` |
 | `VerifyAsync` | 2xx with `"is_valid": true` but `proof_metadata` that does not match the receipt | `Right` with `IsValid = false` |
 | `VerifyAsync` | 2xx with `"is_valid": true` and a `proof_metadata` that is neither an object nor `null`, when the receipt carries remote entries | `Left` with `attestation.provider_unavailable` |
