@@ -1,0 +1,2 @@
+- `Encina.Security.PII`: a `[PII]`, `[SensitiveData]` or `[MaskInLogs]` property that also has `[JsonPropertyName]` is now masked; the JSON key is resolved with the serializer's own contract instead of the CLR name (#1834).
+- `Encina.Security.PII`: masking now fails closed (`InvalidOperationException`, `pii.masking_failed`, `audit.masking_failed`) when a decorated property could not be located and its copy still holds a value, and when a get-only member whose JSON name matches a sensitive field pattern is recomputed in clear on the copy, in every masking flow (#1834).
