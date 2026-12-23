@@ -421,10 +421,18 @@ public sealed class TransferExpirationMonitorHostTests : IDisposable
     {
         SetupQueries(expiring: () => Right(Transfer()));
         using var release = new ManualResetEventSlim();
-        var hangingStarted = SetupHangingFirstPublish(() => release.Wait(SafetyTimeout));
+        var callbackReturned = false;
+        var hangingStarted = SetupHangingFirstPublish(() =>
+        {
+            release.Wait(SafetyTimeout);
+            Volatile.Write(ref callbackReturned, true);
+        });
 
         using var host = BuildHost();
         await TimeOutThenRunNextCycleAsync(host, hangingStarted);
+
+        // Both cycles ran while the callback was still blocked: nothing of the monitor waited for it
+        Volatile.Read(ref callbackReturned).ShouldBeFalse();
         await host.StopAsync();
         release.Set();
 
