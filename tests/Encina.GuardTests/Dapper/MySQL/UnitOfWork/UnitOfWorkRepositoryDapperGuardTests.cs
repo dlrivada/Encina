@@ -1,6 +1,7 @@
 using System.Data;
 using Encina.Dapper.MySQL.Repository;
 using Encina.Dapper.MySQL.UnitOfWork;
+using Encina.EntityFrameworkCore.BulkOperations;
 using Encina.Messaging.Transactions;
 
 namespace Encina.GuardTests.Dapper.MySQL.UnitOfWork;
@@ -67,5 +68,24 @@ public sealed class MySqlUniqueViolationGuardTests
     {
         var ex = Should.Throw<ArgumentNullException>(() => MySqlUniqueViolation.IsUniqueViolation(null!));
         ex.ParamName.ShouldBe("exception");
+    }
+}
+
+/// <summary>
+/// Guard tests for the duplicate-key predicate of <c>BulkOperationsEFMySql</c>.
+/// </summary>
+[Trait("Category", "Guard")]
+public sealed class BulkOperationsEFMySqlGuardTests
+{
+    private sealed class Row
+    {
+        public Guid Id { get; set; }
+    }
+
+    [Fact]
+    public void IsDuplicateKeyException_NullException_ThrowsArgumentNullException()
+    {
+        var ex = Should.Throw<ArgumentNullException>(() => BulkOperationsEFMySql<Row>.IsDuplicateKeyException(null!));
+        ex.ParamName.ShouldBe("ex");
     }
 }
