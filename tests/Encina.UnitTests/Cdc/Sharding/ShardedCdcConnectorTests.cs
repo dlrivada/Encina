@@ -110,58 +110,6 @@ public sealed class ShardedCdcConnectorTests
         connector.ActiveShardIds.Count.ShouldBe(0);
     }
 
-    [Fact]
-    public void Constructor_NullConnectorId_ThrowsArgumentException()
-    {
-        var topology = CreateTopology();
-        var provider = CreateTopologyProvider(topology);
-        var factory = Substitute.For<Func<ShardInfo, ICdcConnector>>();
-
-        Should.Throw<ArgumentException>(() =>
-            new ShardedCdcConnector(null!, factory, provider, Logger));
-    }
-
-    [Fact]
-    public void Constructor_EmptyConnectorId_ThrowsArgumentException()
-    {
-        var topology = CreateTopology();
-        var provider = CreateTopologyProvider(topology);
-        var factory = Substitute.For<Func<ShardInfo, ICdcConnector>>();
-
-        Should.Throw<ArgumentException>(() =>
-            new ShardedCdcConnector("", factory, provider, Logger));
-    }
-
-    [Fact]
-    public void Constructor_NullConnectorFactory_ThrowsArgumentNullException()
-    {
-        var topology = CreateTopology();
-        var provider = CreateTopologyProvider(topology);
-
-        Should.Throw<ArgumentNullException>(() =>
-            new ShardedCdcConnector("test", null!, provider, Logger));
-    }
-
-    [Fact]
-    public void Constructor_NullTopologyProvider_ThrowsArgumentNullException()
-    {
-        var factory = Substitute.For<Func<ShardInfo, ICdcConnector>>();
-
-        Should.Throw<ArgumentNullException>(() =>
-            new ShardedCdcConnector("test", factory, null!, Logger));
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        var topology = CreateTopology();
-        var provider = CreateTopologyProvider(topology);
-        var factory = Substitute.For<Func<ShardInfo, ICdcConnector>>();
-
-        Should.Throw<ArgumentNullException>(() =>
-            new ShardedCdcConnector("test", factory, provider, null!));
-    }
-
     #endregion
 
     #region GetConnectorId
@@ -282,23 +230,6 @@ public sealed class ShardedCdcConnectorTests
         errors.Count.ShouldBe(1);
     }
 
-    [Fact]
-    public async Task StreamShardAsync_NullShardId_ThrowsArgumentException()
-    {
-        var topology = CreateTopology();
-        var provider = CreateTopologyProvider(topology);
-        var factory = Substitute.For<Func<ShardInfo, ICdcConnector>>();
-
-        var connector = new ShardedCdcConnector("test", factory, provider, Logger);
-
-        await Should.ThrowAsync<ArgumentException>(async () =>
-        {
-            await foreach (var _ in connector.StreamShardAsync(null!))
-            {
-            }
-        });
-    }
-
     #endregion
 
     #region GetAllPositionsAsync
@@ -400,18 +331,6 @@ public sealed class ShardedCdcConnectorTests
     }
 
     [Fact]
-    public void AddConnector_NullShardInfo_ThrowsArgumentNullException()
-    {
-        var topology = CreateTopology();
-        var provider = CreateTopologyProvider(topology);
-        var factory = Substitute.For<Func<ShardInfo, ICdcConnector>>();
-
-        var connector = new ShardedCdcConnector("test", factory, provider, Logger);
-
-        Should.Throw<ArgumentNullException>(() => connector.AddConnector(null!));
-    }
-
-    [Fact]
     public async Task RemoveConnectorAsync_ExistingShard_RemovesAndReturnsTrue()
     {
         var topology = CreateTopology(CreateShard("shard-1"));
@@ -458,18 +377,6 @@ public sealed class ShardedCdcConnectorTests
         await connector.RemoveConnectorAsync("shard-1");
 
         await ((IAsyncDisposable)mockConnector).Received(1).DisposeAsync();
-    }
-
-    [Fact]
-    public async Task RemoveConnectorAsync_NullShardId_ThrowsArgumentException()
-    {
-        var topology = CreateTopology();
-        var provider = CreateTopologyProvider(topology);
-        var factory = Substitute.For<Func<ShardInfo, ICdcConnector>>();
-
-        var connector = new ShardedCdcConnector("test", factory, provider, Logger);
-
-        await Should.ThrowAsync<ArgumentException>(() => connector.RemoveConnectorAsync(null!).AsTask());
     }
 
     #endregion

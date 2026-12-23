@@ -1,4 +1,5 @@
 using Encina.Compliance.DataResidency.Abstractions;
+using Encina.Compliance.DataResidency.Diagnostics;
 using Encina.Compliance.DataResidency.Model;
 using Encina.Diagnostics;
 
@@ -44,12 +45,22 @@ internal sealed class DataResidencyFluentPolicyHostedService : IHostedService
             return;
         }
 
+        // Same conflict rule as the auto-registration service: two policies of one category that
+        // disagree seed neither, instead of seeding the first and ignoring the second.
+        var (policies, _) = DataResidencyFluentPolicyReconciler.Reconcile(_descriptor.Policies, _logger);
+
         await using var scope = _scopeFactory.CreateAsyncScope();
         var policyService = scope.ServiceProvider.GetRequiredService<IResidencyPolicyService>();
         var policiesCreated = 0;
 
-        foreach (var entry in _descriptor.Policies)
+        foreach (var entry in policies)
         {
+            if (entry.AllowedRegions.Count == 0)
+            {
+                _logger.ResidencyCategoryWithoutRegions(entry.DataCategory, DataResidencyFluentPolicyReconciler.FluentSource);
+                continue;
+            }
+
             try
             {
                 // Check if a policy already exists for this category

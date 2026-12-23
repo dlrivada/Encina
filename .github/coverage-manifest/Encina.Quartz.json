@@ -35,10 +35,16 @@
     "Health/QuartzHealthCheck.cs": {
       "defaultTests": [
         "unit",
+        "guard",
         "property"
       ],
       "defaultRule": "*HealthCheck.cs",
-      "reason": "Health check — no constructor null guards. Property tests exercise health check invariants."
+      "reason": "Health check with a constructor ThrowIfNull guard on serviceProvider. Property tests exercise health check invariants.",
+      "targets": { "unit": 95, "guard": 5 },
+      "justifications": {
+        "unit": "health check logic with mocked scheduler; measured 100%.",
+        "guard": "measured 6.1% (3/49): the constructor; the 31 async-state-machine lines belong to the unit flag."
+      }
     },
     "JobFailure.cs": {
       "defaultTests": [
@@ -97,10 +103,16 @@
     },
     "ServiceCollectionExtensions.cs": {
       "defaultTests": [
-        "unit"
+        "unit",
+        "guard"
       ],
       "defaultRule": "*Extensions.cs",
-      "reason": "DI registration extensions — no ThrowIfNull guards on parameters"
+      "reason": "DI registration and scheduling extensions with argument null checks on every required parameter",
+      "targets": { "unit": 50, "guard": 100 },
+      "justifications": {
+        "unit": "Unit tests cover the registration and IScheduler extensions; AddRequestJob and AddNotificationJob are not called by them and are covered by the guard tests.",
+        "guard": "Guard tests call every public method with each required argument null and once with valid arguments."
+      }
     }
   }
 }

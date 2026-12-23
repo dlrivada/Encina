@@ -48,6 +48,21 @@ public class DataResidencyAutoRegistrationHostedServiceGuardTests
     }
 
     [Fact]
+    public async Task StartAsync_NullFluentDescriptorAndNothingToScan_CompletesWithoutTouchingTheScopeFactory()
+    {
+        // The optional fluent descriptor accepts null: with no assemblies and no fluent policy nothing is seeded.
+        var sut = new DataResidencyAutoRegistrationHostedService(
+            _descriptor, _options, _scopeFactory,
+            NullLogger<DataResidencyAutoRegistrationHostedService>.Instance,
+            fluentDescriptor: null);
+
+        await sut.StartAsync(CancellationToken.None);
+        await sut.StopAsync(CancellationToken.None);
+
+        _scopeFactory.DidNotReceive().CreateScope();
+    }
+
+    [Fact]
     public void Constructor_NullLogger_ThrowsArgumentNullException()
     {
         var act = () => new DataResidencyAutoRegistrationHostedService(

@@ -502,45 +502,61 @@ public sealed class DataMinimizationPipelineBehavior<TRequest, TResponse> : IPip
 
     private static EncinaError DetermineViolationError(PrivacyValidationResult result, string fullTypeName)
     {
-        // Count violations by type for structured error reporting
-        var dataMinViolations = 0;
-        var purposeViolations = new List<string>();
-        var defaultViolations = 0;
-
-        foreach (var violation in result.Violations)
-        {
-            switch (violation.ViolationType)
-            {
-                case PrivacyViolationType.DataMinimization:
-                    dataMinViolations++;
-                    break;
-                case PrivacyViolationType.PurposeLimitation:
-                    purposeViolations.Add(violation.FieldName);
-                    break;
-                case PrivacyViolationType.DefaultPrivacy:
-                    defaultViolations++;
-                    break;
-            }
-        }
-
-        // Return the most relevant error based on violation types present
+        // Precedence: purpose limitation, then data minimization, then default privacy
+        var purposeViolations = FieldNamesOfType(result.Violations, PrivacyViolationType.PurposeLimitation);
         if (purposeViolations.Count > 0)
         {
-            var declaredPurpose = result.PurposeValidation?.DeclaredPurpose ?? "unknown";
             return PrivacyByDesignErrors.PurposeLimitationViolation(
-                fullTypeName, declaredPurpose, purposeViolations);
+                fullTypeName, DeclaredPurposeOrUnknown(result), purposeViolations);
         }
 
+        var dataMinViolations = CountOfType(result.Violations, PrivacyViolationType.DataMinimization);
         if (dataMinViolations > 0)
         {
             return PrivacyByDesignErrors.DataMinimizationViolation(
-                fullTypeName,
-                dataMinViolations,
-                result.MinimizationReport?.MinimizationScore ?? 0.0);
+                fullTypeName, dataMinViolations, ScoreOrZero(result));
         }
 
-        return PrivacyByDesignErrors.DefaultPrivacyViolation(fullTypeName, defaultViolations);
+        return PrivacyByDesignErrors.DefaultPrivacyViolation(
+            fullTypeName, CountOfType(result.Violations, PrivacyViolationType.DefaultPrivacy));
     }
+
+    private static List<string> FieldNamesOfType(
+        IReadOnlyList<PrivacyViolation> violations, PrivacyViolationType type)
+    {
+        var fieldNames = new List<string>();
+
+        foreach (var violation in violations)
+        {
+            if (violation.ViolationType == type)
+            {
+                fieldNames.Add(violation.FieldName);
+            }
+        }
+
+        return fieldNames;
+    }
+
+    private static int CountOfType(IReadOnlyList<PrivacyViolation> violations, PrivacyViolationType type)
+    {
+        var count = 0;
+
+        foreach (var violation in violations)
+        {
+            if (violation.ViolationType == type)
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    private static string DeclaredPurposeOrUnknown(PrivacyValidationResult result) =>
+        result.PurposeValidation?.DeclaredPurpose ?? "unknown";
+
+    private static double ScoreOrZero(PrivacyValidationResult result) =>
+        result.MinimizationReport?.MinimizationScore ?? 0.0;
 
     private static void RecordPassed(Activity? activity, long startedAt, string requestTypeName)
     {

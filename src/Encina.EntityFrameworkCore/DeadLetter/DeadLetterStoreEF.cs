@@ -56,6 +56,7 @@ public sealed class DeadLetterStoreEF : IDeadLetterStore
         {
             return EncinaErrors.Create(
                 DeadLetterErrorCodes.InvalidMessageType,
+                ErrorCategory.Internal,
                 $"{nameof(DeadLetterStoreEF)} requires messages of type {nameof(DeadLetterMessage)}, got {message.GetType().Name}");
         }
 

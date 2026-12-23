@@ -1,6 +1,5 @@
 #pragma warning disable CA2012 // Use ValueTasks correctly
 
-using Encina.Caching;
 using Encina.Compliance.DPIA;
 using Encina.Compliance.DPIA.Aggregates;
 using Encina.Compliance.DPIA.Model;
@@ -28,7 +27,6 @@ public class DefaultDPIAServiceTests
     private readonly IReadModelRepository<DPIAReadModel> _readModelRepository;
     private readonly IDPIAAssessmentEngine _assessmentEngine;
     private readonly IDocumentSession _session;
-    private readonly ICacheProvider _cache;
     private readonly FakeTimeProvider _timeProvider;
     private readonly DefaultDPIAService _sut;
 
@@ -40,7 +38,6 @@ public class DefaultDPIAServiceTests
         _readModelRepository = Substitute.For<IReadModelRepository<DPIAReadModel>>();
         _assessmentEngine = Substitute.For<IDPIAAssessmentEngine>();
         _session = Substitute.For<IDocumentSession>();
-        _cache = Substitute.For<ICacheProvider>();
         _timeProvider = new FakeTimeProvider(FixedNow);
         var options = Options.Create(new DPIAOptions { DPOName = "Test DPO", DPOEmail = "dpo@test.com" });
 
@@ -49,7 +46,6 @@ public class DefaultDPIAServiceTests
             _readModelRepository,
             _assessmentEngine,
             _session,
-            _cache,
             _timeProvider,
             options,
             NullLogger<DefaultDPIAService>.Instance);
@@ -294,7 +290,6 @@ public class DefaultDPIAServiceTests
             _readModelRepository,
             _assessmentEngine,
             _session,
-            _cache,
             _timeProvider,
             noDpoOptions,
             NullLogger<DefaultDPIAService>.Instance);
@@ -322,7 +317,7 @@ public class DefaultDPIAServiceTests
     #region GetAssessmentAsync
 
     [Fact]
-    public async Task GetAssessmentAsync_CacheHit_ReturnsCachedAndSkipsRepository()
+    public async Task GetAssessmentAsync_Found_ReturnsReadModelFromRepository()
     {
         // Arrange
         var id = Guid.NewGuid();
@@ -332,35 +327,6 @@ public class DefaultDPIAServiceTests
             RequestTypeName = "Test.Type",
             Status = DPIAAssessmentStatus.Approved,
         };
-
-        _cache.GetAsync<DPIAReadModel>($"dpia:{id}", Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<DPIAReadModel?>(readModel));
-
-        // Act
-        var result = await _sut.GetAssessmentAsync(id);
-
-        // Assert
-        result.IsRight.ShouldBeTrue();
-        result.IfRight(r => r.Id.ShouldBe(id));
-
-        await _readModelRepository.DidNotReceive().GetByIdAsync(
-            Arg.Any<Guid>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task GetAssessmentAsync_CacheMiss_CallsRepositoryAndCaches()
-    {
-        // Arrange
-        var id = Guid.NewGuid();
-        var readModel = new DPIAReadModel
-        {
-            Id = id,
-            RequestTypeName = "Test.Type",
-            Status = DPIAAssessmentStatus.Approved,
-        };
-
-        _cache.GetAsync<DPIAReadModel>($"dpia:{id}", Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<DPIAReadModel?>(null));
 
         _readModelRepository.GetByIdAsync(id, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Right<EncinaError, DPIAReadModel>(readModel)));
@@ -380,9 +346,6 @@ public class DefaultDPIAServiceTests
     {
         // Arrange
         var id = Guid.NewGuid();
-
-        _cache.GetAsync<DPIAReadModel>($"dpia:{id}", Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<DPIAReadModel?>(null));
 
         var notFoundError = DPIAErrors.AssessmentNotFound(id);
         _readModelRepository.GetByIdAsync(id, Arg.Any<CancellationToken>())
@@ -416,9 +379,6 @@ public class DefaultDPIAServiceTests
             Status = DPIAAssessmentStatus.Approved,
         };
 
-        _cache.GetAsync<DPIAReadModel>($"dpia:type:{requestType}", Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<DPIAReadModel?>(null));
-
         _readModelRepository.QueryAsync(
                 Arg.Any<Func<IQueryable<DPIAReadModel>, IQueryable<DPIAReadModel>>>(),
                 Arg.Any<CancellationToken>())
@@ -439,9 +399,6 @@ public class DefaultDPIAServiceTests
     {
         // Arrange
         var requestType = "Unknown.Type";
-
-        _cache.GetAsync<DPIAReadModel>($"dpia:type:{requestType}", Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<DPIAReadModel?>(null));
 
         _readModelRepository.QueryAsync(
                 Arg.Any<Func<IQueryable<DPIAReadModel>, IQueryable<DPIAReadModel>>>(),

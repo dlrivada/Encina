@@ -2,27 +2,24 @@ using LanguageExt;
 
 using Microsoft.Extensions.Logging;
 
-using static LanguageExt.Prelude;
-
 namespace Encina.Compliance.DataSubjectRights;
 
 /// <summary>
-/// Erasure strategy that sets a personal data field to <c>null</c> (hard delete / nullification).
+/// The default <see cref="IDataErasureStrategy"/>: it fails closed, because the library cannot
+/// erase an application's data by itself.
 /// </summary>
 /// <remarks>
 /// <para>
-/// This is the default erasure strategy. It clears the field value by setting it to <c>null</c>,
-/// effectively removing the personal data. The entity record itself is preserved — only the
-/// personal data field is nullified.
+/// Despite its name, this strategy erases, nullifies and deletes nothing. A
+/// <see cref="PersonalDataLocation"/> carries no way to write to the store that holds the value,
+/// so <see cref="EraseFieldAsync"/> returns
+/// <see cref="DSRErrors.ErasureStrategyNotConfiguredCode"/> and the executor counts the field as
+/// failed, never as erased.
 /// </para>
 /// <para>
-/// For scenarios requiring physical record deletion or anonymization, implement a custom
-/// <see cref="IDataErasureStrategy"/>.
-/// </para>
-/// <para>
-/// This strategy operates on in-memory <see cref="PersonalDataLocation"/> objects. In production,
-/// provider-specific strategies should interact with the underlying database or storage system
-/// to persist the erasure.
+/// Register your own <see cref="IDataErasureStrategy"/> that persists the erasure (nullification,
+/// anonymization, record deletion or crypto-shredding). With <c>Encina.Marten.GDPR</c>, register it
+/// before <c>AddEncinaMartenGdpr</c>.
 /// </para>
 /// </remarks>
 public sealed class HardDeleteErasureStrategy : IDataErasureStrategy
@@ -46,15 +43,12 @@ public sealed class HardDeleteErasureStrategy : IDataErasureStrategy
     {
         ArgumentNullException.ThrowIfNull(location);
 
+        // No EntityId here: for some locators it is the data subject's own identifier (#1429).
         _logger.LogDebug(
-            "Erasing field '{FieldName}' on entity {EntityType} (ID: {EntityId}) via nullification",
+            "No erasure strategy is configured: field '{FieldName}' on entity {EntityType} was not erased",
             location.FieldName,
-            location.EntityType.Name,
-            location.EntityId);
+            location.EntityType.Name);
 
-        // The actual field nullification is performed by the caller (erasure executor)
-        // This strategy signals successful erasure; the executor is responsible for
-        // coordinating the physical data change through the appropriate data access layer.
-        return ValueTask.FromResult<Either<EncinaError, Unit>>(unit);
+        return ValueTask.FromResult<Either<EncinaError, Unit>>(DSRErrors.ErasureStrategyNotConfigured());
     }
 }

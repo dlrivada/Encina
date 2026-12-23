@@ -558,7 +558,13 @@
         "unit"
       ],
       "defaultRule": "*Configuration.cs",
-      "reason": "EF entity type configuration"
+      "reason": "EF entity type configuration",
+      "targets": {
+        "unit": 100
+      },
+      "justifications": {
+        "unit": "MessagingInstantUtcConversionTests (new, #5403) builds the model on SQLite and asserts the UTC converter of every instant property plus Add and ExecuteUpdate persistence under a non-UTC process time zone, measured 100 percent."
+      }
     },
     "Inbox/InboxMessageFactory.cs": {
       "defaultTests": [
@@ -627,7 +633,13 @@
         "unit"
       ],
       "defaultRule": "*Configuration.cs",
-      "reason": "EF entity type configuration"
+      "reason": "EF entity type configuration",
+      "targets": {
+        "unit": 100
+      },
+      "justifications": {
+        "unit": "MessagingInstantUtcConversionTests (new, #5403) builds the model on SQLite and asserts the UTC converter of every instant property plus Add and ExecuteUpdate persistence under a non-UTC process time zone, measured 100 percent."
+      }
     },
     "Outbox/OutboxMessageFactory.cs": {
       "defaultTests": [
@@ -779,7 +791,13 @@
         "unit"
       ],
       "defaultRule": "*Configuration.cs",
-      "reason": "EF entity type configuration"
+      "reason": "EF entity type configuration",
+      "targets": {
+        "unit": 100
+      },
+      "justifications": {
+        "unit": "MessagingInstantUtcConversionTests (new, #5403) builds the model on SQLite and asserts the UTC converter of every instant property plus Add and ExecuteUpdate persistence under a non-UTC process time zone, measured 100 percent."
+      }
     },
     "Sagas/SagaStateFactory.cs": {
       "defaultTests": [
@@ -794,7 +812,14 @@
         "integration"
       ],
       "defaultRule": "*StoreEF.cs",
-      "reason": "EF Core store — needs real DbContext"
+      "reason": "EF Core store — needs real DbContext",
+      "targets": { "unit": 95, "guard": 90, "contract": 70, "integration": 85 },
+      "justifications": {
+        "unit": "Unit tests run every saga store method on an in-memory context, including both invalid-type paths of #3725, measured 100 percent.",
+        "guard": "The guard tests run the argument checks and the store methods over a context, measured 100 percent.",
+        "contract": "The saga store contract tests drive the real store over a context, measured 77.9 percent; the stuck query is covered by the contract tests; the expiry query stays with the unit, guard and integration flags.",
+        "integration": "Real SQL Server, PostgreSQL and MySQL runs cover the saga queries, measured 90.9 percent; the invalid-type guards are reachable there, but the integration tests do not exercise them."
+      }
     },
     "Scheduling/IMessageScheduler.cs": {
       "defaultTests": [
@@ -817,7 +842,13 @@
         "unit"
       ],
       "defaultRule": "*Configuration.cs",
-      "reason": "EF entity type configuration"
+      "reason": "EF entity type configuration",
+      "targets": {
+        "unit": 100
+      },
+      "justifications": {
+        "unit": "MessagingInstantUtcConversionTests (new, #5403) builds the model on SQLite and asserts the UTC converter of every instant property plus Add and ExecuteUpdate persistence under a non-UTC process time zone, measured 100 percent."
+      }
     },
     "Scheduling/ScheduledMessageFactory.cs": {
       "defaultTests": [
@@ -832,7 +863,14 @@
         "integration"
       ],
       "defaultRule": "*StoreEF.cs",
-      "reason": "EF Core store — needs real DbContext"
+      "reason": "EF Core store — needs real DbContext",
+      "targets": { "unit": 95, "guard": 90, "contract": 90, "integration": 75 },
+      "justifications": {
+        "unit": "Unit tests run every scheduled message store method on an in-memory context, including the invalid-type path of #3725, measured 100 percent.",
+        "guard": "The guard tests run the argument checks and the store methods over a context, measured 100 percent.",
+        "contract": "The store contract tests drive the real store over a context, measured 97 percent.",
+        "integration": "Real SQL Server, PostgreSQL and MySQL runs cover the due-message queries and the scheduler cycle scenarios, measured 81.8 percent; the invalid-type guard is reachable there, but the integration tests do not exercise it."
+      }
     },
     "DeadLetter/DeadLetterMessage.cs": {
       "defaultTests": [
@@ -901,12 +939,12 @@
       "reason": "EF Core dead letter store — needs real DbContext",
       "targets": {
         "unit": 100,
-        "guard": 8,
+        "guard": 10,
         "integration": 90
       },
       "justifications": {
         "unit": "DeadLetterStoreEFTests (new, #2880) run every operation on SQLite in memory, including the Left paths, the lost-race detach and cancellation, measured 100 percent; provider-specific SQL translation, collations and transactions are covered by the integration flag on SQL Server, PostgreSQL and MySQL.",
-        "guard": "Constructor and argument checks are the only guard-reachable surface of the store.",
+        "guard": "Constructor and argument checks are the only guard-reachable surface of the store; the dead letter guard tests reach 10.43 percent (measured 2026-12-10, #4962).",
         "integration": "The shared contract runs on SQL Server, PostgreSQL and MySQL and covers every query path, and only provider-specific failure branches remain uncovered."
       }
     },
@@ -1006,12 +1044,12 @@
       "targets": {
         "unit": 100,
         "guard": 7,
-        "integration": 0
+        "integration": 100
       },
       "justifications": {
         "unit": "Unit tests cover upsert and read-all success and failure paths against an in-memory context, asserting the Internal category (measured 100%).",
         "guard": "Guard tests cover the constructor and UpsertAsync null checks (measured 7.8%).",
-        "integration": "The EF Core reference table integration tests are only justification files today, so the measured 0% is a known gap; the zero target is explicit until real-database tests exist."
+        "integration": "Integration tests run the store against real SQL Server and PostgreSQL shards (upsert of new, existing and duplicate keys, database failure rollback, cancellation, read, hash, factory-created stores), measured 100%."
       }
     },
     "Sharding/ReferenceTables/ReferenceTableStoreFactoryEF.cs": {
@@ -1189,6 +1227,19 @@
       ],
       "defaultRule": "*RepositoryEF.cs",
       "reason": "EF Core repository — needs real DbContext"
+    },
+    "UtcDateTimeConverter.cs": {
+      "defaultTests": [
+        "unit"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Shared UTC value converter for messaging instants",
+      "targets": {
+        "unit": 100
+      },
+      "justifications": {
+        "unit": "Both converter lambdas run in MessagingInstantUtcConversionTests (Local, Utc and Unspecified instants), measured 100 percent."
+      }
     }
   }
 }

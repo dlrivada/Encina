@@ -274,13 +274,6 @@ public sealed class AccessorLifetimeTests
     }
 
     [Fact]
-    public void PushAndEnd_RejectNull()
-    {
-        Should.Throw<ArgumentNullException>(() => RequestContextAccessor.Push(null!));
-        Should.Throw<ArgumentNullException>(() => RequestContextAccessor.End(null!));
-    }
-
-    [Fact]
     public async Task ReadContext_OfAHolderWhoseIdentityIssuerEnded_IsNull()
     {
         var host = new ScopeTestHost();

@@ -113,6 +113,8 @@ public sealed class FakeEncina : IEncina
     public FakeEncina SetupError<TRequest, TResponse>(EncinaError error)
         where TRequest : IRequest<TResponse>
     {
+        ArgumentNullException.ThrowIfNull(error);
+
         _errors[typeof(TRequest)] = error;
         _responses.TryRemove(typeof(TRequest), out _);
         return this;
@@ -413,6 +415,8 @@ public sealed class FakeEncina : IEncina
     public FakeEncina SetupPublishError<TNotification>(EncinaError error)
         where TNotification : INotification
     {
+        ArgumentNullException.ThrowIfNull(error);
+
         _errors[typeof(TNotification)] = error;
         return this;
     }
