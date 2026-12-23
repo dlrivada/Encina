@@ -166,27 +166,33 @@ public sealed class InboxOrchestrator
         if (metadata is null)
             return Option<string>.None;
 
+        var inconsistent = InconsistentIdentity(metadata);
+        if (inconsistent.IsSome)
+            return (EncinaError)inconsistent;
+
+        return metadata.IdentityKind == IdentityKind.User ? Some(metadata.UserId!) : Option<string>.None;
+    }
+
+    // A user identity with no user id, or an anonymous identity that carries one.
+    private static Option<EncinaError> InconsistentIdentity(InboxMetadata metadata)
+    {
         var hasUserId = !string.IsNullOrWhiteSpace(metadata.UserId);
-        var isUser = metadata.IdentityKind == IdentityKind.User;
 
-        if (isUser && hasUserId)
-            return Some(metadata.UserId!);
-
-        if (isUser)
+        if (metadata.IdentityKind == IdentityKind.User && !hasUserId)
         {
-            return EncinaErrors.Create(
+            return Some(EncinaErrors.Create(
                 InboxErrorCodes.UserRequired, ErrorCategory.InvalidRequest,
-                "A user identity requires a user id to process an idempotent request");
+                "A user identity requires a user id to process an idempotent request"));
         }
 
-        if (hasUserId && metadata.IdentityKind == IdentityKind.Anonymous)
+        if (metadata.IdentityKind == IdentityKind.Anonymous && hasUserId)
         {
-            return EncinaErrors.Create(
+            return Some(EncinaErrors.Create(
                 InboxErrorCodes.IdentityInvalid, ErrorCategory.InvalidRequest,
-                "An anonymous identity cannot carry a user id");
+                "An anonymous identity cannot carry a user id"));
         }
 
-        return Option<string>.None;
+        return None;
     }
 
     // The request's tenant; the fixed default when multi-tenancy is off; a refusal when it is on and there is none.
