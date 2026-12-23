@@ -97,14 +97,12 @@ public sealed class LoadTestScenarioTableTests
         }
     }
 
-    // Every non-nested static class named *LoadTests with a static RunAllAsync or RunAsync, whatever its visibility.
+    // Every static class named *LoadTests, whatever its visibility, nesting or entry-point name: a class is
+    // accounted for by the table or by Pending, never skipped because of how its entry method is called.
     private static IEnumerable<Type> LoadTestClasses() =>
         LoadTestsAssembly.GetTypes().Where(type =>
             type.IsClass && type.IsAbstract && type.IsSealed
-            && !type.IsNested
-            && type.Name.EndsWith("LoadTests", StringComparison.Ordinal)
-            && type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly)
-                .Any(method => method.Name is "RunAllAsync" or "RunAsync"));
+            && type.Name.EndsWith("LoadTests", StringComparison.Ordinal));
 
     // The declaring types of every method a body calls, read from its IL (call and callvirt tokens).
     private static IEnumerable<Type> CalledMethodDeclaringTypes(MethodInfo method)

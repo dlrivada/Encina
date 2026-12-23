@@ -33,7 +33,7 @@ internal static class DPIALoadTests
     private const int OperationsPerWorker = 10_000;
 
     // The mixed scenario queries the whole store (GetAllAssessmentsAsync copies it) while it grows, so its cost is
-    // quadratic in the operation count; 10_000 per worker never finished (over 10 minutes).
+    // quadratic in the operation count, so it runs fewer operations per worker than the other scenarios.
     private const int MixedOperationsPerWorker = 400;
 
     private static readonly string[] ProcessingTypes =
@@ -50,7 +50,7 @@ internal static class DPIALoadTests
     {
         Console.WriteLine();
         Console.WriteLine("=== DPIA Compliance Load Tests ===");
-        Console.WriteLine($"Workers: {ConcurrentWorkers}, Operations/worker: {OperationsPerWorker:N0}");
+        Console.WriteLine($"Workers: {ConcurrentWorkers}, Operations/worker: {OperationsPerWorker:N0} ({MixedOperationsPerWorker:N0} in the mixed scenario)");
         Console.WriteLine();
 
         await RunTestAsync("Create Assessment — Concurrent Recording",
