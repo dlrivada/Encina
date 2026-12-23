@@ -1,0 +1,1 @@
+- `Encina.Kafka` options `SecurityProtocol`, `SaslMechanism`, `SaslUsername`, `SaslPassword`, `SslCaLocation`, `SslCertificateLocation`, `SslKeyLocation` and `SslKeyPassword` connect the producer with TLS and SASL; the passwords are excluded from `System.Text.Json` serialization and from `ToString()`. (#5463)
