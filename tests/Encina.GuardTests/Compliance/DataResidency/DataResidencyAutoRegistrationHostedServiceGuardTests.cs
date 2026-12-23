@@ -24,6 +24,34 @@ public class DataResidencyAutoRegistrationHostedServiceGuardTests
     private readonly IServiceScopeFactory _scopeFactory = Substitute.For<IServiceScopeFactory>();
 
     [Fact]
+    public void HasAmbientTenant_NullServices_ThrowsArgumentNullException()
+    {
+        Action act = () => DataResidencyAutoRegistrationHostedService.HasAmbientTenant(
+            null!, NullLogger.Instance);
+
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("scopeServices");
+    }
+
+    [Fact]
+    public void HasAmbientTenant_NullLogger_ThrowsArgumentNullException()
+    {
+        Action act = () => DataResidencyAutoRegistrationHostedService.HasAmbientTenant(
+            Substitute.For<IServiceProvider>(), null!);
+
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
+    }
+
+    [Fact]
+    public void HasAmbientTenant_NoAccessorRegistered_ReturnsFalse()
+    {
+        using var provider = new ServiceCollection().BuildServiceProvider();
+
+        DataResidencyAutoRegistrationHostedService
+            .HasAmbientTenant(provider, NullLogger.Instance)
+            .ShouldBeFalse();
+    }
+
+    [Fact]
     public void Constructor_NullDescriptor_ThrowsArgumentNullException()
     {
         var act = () => new DataResidencyAutoRegistrationHostedService(

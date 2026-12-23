@@ -301,6 +301,9 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
     /// </summary>
     internal static bool HasAmbientTenant(IServiceProvider scopeServices, ILogger logger)
     {
+        ArgumentNullException.ThrowIfNull(scopeServices);
+        ArgumentNullException.ThrowIfNull(logger);
+
         var ambientTenant = scopeServices.GetService<IRequestContextAccessor>()?.RequestContext?.TenantId;
         if (string.IsNullOrEmpty(ambientTenant))
         {
