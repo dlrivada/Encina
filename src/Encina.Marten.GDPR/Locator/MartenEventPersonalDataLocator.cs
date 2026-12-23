@@ -107,8 +107,7 @@ public sealed class MartenEventPersonalDataLocator : IPersonalDataLocator
     }
 
     /// <summary>
-    /// Finds every crypto-shredded field of one event body, at any depth, that belongs to the given subject, and
-    /// records each location for the erasure router.
+    /// Finds every crypto-shredded field of one event body, at any depth, that belongs to the given subject.
     /// </summary>
     internal static IEnumerable<PersonalDataLocation> LocateFieldsInEvent(
         object eventBody, string subjectId, JsonSerializerOptions options, CryptoShreddingTypePlanRegistry registry)
@@ -137,7 +136,7 @@ public sealed class MartenEventPersonalDataLocator : IPersonalDataLocator
     private static PersonalDataLocation BuildLocation(Type eventType, string subjectId, CryptoShreddedOccurrence occurrence, object value)
     {
         var personalData = occurrence.Field.PersonalData;
-        var location = new PersonalDataLocation
+        return new PersonalDataLocation
         {
             EntityType = eventType,
             EntityId = subjectId,
@@ -150,9 +149,6 @@ public sealed class MartenEventPersonalDataLocator : IPersonalDataLocator
             HasLegalRetention = personalData.LegalRetention,
             CurrentValue = value
         };
-
-        CryptoShredRoutingErasureStrategy.MarkMartenLocation(location);
-        return location;
     }
 
     // Marten wraps a failed event read with its sequence number, which identifies the event without a stream id

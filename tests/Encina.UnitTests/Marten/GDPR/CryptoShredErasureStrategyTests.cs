@@ -169,13 +169,13 @@ public sealed class CryptoShredErasureStrategyTests
     };
 
     [Fact]
-    public async Task EraseFieldAsync_ExtractsSubjectIdFromEntityId()
+    public async Task EraseFieldAsync_DestroysTheKeysOfTheSubject_NotOfTheEntityId()
     {
         // Arrange
         var location = new PersonalDataLocation
         {
             EntityType = typeof(string),
-            EntityId = "subject-abc-123",
+            EntityId = "row-7",
             SubjectId = "subject-abc-123",
             Origin = PersonalDataOrigin.EventStore,
             FieldName = "Name",
@@ -204,5 +204,21 @@ public sealed class CryptoShredErasureStrategyTests
         result.IsRight.ShouldBeTrue();
         await _mockKeyProvider.Received(1)
             .DeleteSubjectKeysAsync("subject-abc-123", Arg.Any<CancellationToken>());
+        await _mockKeyProvider.DidNotReceive()
+            .DeleteSubjectKeysAsync("row-7", Arg.Any<CancellationToken>());
+    }
+
+    // The strategy is public: calling it directly with a location of another store must not destroy keys (#5405).
+    [Theory]
+    [InlineData(PersonalDataOrigin.ApplicationStore)]
+    [InlineData((PersonalDataOrigin)0)]
+    [InlineData((PersonalDataOrigin)99)]
+    public async Task EraseFieldAsync_OriginNotEventStore_ReturnsErrorAndKeepsTheKeys(PersonalDataOrigin origin)
+    {
+        var result = await _sut.EraseFieldAsync(Location("user-42") with { Origin = origin });
+
+        result.IsLeft.ShouldBeTrue();
+        result.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe("dsr.location_origin_not_event_store"));
+        await _mockKeyProvider.DidNotReceive().DeleteSubjectKeysAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 }

@@ -59,6 +59,12 @@ public static class DSRErrors
     /// </summary>
     public const string LocationOriginUnknownCode = "dsr.location_origin_unknown";
 
+    /// <summary>
+    /// Error code when crypto-shredding was asked to erase a location whose
+    /// <see cref="PersonalDataLocation.Origin"/> is not the event store, so no key was destroyed.
+    /// </summary>
+    public const string LocationOriginNotEventStoreCode = "dsr.location_origin_not_event_store";
+
     /// <summary>Error code when a data export operation fails.</summary>
     public const string ExportFailedCode = "dsr.export_failed";
 
@@ -292,6 +298,24 @@ public static class DSRErrors
             category: ErrorCategory.Internal,
             message: "The personal data location has no defined store of origin, so the field was not erased. "
                 + "The locator that produced it must set PersonalDataLocation.Origin to a PersonalDataOrigin value.",
+            details: new Dictionary<string, object?>
+            {
+                [MetadataKeyRight] = nameof(DataSubjectRight.Erasure),
+                [MetadataKeyStageDSR] = MetadataKeyStageDSR,
+                ["requirement"] = "article_17_erasure"
+            });
+
+    /// <summary>
+    /// Creates an error when crypto-shredding was asked to erase a location that does not come from the event
+    /// store, so no key was destroyed.
+    /// </summary>
+    /// <returns>An error telling the caller to use the strategy of the store that holds the field.</returns>
+    public static EncinaError LocationOriginNotEventStore() =>
+        EncinaErrors.Create(
+            code: LocationOriginNotEventStoreCode,
+            category: ErrorCategory.Internal,
+            message: "Crypto-shredding erases only fields of the event store, so no key was destroyed. "
+                + "Erase this location with the strategy of the store that holds it.",
             details: new Dictionary<string, object?>
             {
                 [MetadataKeyRight] = nameof(DataSubjectRight.Erasure),
