@@ -18,8 +18,8 @@ namespace Encina.UnitTests.HostedServices.CachingHost;
 /// <summary>
 /// Host tests for <see cref="TopologyRefreshHostedService"/>: the service is resolved and run by a
 /// real <see cref="IHost"/> through <c>AddEncinaShardingCaching</c>, driven by a
-/// <see cref="FakeTimeProvider"/>, so the failure and shutdown behaviour of ADR-052 is observed on the
-/// host and not on a hand-built instance.
+/// <see cref="FakeTimeProvider"/>, so the failure and shutdown behaviour is observed on the host and
+/// not on a hand-built instance.
 /// </summary>
 public sealed class TopologyRefreshHostedServiceHostTests
 {

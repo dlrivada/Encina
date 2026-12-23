@@ -24,8 +24,8 @@ namespace Encina.Caching.Sharding.Services;
 /// </para>
 /// <para>
 /// A failed refresh cycle is logged and the loop goes on; a failure to unsubscribe from the
-/// directory invalidation channel is logged and does not make <see cref="StopAsync"/> throw
-/// (ADR-052). The interval is measured on the injected <see cref="TimeProvider"/>.
+/// directory invalidation channel is logged and does not make <see cref="StopAsync"/> throw.
+/// The interval is measured on the injected <see cref="TimeProvider"/>.
 /// </para>
 /// </remarks>
 #pragma warning disable CA1848 // Use the LoggerMessage delegates
@@ -108,7 +108,7 @@ public sealed class TopologyRefreshHostedService : IHostedService, IDisposable
     }
 
     /// <summary>
-    /// Unsubscribes the directory store; a failure is logged so that shutdown goes on (ADR-052).
+    /// Unsubscribes the directory store; a failure is logged so that shutdown goes on.
     /// </summary>
     private async Task UnsubscribeAsync(CachedShardDirectoryStore directoryStore)
     {
