@@ -754,7 +754,7 @@ internal sealed class UnitOfWorkRepositoryADO<TEntity, TId> : IFunctionalReposit
 
     // One statement per entity: each entity advances only if its own statement affected a row (#5659).
     private async Task<Either<EncinaError, Unit>> UpdateVersionedRangeAsync(
-        IReadOnlyList<TEntity> entityList,
+        List<TEntity> entityList,
         CancellationToken cancellationToken)
     {
         var versionedSql = BuildVersionedUpdateSql();

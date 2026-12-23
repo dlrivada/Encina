@@ -1033,7 +1033,7 @@ public sealed class TenantAwareFunctionalRepositoryADO<TEntity, TId> : IFunction
 
     // One statement per entity: each entity advances only if its own statement affected a row (#5659).
     private async Task<Either<EncinaError, Unit>> UpdateVersionedRangeAsync(
-        IReadOnlyList<TEntity> entityList,
+        List<TEntity> entityList,
         CancellationToken cancellationToken)
     {
         var (tenantFilter, tenantId) = GetTenantFilter();
