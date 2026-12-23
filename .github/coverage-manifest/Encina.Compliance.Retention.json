@@ -393,7 +393,17 @@
         "contract"
       ],
       "defaultRule": "*PipelineBehavior.cs",
-      "reason": "Mediator pipeline with mockeable next delegate"
+      "reason": "Mediator pipeline with mockeable next delegate",
+      "targets": {
+        "unit": 84,
+        "guard": 33,
+        "contract": 70
+      },
+      "justifications": {
+        "unit": "Unit tests drive the tracking, failure and tenant refusal paths of the pipeline (measured 84.49%).",
+        "guard": "Guard tests reach the constructor checks, the null request check and the clock default (measured 33.69%).",
+        "contract": "Contract tests run the enforcement modes, the tenant requirement and the tracking outcomes against substituted services (measured 72.19%)."
+      }
     },
     "ServiceCollectionExtensions.cs": {
       "defaultTests": [
@@ -460,11 +470,11 @@
       "reason": "Tenant scoping rules of the policy service",
       "targets": {
         "unit": 100,
-        "guard": 27
+        "guard": 36
       },
       "justifications": {
         "unit": "Unit tests drive every scoping, refusal and opt-out path through the policy service (measured 100%).",
-        "guard": "Guard tests reach the constructor argument checks (measured 29.79%)."
+        "guard": "Guard tests reach the constructor argument checks and the argument checks of RefusesMissingTenant (measured 36.54%)."
       }
     }
   }
