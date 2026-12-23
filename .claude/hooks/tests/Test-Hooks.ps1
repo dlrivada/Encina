@@ -6855,14 +6855,10 @@ The fluent builder chain described in the documentation is fictional. The parame
     New-Item -ItemType Directory -Force (Split-Path -Parent $lookalikeGate3115) | Out-Null
     Set-Content -LiteralPath $lookalikeGate3115 -Value $gateText3115
     $env:CLAUDE_PROJECT_DIR = $main3244
-    # Not sanctioned by path (#3115): a caller that is not a read-only reviewer stays denied. A read-only reviewer's copy
-    # outside every checkout, under the temp root and launched from a cwd outside every checkout, is judged by its resolved
-    # targets only (#5518), the shape of a reviewer running coverage-report.cs --self-test from a copy (#4921).
-    foreach ($agent in 'general-purpose', 'Plan') {
+    # Not sanctioned by path (#3115): stays denied for every caller. A C# file has no write analysis, so the reviewer-copy
+    # rule of #5518 (PowerShell scripts only) does not apply to it.
+    foreach ($agent in 'adversarial-reviewer', 'pr-reviewer', 'general-purpose', 'Plan') {
         Invoke-Probe1854 $agent "dotnet run --file '$lookalikeGate3115'" 2 "$agent`: a .github/scripts/x.cs in an unregistered folder is not sanctioned and stays denied (#3115)" 'references src/ or tests/ and writes files' $unreg3244
-    }
-    foreach ($agent in 'adversarial-reviewer', 'pr-reviewer') {
-        Invoke-Probe1854 $agent "dotnet run --file '$lookalikeGate3115'" 0 "$agent`: a .github/scripts/x.cs copy in an unregistered temp folder runs by the reviewer-copy rule (#3115, #5518)" '' $unreg3244
     }
     $env:CLAUDE_PROJECT_DIR = $savedProjectDir3115
     # ---- end #3115 block ----
