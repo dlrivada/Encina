@@ -106,7 +106,7 @@ services.AddEncinaAttestation(options =>
 });
 ```
 
-The host names are placeholders for a service that implements the contract below. HTTPS is required unless `AllowInsecureHttp` is set.
+The host names are placeholders for a service that implements the contract below. HTTPS is required unless `AllowInsecureHttp` is set, which also allows loopback and private-network endpoints; use it for development only.
 
 ## HTTP Attestation Provider — REST Contract
 
@@ -193,6 +193,8 @@ The provider compares `proof_metadata` after `is_valid: true`. Each value is com
 
 ### The receipt digest (`content_hash`)
 
+The reason for the digest is in the [ADR-022 amendment](../architecture/adr/022-provider-agnostic-attestation.md#amendment-2026-12-22-receipt-field-binding-in-the-http-provider).
+
 `content_hash` in both requests is not the plain hash of the record. It is a version 1 digest of the whole receipt: the lower-case hexadecimal SHA-256 of the UTF-8 bytes of one JSON object with no whitespace and these properties in this order.
 
 | Order | Property | Value |
@@ -242,6 +244,8 @@ $bytes = [System.Text.Encoding]::UTF8.GetBytes($text)
 ### Keeping the receipt
 
 The HTTP provider keeps no receipt store: `GetReceiptAsync` returns `attestation.receipt_not_found` and `GetReceiptsAsync` returns an empty list. Your application must persist every receipt it wants to verify later, with all its fields, `ProofMetadata` included. `AttestationReceipt` round-trips through `System.Text.Json`, `ProofMetadata` included.
+
+The `[AttestDecision]` attribute does not give you the receipt: its pipeline behavior discards what `AttestAsync` returns and generates the record id itself, so an attestation made through the attribute cannot be looked up or verified later. When you need to verify, call `AttestAsync` yourself and persist the receipt.
 
 ### Limits
 

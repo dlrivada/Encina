@@ -15,7 +15,7 @@ Provider-agnostic tamper-evident audit attestation for Encina. Creates cryptogra
 - **Immutable Domain Model** -- `AuditRecord`, `AttestationReceipt`, `AttestationVerification` as sealed records with `required` properties
 - **Content Hashing** -- Deterministic hashing via `AttestationHasher` (SHA-256, SHA-384, SHA-512) for audit record fingerprinting
 - **Full Observability** -- OpenTelemetry `ActivitySource` with 2 activity types, `Meter` with 5 instruments (4 counters, 1 histogram), 9 structured log events (EventId 9600-9608)
-- **Health Check** -- Opt-in `AttestationHealthCheck` verifying the registered provider is resolvable
+- **Health Check** -- Opt-in `AttestationHealthCheck` that attests a probe record on every check: the HTTP provider posts it to `AttestEndpointUrl`, and the HashChain provider appends a chain entry
 - **Railway Oriented Programming** -- All operations return `Either<EncinaError, T>`, no exceptions for business logic
 - **.NET 10 Compatible** -- Built with C# 14, nullable reference types enabled
 
@@ -64,6 +64,8 @@ services.AddEncinaAttestation(options =>
 [AttestDecision(Reason = "EU AI Act Art. 13 transparency", RecordType = "ModelDecision")]
 public record ClassifyRiskLevel(Guid ModelId, string InputData) : IRequest<Either<EncinaError, RiskClassification>>;
 ```
+
+The attribute does not give you the receipt: the pipeline behavior discards it and generates the record id itself, so that attestation cannot be looked up or verified later. When you need to verify, call `AttestAsync` yourself, as below, and persist the receipt.
 
 ### 3. Attest and Verify
 
@@ -163,7 +165,7 @@ On a negative verdict, a `failure_reason` of the wrong type is ignored and the d
 | `HttpAttestationOptions` | `AttestEndpointUrl` | `Uri` | POST endpoint implementing the [attest contract](../../docs/features/audit-attestation.md#attest) (required) |
 | `HttpAttestationOptions` | `VerifyEndpointUrl` | `Uri?` | POST endpoint implementing the [verify contract](../../docs/features/audit-attestation.md#verify) (optional; when null, `VerifyAsync` returns a negative verdict) |
 | `HttpAttestationOptions` | `AuthHeader` | `string?` | Authorization header value. Excluded from JSON serialization and redacted by `ToString()` |
-| `HttpAttestationOptions` | `AllowInsecureHttp` | `bool` | Allow non-HTTPS endpoint URLs, for development only (default: `false`) |
+| `HttpAttestationOptions` | `AllowInsecureHttp` | `bool` | Allow non-HTTPS, loopback and private-network endpoint URLs, for development only; link-local, cloud metadata and unspecified addresses are always rejected (default: `false`) |
 
 ## Error Codes
 

@@ -172,7 +172,7 @@ At runtime, `HttpAttestationProvider` enforces a separate response size guard: r
 
 | Threat | Mitigation |
 |--------|-----------|
-| Retroactive audit record modification | Content hash in receipt detects any change to the original record |
+| Retroactive audit record modification | Comparing the content hash in the receipt with a hash of the current record detects a change; `VerifyAsync` does not read your record |
 | Silent record deletion | Hash chain gap (missing chain index) is detectable during verification |
 | Receipt forgery | HMAC signature requires knowledge of the secret key |
 | Timing attacks on verification | Constant-time comparison prevents incremental forgery |
