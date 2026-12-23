@@ -85,4 +85,30 @@ public sealed class StreamRefusalContractTests
 
         results.Select(r => r.Match(Right: v => v, Left: _ => -1)).ShouldBe([1, 2]);
     }
+
+    private static async Task StartAsync(Type stepType)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddEncina();
+        services.AddScoped<IStreamRequestHandler<ContractExport, int>, ContractExportHandler>();
+        services.AddScoped(typeof(IPipelineBehavior<,>), stepType);
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        foreach (var hosted in provider.GetServices<Microsoft.Extensions.Hosting.IHostedService>())
+        {
+            await hosted.StartAsync(TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task Startup_WithAnUngatedStep_FailsNamingTheStep()
+    {
+        var failure = await Should.ThrowAsync<InvalidOperationException>(() => StartAsync(typeof(ContractGate<,>)));
+
+        failure.Message.ShouldContain("ContractGate");
+    }
+
+    [Fact]
+    public async Task Startup_WithANeutralStep_Succeeds()
+        => await StartAsync(typeof(ContractObserver<,>));
 }
