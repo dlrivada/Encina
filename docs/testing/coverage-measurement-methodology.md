@@ -422,7 +422,7 @@ Open the job summary or `report.json` and find the check that is above its ceili
 
 ### Inventory gate
 
-The inventory gate asks a closed-world question: does every package have the obligations it should, including the ones nothing else would notice are missing? `.github/scripts/check-inventory.cs` walks every `src/**/*.csproj` and checks each rule below ([#2896](https://github.com/dlrivada/Encina/issues/2896)). It does not measure line coverage: a package with no measured lines in the coverage report is a separate rule ([#2827](https://github.com/dlrivada/Encina/issues/2827)). Mutation scope is not part of this gate either; [ADR-056](../architecture/adr/056-mutation-testing-scope.md) decides it.
+The inventory gate asks a closed-world question: does every package have the obligations it should, including the ones nothing else would notice are missing? `.github/scripts/check-inventory.cs` walks every `src/**/*.csproj` and checks each rule below ([#2896](https://github.com/dlrivada/Encina/issues/2896)). It does not measure line coverage: a package with no measured lines in the coverage report is a separate rule ([#2827](https://github.com/dlrivada/Encina/issues/2827)). Which packages are mutated is decided by [ADR-056](../architecture/adr/056-mutation-testing-scope.md); the gate only checks that every package has a recorded decision (INV-7).
 
 | Rule | Finding |
 | --- | --- |
@@ -432,6 +432,7 @@ The inventory gate asks a closed-world question: does every package have the obl
 | INV-4 | A package has a benchmark gap: no benchmark and no justification, and no baseline entry. |
 | INV-5 | A package has a load-test gap: no load test and no justification, and no baseline entry. |
 | INV-6 | A baseline entry names an unknown package or rule, is a duplicate, records a gap that is already resolved, or has no issue number. With `--base-ref`, an entry added since that commit is also a finding. |
+| INV-7 | A package has no recorded mutation-scope decision, or an entry of `.github/inventory/mutation-scope.json` is invalid: it names a missing package, is a duplicate, has an unknown decision, or lacks its reason or issue. With `--base-ref`, a `deferred` entry added since that commit is also a finding. |
 
 INV-4 and INV-5 also report a project that is missing from the scan output. The scan lists only folders with a `.csproj` directly under `src/<dir>/`, and names each one after its folder.
 
@@ -462,9 +463,21 @@ Where [AGENTS.md section 9](../../AGENTS.md) allows skipping the test, a justifi
 
 `.github/inventory/known-gaps.json` lists the benchmark and load-test gaps that are accepted for now. Each entry has a `package`, a `rule` (`benchmark` or `load`) and the `issue` that will close it. The list can only shrink, and it must be empty to release 1.0 (the maintainer's decision on [#2896](https://github.com/dlrivada/Encina/issues/2896)). The script prints the current count as `Known gaps: <n> (<b> benchmark, <l> load)`.
 
+#### The mutation-scope decisions
+
+`.github/inventory/mutation-scope.json` holds one entry per `src/**/*.csproj` package: `{package, decision, reason, issue}`. The `decision` is one of:
+
+- `required`: the package is in the mutation scope. It carries a `reason`.
+- `excluded`: the package is deliberately out of the scope. It carries a `reason`.
+- `deferred`: the decision is not made yet. It carries the `issue` that will make it. The file is seeded with `Encina` required and every other package deferred, all linked to [#5510](https://github.com/dlrivada/Encina/issues/5510).
+
+INV-7 reports a package without an entry, an entry that names a missing package, a duplicate, an unknown decision, and an entry without its reason or issue. With `--base-ref`, adding a `deferred` entry is a finding too, so the deferred list can only shrink, and it must be empty to release 1.0 (the maintainer's decision on [#2896](https://github.com/dlrivada/Encina/issues/2896#issuecomment-6438477333)); a new package states its scope in its own pull request. The script prints the totals as `Mutation scope: <r> required, <e> excluded, <d> deferred`.
+
+The rule checks that a decision exists, not that Stryker is wired to mutate the package ([#2829](https://github.com/dlrivada/Encina/issues/2829)). Removing a package from `required` is not checked by the gate; a reviewer checks it against [ADR-056](../architecture/adr/056-mutation-testing-scope.md).
+
 #### CI step
 
-A step of the `coverage-citations` job in `.github/workflows/ci.yml` runs the gate. It passes `--base-ref` with the base commit of the pull request, so a pull request cannot add a baseline entry. A base commit without the baseline file is the first landing, and additions are not compared.
+A step of the `coverage-citations` job in `.github/workflows/ci.yml` runs the gate. It passes `--base-ref` with the base commit of the pull request, so a pull request cannot add a baseline entry or a `deferred` mutation-scope entry. A base commit without the baseline file is the first landing, and additions are not compared.
 
 #### Run it locally
 
