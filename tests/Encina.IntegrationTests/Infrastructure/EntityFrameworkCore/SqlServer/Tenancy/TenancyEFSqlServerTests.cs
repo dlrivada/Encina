@@ -2,7 +2,9 @@ using Encina.EntityFrameworkCore.Tenancy;
 using Encina.IntegrationTests.Infrastructure.EntityFrameworkCore.Tenancy;
 using Encina.Tenancy;
 using Encina.TestInfrastructure.Fixtures.EntityFrameworkCore;
+using LanguageExt;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Shouldly;
 
@@ -348,6 +350,84 @@ public sealed class TenancyEFSqlServerTests : IAsyncLifetime
         // Assert
         totalAmount.ShouldBe(600m);
         count.ShouldBe(3);
+    }
+
+    #endregion
+
+    #region Tenant DbContext Factory Tests (#3676)
+
+    [Theory]
+    [Trait("Scenario", "FailClosed")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Factory_UnknownTenant_ReturnsTenantNotFoundAndWritesNothingToTheDefaultDatabase(bool explicitTenantId)
+    {
+        const string unknown = "factory-unknown-tenant";
+        var factory = CreateTenantFactory(unknown);
+
+        var result = explicitTenantId
+            ? await factory.CreateDbContextForTenantAsync(unknown)
+            : await factory.CreateDbContextAsync();
+        await result.IfRightAsync(context => WriteAsync(context, unknown));
+
+        (await CountRowsAsync(unknown)).ShouldBe(0);
+        result.IsLeft.ShouldBeTrue();
+        result.IfLeft(error => error.GetCode().IfNone(string.Empty).ShouldBe(TenancyErrors.TenantNotFoundCode));
+    }
+
+    [Fact]
+    [Trait("Scenario", "FailClosed")]
+    public async Task Factory_KnownTenant_WritesToTheDatabase()
+    {
+        const string known = "factory-acme";
+        var factory = CreateTenantFactory(known);
+
+        var result = await factory.CreateDbContextAsync();
+        await result.IfRightAsync(context => WriteAsync(context, known));
+
+        result.IsRight.ShouldBeTrue();
+        (await CountRowsAsync(known)).ShouldBe(1);
+    }
+
+    private TenantDbContextFactory<TenantTestDbContext> CreateTenantFactory(string currentTenantId)
+    {
+        var store = new InMemoryTenantStore(
+        [
+            new TenantInfo("factory-acme", "Acme", TenantIsolationStrategy.SharedSchema),
+            new TenantInfo("factory-globex", "Globex", TenantIsolationStrategy.SharedSchema)
+        ]);
+        var provider = new StoreBackedTenantProvider(store, currentTenantId);
+        var services = new ServiceCollection()
+            .AddSingleton<ITenantProvider>(provider)
+            .AddSingleton(Options.Create(_tenancyOptions))
+            .AddSingleton(Options.Create(_coreOptions))
+            .BuildServiceProvider();
+
+        return new TenantDbContextFactory<TenantTestDbContext>(
+            services,
+            provider,
+            store,
+            Options.Create(new TenancyOptions { RequireTenant = true, DefaultConnectionString = _fixture.ConnectionString }),
+            (builder, _, tenant) =>
+            {
+                builder.UseSqlServer(tenant?.ConnectionString ?? _fixture.ConnectionString);
+                return builder;
+            });
+    }
+
+    private static async Task WriteAsync(TenantTestDbContext context, string tenantId)
+    {
+        await using (context)
+        {
+            context.TenantTestEntities.Add(CreateEntity(tenantId, "Factory write"));
+            await context.SaveChangesAsync();
+        }
+    }
+
+    private async Task<int> CountRowsAsync(string tenantId)
+    {
+        await using var context = CreateDbContextForTenant("factory-admin");
+        return await context.TenantTestEntities.IgnoreQueryFilters().CountAsync(e => e.TenantId == tenantId);
     }
 
     #endregion
