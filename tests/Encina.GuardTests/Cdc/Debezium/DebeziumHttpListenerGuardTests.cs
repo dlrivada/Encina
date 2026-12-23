@@ -7,7 +7,8 @@ namespace Encina.GuardTests.Cdc.Debezium;
 
 /// <summary>
 /// Guard tests for the <see cref="DebeziumHttpListener"/> constructor: null arguments are rejected with the
-/// right parameter name, and valid arguments build the service.
+/// right parameter name, valid arguments build the service, and a listen URL that is not http or https is
+/// rejected when the service starts.
 /// </summary>
 [Trait("Category", "Guard")]
 public sealed class DebeziumHttpListenerGuardTests
@@ -49,5 +50,18 @@ public sealed class DebeziumHttpListenerGuardTests
             new DebeziumCdcOptions(), channel, NullLogger<DebeziumHttpListener>.Instance);
 
         sut.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ListenUrlNotHttp_FailsWithArgumentException()
+    {
+        var options = new DebeziumCdcOptions { ListenUrl = "ftp://127.0.0.1", MaxListenerRetries = 0 };
+        using var sut = new DebeziumHttpListener(
+            options, Channel.CreateUnbounded<JsonElement>(), NullLogger<DebeziumHttpListener>.Instance);
+
+        await sut.StartAsync(CancellationToken.None);
+
+        // HttpListener accepts only http:// and https:// prefixes; the exhausted start surfaces the rejection.
+        await Should.ThrowAsync<ArgumentException>(() => sut.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(30)));
     }
 }
