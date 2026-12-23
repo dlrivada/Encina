@@ -119,11 +119,10 @@ public static class ServiceCollectionExtensions
         var optionsInstance = new PrivacyByDesignOptions();
         configure?.Invoke(optionsInstance);
 
-        // Pre-populate purposes from options into the registry at startup
-        if (optionsInstance.PurposeBuilders.Count > 0)
-        {
-            services.AddHostedService<PurposeRegistrationHostedService>();
-        }
+        // Pre-populate purposes from the resolved options into the registry at startup. Always registered:
+        // purposes added through a later Configure/PostConfigure are not visible to the instance above, and the
+        // service does nothing when there is none.
+        services.AddHostedService<PurposeRegistrationHostedService>();
 
         // Conditional: Health check
         if (optionsInstance.AddHealthCheck)
