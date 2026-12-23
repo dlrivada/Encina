@@ -129,7 +129,7 @@ internal sealed class DefaultDataLocationService : IDataLocationService
     private bool TryResolveTenantScope(string operation, out string? tenantId, out EncinaError? error)
     {
         var ambient = _requestContextAccessor.RequestContext?.TenantId;
-        tenantId = string.IsNullOrEmpty(ambient) ? null : ambient;
+        tenantId = NormalizeTenant(ambient);
 
         if (tenantId is null && IsTenantContextRequired)
         {
@@ -155,8 +155,8 @@ internal sealed class DefaultDataLocationService : IDataLocationService
             return false;
         }
 
-        var explicitTenant = string.IsNullOrEmpty(explicitTenantId) ? null : explicitTenantId;
-        if (ambientTenant is not null && explicitTenant is not null && !TenantsMatch(ambientTenant, explicitTenant))
+        var explicitTenant = NormalizeTenant(explicitTenantId);
+        if (Contradicts(ambientTenant, explicitTenant))
         {
             _logger.ResidencyTenantMismatch("RegisterLocation");
             tenantId = null;
@@ -168,12 +168,14 @@ internal sealed class DefaultDataLocationService : IDataLocationService
         return true;
     }
 
-    private static bool TenantsMatch(string? left, string? right)
-    {
-        var leftTenant = string.IsNullOrEmpty(left) ? null : left;
-        var rightTenant = string.IsNullOrEmpty(right) ? null : right;
-        return string.Equals(leftTenant, rightTenant, StringComparison.Ordinal);
-    }
+    private static string? NormalizeTenant(string? tenantId) => string.IsNullOrEmpty(tenantId) ? null : tenantId;
+
+    private static bool TenantsMatch(string? left, string? right) =>
+        string.Equals(NormalizeTenant(left), NormalizeTenant(right), StringComparison.Ordinal);
+
+    /// <summary>Whether both tenants are present and differ (an absent tenant never contradicts).</summary>
+    private static bool Contradicts(string? ambientTenant, string? explicitTenant) =>
+        ambientTenant is not null && explicitTenant is not null && !TenantsMatch(ambientTenant, explicitTenant);
 
     /// <summary>
     /// Builds the cache key of a location: tenant-scoped when the request has a tenant. A
