@@ -91,25 +91,26 @@ static List<string> CheckResults(string input, bool requireReport)
     foreach (var report in reports)
     {
         var name = Path.GetFileName(report);
-        JsonNode? root;
+        JsonArray? benchmarks;
+        int na;
         try
         {
-            root = JsonNode.Parse(File.ReadAllText(report));
+            benchmarks = (JsonNode.Parse(File.ReadAllText(report)) as JsonObject)?["Benchmarks"] as JsonArray;
+            na = benchmarks?.Count(b => (b as JsonObject)?["Statistics"] is null) ?? 0;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            problems.Add($"report {name} is not valid JSON.");
+            // Only the file name is reported, never the exception text.
+            problems.Add($"report {name} is unreadable or malformed.");
             continue;
         }
 
-        var benchmarks = root?["Benchmarks"] as JsonArray;
         if (benchmarks is null || benchmarks.Count == 0)
         {
             problems.Add($"report {name} has no benchmarks.");
             continue;
         }
 
-        var na = benchmarks.Count(b => b?["Statistics"] is null);
         if (na > 0)
         {
             problems.Add($"report {name} has {na} of {benchmarks.Count} benchmark methods with no result (NA).");
@@ -143,6 +144,7 @@ static int RunSelfTest(string fixtures)
     Expect("ok report passes with --require-report", "ok/Refit", true, false);
     Expect("partial report (1 of 2 NA) fails", "partial/Refit", false, true, "1 of 2");
     Expect("empty Benchmarks array fails", "empty-array/Module", false, true, "no benchmarks");
+    Expect("a benchmark entry that is not an object fails", "malformed/Module", false, true, "1 of 1");
     Expect("missing report without --require-report passes", "missing-report/Module", false, false);
     Expect("missing report with --require-report fails", "missing-report/Module", true, true, "no *-report-full*.json");
     Expect("missing input directory with --require-report fails", "does-not-exist", true, true);
