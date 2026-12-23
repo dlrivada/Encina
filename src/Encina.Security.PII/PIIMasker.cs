@@ -372,7 +372,9 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
     /// Returns the value each attribute-masked property must hold once the sensitive field patterns have
     /// run. The patterns run last and win (they redact the whole root-level key whose name matches), so a
     /// property whose name matches a pattern must end up as <see cref="RedactedValue"/>; any other keeps its
-    /// attribute mask. Nothing else is accepted, so an unmasked property still fails the check.
+    /// attribute mask. Nothing else is accepted, so a located and masked property that did not take effect
+    /// on the copy still fails the check. A property that is not located in the JSON (custom JSON name,
+    /// #1834) is not in the list and is not checked.
     /// </summary>
     private List<(PropertyMaskingMetadata Property, string MaskedValue)> ExpectAfterFieldPatterns(
         List<(PropertyMaskingMetadata Property, string MaskedValue)> applied)
@@ -598,7 +600,7 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
         MaskSensitiveFieldsInNode(jsonObj);
 
         var result = node.Deserialize(type, _jsonOptions) ?? obj;
-        EnsureMasked(result, type, ExpectAfterFieldPatterns(applied));
+        EnsureMasked(result, type, applied);
         return result;
     }
 

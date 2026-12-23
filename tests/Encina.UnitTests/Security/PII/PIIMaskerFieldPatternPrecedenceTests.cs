@@ -104,6 +104,31 @@ public sealed class PIIMaskerFieldPatternPrecedenceTests
     }
 
     [Fact]
+    public void MaskForAuditNonGeneric_AttributeAndFieldPatternOnSameProperty_PatternWinsWithoutThrowing()
+    {
+        // The audit factory passes an object, so it enters through MaskForAudit(object).
+        var result = (AttributeAndPatternDto)CreateSut().MaskForAudit((object)new AttributeAndPatternDto());
+
+        result.CreditCard.ShouldBe("[REDACTED]");
+        result.Email.ShouldNotBe("user@example.com");
+    }
+
+    [Fact]
+    public void MaskForAuditNonGeneric_GetOnlyPropertyMatchingAFieldPattern_StillThrows()
+    {
+        Should.Throw<InvalidOperationException>(
+            () => CreateSut().MaskForAudit((object)new GetOnlyPatternDto()));
+    }
+
+    [Fact]
+    public void MaskForLog_AttributeAndFieldPatternOnSameProperty_PatternWinsWithoutThrowing()
+    {
+        var result = CreateSut().MaskForLog(new AttributeAndPatternDto());
+
+        result.CreditCard.ShouldBe("[REDACTED]");
+    }
+
+    [Fact]
     public void MaskObject_UnmaskedPropertyWhoseValueIsLiterallyRedacted_StillThrows()
     {
         Should.Throw<InvalidOperationException>(() => CreateSut().MaskObject(new UnmaskedLiteralDto()));
