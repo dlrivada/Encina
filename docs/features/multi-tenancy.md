@@ -461,7 +461,7 @@ Encina provides four built-in tenant resolvers. The verified claim always wins; 
 
 | Resolver | Priority | Authoritative | Enabled by default | Source | Example |
 | -------- | -------- | :-----------: | :----------------: | ------ | ------- |
-| **ClaimTenantResolver** | 110 | yes | yes | JWT Claim | `tenant_id: acme` |
+| **ClaimTenantResolver** | 110 | yes | yes | Claim of an authenticated identity | `tenant_id: acme` |
 | **HeaderTenantResolver** | 100 | no | no | HTTP Header | `X-Tenant-ID: acme` |
 | **RouteTenantResolver** | 120 | no | no | Route Parameter | `/api/{tenant}/orders` |
 | **SubdomainTenantResolver** | 130 | no | no | Subdomain | `acme.example.com` |
@@ -471,6 +471,8 @@ How the `TenantResolverChain` combines them (`ITenantResolver.IsAuthoritative`):
 1. Authoritative resolvers run first, ordered by priority among themselves. The first non-empty value is the tenant.
 2. Every non-authoritative resolver still runs. A non-empty value that differs from the authoritative tenant is a tenant mismatch, and `TenantResolutionMiddleware` answers `403 Forbidden` (`application/problem+json`, title "Tenant mismatch", no tenant values) without calling the rest of the pipeline.
 3. With no claim, the first non-empty non-authoritative value by priority is the tenant.
+
+`ClaimTenantResolver` reads the tenant only from the authenticated identities of the request, using the claim types in `RequestIdentityOptions.TenantIdClaimTypes` (default: `tenant_id`, `tid` and `RequestIdentityOptions.TenantIdentifierClaimType`). While `ClaimResolver.Enabled` is `true` (the default) and those claims carry different values, whether in several identities, in one identity or across claim types (a `tid` and a `tenant_id` that disagree in one token), `TenantResolutionMiddleware` answers the same `403 Forbidden` "Tenant mismatch", and no header, route or subdomain value replaces the claim. When `UseEncinaContext()` runs first, it refuses such a request before tenant resolution, also with `403 Forbidden` (title "Forbidden"). On a connection request (listed below) that middleware binds no identity, so the "Tenant mismatch" answer comes from `TenantResolutionMiddleware`.
 
 The priority of a resolver therefore orders it only within its own group (authoritative or not); it never lets a header outrank a claim. When no tenant is resolved and `TenancyOptions.RequireTenant` is `true` (the default), the middleware answers `400 Bad Request` unless `TenancyAspNetCoreOptions.Return400WhenTenantRequired` is turned off.
 
@@ -493,7 +495,6 @@ services.AddEncinaTenancyAspNetCore(options =>
 
     // Claim-based resolution (authenticated users)
     options.ClaimResolver.Enabled = true;
-    options.ClaimResolver.ClaimType = "tenant_id";
     options.ClaimResolver.Priority = 110;
 
     // Route-based resolution
@@ -515,6 +516,16 @@ app.UseAuthentication();     // claim-based resolution needs the authenticated u
 app.UseEncinaContext();      // optional (Encina.AspNetCore): user, correlation and idempotency key
 app.UseTenantResolution();   // adds the tenant to the ambient request context
 app.UseAuthorization();
+```
+
+The claim types that carry the tenant are part of the request identity, not of the resolver: `ClaimResolverOptions` has `Enabled` and `Priority`, and its former `ClaimType` option was removed (pre-1.0 breaking change). To use only a custom claim type, replace the default list:
+
+```csharp
+services.AddEncinaRequestIdentity(o =>
+{
+    o.TenantIdClaimTypes.Clear();
+    o.TenantIdClaimTypes.Add("org_id");
+});
 ```
 
 The header is honored only when `HttpContext.Connection.RemoteIpAddress` is inside `HeaderResolver.TrustedProxies` or `HeaderResolver.TrustAnyPeer` is `true`; otherwise it is ignored.
