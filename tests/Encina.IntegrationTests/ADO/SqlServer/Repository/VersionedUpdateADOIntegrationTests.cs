@@ -46,7 +46,7 @@ public class VersionedUpdateADOIntegrationTests : IAsyncLifetime
                 Id UNIQUEIDENTIFIER PRIMARY KEY,
                 TenantId NVARCHAR(128) NOT NULL,
                 Name NVARCHAR(200) NOT NULL,
-                Version BIGINT NOT NULL
+                Version INT NOT NULL
             );
             """,
             schemaConnection))
@@ -87,8 +87,8 @@ public class VersionedUpdateADOIntegrationTests : IAsyncLifetime
 
         a.Name = "a";
         ShouldBeConflict(await repository.UpdateAsync(a));
-        a.Version.ShouldBe(1);
 
+        // Step 5 of the issue: the same call again, without reloading, must not overwrite b's change.
         ShouldBeConflict(await repository.UpdateAsync(a));
         a.Version.ShouldBe(1);
 
@@ -187,6 +187,8 @@ public class VersionedUpdateADOIntegrationTests : IAsyncLifetime
         public string Name { get; set; } = string.Empty;
 
         /// <inheritdoc />
-        public long Version { get; set; }
+        public int Version { get; set; }
+
+        long IVersioned.Version => Version;
     }
 }

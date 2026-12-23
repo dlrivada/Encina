@@ -72,8 +72,8 @@ public sealed class VersionedUpdateADOTests : IAsyncLifetime
 
         result.IsRight.ShouldBeTrue();
         entity.Version.ShouldBe(4);
-        ParameterValue("@Version").ShouldBe(4L);
-        ParameterValue("@OriginalVersion").ShouldBe(3L);
+        ParameterValue("@Version").ShouldBe(4);
+        ParameterValue("@OriginalVersion").ShouldBe(3);
     }
 
     [Theory]
@@ -290,7 +290,9 @@ public sealed class VersionedUpdateADOTests : IAsyncLifetime
         public string Name { get; set; } = string.Empty;
 
         /// <inheritdoc />
-        public long Version { get; set; }
+        public int Version { get; set; }
+
+        long IVersioned.Version => Version;
     }
 
     #endregion
