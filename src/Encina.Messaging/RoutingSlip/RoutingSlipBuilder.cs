@@ -151,6 +151,7 @@ public sealed class RoutingSlipBuilder<TData>
     /// <exception cref="InvalidOperationException">
     /// Thrown when no steps have been defined, or when a step has no Execute function.
     /// </exception>
+    /// <exception cref="ArgumentException">Thrown when a step has a blank name.</exception>
     public BuiltRoutingSlipDefinition<TData> Build()
     {
         if (_stepBuilders.Count == 0)
