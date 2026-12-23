@@ -1,4 +1,6 @@
 using System.Collections.Frozen;
+using Encina.LoadTests.AuditMarten;
+using Encina.LoadTests.Cdc;
 using Encina.LoadTests.Compliance.Anonymization;
 using Encina.LoadTests.Compliance.BreachNotification;
 using Encina.LoadTests.Compliance.CrossBorderTransfer;
@@ -9,6 +11,8 @@ using Encina.LoadTests.Compliance.PrivacyByDesign;
 using Encina.LoadTests.Compliance.ProcessorAgreements;
 using Encina.LoadTests.Compliance.Retention;
 using Encina.LoadTests.Security.ABAC;
+using Encina.LoadTests.Security.Audit;
+using Encina.LoadTests.Sharding;
 
 namespace Encina.LoadTests;
 
@@ -43,13 +47,13 @@ internal static class ScenarioTable
     /// <summary>
     /// Static <c>*LoadTests</c> classes not wired yet. S4 of #1760 wires these five and deletes this set.
     /// </summary>
-    public static IReadOnlySet<string> Pending { get; } = new HashSet<string>(StringComparer.Ordinal)
+    public static IReadOnlySet<Type> Pending { get; } = new HashSet<Type>
     {
-        "AuditPipelineLoadTests", // S4
-        "AuditEncryptionLoadTests", // S4
-        "CdcProcessorLoadTests", // S4
-        "ReferenceTableLoadTests", // S4
-        "ReplicaDistributionLoadTests", // S4
+        typeof(AuditPipelineLoadTests), // S4
+        typeof(AuditEncryptionLoadTests), // S4
+        typeof(CdcProcessorLoadTests), // S4
+        typeof(ReferenceTableLoadTests), // S4
+        typeof(ReplicaDistributionLoadTests), // S4
     };
 
     /// <summary>Scenario names in ordinal order, for the "Known scenarios" message.</summary>

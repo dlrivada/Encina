@@ -41,7 +41,7 @@ internal static class DataResidencyLoadTests
     private const int OperationsPerWorker = 10_000;
 
     private static readonly string[] AllowedRegions = ["DE", "FR", "NL", "BE", "AT"];
-    private static readonly string[] NonAllowedRegions = ["US", "CN", "RU", "BR", "IN"];
+    private static readonly string[] NonAllowedRegions = ["US", "CN", "AU", "BR", "IN"]; // every code must exist in RegionRegistry (RU does not)
     private static readonly string[] DataCategories = ["personal-data", "healthcare-data", "financial-data", "employee-data"];
     private static readonly string[] AllRegions = [.. AllowedRegions, .. NonAllowedRegions];
 
@@ -319,6 +319,7 @@ internal static class DataResidencyLoadTests
     private static async Task PipelineValidation_ConcurrentChecks_MaintainsThroughput()
     {
         var services = new ServiceCollection();
+        services.AddLogging();
         services.AddEncina(config =>
             config.RegisterServicesFromAssemblyContaining<ResidencyLoadTestCommand>());
 
@@ -327,6 +328,7 @@ internal static class DataResidencyLoadTests
         services.AddEncinaDataResidency(options =>
         {
             options.EnforcementMode = DataResidencyEnforcementMode.Block;
+            options.DefaultRegion = RegionRegistry.DE;
             options.AutoRegisterFromAttributes = false;
         });
 
@@ -461,6 +463,7 @@ internal static class DataResidencyLoadTests
         services.AddEncinaDataResidency(options =>
         {
             options.EnforcementMode = DataResidencyEnforcementMode.Block;
+            options.DefaultRegion = RegionRegistry.DE;
             options.AutoRegisterFromAttributes = false;
         });
 

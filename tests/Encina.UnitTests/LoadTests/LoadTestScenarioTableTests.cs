@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Reflection.Emit;
 using Encina.LoadTests;
 using Shouldly;
 
@@ -16,11 +17,11 @@ public sealed class LoadTestScenarioTableTests
     [Fact]
     public void EveryStaticLoadTestsClass_IsATableEntryOrPending()
     {
-        var wired = ScenarioTable.Scenarios.Values.Select(scenario => scenario.Class.Name).ToHashSet(StringComparer.Ordinal);
+        var wired = ScenarioTable.Scenarios.Values.Select(scenario => scenario.Class).ToHashSet();
 
         var unaccounted = LoadTestClasses()
-            .Select(type => type.Name)
-            .Where(name => !wired.Contains(name) && !ScenarioTable.Pending.Contains(name))
+            .Where(type => !wired.Contains(type) && !ScenarioTable.Pending.Contains(type))
+            .Select(type => type.FullName!)
             .Order(StringComparer.Ordinal)
             .ToArray();
 
@@ -28,19 +29,21 @@ public sealed class LoadTestScenarioTableTests
     }
 
     [Fact]
-    public void PendingAndTable_AreDisjoint_AndEveryEntryExists()
+    public void PendingAndTable_AreDisjoint_AndEveryEntryIsALoadTestsClass()
     {
-        var existing = LoadTestClasses().Select(type => type.Name).ToHashSet(StringComparer.Ordinal);
+        var existing = LoadTestClasses().ToHashSet();
+        var wired = ScenarioTable.Scenarios.Values.Select(scenario => scenario.Class).ToArray();
 
-        ScenarioTable.Pending.ShouldAllBe(name => existing.Contains(name));
-        ScenarioTable.Scenarios.Values.ShouldAllBe(scenario => existing.Contains(scenario.Class.Name));
-        ScenarioTable.Scenarios.Values.Select(scenario => scenario.Class.Name).ShouldAllBe(name => !ScenarioTable.Pending.Contains(name));
+        ScenarioTable.Pending.ShouldAllBe(type => existing.Contains(type));
+        wired.ShouldAllBe(type => existing.Contains(type));
+        wired.ShouldAllBe(type => !ScenarioTable.Pending.Contains(type));
+        wired.Distinct().Count().ShouldBe(wired.Length, "two names must not run the same class");
     }
 
     [Fact]
     public void Pending_IsExactlyTheFiveClassesOfS4()
     {
-        ScenarioTable.Pending.Order(StringComparer.Ordinal).ShouldBe(
+        ScenarioTable.Pending.Select(type => type.Name).Order(StringComparer.Ordinal).ShouldBe(
         [
             "AuditEncryptionLoadTests", "AuditPipelineLoadTests", "CdcProcessorLoadTests",
             "ReferenceTableLoadTests", "ReplicaDistributionLoadTests",
@@ -69,9 +72,12 @@ public sealed class LoadTestScenarioTableTests
     [InlineData("processor-agreements", "ProcessorAgreementLoadTests")]
     [InlineData("retention", "RetentionLoadTests")]
     [InlineData("abac-decision-audit", "ABACDecisionAuditLoadTests")]
-    public void Name_MapsToItsClass(string name, string className)
+    public void Name_MapsToItsClass_AndItsEntryPointCallsThatClass(string name, string className)
     {
-        ScenarioTable.Scenarios[name].Class.Name.ShouldBe(className);
+        var scenario = ScenarioTable.Scenarios[name];
+
+        scenario.Class.Name.ShouldBe(className);
+        CalledMethodDeclaringTypes(scenario.Run.Method).ShouldContain(scenario.Class, $"the entry point of '{name}' must call {className}");
     }
 
     [Fact]
@@ -91,11 +97,40 @@ public sealed class LoadTestScenarioTableTests
         }
     }
 
+    // Every non-nested static class named *LoadTests with a static RunAllAsync or RunAsync, whatever its visibility.
     private static IEnumerable<Type> LoadTestClasses() =>
         LoadTestsAssembly.GetTypes().Where(type =>
             type.IsClass && type.IsAbstract && type.IsSealed
             && !type.IsNested
             && type.Name.EndsWith("LoadTests", StringComparison.Ordinal)
-            && type.GetMethods(BindingFlags.Public | BindingFlags.Static)
+            && type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly)
                 .Any(method => method.Name is "RunAllAsync" or "RunAsync"));
+
+    // The declaring types of every method a body calls, read from its IL (call and callvirt tokens).
+    private static IEnumerable<Type> CalledMethodDeclaringTypes(MethodInfo method)
+    {
+        var il = method.GetMethodBody()!.GetILAsByteArray()!;
+        for (var index = 0; index < il.Length - 4; index++)
+        {
+            if (il[index] != OpCodes.Call.Value && il[index] != OpCodes.Callvirt.Value)
+            {
+                continue;
+            }
+
+            MethodBase? target = null;
+            try
+            {
+                target = method.Module.ResolveMethod(BitConverter.ToInt32(il, index + 1), method.DeclaringType?.GetGenericArguments(), null);
+            }
+            catch (ArgumentException)
+            {
+                // not a method token: the byte was an operand of another instruction
+            }
+
+            if (target?.DeclaringType is { } declaring)
+            {
+                yield return declaring;
+            }
+        }
+    }
 }

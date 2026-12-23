@@ -353,6 +353,7 @@ internal static class PrivacyByDesignLoadTests
     private static async Task PipelineValidation_ConcurrentChecks_MaintainsThroughput()
     {
         var services = new ServiceCollection();
+        services.AddLogging();
         services.AddEncina(config =>
             config.RegisterServicesFromAssemblyContaining<PrivacyLoadTestCommand>());
 
@@ -361,6 +362,14 @@ internal static class PrivacyByDesignLoadTests
             options.EnforcementMode = PrivacyByDesignEnforcementMode.Block;
             options.PrivacyLevel = PrivacyLevel.Maximum;
             options.MinimizationScoreThreshold = 0.0;
+
+            // The command declares this purpose; a purpose that is not registered fails the check closed.
+            options.AddPurpose("Order Processing", p =>
+            {
+                p.Description = "Processing data for Order Processing";
+                p.LegalBasis = "Contract";
+                p.AllowedFields.AddRange(["ProductId", "Quantity"]);
+            });
         });
 
         services.AddScoped<IRequestHandler<PrivacyLoadTestCommand, int>, PrivacyLoadTestHandler>();
