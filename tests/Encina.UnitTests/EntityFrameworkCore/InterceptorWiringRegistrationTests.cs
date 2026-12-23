@@ -1,4 +1,5 @@
 using Encina.DomainModeling;
+using Encina.DomainModeling.Auditing;
 using Encina.EntityFrameworkCore;
 using Encina.EntityFrameworkCore.Auditing;
 using Encina.EntityFrameworkCore.SoftDelete;
@@ -146,6 +147,87 @@ public sealed class InterceptorWiringRegistrationTests : IDisposable
 
         // Assert
         ScalarLong("SELECT COUNT(*) FROM AuditLogs").ShouldBe(1);
+    }
+
+    [Fact]
+    public void UseAuditing_WithTheAuditLogStore_SynchronousSaveWritesOneLogRowPerChange()
+    {
+        // Arrange
+        var services = NewServices();
+        services.AddDbContext<WiringDbContext>(options => options.UseSqlite(_connection));
+        services.AddEncinaEntityFrameworkCore<WiringDbContext>(config =>
+        {
+            config.UseAuditing = true;
+            config.UseAuditLogStore = true;
+            config.AuditingOptions.LogChangesToStore = true;
+        });
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<WiringDbContext>();
+        context.Database.EnsureCreated();
+
+        // Act
+        context.AuditedDocs.Add(new AuditedDoc { Id = Guid.NewGuid(), Name = "logged" });
+        context.SaveChanges();
+
+        // Assert
+        ScalarLong("SELECT COUNT(*) FROM AuditLogs").ShouldBe(1);
+    }
+
+    [Fact]
+    public void UseAuditing_SynchronousSaveWithAFailingStore_KeepsTheSavedRowAndLogsTheFailure()
+    {
+        // Arrange
+        var services = NewServices();
+        services.AddDbContext<WiringDbContext>(options => options.UseSqlite(_connection));
+        services.AddEncinaEntityFrameworkCore<WiringDbContext>(config =>
+        {
+            config.UseAuditing = true;
+            config.UseAuditLogStore = true;
+            config.AuditingOptions.LogChangesToStore = true;
+            config.AuditingOptions.LogAuditChanges = true;
+        });
+        var failingStore = Substitute.For<IAuditLogStore>();
+        failingStore.LogAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new InvalidOperationException("store down")));
+        services.AddScoped(_ => failingStore);
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<WiringDbContext>();
+        context.Database.EnsureCreated();
+
+        // Act
+        context.AuditedDocs.Add(new AuditedDoc { Id = Guid.NewGuid(), Name = "kept" });
+        context.SaveChanges();
+
+        // Assert
+        ScalarLong("SELECT COUNT(*) FROM AuditedDocs").ShouldBe(1);
+        failingStore.ReceivedCalls().ShouldNotBeEmpty();
+    }
+
+    [Fact]
+    public async Task UseAuditing_LogChangesToStoreWithoutAStore_SavesWithoutLogRows()
+    {
+        // Arrange
+        var services = NewServices();
+        services.AddDbContext<WiringDbContext>(options => options.UseSqlite(_connection));
+        services.AddEncinaEntityFrameworkCore<WiringDbContext>(config =>
+        {
+            config.UseAuditing = true;
+            config.AuditingOptions.LogChangesToStore = true;
+        });
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<WiringDbContext>();
+        await context.Database.EnsureCreatedAsync();
+
+        // Act
+        context.AuditedDocs.Add(new AuditedDoc { Id = Guid.NewGuid(), Name = "unlogged" });
+        await context.SaveChangesAsync();
+
+        // Assert
+        ScalarLong("SELECT COUNT(*) FROM AuditedDocs").ShouldBe(1);
+        ScalarLong("SELECT COUNT(*) FROM AuditLogs").ShouldBe(0);
     }
 
     private static int CountInterceptors<TInterceptor>(IServiceCollection services)
