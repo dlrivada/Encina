@@ -6,8 +6,11 @@ using Encina.IntegrationTests.Infrastructure.Marten.Fixtures;
 
 using Marten;
 using Marten.Linq.SoftDeletes;
+using Marten.Services;
 
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Testing;
 
 using Shouldly;
 
@@ -96,6 +99,66 @@ public sealed class MartenTemporalKeyProviderCorrectnessIntegrationTests : IAsyn
     }
 
     [Fact]
+    public async Task GetOrCreateKeyAsync_WhenTheConflictingPeriodIsMarked_YieldsNoKey()
+    {
+        // Between the lookup and the insert another writer stores a key and the period's marker.
+        var schema = NewSchema();
+        var plain = await NewStoreAsync(schema);
+        var listener = new RunOnceBeforeSave();
+        var racing = await NewStoreAsync(schema, o => o.Listeners.Add(listener));
+        listener.Action = _ => StoreAsync(plain, ErasureMarker(), KeyDocument());
+
+        var result = await NewProvider(racing).GetOrCreateKeyAsync(Period);
+
+        result.IsLeft.ShouldBeTrue();
+        result.IfLeft(error => error.GetCode().IfNone(string.Empty).ShouldBe(MartenAuditErrors.KeyNotFoundCode));
+    }
+
+    [Fact]
+    public async Task GetOrCreateKeyAsync_CancelledAfterTheInsertOfAMarkedPeriod_StillRemovesTheNewKey()
+    {
+        var schema = NewSchema();
+        var plain = await NewStoreAsync(schema);
+        var listener = new RunOnceBeforeSave();
+        var racing = await NewStoreAsync(schema, o => o.Listeners.Add(listener));
+        using var cts = new CancellationTokenSource();
+        listener.Action = async token =>
+        {
+            await using var session = plain.LightweightSession();
+            session.Store(ErasureMarker());
+            await session.SaveChangesAsync(token);
+        };
+        listener.AfterFirstCommit = cts.Cancel;
+
+        var result = await NewProvider(racing).GetOrCreateKeyAsync(Period, cts.Token);
+
+        cts.IsCancellationRequested.ShouldBeTrue();
+        result.IfLeft(error => error.GetCode().IfNone(string.Empty).ShouldBe(MartenAuditErrors.KeyNotFoundCode));
+        result.IsLeft.ShouldBeTrue();
+        (await StoredKeysAsync(plain)).ShouldBeEmpty("the check and the removal are not cancelled");
+    }
+
+    [Fact]
+    public async Task DestroyKeysBeforeAsync_WithASoftDeletedKey_RemovesItsRow()
+    {
+        var store = await NewStoreAsync(NewSchema(), o => o.Policies.AllDocumentsSoftDeleted());
+        var sut = NewProvider(store);
+        (await sut.GetOrCreateKeyAsync(Period)).IsRight.ShouldBeTrue();
+        await using (var session = store.LightweightSession())
+        {
+            session.Delete<TemporalKeyDocument>(TemporalPeriodHelper.FormatKeyId(Period, 1));
+            await session.SaveChangesAsync();
+        }
+
+        var result = await sut.DestroyKeysBeforeAsync(Cutoff, TemporalKeyGranularity.Monthly);
+
+        ((int)result).ShouldBe(1);
+        await using var query = store.QuerySession();
+        var rows = await query.Query<TemporalKeyDocument>().Where(d => d.MaybeDeleted()).ToListAsync();
+        rows.ShouldBeEmpty("a soft-deleted key still holds its material");
+    }
+
+    [Fact]
     public async Task MarkedPeriod_WithARestoredKeyDocument_YieldsNoKey()
     {
         var store = await NewStoreAsync(NewSchema());
@@ -132,18 +195,27 @@ public sealed class MartenTemporalKeyProviderCorrectnessIntegrationTests : IAsyn
     [InlineData("retention-without-cutoff", false)]
     [InlineData("retention-at-period-end", true)]
     [InlineData("erasure", true)]
+    [InlineData("erasure-with-a-retention-field", false)]
+    [InlineData("retention-with-an-erasure-field", false)]
     public async Task DestroyKeysBeforeAsync_LeftoverKeysOfAMarkedPeriod_AreRemovedOnlyUnderAValidMarker(string kind, bool removed)
     {
         var store = await NewStoreAsync(NewSchema());
         var marker = Marker(kind);
         await StoreAsync(store, marker, KeyDocument());
+        var logger = new FakeLogger<MartenTemporalKeyProvider>();
+        var session = store.LightweightSession();
+        _sessions.Add(session);
+        var sut = new MartenTemporalKeyProvider(session, TimeProvider.System, logger);
 
-        var result = await NewProvider(store).DestroyKeysBeforeAsync(
+        var result = await sut.DestroyKeysBeforeAsync(
             Cutoff, TemporalKeyGranularity.Monthly, new ErasureReference("erasure-new", At, "dpo"));
 
         result.IsRight.ShouldBeTrue();
         ((int)result).ShouldBe(removed ? 1 : 0);
         (await StoredKeysAsync(store)).Count.ShouldBe(removed ? 0 : 1);
+        var warnings = logger.Collector.GetSnapshot().Where(r => r.Level == LogLevel.Warning).ToList();
+        warnings.Count.ShouldBe(removed ? 0 : 1, "a skipped period that keeps keys leaves a warning");
+        warnings.ShouldAllBe(r => r.Message.Contains(Period) && !r.Message.Contains("temporal:"));
         await using var query = store.QuerySession();
         var stored = await query.LoadAsync<TemporalKeyDestroyedMarker>(TemporalPeriodHelper.FormatDestroyedMarkerId(Period));
         stored!.ErasureRequestId.ShouldBe(marker.ErasureRequestId, "an existing marker is never rewritten");
@@ -261,6 +333,12 @@ public sealed class MartenTemporalKeyProviderCorrectnessIntegrationTests : IAsyn
     {
         var periodEnd = new DateTimeOffset(2020, 2, 1, 0, 0, 0, TimeSpan.Zero);
         var marker = ErasureMarker();
+        if (kind == "erasure-with-a-retention-field")
+        {
+            marker.RetentionPolicyId = "audit-retention:P2555D";
+            return marker;
+        }
+
         var isRetentionOnly = kind.StartsWith("retention", StringComparison.Ordinal);
         if (kind == "none" || isRetentionOnly)
         {
@@ -282,6 +360,11 @@ public sealed class MartenTemporalKeyProviderCorrectnessIntegrationTests : IAsyn
             marker.RetentionActor = "system";
         }
 
+        if (kind == "retention-with-an-erasure-field")
+        {
+            marker.ErasureActor = "dpo";
+        }
+
         return marker;
     }
 
@@ -299,6 +382,16 @@ public sealed class MartenTemporalKeyProviderCorrectnessIntegrationTests : IAsyn
     private sealed class RunOnceBeforeSave : DocumentSessionListenerBase
     {
         public Func<CancellationToken, Task>? Action { get; set; }
+
+        public Action? AfterFirstCommit { get; set; }
+
+        public override Task AfterCommitAsync(IDocumentSession session, IChangeSet commit, CancellationToken token)
+        {
+            var action = AfterFirstCommit;
+            AfterFirstCommit = null;
+            action?.Invoke();
+            return Task.CompletedTask;
+        }
 
         public override async Task BeforeSaveChangesAsync(IDocumentSession session, CancellationToken token)
         {
