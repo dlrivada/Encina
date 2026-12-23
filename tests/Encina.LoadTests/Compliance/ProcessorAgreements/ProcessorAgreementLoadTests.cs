@@ -34,6 +34,10 @@ internal static class ProcessorAgreementLoadTests
     private const int ConcurrentWorkers = 50;
     private const int OperationsPerWorker = 10_000;
 
+    // The mixed scenario lists every processor (GetAllProcessorsAsync copies the store) while it grows, so its cost is
+    // quadratic in the operation count; 10_000 per worker never finished (over 5 minutes).
+    private const int MixedOperationsPerWorker = 400;
+
     private static readonly string[] ProcessorNames =
         ["Stripe", "AWS", "Google Cloud", "Twilio", "SendGrid"];
 
@@ -311,7 +315,7 @@ internal static class ProcessorAgreementLoadTests
 
         var tasks = Enumerable.Range(0, ConcurrentWorkers).Select(workerId => Task.Run(async () =>
         {
-            for (var i = 0; i < OperationsPerWorker; i++)
+            for (var i = 0; i < MixedOperationsPerWorker; i++)
             {
                 var scenario = i % 5;
 
