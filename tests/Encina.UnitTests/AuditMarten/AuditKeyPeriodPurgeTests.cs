@@ -250,6 +250,25 @@ public sealed class AuditKeyPeriodPurgeTests
         result.IsLeft.ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    public async Task MartenProvider_GetKeyOfAVersion_YieldsOnlyAStoredKeyOfAnUnmarkedPeriod(
+        bool marked, bool stored, bool expected)
+    {
+        var session = Substitute.For<IDocumentSession>();
+        session.LoadAsync<TemporalKeyDestroyedMarker>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(marked ? new TemporalKeyDestroyedMarker { Period = "2020-01" } : null);
+        session.LoadAsync<TemporalKeyDocument>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(stored ? new TemporalKeyDocument { Id = "temporal:2020-01:v1", Period = "2020-01", Version = 1 } : null);
+        var sut = new MartenTemporalKeyProvider(session, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+
+        var result = await sut.GetKeyAsync("2020-01", 1);
+
+        result.IsRight.ShouldBe(expected);
+    }
+
     // ---- which existing markers authorise deleting leftover keys (issue #5462) ----
 
     [Theory]

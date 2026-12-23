@@ -108,9 +108,9 @@
         "integration": 87
       },
       "justifications": {
-        "unit": "Unit tests mock IDocumentSession, so they cover only the marker builder, the period selector, the failure and cancellation paths (measured 40.0%).",
-        "guard": "Guard tests assert constructor, argument and invalid-reference checks, which do not reach the Marten queries (measured 11.5%).",
-        "integration": "The Marten integration tests run key creation, lookup, the period-end purge and caller cancellation against PostgreSQL (measured 87.9%)."
+        "unit": "Unit tests mock IDocumentSession, so they cover the marker builder, the period selector, the key version lookup, the failure and cancellation paths, not the Marten queries and writes (measured 44.5%).",
+        "guard": "Guard tests assert constructor, argument and invalid-reference checks, a marked or missing key version and a failing session of the provider, none of which reaches the Marten queries (measured 15.6%).",
+        "integration": "The Marten integration tests run key creation, lookup, the period-end purge and caller cancellation against PostgreSQL (measured 90.4%)."
       }
     },
     "Crypto/RetentionReference.cs": {
@@ -140,12 +140,12 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 100,
-        "guard": 0,
+        "guard": 7,
         "integration": 100
       },
       "justifications": {
         "unit": "Unit tests call HasErasureReference for every missing-field combination, and the erasure and retention reference classification through Classify (measured 100%).",
-        "guard": "The marker is a plain document with no method taking arguments, so no guard test can execute it.",
+        "guard": "Guard tests build the marker as the stored document a substituted session returns; it has no method taking arguments, so only its property accessors run (measured 7.4%).",
         "integration": "Destruction against PostgreSQL stores markers with and without an erasure or retention reference and the tests read them back (measured 100%)."
       }
     },
@@ -186,9 +186,9 @@
         "integration": 39
       },
       "justifications": {
-        "unit": "Unit tests run period formatting, parsing and the period-end computation, including the unrepresentable year 9999 (measured 88.5%).",
-        "guard": "Guard tests call the public formatting and parsing members with invalid and valid arguments (measured 95.1%).",
-        "integration": "The Marten integration tests reach only the period helpers that key creation and the purge call (measured 39.3%)."
+        "unit": "Unit tests run period formatting, parsing and the period-end computation, including the unrepresentable year 9999 (measured 92.2%).",
+        "guard": "Guard tests call the public formatting and parsing members with invalid and valid arguments (measured 96.9%).",
+        "integration": "The Marten integration tests reach only the period helpers that key creation and the purge call (measured 67.2%)."
       }
     },
     "Diagnostics/MartenAuditActivitySource.cs": {
