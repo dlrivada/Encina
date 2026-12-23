@@ -2,7 +2,9 @@ using Encina.Messaging.RoutingSlip;
 
 using LanguageExt;
 
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Testing;
 
 using NSubstitute;
 
@@ -513,7 +515,7 @@ public sealed class RoutingSlipRunnerTests
         var result = await runner.RunAsync(definition, new TestData());
 
         // Assert
-        result.IsLeft.ShouldBeTrue();
+        result.LeftAsEnumerable().First().GetCode().IfNone(string.Empty).ShouldBe(RoutingSlipErrorCodes.CompensationFailed);
         // Step2 compensation throws but we continue, Step1 compensation runs
         compensated.Count.ShouldBe(1);
         compensated[0].ShouldBe("Compensate1");
@@ -537,6 +539,89 @@ public sealed class RoutingSlipRunnerTests
         result.IsLeft.ShouldBeTrue();
         calls.ShouldBe(["Compensate2"]);
     }
+
+    #endregion
+
+    #region RunAsync - Failed compensation is reported (#3304)
+
+    [Theory]
+    [InlineData(Trigger.StepLeft, "STEP_FAILED")]
+    [InlineData(Trigger.StepThrows, RoutingSlipErrorCodes.HandlerFailed)]
+    [InlineData(Trigger.StepCancels, RoutingSlipErrorCodes.HandlerCancelled)]
+    public async Task RunAsync_CompensationFails_ReturnsCompensationFailedWithTriggerAndFailures(Trigger trigger, string triggerCode)
+    {
+        // Arrange
+        var runner = CreateRunner();
+        var calls = new List<string>();
+
+        // Act
+        var result = await runner.RunAsync(CreateFailingCompensationDefinition(trigger, calls), new TestData());
+
+        // Assert
+        var error = result.LeftAsEnumerable().First();
+        error.GetCode().IfNone(string.Empty).ShouldBe(RoutingSlipErrorCodes.CompensationFailed);
+        error.GetCategory().ShouldBe(ErrorCategory.Internal);
+        error.GetDetails()["triggerCode"].ShouldBe(triggerCode);
+        Failures(error).ShouldBe([(1, "Step2", nameof(InvalidOperationException))]);
+        error.Message.ShouldNotContain("secret");
+        calls.ShouldBe(["Compensate2", "Compensate1"]);
+    }
+
+    [Theory]
+    [InlineData(Trigger.StepLeft, false)]
+    [InlineData(Trigger.StepThrows, true)]
+    [InlineData(Trigger.StepCancels, false)]
+    public async Task RunAsync_CompensationFails_AttachesTheTriggeringExceptionOnTheExceptionPathOnly(Trigger trigger, bool attached)
+    {
+        // Arrange
+        var runner = CreateRunner();
+
+        // Act
+        var result = await runner.RunAsync(CreateFailingCompensationDefinition(trigger, []), new TestData());
+
+        // Assert
+        result.LeftAsEnumerable().First().GetCause().IsSome.ShouldBe(attached);
+    }
+
+    [Fact]
+    public async Task RunAsync_CompensationFails_WithoutContinueOnFailure_ListsCompensationsNotAttempted()
+    {
+        // Arrange
+        var runner = CreateRunner(new RoutingSlipOptions { ContinueCompensationOnFailure = false });
+
+        // Act
+        var result = await runner.RunAsync(CreateFailingCompensationDefinition(Trigger.StepLeft, []), new TestData());
+
+        // Assert
+        var error = result.LeftAsEnumerable().First();
+        error.GetCode().IfNone(string.Empty).ShouldBe(RoutingSlipErrorCodes.CompensationFailed);
+        Failures(error).ShouldBe(
+        [
+            (1, "Step2", nameof(InvalidOperationException)),
+            (0, "Step1", "routingslip.compensation_not_attempted")
+        ]);
+    }
+
+    [Fact]
+    public async Task RunAsync_CompensationFails_DoesNotLogCompensationCompleted()
+    {
+        // Arrange
+        var logger = new FakeLogger<RoutingSlipRunner>();
+        var runner = CreateRunner(logger: logger);
+
+        // Act
+        await runner.RunAsync(CreateFailingCompensationDefinition(Trigger.StepLeft, []), new TestData());
+
+        // Assert
+        var eventIds = logger.Collector.GetSnapshot().Select(r => r.Id.Id).ToList();
+        eventIds.ShouldNotContain(11637);
+        eventIds.ShouldContain(11730);
+    }
+
+    private static List<(int Index, string Name, string Failure)> Failures(EncinaError error) =>
+        ((IReadOnlyList<IReadOnlyDictionary<string, object?>>)error.GetDetails()["compensationFailures"]!)
+            .Select(f => ((int)f["stepIndex"]!, (string)f["stepName"]!, (string)f["failure"]!))
+            .ToList();
 
     #endregion
 
@@ -604,14 +689,16 @@ public sealed class RoutingSlipRunnerTests
              null)
         ]);
 
-    private static RoutingSlipRunner CreateRunner(RoutingSlipOptions? options = null)
+    private static RoutingSlipRunner CreateRunner(
+        RoutingSlipOptions? options = null,
+        ILogger<RoutingSlipRunner>? logger = null)
     {
         var requestContextAccessor = Substitute.For<IRequestContextAccessor>();
         requestContextAccessor.RequestContext.Returns(Substitute.For<IRequestContext>());
         return new RoutingSlipRunner(
             requestContextAccessor,
             options ?? new RoutingSlipOptions(),
-            NullLogger<RoutingSlipRunner>.Instance);
+            logger ?? NullLogger<RoutingSlipRunner>.Instance);
     }
 
     private static BuiltRoutingSlipDefinition<TestData> CreateDefinition(
