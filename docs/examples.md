@@ -6,7 +6,7 @@ nav_exclude: true
 
 # Examples
 
-This page holds compilable code examples referenced from the CHANGELOG. Each example was built against the sources of the commit that introduced or last changed it.
+This page holds compilable code examples referenced from the CHANGELOG.
 
 ## Scatter-Gather example (compilable)
 
