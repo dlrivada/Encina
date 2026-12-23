@@ -361,8 +361,8 @@ public sealed class TenancyEFPostgreSqlTests : IAsyncLifetime
     [InlineData(true)]
     public async Task Factory_UnknownTenant_ReturnsTenantNotFoundAndWritesNothingToTheDefaultDatabase(bool explicitTenantId)
     {
-        const string unknown = "factory-unknown-tenant";
-        var factory = CreateTenantFactory(unknown);
+        var unknown = $"unknown-{Guid.NewGuid():N}";
+        var factory = CreateTenantFactory(unknown, $"acme-{Guid.NewGuid():N}");
 
         var result = explicitTenantId
             ? await factory.CreateDbContextForTenantAsync(unknown)
@@ -378,8 +378,8 @@ public sealed class TenancyEFPostgreSqlTests : IAsyncLifetime
     [Trait("Scenario", "FailClosed")]
     public async Task Factory_KnownTenant_WritesToTheDatabase()
     {
-        const string known = "factory-acme";
-        var factory = CreateTenantFactory(known);
+        var known = $"acme-{Guid.NewGuid():N}";
+        var factory = CreateTenantFactory(known, known);
 
         var result = await factory.CreateDbContextAsync();
         await result.Match(context => WriteAsync(context, known), _ => Task.CompletedTask);
@@ -388,12 +388,12 @@ public sealed class TenancyEFPostgreSqlTests : IAsyncLifetime
         (await CountRowsAsync(known)).ShouldBe(1);
     }
 
-    private TenantDbContextFactory<TenantTestPostgreSqlDbContext> CreateTenantFactory(string currentTenantId)
+    private TenantDbContextFactory<TenantTestPostgreSqlDbContext> CreateTenantFactory(string currentTenantId, string knownTenantId)
     {
         var store = new InMemoryTenantStore(
         [
-            new TenantInfo("factory-acme", "Acme", TenantIsolationStrategy.SharedSchema),
-            new TenantInfo("factory-globex", "Globex", TenantIsolationStrategy.SharedSchema)
+            new TenantInfo(knownTenantId, "Acme", TenantIsolationStrategy.SharedSchema),
+            new TenantInfo($"globex-{Guid.NewGuid():N}", "Globex", TenantIsolationStrategy.SharedSchema)
         ]);
         var provider = new StoreBackedTenantProvider(store, currentTenantId);
         var services = new ServiceCollection()

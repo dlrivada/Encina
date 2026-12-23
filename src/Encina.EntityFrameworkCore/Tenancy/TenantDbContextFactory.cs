@@ -33,16 +33,14 @@ namespace Encina.EntityFrameworkCore.Tenancy;
 /// </remarks>
 /// <example>
 /// <code>
-/// // Registration
-/// services.AddDbContextFactory&lt;AppDbContext&gt;((sp, options) =>
-/// {
-///     var factory = sp.GetRequiredService&lt;TenantDbContextFactory&lt;AppDbContext&gt;&gt;();
-///     factory.ConfigureOptions(options);
-/// });
+/// // The factory is registered (scoped) when UseTenancy is enabled
+/// var factory = scope.ServiceProvider.GetRequiredService&lt;TenantDbContextFactory&lt;AppDbContext&gt;&gt;();
+/// var result = await factory.CreateDbContextAsync(cancellationToken);
 ///
-/// // Usage
-/// var factory = serviceProvider.GetRequiredService&lt;IDbContextFactory&lt;AppDbContext&gt;&gt;();
-/// using var context = await factory.CreateDbContextAsync();
+/// // A Left carries tenancy.tenant_not_found or tenancy.tenant_required
+/// await result.Match(
+///     Right: async context => { await using (context) { /* use the context */ } },
+///     Left: error => Task.CompletedTask);
 /// </code>
 /// </example>
 public sealed class TenantDbContextFactory<TContext>
@@ -147,7 +145,8 @@ public sealed class TenantDbContextFactory<TContext>
     /// (<see cref="TenancyErrors.TenantNotFoundCode"/>) and a missing one while
     /// <see cref="TenancyOptions.RequireTenant"/> is <c>true</c>
     /// (<see cref="TenancyErrors.TenantRequiredCode"/>) throw before any custom configurator runs. The
-    /// exception message carries the error code, never a tenant id.
+    /// exception message carries the error code, never a tenant id; a missing connection string has no code,
+    /// so the message says which setting to add.
     /// </para>
     /// </remarks>
     /// <exception cref="InvalidOperationException">The tenant or the connection string cannot be resolved.</exception>

@@ -211,6 +211,26 @@ public sealed class TenantDbContextFactoryTests
     }
 
     [Fact]
+    public void ConfigureOptions_NoConnectionStringAvailable_ThrowsNamingTheSetting()
+    {
+        // Arrange
+        SetCurrentTenant(tenantId: null, stored: null);
+        var options = Options.Create(new TenancyOptions { DefaultConnectionString = null, RequireTenant = false });
+        var factory = new TenantDbContextFactory<TestDbContext>(
+            _serviceProvider,
+            _tenantProvider,
+            _tenantStore,
+            options);
+
+        // Act
+        var exception = Should.Throw<InvalidOperationException>(
+            () => factory.ConfigureOptions(new DbContextOptionsBuilder<TestDbContext>()));
+
+        // Assert
+        exception.Message.ShouldContain("DefaultConnectionString");
+    }
+
+    [Fact]
     public void ConfigureOptions_WithNoTenantContext_DoesNotQueryTenantStore()
     {
         // Arrange
