@@ -23,8 +23,8 @@ public static class DataResidencyMartenExtensions
     /// <item><see cref="ResidencyPolicyAggregate"/> — Residency policy lifecycle</item>
     /// <item><see cref="DataLocationAggregate"/> — Data location lifecycle</item>
     /// </list>
-    /// and the <see cref="ResidencyPolicyProjection"/> and <see cref="DataLocationProjection"/> read models
-    /// the policy and location lookups read.
+    /// and the <see cref="ResidencyPolicyProjection"/> read model the policy lookup reads. The data location
+    /// projection is registered with issue #5329.
     /// </para>
     /// <para>
     /// This method should be called alongside <see cref="ServiceCollectionExtensions.AddEncinaDataResidency"/>
@@ -52,7 +52,6 @@ public static class DataResidencyMartenExtensions
         services.AddAggregateRepository<ResidencyPolicyAggregate>();
         services.AddAggregateRepository<DataLocationAggregate>();
         services.AddProjection<ResidencyPolicyProjection, ResidencyPolicyReadModel>();
-        services.AddProjection<DataLocationProjection, DataLocationReadModel>();
 
         return services;
     }
