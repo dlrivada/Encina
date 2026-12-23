@@ -1,0 +1,2 @@
+- `Encina.Compliance.LawfulBasis`: `AddLawfulBasisAggregates` now registers the lawful basis and LIA projections, so read models are written and the queries find registrations and assessments (#5613).
+- `Encina.Compliance.LawfulBasis`: the default `AddEncinaLawfulBasis()` no longer fails scope validation: the auto-registration hosted service resolves `ILawfulBasisService` from its own scope (#5613).
