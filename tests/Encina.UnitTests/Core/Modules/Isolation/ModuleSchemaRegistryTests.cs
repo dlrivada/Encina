@@ -508,6 +508,15 @@ public class ModuleSchemaRegistryTests
     [InlineData("SELECT * FROM orders.Orders JOIN `billing`.`invoices` ON 1 = 1", "billing")]
     [InlineData("INSERT INTO `billing`.`invoices` (Id) VALUES (1)", "billing")]
     [InlineData("MERGE INTO `billing`.`invoices` USING orders.Orders ON 1 = 1", "billing")]
+    [InlineData("SELECT * FROM billing -- x\n.invoices", "billing")]
+    [InlineData("SELECT * FROM billing # x\n.invoices", "billing")]
+    [InlineData("SELECT * FROM billing.-- x\ninvoices", "billing")]
+    [InlineData("SELECT * FROM billing.# x\r\ninvoices", "billing")]
+    [InlineData("SELECT * FROM`billing`.`x`", "billing")]
+    [InlineData("SELECT * FROM/* c */billing.x", "billing")]
+    [InlineData("SELECT * FROM/* c */[billing].[x]", "billing")]
+    [InlineData("DELETE FROM`billing`.`x`", "billing")]
+    [InlineData("SELECT * /* ` */ FROM orders.a, billing.invoices WHERE f = '`.csv'", "billing")]
     public void ValidateSqlAccess_QuotedOrSeparatedForm_ShouldReportTheSchema(string sql, string schema)
     {
         // Arrange

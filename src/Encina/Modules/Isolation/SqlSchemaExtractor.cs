@@ -18,7 +18,8 @@ namespace Encina.Modules.Isolation;
 /// <item><description>Schema-qualified table names: <c>schema.Table</c>, <c>[schema].[Table]</c></description></item>
 /// <item><description>Quoted identifiers: <c>"schema"."Table"</c> and the MySQL <c>`schema`.`Table`</c>,
 /// with the doubled closing character (<c>]]</c>, <c>""</c>, <c>``</c>) as the escape</description></item>
-/// <item><description>Whitespace and <c>/* */</c> comments on either side of the dot, after
+/// <item><description>Whitespace and comments (<c>/* */</c>, <c>--</c> and MySQL <c>#</c>) before
+/// the name and on either side of the dot, after
 /// FROM, JOIN, INTO, UPDATE, DELETE FROM and MERGE INTO (so a sentence such as
 /// <c>from legacy. Check</c> inside a literal or comment is reported too)</description></item>
 /// <item><description>Multiple table references in JOINs, subqueries, CTEs</description></item>
@@ -54,34 +55,38 @@ public static partial class SqlSchemaExtractor
 
     // Regex patterns for extracting schema-qualified table names
     // Pattern explanation:
-    // - (?:FROM|JOIN|INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO)\s+ - SQL keywords that precede table names
+    // - (?:FROM|JOIN|INTO|UPDATE|DELETE\s+FROM|MERGE\s+INTO) - SQL keywords that precede table names
     // - an identifier: [bracketed] (]] escapes ]), "double quoted" ("" escapes "),
     //   `backtick quoted` (`` escapes `) or plain
-    // - the dot, with optional whitespace and /* */ comments on either side
-    // Each identifier captures four groups in that order. The repetitions are atomic, so no
-    // pattern can give characters back once a repetition has consumed them.
+    // - the dot, with optional whitespace and comments (/* */, -- and MySQL #) on either side,
+    //   and between the keyword and the name
+    // Each identifier captures four groups in that order. The quoted names, the body of a block
+    // comment and the separator as a whole are atomic groups: once one has matched, the engine does
+    // not backtrack into it. Plain names are ordinary repetitions.
 
     private const string QuotedAlternatives =
         @"\[((?>(?>[^\]]+|\]\])+))\]|""((?>(?>[^""]+|"""")+))""|`((?>(?>[^`]+|``)+))`";
 
     private const string Identifier = "(?:" + QuotedAlternatives + @"|(\w+))";
 
-    private const string Separator = @"(?>(?:\s+|/\*(?>(?:[^*]+|\*(?!/))*)\*/)*)";
+    private const string Separator =
+        @"(?>(?:\s+|/\*(?>(?:[^*]+|\*(?!/))*)\*/|(?:--|#)[^\r\n]*)*)";
 
     private const string QualifiedName = Identifier + Separator + @"\." + Separator + Identifier;
 
-    // The keyword patterns capture the name in a lookahead, so a match consumes only its keyword
-    // and cannot hide a following one (as in "-- from cache.\nFROM billing.invoices").
+    // The schema.table patterns capture the name in a lookahead, so a match stops before it and
+    // cannot hide a following one (as in "-- from cache.\nFROM billing.invoices"). No space is
+    // needed after a keyword: (?!\w) only keeps a longer word (FROMx) from being read as one.
 
     [GeneratedRegex(
-        @"(?:FROM|JOIN|INTO|UPDATE|MERGE\s+INTO)(?=\s+" + QualifiedName + ")",
+        @"(?:FROM|JOIN|INTO|UPDATE|MERGE\s+INTO)(?=(?!\w)" + Separator + QualifiedName + ")",
         RegexOptions.IgnoreCase | RegexOptions.Compiled,
         matchTimeoutMilliseconds: 1000)]
     private static partial Regex SchemaTablePatternRegex();
 
     // Pattern for DELETE FROM schema.table
     [GeneratedRegex(
-        @"DELETE\s+FROM(?=\s+" + QualifiedName + ")",
+        @"DELETE\s+FROM(?=(?!\w)" + Separator + QualifiedName + ")",
         RegexOptions.IgnoreCase | RegexOptions.Compiled,
         matchTimeoutMilliseconds: 1000)]
     private static partial Regex DeleteFromPatternRegex();
@@ -89,10 +94,11 @@ public static partial class SqlSchemaExtractor
     // Pattern for schema.table references without preceding keyword (e.g., in SET clauses, expressions).
     // A plain name must start with a letter or underscore (so that numbers are not names), nothing may
     // surround the dot, and the trailing \b keeps a quoted alias.column (as ORMs write it) out. The
-    // second and third lookbehinds let only the first quote of a run start a name.
+    // second and third lookbehinds let only the first quote of a run start a name. The whole name is
+    // in a lookahead, so a quote left open in a comment cannot consume the table that follows it.
     [GeneratedRegex(
-        @"(?<![.\w])(?<!""(?=""))(?<!`(?=`))(?:" + QuotedAlternatives + @"|([A-Za-z_]\w*))\.(?:"
-            + QuotedAlternatives + @"|([A-Za-z_]\w*))\b",
+        @"(?<![.\w])(?<!""(?=""))(?<!`(?=`))(?=(?:" + QuotedAlternatives + @"|([A-Za-z_]\w*))\.(?:"
+            + QuotedAlternatives + @"|([A-Za-z_]\w*))\b)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled,
         matchTimeoutMilliseconds: 1000)]
     private static partial Regex GenericSchemaTablePatternRegex();

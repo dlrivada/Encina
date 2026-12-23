@@ -549,6 +549,8 @@ public class SqlSchemaExtractorTests
     [InlineData("FROM billing", "/**/", 50_000)]
     [InlineData("SELECT ", "`", 200_000)]
     [InlineData("SELECT ", "\"", 200_000)]
+    [InlineData("FROM billing", "--\n", 50_000)]
+    [InlineData("FROM billing #", "#-", 200_000)]
     public void ExtractSchemas_LongHostileInput_ShouldNotBacktrackCatastrophically(string start, string unit, int count)
     {
         // Arrange
