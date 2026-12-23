@@ -589,18 +589,24 @@ public sealed class RoutingSlipRunnerTests
         cause.ShouldBeSameAs(attached ? stepException : null);
     }
 
-    [Fact]
-    public async Task RunAsync_CompensationFails_WithoutContinueOnFailure_ListsCompensationsNotAttempted()
+    [Theory]
+    [InlineData(Trigger.StepLeft, "STEP_FAILED")]
+    [InlineData(Trigger.StepThrows, RoutingSlipErrorCodes.HandlerFailed)]
+    [InlineData(Trigger.StepCancels, RoutingSlipErrorCodes.HandlerCancelled)]
+    public async Task RunAsync_CompensationFails_WithoutContinueOnFailure_ListsCompensationsNotAttempted(Trigger trigger, string triggerCode)
     {
         // Arrange
         var runner = CreateRunner(new RoutingSlipOptions { ContinueCompensationOnFailure = false });
+        using var cts = new CancellationTokenSource();
 
         // Act
-        var result = await runner.RunAsync(CreateFailingCompensationDefinition(Trigger.StepLeft, []), new TestData());
+        var result = await runner.RunAsync(CreateFailingCompensationDefinition(trigger, [], cts), new TestData(), cts.Token);
 
         // Assert
         var error = result.LeftAsEnumerable().First();
         error.GetCode().IfNone(string.Empty).ShouldBe(RoutingSlipErrorCodes.CompensationFailed);
+        error.GetCategory().ShouldBe(ErrorCategory.Internal);
+        error.GetDetails()["triggerCode"].ShouldBe(triggerCode);
         Failures(error).ShouldBe(
         [
             (1, "Step2", nameof(InvalidOperationException)),
@@ -622,6 +628,58 @@ public sealed class RoutingSlipRunnerTests
         var eventIds = logger.Collector.GetSnapshot().Select(r => r.Id.Id).ToList();
         eventIds.ShouldNotContain(11637);
         eventIds.ShouldContain(11730);
+    }
+
+    [Fact]
+    public async Task RunAsync_CompensationThrowsOperationCanceled_CountsAsFailedAndIsListed()
+    {
+        // Arrange
+        var runner = CreateRunner();
+        var definition = CreateDefinition(stepsWithCompensation:
+        [
+            ("Step1",
+             (data, _, _) => ValueTask.FromResult(Right<EncinaError, TestData>(data)),
+             (_, _, _) => throw new OperationCanceledException()),
+            ("Step2",
+             (_, _, _) => ValueTask.FromResult(Left<EncinaError, TestData>(EncinaErrors.Create("STEP_FAILED", "Step 2 failed"))),
+             null)
+        ]);
+
+        // Act
+        var result = await runner.RunAsync(definition, new TestData());
+
+        // Assert
+        var error = result.LeftAsEnumerable().First();
+        error.GetCode().IfNone(string.Empty).ShouldBe(RoutingSlipErrorCodes.CompensationFailed);
+        Failures(error).ShouldBe([(0, "Step1", nameof(OperationCanceledException))]);
+    }
+
+    [Theory]
+    [InlineData(Trigger.StepLeft)]
+    [InlineData(Trigger.StepThrows)]
+    public async Task RunAsync_CompensationFails_KeepsExceptionMessagesOutOfTheErrorAndTheLogs(Trigger trigger)
+    {
+        // Arrange
+        var logger = new FakeLogger<RoutingSlipRunner>();
+        var runner = CreateRunner(logger: logger);
+
+        // Act
+        var result = await runner.RunAsync(CreateFailingCompensationDefinition(trigger, []), new TestData());
+
+        // Assert
+        var error = result.LeftAsEnumerable().First();
+        error.Message.ShouldNotContain("secret");
+
+        var detailValues = Failures(error)
+            .Select(f => $"{f.Name} {f.Failure}")
+            .Append((string)error.GetDetails()["triggerCode"]!);
+        detailValues.ShouldAllBe(value => !value.Contains("secret"));
+        error.GetDetails().Count.ShouldBe(2);
+
+        var records = logger.Collector.GetSnapshot();
+        records.ShouldContain(r => r.Exception != null);
+        records.ShouldAllBe(r => !r.Message.Contains("secret")
+            && (r.Exception == null || !r.Exception.ToString().Contains("secret")));
     }
 
     private static List<(int Index, string Name, string Failure)> Failures(EncinaError error) =>
