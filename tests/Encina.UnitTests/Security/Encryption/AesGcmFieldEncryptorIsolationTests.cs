@@ -125,6 +125,7 @@ public sealed class AesGcmFieldEncryptorIsolationTests
     public async Task AddEncinaEncryption_RequireTenant_ResolvedEncryptorHonorsOption(bool requireTenant)
     {
         var services = new ServiceCollection();
+        services.AddLogging();
         services.AddEncinaEncryption(o => o.RequireTenant = requireTenant);
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
