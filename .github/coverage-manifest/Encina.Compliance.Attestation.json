@@ -200,11 +200,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 98,
-        "guard": 85
+        "guard": 98
       },
       "justifications": {
-        "unit": "Value equality and with-expressions are asserted (measured 100%).",
-        "guard": "The only uncovered line is the optional ExpiresAtUtc property, which no guard flow sets; it is asserted by the unit flag (measured 89%)."
+        "unit": "Value equality, with-expressions and the JSON round trip of ProofMetadata are asserted (measured 100%).",
+        "guard": "Guard tests round-trip receipts with and without proof metadata through System.Text.Json and construct them through the providers (measured 100%)."
       }
     },
     "Model/AttestationVerification.cs": {
@@ -268,7 +268,7 @@
       },
       "justifications": {
         "unit": "A stub HttpMessageHandler drives success, non-success status, missing or wrongly typed attestation_id and signature, unreadable bodies, wrong-typed is_valid and proof_metadata, the receipt-digest binding of every altered field, proof-metadata comparison, transport failure, cancellation and timeout paths (measured 100%).",
-        "guard": "Guard tests reject null constructor and method arguments and run the fail-closed verdict when no verification endpoint is configured; request building, response parsing and receipt creation are HTTP behavior covered by the unit flag (measured 13.7%)."
+        "guard": "Guard tests reject null constructor and method arguments and run the fail-closed verdict when no verification endpoint is configured; request building, response parsing and receipt creation are HTTP behavior covered by the unit flag (measured 13.4%)."
       }
     },
     "Providers/InMemoryAttestationProvider.cs": {
