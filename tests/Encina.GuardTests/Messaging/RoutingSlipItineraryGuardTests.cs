@@ -56,6 +56,42 @@ public class RoutingSlipItineraryGuardTests
         slip.StepsRemoved.ShouldBe(3);
     }
 
+    [Fact]
+    public void StepBuilderOnCompletion_NullHandler_ThrowsArgumentNullException()
+    {
+        var stepBuilder = StepBuilderWithExecute();
+
+        Should.Throw<ArgumentNullException>(() => stepBuilder.OnCompletion(null!))
+            .ParamName.ShouldBe("onCompletion");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void StepBuilderWithTimeout_NonPositive_ThrowsArgumentOutOfRangeException(int minutes)
+    {
+        var stepBuilder = StepBuilderWithExecute();
+
+        Should.Throw<ArgumentOutOfRangeException>(() => stepBuilder.WithTimeout(TimeSpan.FromMinutes(minutes)))
+            .ParamName.ShouldBe("timeout");
+    }
+
+    [Fact]
+    public void Step_NullName_OnBothBuilders_GeneratesDefaultNames()
+    {
+        var definition = RoutingSlipBuilder.Create<TestData>("Test")
+            .Step(null).Execute(data => Right<EncinaError, TestData>(data))
+            .Step(null).Execute(data => Right<EncinaError, TestData>(data))
+            .Build();
+
+        definition.Steps.Select(s => s.Name).ShouldBe(["Step 1", "Step 2"]);
+    }
+
+    private static RoutingSlipStepBuilder<TestData> StepBuilderWithExecute()
+        => RoutingSlipBuilder.Create<TestData>("Test")
+            .Step("first")
+            .Execute(data => Right<EncinaError, TestData>(data));
+
     private static RoutingSlipStepDefinition<TestData> Step(string name)
         => new(name, (data, _, _) => ValueTask.FromResult(Right<EncinaError, TestData>(data)));
 }
