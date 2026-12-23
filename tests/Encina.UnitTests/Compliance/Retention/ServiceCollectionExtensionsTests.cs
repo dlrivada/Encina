@@ -1,3 +1,4 @@
+using Encina.Caching;
 using Encina.Compliance.Retention;
 using Encina.Compliance.Retention.Abstractions;
 using Encina.Compliance.Retention.Aggregates;
@@ -225,6 +226,7 @@ public sealed class ServiceCollectionExtensionsTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
+        services.AddSingleton(Substitute.For<ICacheProvider>());
         services.AddSingleton(Substitute.For<IAggregateRepository<RetentionPolicyAggregate>>());
         services.AddSingleton(Substitute.For<IAggregateRepository<RetentionRecordAggregate>>());
         services.AddSingleton(Substitute.For<IAggregateRepository<LegalHoldAggregate>>());

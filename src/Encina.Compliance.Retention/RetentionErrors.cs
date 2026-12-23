@@ -439,24 +439,6 @@ public static class RetentionErrors
                 ["requirement"] = "article_5_1_e_storage_limitation"
             });
 
-    /// <summary>
-    /// Creates the <see cref="NoPolicyForCategoryCode"/> error of a tenant that has no policy of its own
-    /// for the data category.
-    /// </summary>
-    /// <param name="dataCategory">The data category with no retention policy for the current tenant.</param>
-    /// <returns>An error indicating no policy for the category applies to the current tenant.</returns>
-    internal static EncinaError NoPolicyForCategoryInTenant(string dataCategory) =>
-        EncinaErrors.Create(
-            code: NoPolicyForCategoryCode,
-            category: ErrorCategory.Internal,
-            message: $"No retention policy for data category '{dataCategory}' applies to the current tenant.",
-            details: new Dictionary<string, object?>
-            {
-                [MetadataKeyDataCategory] = dataCategory,
-                [MetadataKeyStage] = MetadataKeyStage,
-                ["requirement"] = "article_5_1_e_storage_limitation"
-            });
-
     // --- Pipeline behavior errors ---
 
     /// <summary>

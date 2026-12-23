@@ -546,6 +546,36 @@ public sealed class DefaultRetentionPolicyServiceTests
             await sut.GetRetentionPeriodAsync("clinical-records"), RetentionErrors.NoPolicyForCategoryCode);
     }
 
+    [Fact]
+    public async Task RequireTenantContext_TrueWithoutTenancyRegistration_RefusesAMissingTenant()
+    {
+        var sut = CreateService(new RetentionOptions { RequireTenantContext = true });
+
+        ShouldBeLeftWith(await sut.GetActivePoliciesAsync(), TenancyErrors.TenantRequiredCode);
+    }
+
+    [Fact]
+    public async Task RequireTenantContext_FalseUnderTenancy_AcceptsAMissingTenant()
+    {
+        SetupQueryOver();
+        var sut = CreateService(new RetentionOptions { RequireTenantContext = false }, multiTenant: true);
+
+        (await sut.GetActivePoliciesAsync()).IsRight.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task GetPolicyAsync_TenantDifferingOnlyInCase_ReturnsPolicyNotFound()
+    {
+        var policyId = Guid.NewGuid();
+        var readModel = CreatePolicyReadModel(policyId);
+        readModel.TenantId = "Tenant-A";
+        _readModelRepository.GetByIdAsync(policyId, Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, RetentionPolicyReadModel>(readModel));
+
+        ShouldBeLeftWith(
+            await CreateTenantedService("tenant-a").GetPolicyAsync(policyId), RetentionErrors.PolicyNotFoundCode);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]
