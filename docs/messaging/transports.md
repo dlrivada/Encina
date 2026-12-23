@@ -289,6 +289,30 @@ result.Match(
     Left: error => logger.LogWarning("Publish failed: {Code}", error.GetCode().IfNone("Encina.unknown")));
 ```
 
+#### TLS and SASL
+
+To connect with `SASL_SSL`, set the security options and read the secrets from configuration, not from source code. `SecurityProtocol` and `SaslMechanism` are the `Confluent.Kafka` enums.
+
+```csharp
+using Confluent.Kafka;
+
+builder.Services.AddEncinaKafka(options =>
+{
+    options.BootstrapServers = "kafka.example.com:9093";
+    options.SecurityProtocol = SecurityProtocol.SaslSsl;
+    options.SaslMechanism = SaslMechanism.ScramSha512;
+    options.SaslUsername = builder.Configuration["Kafka:SaslUsername"];
+    options.SaslPassword = builder.Configuration["Kafka:SaslPassword"];
+    options.SslCaLocation = builder.Configuration["Kafka:SslCaLocation"]; // path to the CA that signed the broker certificate
+});
+```
+
+- The security options are `SecurityProtocol`, `SaslMechanism`, `SaslUsername`, `SaslPassword`, `SslCaLocation`, `SslCertificateLocation`, `SslKeyLocation` and `SslKeyPassword`. All are nullable. `null` leaves the Kafka client default, and the default security protocol is plaintext.
+- `SaslPassword` and `SslKeyPassword` are not serialized, and `ToString()` omits secrets.
+- Encina does not validate combinations of security settings.
+
+`Acks` accepts `all` (default), `none` or `leader`, ignoring case. `AddEncinaKafka` throws `ArgumentException` for any other value, and for `none` or `leader` while `EnableIdempotence` is `true` (the default).
+
 ---
 
 ### NATS
