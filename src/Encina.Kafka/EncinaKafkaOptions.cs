@@ -84,7 +84,7 @@ public sealed class EncinaKafkaOptions
     /// <summary>
     /// Gets or sets the SASL password (<c>sasl.password</c>).
     /// </summary>
-    /// <remarks>Read it from a secret store or configuration; it is never serialized or printed.</remarks>
+    /// <remarks>Read it from a secret store or configuration; <c>System.Text.Json</c> and <see cref="ToString"/> omit it.</remarks>
     [JsonIgnore]
     public string? SaslPassword { get; set; }
 
@@ -106,7 +106,7 @@ public sealed class EncinaKafkaOptions
     /// <summary>
     /// Gets or sets the password of the client private key (<c>ssl.key.password</c>).
     /// </summary>
-    /// <remarks>Read it from a secret store or configuration; it is never serialized or printed.</remarks>
+    /// <remarks>Read it from a secret store or configuration; <c>System.Text.Json</c> and <see cref="ToString"/> omit it.</remarks>
     [JsonIgnore]
     public string? SslKeyPassword { get; set; }
 
