@@ -21,6 +21,7 @@ public sealed class DebeziumHttpListenerHostTests
 {
     private const string Path = "/debezium";
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(30);
+    private static readonly byte[] BodyChunk = CreateBodyChunk();
 
     [Fact]
     public async Task FaultingRequest_DoesNotStopHost_AndNextValidPostReachesChannel()
@@ -70,33 +71,81 @@ public sealed class DebeziumHttpListenerHostTests
     public async Task StopAsync_WhileReadingABody_AbortsTheRequestWithoutReportingAFailure()
     {
         await using var sut = await HostHarness.StartAsync();
+        using var tcp = new TcpClient { SendBufferSize = BodyChunk.Length };
+        var stream = await StartSlowBodyAsync(tcp, sut.Port);
 
-        using var tcp = new TcpClient { SendBufferSize = 64 * 1024 };
-        await tcp.ConnectAsync(IPAddress.Loopback, sut.Port).WaitAsync(Bound);
-        var stream = tcp.GetStream();
+        await StopWhileReadingBodyAsync(sut, stream);
+
+        sut.Service.ExecuteTask!.IsCompletedSuccessfully.ShouldBeTrue();
+
+        // The event was not stored, so Debezium must never read a 2xx (it would count the event as delivered).
+        // An empty answer or a reset (http.sys) and a 503 (the managed listener writes the status on abort) all pass.
+        var answer = await ReadAnswerAsync(stream);
+        IsSuccessStatusLine(answer).ShouldBeFalse($"the aborted request was answered with: {answer}");
+        sut.Channel.Reader.TryRead(out _).ShouldBeFalse();
+        sut.Logger.Collector.GetSnapshot().ShouldNotContain(r => r.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task StopAsync_WithAQueuedRequest_NeverAnswersIt2xx()
+    {
+        await using var sut = await HostHarness.StartAsync();
+        using var slow = new TcpClient { SendBufferSize = BodyChunk.Length };
+        var slowStream = await StartSlowBodyAsync(slow, sut.Port);
+
+        // The loop is busy with the slow body, so this complete request waits in the listener's queue.
+        using var queued = new TcpClient();
+        await queued.ConnectAsync(IPAddress.Loopback, sut.Port).WaitAsync(Bound);
+        var queuedStream = queued.GetStream();
+        const string body = """{"id":"queued"}""";
+        var request = $"POST {Path}/ HTTP/1.1\r\nHost: 127.0.0.1:{sut.Port}\r\nContent-Type: application/json\r\nContent-Length: {body.Length}\r\n\r\n{body}";
+        await queuedStream.WriteAsync(Encoding.ASCII.GetBytes(request)).AsTask().WaitAsync(Bound);
+
+        // The listener exposes no signal for "request queued"; parsing a few bytes on loopback takes far less than this.
+        await Task.Delay(TimeSpan.FromMilliseconds(500));
+
+        await StopWhileReadingBodyAsync(sut, slowStream);
+
+        // Closing the managed listener answers the requests it still holds; the queued event was never stored.
+        var answer = await ReadAnswerAsync(queuedStream);
+        IsSuccessStatusLine(answer).ShouldBeFalse($"the queued request was answered with: {answer}");
+        sut.Channel.Reader.TryRead(out _).ShouldBeFalse();
+    }
+
+    private static byte[] CreateBodyChunk()
+    {
         var chunk = new byte[64 * 1024];
         Array.Fill(chunk, (byte)' ');
-        const int sentChunks = 256;
+        return chunk;
+    }
 
-        // The declared length is never reached, so the request stays in the body read.
-        var head = $"POST {Path}/ HTTP/1.1\r\nHost: 127.0.0.1:{sut.Port}\r\nContent-Type: application/json\r\nContent-Length: {chunk.Length * (sentChunks + 2)}\r\n\r\n";
+    /// <summary>
+    /// Sends the head of a POST whose declared length is never reached and 16 MB of its body, so the
+    /// listener is inside the body read when this returns.
+    /// </summary>
+    private static async Task<NetworkStream> StartSlowBodyAsync(TcpClient tcp, int port)
+    {
+        const int sentChunks = 256;
+        await tcp.ConnectAsync(IPAddress.Loopback, port).WaitAsync(Bound);
+        var stream = tcp.GetStream();
+        var head = $"POST {Path}/ HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {BodyChunk.Length * (sentChunks + 2)}\r\n\r\n";
         await stream.WriteAsync(Encoding.ASCII.GetBytes(head)).AsTask().WaitAsync(Bound);
 
         // 16 MB is more than the socket buffers hold: these writes complete only if the listener is reading the body.
         for (var i = 0; i < sentChunks; i++)
         {
-            await stream.WriteAsync(chunk).AsTask().WaitAsync(Bound);
+            await stream.WriteAsync(BodyChunk).AsTask().WaitAsync(Bound);
         }
 
+        return stream;
+    }
+
+    private static async Task StopWhileReadingBodyAsync(HostHarness sut, NetworkStream slowStream)
+    {
         using var cts = new CancellationTokenSource(Bound);
         var stop = sut.Service.StopAsync(cts.Token); // cancels the stopping token before it returns
-        await SendIgnoringAbortAsync(stream, chunk); // completes a pending read, so the next one sees the token
+        await SendIgnoringAbortAsync(slowStream, BodyChunk); // completes a pending read, so the next one sees the token
         await stop;
-
-        sut.Service.ExecuteTask!.IsCompletedSuccessfully.ShouldBeTrue();
-        (await ReadAnswerAsync(stream)).ShouldBeEmpty();
-        sut.Channel.Reader.TryRead(out _).ShouldBeFalse();
-        sut.Logger.Collector.GetSnapshot().ShouldNotContain(r => r.Level >= LogLevel.Warning);
     }
 
     [Fact]
@@ -195,6 +244,12 @@ public sealed class DebeziumHttpListenerHostTests
 
         return Encoding.ASCII.GetString(answer.ToArray());
     }
+
+    /// <summary>True when the raw answer starts with an HTTP status line of the 2xx class.</summary>
+    private static bool IsSuccessStatusLine(string answer) =>
+        answer.StartsWith("HTTP/", StringComparison.Ordinal) &&
+        answer.Split(' ', 3) is [_, { Length: 3 } code, ..] &&
+        code[0] == '2';
 
     private static async Task WaitForLogAsync(FakeLogger<DebeziumHttpListener> logger, int eventId)
     {
