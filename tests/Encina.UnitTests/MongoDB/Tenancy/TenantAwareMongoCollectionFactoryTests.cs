@@ -210,6 +210,23 @@ public sealed class TenantAwareMongoCollectionFactoryTests
     }
 
     [Fact]
+    public async Task GetDatabaseNameAsync_UnknownTenant_DoesNotReturnDefaultDatabaseName()
+    {
+        var mongoOptions = Options.Create(new EncinaMongoDbOptions { DatabaseName = "DefaultDb" });
+        var tenancyOptions = Options.Create(new MongoDbTenancyOptions { EnableDatabasePerTenant = true });
+        _tenantProvider.GetCurrentTenantId().Returns("unknown-tenant");
+        _tenantStore.GetTenantAsync("unknown-tenant", Arg.Any<CancellationToken>())
+            .Returns((TenantInfo?)null);
+
+        var factory = new TenantAwareMongoCollectionFactory(
+            _mongoClient, _tenantProvider, _tenantStore, mongoOptions, tenancyOptions);
+
+        var databaseName = await factory.GetDatabaseNameAsync();
+
+        databaseName.ShouldNotBe("DefaultDb");
+    }
+
+    [Fact]
     public async Task GetCollectionForTenantAsync_ReturnsCollectionForSpecificTenant()
     {
         // Arrange
