@@ -183,6 +183,10 @@ public sealed class BreachDeadlineMonitorServiceHostTests : IDisposable
         await host.StartAsync();
         await publishStarted.Task.WaitAsync(SafetyTimeout);
 
+        // Wait until the monitor either waits for the publish (it armed the bound) or has already disposed the
+        // scope, so the check below does not race with the monitoring thread.
+        await await Task.WhenAny(_time.BoundArmed, _events.ScopeDisposed).WaitAsync(SafetyTimeout);
+
         // The publish is still running: the scope it was resolved from must still be alive.
         _events.Snapshot().ShouldNotContain("scope-disposed");
 
@@ -500,6 +504,18 @@ public sealed class BreachDeadlineMonitorServiceHostTests : IDisposable
     }
 
     [Fact]
+    public async Task WaitWithinBound_HandlerAnsweredAfterTheBound_IsTimedOutAndKeepsTheLeftCode()
+    {
+        var call = Task.FromResult(Left<EncinaError, Unit>(EncinaErrors.Create("breach.answered_late", SentinelMessage)));
+
+        // A zero bound is already reached, and the call has already completed
+        var publish = await BreachDeadlineMonitorService.WaitWithinBoundAsync(call, TimeSpan.Zero, _time, CancellationToken.None);
+
+        publish.TimedOut.ShouldBeTrue();
+        publish.ErrorCode.ShouldBe("breach.answered_late");
+    }
+
+    [Fact]
     public async Task Cycle_PublishAbandonedAtTheBound_NextPublishDoesNotRunOnTheTimerThread()
     {
         SetupFirstCycle(Breach(5), Breach(10));
@@ -577,6 +593,11 @@ public sealed class BreachDeadlineMonitorServiceHostTests : IDisposable
         private readonly List<string> _items = [];
         private readonly SemaphoreSlim _added = new(0);
 
+        private readonly TaskCompletionSource _scopeDisposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>Completes when the first scope was disposed.</summary>
+        public Task ScopeDisposed => _scopeDisposed.Task;
+
         public void Dispose() => _added.Dispose();
 
         public void Add(string item)
@@ -584,6 +605,11 @@ public sealed class BreachDeadlineMonitorServiceHostTests : IDisposable
             lock (_gate)
             {
                 _items.Add(item);
+            }
+
+            if (item == "scope-disposed")
+            {
+                _scopeDisposed.TrySetResult();
             }
 
             _added.Release();
