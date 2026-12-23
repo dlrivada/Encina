@@ -61,7 +61,17 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 100,
+        "contract": 100
+      },
+      "justifications": {
+        "unit": "Unit tests read the real EncryptAttribute properties through the orchestrator and property cache, measured at 100 percent with no uncovered lines.",
+        "guard": "Guard tests construct the real attribute through the property cache and the encryptor paths, measured at 100 percent with no uncovered lines.",
+        "contract": "Contract tests pin the real attribute defaults and AttributeUsage, measured at 100 percent with no uncovered lines."
+      }
     },
     "Attributes/EncryptedResponseAttribute.cs": {
       "defaultTests": [
@@ -143,7 +153,19 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 100,
+        "contract": 100,
+        "property": 100
+      },
+      "justifications": {
+        "unit": "Unit tests build the real record with tenant, purpose and the message payload marker and run it through the encryptor, measured at 100 percent.",
+        "guard": "Guard tests build the real record for the encryptor fail-closed paths, measured at 100 percent.",
+        "contract": "Contract tests pin the record shape and run it through the real encryptor, measured at 100 percent.",
+        "property": "Property tests generate real contexts for the encryptor round trips, measured at 100 percent."
+      }
     },
     "EncryptionErrors.cs": {
       "defaultTests": [
@@ -167,7 +189,17 @@
         "unit"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO with defaults and validation"
+      "reason": "Configuration POCO with defaults and validation",
+      "targets": {
+        "unit": 100,
+        "guard": 80,
+        "contract": 100
+      },
+      "justifications": {
+        "unit": "Unit tests set and read every real option, including the nullable RequireTenant, measured at 100 percent.",
+        "guard": "Guard tests read the options through the real encryptor and health check constructors, leaving one initializer line uncovered, measured at about 83 percent.",
+        "contract": "Contract tests pin every option default, measured at 100 percent."
+      }
     },
     "EncryptionOrchestrator.cs": {
       "defaultTests": [
