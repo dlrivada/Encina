@@ -456,7 +456,7 @@ services.AddTenantAwareRepository<Order, Guid>(mapping =>
 - When `EnableDatabasePerTenant` is `true`, a tenant id that the tenant store does not know returns `Left` with `tenancy.tenant_not_found`. When it is `false`, the store is not consulted.
 - A blank tenant id returns `Left` with `tenancy.tenant_required` while `RequireTenantContext` is `true`. When it is `false`, the default database is used. `GetCollectionForTenantAsync` throws `ArgumentException` for a null or empty `tenantId`.
 
-Resolving a tenant-aware repository from the container follows the same rules, but throws `InvalidOperationException` with the error code in its message.
+Resolving a tenant-aware repository from the container refuses the same tenants: a blank tenant id while `RequireTenantContext` is `true`, and an unknown one only when `EnableDatabasePerTenant` is `true`. It throws `InvalidOperationException` with the error code in its message. For a database-per-tenant tenant, it names the database from `DatabaseNamePattern` only and ignores a database named in the tenant's connection string, which `IMongoCollectionFactory` uses.
 
 ---
 
@@ -863,7 +863,9 @@ It depends on your configuration. The option is declared by the provider tenancy
 ```csharp
 // MongoDB: strict mode (recommended for production; the default)
 tenancy.RequireTenantContext = true;
-// → The operation returns a Left with error code Repository.TenantRequired (no exception is thrown)
+// → Resolving a tenant-aware repository from the container throws InvalidOperationException
+//   (tenancy.tenant_required) before any operation runs, also in shared-database mode and for
+//   entities without a tenant id. IMongoCollectionFactory returns Left (tenancy.tenant_required).
 
 // MongoDB: lenient mode (useful for development/migration)
 tenancy.RequireTenantContext = false;
