@@ -1,7 +1,6 @@
 using BenchmarkDotNet.Attributes;
 using Encina.AspNetCore.Authorization;
 using Encina.Testing.Identity;
-using Encina.UnitTests.AspNetCore;
 using LanguageExt;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -57,6 +56,29 @@ public class AuthorizationPipelineBehaviorBenchmarks
             authService, options, new KeepDenialGate(), NullLogger<AuthorizationPipelineBehavior<RoleBasedRequest, string>>.Instance);
         _policyBehavior = new AuthorizationPipelineBehavior<PolicyBasedRequest, string>(
             authService, options, new KeepDenialGate(), NullLogger<AuthorizationPipelineBehavior<PolicyBasedRequest, string>>.Instance);
+    }
+
+    // Always-succeeding authorization service: the benchmark measures the behavior, not a policy engine.
+    private sealed class TestAuthorizationService : IAuthorizationService
+    {
+        public TestAuthorizationService(bool shouldSucceed)
+        {
+            ShouldSucceed = shouldSucceed;
+        }
+
+        private bool ShouldSucceed { get; }
+
+        public Task<AuthorizationResult> AuthorizeAsync(
+            System.Security.Claims.ClaimsPrincipal user,
+            object? resource,
+            IEnumerable<IAuthorizationRequirement> requirements) =>
+            Task.FromResult(ShouldSucceed ? AuthorizationResult.Success() : AuthorizationResult.Failed());
+
+        public Task<AuthorizationResult> AuthorizeAsync(
+            System.Security.Claims.ClaimsPrincipal user,
+            object? resource,
+            string policyName) =>
+            Task.FromResult(ShouldSucceed ? AuthorizationResult.Success() : AuthorizationResult.Failed());
     }
 
     // Same behavior as the core default gate (which is internal): every denial is kept.
