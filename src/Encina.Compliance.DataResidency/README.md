@@ -46,6 +46,8 @@ services.AddEncinaDataResidency(options =>
 });
 ```
 
+If you store the residency aggregates in Marten, also call `services.AddDataResidencyAggregates()`. It registers both aggregate repositories and the two projections (`ResidencyPolicyProjection`, `DataLocationProjection`) that write the read models the lookups read; without the projections the policy lookup finds nothing.
+
 ### 2. Mark Data with Residency Attributes
 
 ```csharp
@@ -90,13 +92,13 @@ services.AddEncinaDataResidency(options =>
 });
 ```
 
-> **Warning**: in a multi-tenant application (`Encina.Tenancy` registered and `RequireTenantContext` not `false`), startup has no tenant, so these policies are not seeded. Each category logs a warning (EventId 8695). Create each tenant's policy with `IResidencyPolicyService.CreatePolicyAsync`, passing `tenantId`, as described in [Startup policies in multi-tenant applications](#startup-policies-in-multi-tenant-applications).
+> **Warning**: startup policies are not seeded when tenant context is required: that is, when `RequireTenantContext = true`, or when `RequireTenantContext` is left at `null` and `Encina.Tenancy` is registered. Startup has no tenant. Each category logs a warning (EventId 8695). Create each tenant's policy with `IResidencyPolicyService.CreatePolicyAsync`, passing `tenantId`, as described in [Startup policies in multi-tenant applications](#startup-policies-in-multi-tenant-applications).
 
 #### Startup policies in multi-tenant applications
 
 Policy queries are scoped to the ambient tenant. With `RequireTenantContext` left at `null` (the default), a missing tenant fails closed when `Encina.Tenancy` is registered.
 
-At startup, a policy declared with `AddPolicy` or `[DataResidency]` is created only when the lookup answers `residency.policy_not_found`; any other error creates nothing. Startup has no tenant, so when tenant context is required nothing is seeded, and a warning (EventId 8695) is logged for each category. Create each tenant's policy yourself and pass `tenantId` explicitly (it is not taken from the ambient tenant):
+At startup, a policy declared with `AddPolicy` or `[DataResidency]` is created only when the lookup answers `residency.policy_not_found`; any other error creates nothing. Startup has no tenant, so when tenant context is required nothing is seeded, and a warning (EventId 8695) is logged for each category. Startup policies are tenantless, so when the startup scope carries an ambient tenant (an `IRequestContextAccessor` with a `TenantId`), nothing is seeded either, and a warning (EventId 8698) is logged once. Create each tenant's policy yourself and pass `tenantId` explicitly (it is not taken from the ambient tenant):
 
 ```csharp
 var policyService = scope.ServiceProvider.GetRequiredService<IResidencyPolicyService>();
@@ -112,7 +114,11 @@ var created = await policyService.CreatePolicyAsync(
 created.IfLeft(error => logger.LogError("Policy not created: {Code}", error.GetCode().IfNone("encina.unknown")));
 ```
 
-`CreatePolicyAsync` does not check for an existing policy, so call it once per tenant and category (for example, when you provision the tenant). With `EnforcementMode` set to `Block`, a tenant without a policy has its `[DataResidency]` requests refused (`residency.policy_not_found`); with the default, `Warn`, a warning is logged and the request proceeds. If you set `RequireTenantContext = false`, startup policies are created without a tenant, and requests that carry a tenant do not see them.
+`CreatePolicyAsync` does not check for an existing policy, so call it once per tenant and category (for example, when you provision the tenant).
+
+> **Warning**: `CreatePolicyAsync` with an empty `allowedRegionCodes` list creates a policy that allows ALL regions, because `IsAllowedAsync` reads an empty list as "all regions allowed". Always pass at least one region.
+
+With `EnforcementMode` set to `Block`, a tenant without a policy has its `[DataResidency]` requests refused (`residency.policy_not_found`); with the default, `Warn`, a warning is logged and the request proceeds. If you set `RequireTenantContext = false`, startup policies are created without a tenant, and requests that carry a tenant do not see them.
 
 ### 4. Cross-Border Transfer Validation
 
