@@ -301,18 +301,20 @@
     },
     "Repository/FunctionalRepositoryDapper.cs": {
       "defaultTests": [
+        "unit",
+        "guard",
         "integration"
       ],
       "defaultRule": "*RepositoryDapper.cs",
       "reason": "Dapper repository — needs real database",
       "targets": {
         "unit": 26,
-        "guard": 2,
+        "guard": 13,
         "integration": 38
       },
       "justifications": {
         "unit": "Unit tests run the Add and AddRange insert paths and the duplicate-key mapping through a fake connection (measured about 27%); the other SQL paths need a real database.",
-        "guard": "Guard tests cover only the constructor null-argument checks (measured about 2.2%), a few lines in a large file.",
+        "guard": "Guard tests cover the constructor and the AddAsync and AddRangeAsync null-argument checks (measured about 13.7%); the other methods are not guard-tested yet.",
         "integration": "MySQL integration tests run CRUD, specification and duplicate-key paths against a real server (measured about 42%)."
       }
     },
@@ -324,7 +326,8 @@
     "Repository/MySqlUniqueViolation.cs": {
       "defaultTests": [
         "unit",
-        "guard"
+        "guard",
+        "integration"
       ],
       "defaultRule": "*.cs",
       "reason": "Internal static helper, pure logic",
@@ -625,18 +628,20 @@
     },
     "Tenancy/TenantAwareFunctionalRepositoryDapper.cs": {
       "defaultTests": [
+        "unit",
+        "guard",
         "integration"
       ],
       "defaultRule": "*RepositoryDapper.cs",
       "reason": "Dapper repository — needs real database",
       "targets": {
         "unit": 19,
-        "guard": 2,
+        "guard": 8,
         "integration": 36
       },
       "justifications": {
         "unit": "Unit tests run the Add and AddRange insert paths and the duplicate-key mapping through a fake connection (measured about 19.7%); the other SQL paths need a real database.",
-        "guard": "Guard tests cover only the constructor null-argument checks (measured about 2.6%), a few lines in a large file.",
+        "guard": "Guard tests cover the constructor and the AddAsync and AddRangeAsync null-argument checks (measured about 8.6%); the other methods are not guard-tested yet.",
         "integration": "MySQL integration tests run CRUD, specification and duplicate-key paths against a real server (measured about 39%)."
       }
     },
@@ -745,18 +750,20 @@
     },
     "UnitOfWork/UnitOfWorkRepositoryDapper.cs": {
       "defaultTests": [
+        "unit",
+        "guard",
         "integration"
       ],
       "defaultRule": "*RepositoryDapper.cs",
       "reason": "Dapper repository — needs real database",
       "targets": {
         "unit": 21,
-        "guard": 2,
+        "guard": 11,
         "integration": 20
       },
       "justifications": {
         "unit": "Unit tests run the Add and AddRange insert paths and the duplicate-key mapping through a fake connection (measured about 21.7%); the other SQL paths need a real database.",
-        "guard": "Guard tests cover only the constructor null-argument checks (measured about 2.2%), a few lines in a large file.",
+        "guard": "Guard tests cover the constructor and the AddAsync and AddRangeAsync null-argument checks (measured about 11.7%); the other methods are not guard-tested yet.",
         "integration": "The unit-of-work integration tests only call AddAsync (commit and rollback) and AddRangeAsync (plus the new duplicate-key tests), which is why it measures about 22% against a real server."
       }
     }
