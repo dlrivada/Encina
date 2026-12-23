@@ -384,6 +384,75 @@ public sealed class RoutingSlipRunnerTests
         compensated.Count.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task RunAsync_StepFailsAfterCancellingTheRun_CompensationsStillRun()
+    {
+        // Arrange
+        var runner = CreateRunner();
+        var compensated = new List<string>();
+        using var cts = new CancellationTokenSource();
+        var error = EncinaErrors.Create("STEP_FAILED", "Step 3 failed");
+
+        var definition = CreateDefinition(stepsWithCompensation:
+        [
+            ("Step1",
+             (data, _, _) => ValueTask.FromResult(Right<EncinaError, TestData>(data)),
+             (_, _, ct) => { ct.ThrowIfCancellationRequested(); compensated.Add("Compensate1"); return Task.CompletedTask; }),
+            ("Step2",
+             (data, _, _) => ValueTask.FromResult(Right<EncinaError, TestData>(data)),
+             (_, _, ct) => { ct.ThrowIfCancellationRequested(); compensated.Add("Compensate2"); return Task.CompletedTask; }),
+            ("Step3",
+             async (_, _, _) =>
+             {
+                 await cts.CancelAsync();
+                 return Left<EncinaError, TestData>(error);
+             },
+             null)
+        ]);
+
+        // Act
+        var result = await runner.RunAsync(definition, new TestData(), cts.Token);
+
+        // Assert
+        result.LeftAsEnumerable().First().GetCode().IfNone(string.Empty).ShouldBe("STEP_FAILED");
+        compensated.ShouldBe(["Compensate2", "Compensate1"]);
+    }
+
+    [Fact]
+    public async Task RunAsync_CancelledDuringCompensation_RemainingCompensationsStillRun()
+    {
+        // Arrange
+        var runner = CreateRunner();
+        var compensated = new List<string>();
+        using var cts = new CancellationTokenSource();
+        var error = EncinaErrors.Create("STEP_FAILED", "Step 3 failed");
+
+        var definition = CreateDefinition(stepsWithCompensation:
+        [
+            ("Step1",
+             (data, _, _) => ValueTask.FromResult(Right<EncinaError, TestData>(data)),
+             (_, _, ct) => { ct.ThrowIfCancellationRequested(); compensated.Add("Compensate1"); return Task.CompletedTask; }),
+            ("Step2",
+             (data, _, _) => ValueTask.FromResult(Right<EncinaError, TestData>(data)),
+             async (_, _, ct) =>
+             {
+                 await cts.CancelAsync();
+                 ct.ThrowIfCancellationRequested();
+                 compensated.Add("Compensate2");
+             }),
+            ("Step3",
+             (_, _, _) => ValueTask.FromResult(Left<EncinaError, TestData>(error)),
+             null)
+        ]);
+
+        // Act
+        var result = await runner.RunAsync(definition, new TestData(), cts.Token);
+
+        // Assert
+        result.LeftAsEnumerable().First().GetCode().IfNone(string.Empty).ShouldBe("STEP_FAILED");
+        compensated.ShouldBe(["Compensate2", "Compensate1"]);
+    }
+
     #endregion
 
     #region RunAsync - Exception Handling
