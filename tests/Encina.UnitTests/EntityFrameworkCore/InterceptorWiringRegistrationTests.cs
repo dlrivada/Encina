@@ -1,5 +1,6 @@
 using Encina.DomainModeling;
 using Encina.EntityFrameworkCore;
+using Encina.EntityFrameworkCore.Auditing;
 using Encina.EntityFrameworkCore.SoftDelete;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -122,6 +123,31 @@ public sealed class InterceptorWiringRegistrationTests : IDisposable
         CountInterceptors<SoftDeleteInterceptor>(services).ShouldBe(1);
     }
 
+    [Fact]
+    public async Task UseAuditing_WithTheAuditLogStore_WritesOneLogRowPerChange()
+    {
+        // Arrange: no ValidateOnBuild, the way a production host without validation builds it
+        var services = NewServices();
+        services.AddDbContext<WiringDbContext>(options => options.UseSqlite(_connection));
+        services.AddEncinaEntityFrameworkCore<WiringDbContext>(config =>
+        {
+            config.UseAuditing = true;
+            config.UseAuditLogStore = true;
+            config.AuditingOptions.LogChangesToStore = true;
+        });
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<WiringDbContext>();
+        await context.Database.EnsureCreatedAsync();
+
+        // Act
+        context.AuditedDocs.Add(new AuditedDoc { Id = Guid.NewGuid(), Name = "logged" });
+        await context.SaveChangesAsync();
+
+        // Assert
+        ScalarLong("SELECT COUNT(*) FROM AuditLogs").ShouldBe(1);
+    }
+
     private static int CountInterceptors<TInterceptor>(IServiceCollection services)
     {
         using var provider = Build(services);
@@ -230,5 +256,8 @@ public sealed class InterceptorWiringRegistrationTests : IDisposable
     {
         public DbSet<SoftDoc> SoftDocs => Set<SoftDoc>();
         public DbSet<AuditedDoc> AuditedDocs => Set<AuditedDoc>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+            modelBuilder.ApplyConfiguration(new AuditLogEntryEntityConfiguration());
     }
 }

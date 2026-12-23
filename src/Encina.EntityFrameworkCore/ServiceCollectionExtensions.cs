@@ -408,8 +408,13 @@ public static class ServiceCollectionExtensions
         // Register TimeProvider for consistent timestamps
         services.TryAddSingleton(TimeProvider.System);
 
-        // Register the interceptor as singleton
-        services.TryAddSingleton<AuditInterceptor>();
+        // Register the interceptor as singleton. The scoped IAuditLogStore is not injected: the interceptor
+        // resolves it per save from the context's scope (#2477), which a constructor injection could not do.
+        services.TryAddSingleton(static sp => new AuditInterceptor(
+            sp,
+            sp.GetRequiredService<AuditInterceptorOptions>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<AuditInterceptor>>()));
 
         // Attach it to the DbContext: registering the type alone does nothing (#5612).
         DbContextInterceptorWiring.Attach<TDbContext, AuditInterceptor>(services);

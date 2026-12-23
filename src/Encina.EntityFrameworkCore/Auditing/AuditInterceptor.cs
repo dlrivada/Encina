@@ -5,6 +5,7 @@ using Encina.DomainModeling.Auditing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -106,7 +107,7 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
             PopulateAuditFields(eventData.Context);
         }
 
-        if (_options.LogChangesToStore && _auditLogStore is not null && eventData.Context is not null)
+        if (_options.LogChangesToStore && eventData.Context is not null)
         {
             CaptureChangesForAuditLog(eventData.Context);
         }
@@ -125,7 +126,7 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
             PopulateAuditFields(eventData.Context);
         }
 
-        if (_options.LogChangesToStore && _auditLogStore is not null && eventData.Context is not null)
+        if (_options.LogChangesToStore && eventData.Context is not null)
         {
             CaptureChangesForAuditLog(eventData.Context);
         }
@@ -136,9 +137,9 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
     /// <inheritdoc/>
     public override int SavedChanges(SaveChangesCompletedEventData eventData, int result)
     {
-        if (_options.LogChangesToStore && _auditLogStore is not null)
+        if (_options.LogChangesToStore)
         {
-            PersistAuditEntriesSync();
+            PersistAuditEntriesSync(eventData.Context);
         }
 
         return base.SavedChanges(eventData, result);
@@ -150,9 +151,9 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
         int result,
         CancellationToken cancellationToken = default)
     {
-        if (_options.LogChangesToStore && _auditLogStore is not null)
+        if (_options.LogChangesToStore)
         {
-            await PersistAuditEntriesAsync(cancellationToken).ConfigureAwait(false);
+            await PersistAuditEntriesAsync(eventData.Context, cancellationToken).ConfigureAwait(false);
         }
 
         return await base.SavedChangesAsync(eventData, result, cancellationToken).ConfigureAwait(false);
@@ -279,7 +280,7 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
         var requestContext = GetCurrentRequestContext();
 
         var entries = context.ChangeTracker.Entries()
-            .Where(static e => ActionOf(e.State) is not null)
+            .Where(static e => ActionOf(e.State) is not null && e.Entity is not AuditLogEntryEntity)
             .ToList();
 
         if (entries.Count == 0)
@@ -358,16 +359,22 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
     /// <summary>
     /// Persists pending audit entries synchronously.
     /// </summary>
-    private void PersistAuditEntriesSync()
+    private void PersistAuditEntriesSync(DbContext? context)
     {
-        var pendingList = PendingEntries.Value;
-        if (pendingList is null || pendingList.Count == 0)
+        var pendingList = TakePending();
+        if (pendingList.Count == 0)
         {
             return;
         }
 
         try
         {
+            var store = ResolveStore(context);
+            if (store is null)
+            {
+                return;
+            }
+
             foreach (var pending in pendingList)
             {
                 var entry = new AuditLogEntry(
@@ -382,7 +389,7 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
                     CorrelationId: pending.CorrelationId);
 
                 // Fire-and-forget for sync path - not ideal but matches sync SaveChanges behavior
-                _auditLogStore!.LogAsync(entry, CancellationToken.None).GetAwaiter().GetResult();
+                store.LogAsync(entry, CancellationToken.None).GetAwaiter().GetResult();
             }
 
             if (_options.LogAuditChanges)
@@ -394,26 +401,58 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
         {
             Log.FailedToPersistAuditEntries(_logger, ex.ForLogging());
         }
-        finally
+    }
+
+    // Takes the pending entries and empties the list before they are stored: the store saves through the same
+    // context, which re-enters this interceptor, and an entry still in the list would be stored again (#2477).
+    private static List<PendingAuditEntry> TakePending()
+    {
+        var pendingList = PendingEntries.Value;
+        if (pendingList is null || pendingList.Count == 0)
         {
-            pendingList.Clear();
+            return [];
         }
+
+        var taken = pendingList.ToList();
+        pendingList.Clear();
+        return taken;
+    }
+
+    // The store is scoped and the interceptor is a singleton, so it is resolved per save from the provider of the
+    // scope the context was created in; a store passed to the constructor wins (#2477).
+    private IAuditLogStore? ResolveStore(DbContext? context)
+    {
+        if (_auditLogStore is not null)
+        {
+            return _auditLogStore;
+        }
+
+        var provider = context?.GetService<IDbContextOptions>()
+            .FindExtension<CoreOptionsExtension>()?.ApplicationServiceProvider ?? _serviceProvider;
+        return provider.GetService<IAuditLogStore>();
     }
 
     /// <summary>
     /// Persists pending audit entries asynchronously.
     /// </summary>
+    /// <param name="context">The context that was saved.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    private async Task PersistAuditEntriesAsync(CancellationToken cancellationToken)
+    private async Task PersistAuditEntriesAsync(DbContext? context, CancellationToken cancellationToken)
     {
-        var pendingList = PendingEntries.Value;
-        if (pendingList is null || pendingList.Count == 0)
+        var pendingList = TakePending();
+        if (pendingList.Count == 0)
         {
             return;
         }
 
         try
         {
+            var store = ResolveStore(context);
+            if (store is null)
+            {
+                return;
+            }
+
             foreach (var pending in pendingList)
             {
                 var entry = new AuditLogEntry(
@@ -427,7 +466,7 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
                     NewValues: pending.NewValues,
                     CorrelationId: pending.CorrelationId);
 
-                await _auditLogStore!.LogAsync(entry, cancellationToken).ConfigureAwait(false);
+                await store.LogAsync(entry, cancellationToken).ConfigureAwait(false);
             }
 
             if (_options.LogAuditChanges)
