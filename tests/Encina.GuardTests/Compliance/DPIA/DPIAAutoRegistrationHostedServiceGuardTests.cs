@@ -10,7 +10,7 @@ namespace Encina.GuardTests.Compliance.DPIA;
 /// </summary>
 public class DPIAAutoRegistrationHostedServiceGuardTests
 {
-    private readonly IDPIAService _service = Substitute.For<IDPIAService>();
+    private readonly IServiceScopeFactory _scopeFactory = Substitute.For<IServiceScopeFactory>();
     private readonly IOptions<DPIAOptions> _options = Options.Create(new DPIAOptions());
     private readonly DPIAAutoRegistrationDescriptor _descriptor = new([]);
     private readonly ILogger<DPIAAutoRegistrationHostedService> _logger =
@@ -19,16 +19,16 @@ public class DPIAAutoRegistrationHostedServiceGuardTests
     #region Constructor Guards
 
     /// <summary>
-    /// Verifies that the constructor throws ArgumentNullException when service is null.
+    /// Verifies that the constructor throws ArgumentNullException when scopeFactory is null.
     /// </summary>
     [Fact]
-    public void Constructor_NullService_ThrowsArgumentNullException()
+    public void Constructor_NullScopeFactory_ThrowsArgumentNullException()
     {
         var act = () => new DPIAAutoRegistrationHostedService(
             null!, _options, _descriptor, _logger);
 
         var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("service");
+        ex.ParamName.ShouldBe("scopeFactory");
     }
 
     /// <summary>
@@ -38,7 +38,7 @@ public class DPIAAutoRegistrationHostedServiceGuardTests
     public void Constructor_NullOptions_ThrowsArgumentNullException()
     {
         var act = () => new DPIAAutoRegistrationHostedService(
-            _service, null!, _descriptor, _logger);
+            _scopeFactory, null!, _descriptor, _logger);
 
         var ex = Should.Throw<ArgumentNullException>(act);
         ex.ParamName.ShouldBe("options");
@@ -51,7 +51,7 @@ public class DPIAAutoRegistrationHostedServiceGuardTests
     public void Constructor_NullDescriptor_ThrowsArgumentNullException()
     {
         var act = () => new DPIAAutoRegistrationHostedService(
-            _service, _options, null!, _logger);
+            _scopeFactory, _options, null!, _logger);
 
         var ex = Should.Throw<ArgumentNullException>(act);
         ex.ParamName.ShouldBe("descriptor");
@@ -64,7 +64,7 @@ public class DPIAAutoRegistrationHostedServiceGuardTests
     public void Constructor_NullLogger_ThrowsArgumentNullException()
     {
         var act = () => new DPIAAutoRegistrationHostedService(
-            _service, _options, _descriptor, null!);
+            _scopeFactory, _options, _descriptor, null!);
 
         var ex = Should.Throw<ArgumentNullException>(act);
         ex.ParamName.ShouldBe("logger");
