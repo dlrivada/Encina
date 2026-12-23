@@ -8,6 +8,10 @@ namespace Encina.UnitTests.LoadTests;
 /// #5551 (S5 of #1760): a failed load-test sub-scenario must set a non-zero exit code. The failure
 /// counter is static, so these tests share one non-parallel collection.
 /// </summary>
+[CollectionDefinition("LoadTestFailures", DisableParallelization = true)]
+public sealed class LoadTestFailuresCollection;
+
+/// <summary>Tests of the static failure counter; they also swap <c>Console.Out</c>, so they never run in parallel.</summary>
 [Collection("LoadTestFailures")]
 public sealed class LoadTestFailuresTests : IDisposable
 {
@@ -71,11 +75,23 @@ public sealed class LoadTestFailuresTests : IDisposable
     }
 
     [Fact]
-    public void Record_FromManyTasks_CountsEveryFailure()
+    public async Task Record_FromManyTasks_CountsEveryFailure()
     {
-        Parallel.For(0, 32, index => LoadTestFailures.Record($"s{index}", new InvalidOperationException()));
+        const int threads = 32;
+        const int perThread = 2_000;
+        using var barrier = new Barrier(threads);
 
-        LoadTestFailures.Count.ShouldBe(32);
+        var tasks = Enumerable.Range(0, threads).Select(index => Task.Factory.StartNew(() =>
+        {
+            barrier.SignalAndWait();
+            for (var i = 0; i < perThread; i++)
+            {
+                LoadTestFailures.Record($"s{index}", new InvalidOperationException());
+            }
+        }, TaskCreationOptions.LongRunning)).ToArray();
+        await Task.WhenAll(tasks);
+
+        LoadTestFailures.Count.ShouldBe(threads * perThread);
     }
 
     [Fact]
