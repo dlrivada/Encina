@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 
+using Encina.Audit.Marten.Diagnostics;
+
 using JasperFx;
 
 using LanguageExt;
@@ -240,10 +242,7 @@ public sealed class MartenTemporalKeyProvider : ITemporalKeyProvider
             }
             else
             {
-                _logger.LogWarning(
-                    "Skipped temporal keys of period {Period}: its destroyed marker does not authorise deleting the {KeyDocumentsKept} key document(s) left in it",
-                    period,
-                    allKeys.Count(k => k.Period == period));
+                MartenAuditLog.TemporalKeyDeletionSkipped(_logger, period, allKeys.Count(k => k.Period == period));
             }
         }
 
