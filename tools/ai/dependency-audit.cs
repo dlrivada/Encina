@@ -1,6 +1,6 @@
 // dependency-audit.cs — daily audit of the packages Encina resolves (#1451, PR 1: the .NET SDK source).
 //
-// What it does: restores the solution once with the NuGetAudit warnings relaxed (so the audit can still
+// What it does: restores the solution (and, with --extras, the generated solution of the extras) with the NuGetAudit warnings relaxed (so the audit can still
 // read a repository whose restore the reviewed advisories already break, Directory.Build.props:28), builds
 // the inventory of every resolved package from each project's obj/project.assets.json, asks the SDK
 // (`dotnet list package --vulnerable --include-transitive --format json --no-restore`) which of them have
@@ -28,7 +28,8 @@
 // calls as the main one; the report names the extras and shows the original path of a file-based app.
 // Not covered, and named in the report: folders skipped by the scan (.git, .claude, .backup, artifacts, bin, obj,
 // node_modules), `#:sdk`/`#:project` directives and any other source of packages (Docker images, GitHub Actions).
-// A #:package directive or a project that cannot be read is exit 2.
+// A #:package directive or a project that cannot be read is exit 2. --extras needs the restore: with --no-restore the
+// generated projects have no assets file and the run is exit 2.
 //
 // Rules this file keeps:
 //   - `dotnet list package` does not accept -p: (it prints its help text), so the property goes to
@@ -423,10 +424,24 @@ static partial class Extras
     public static (List<(string Id, string? Version)> Packages, string? Error) ReadDirectives(IEnumerable<string> lines)
     {
         var packages = new List<(string, string?)>();
+        var inBlock = false;
         foreach (var raw in lines)
         {
             var line = raw.Trim().TrimStart('\uFEFF');
-            if (line.Length == 0 || line.StartsWith("//", StringComparison.Ordinal) || line.StartsWith("/*", StringComparison.Ordinal) || line.StartsWith('*')) continue;
+            if (inBlock)
+            {
+                var end = line.IndexOf("*/", StringComparison.Ordinal);
+                if (end < 0) continue;
+                inBlock = false;
+                line = line[(end + 2)..].Trim();
+            }
+            if (line.StartsWith("/*", StringComparison.Ordinal))
+            {
+                var end = line.IndexOf("*/", 2, StringComparison.Ordinal);
+                if (end < 0) { inBlock = true; continue; }
+                line = line[(end + 2)..].Trim();
+            }
+            if (line.Length == 0 || line.StartsWith("//", StringComparison.Ordinal)) continue;
             if (!line.StartsWith('#')) break;
             if (!line.StartsWith("#:package", StringComparison.Ordinal)) continue;
             var m = DirectiveRx().Match(line);
@@ -436,7 +451,8 @@ static partial class Extras
                 return (packages, "unreadable #:package directive (id and version must be plain; a floating version is not auditable)");
             packages.Add((id!, version));
         }
-        return (packages, null);
+        // A comment that never closes before the file ends hides everything after it: not auditable, so an error.
+        return inBlock ? (packages, "unclosed block comment before the directives") : (packages, null);
     }
 
     public static ExtraTarget? Prepare(string baseDir, IReadOnlyList<string> solutionProjects)
@@ -491,14 +507,15 @@ static partial class Extras
         return target;
     }
 
-    // A version-less PackageReference takes its version from Directory.Packages.props, as the file-based app does.
+    // A version-less PackageReference takes its version from Directory.Packages.props, as the file-based app does. A
+    // pinned one is a VersionOverride: with central package management (on in this repository) a Version attribute is
+    // NU1008. The target framework comes from Directory.Build.props, the same one the file-based app builds with.
     public static string ProjectXml(IEnumerable<(string Id, string? Version)> packages) =>
         new XDocument(new XElement("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
-            new XElement("PropertyGroup", new XElement("TargetFramework", "net10.0")),
             new XElement("ItemGroup", packages.Select(p =>
             {
                 var e = new XElement("PackageReference", new XAttribute("Include", p.Id));
-                if (p.Version is not null) e.Add(new XAttribute("Version", p.Version));
+                if (p.Version is not null) e.Add(new XAttribute("VersionOverride", p.Version));
                 return e;
             })))).ToString();
 }
@@ -998,10 +1015,14 @@ static class SelfTest
         var (packages, error) = Extras.ReadDirectives(["#!/usr/bin/env dotnet", "// c", "#:package A.B@1.2.3", "", "#:package C", "#pragma warning disable X", "using System;", "#:package Late@1.0.0"]);
         Check("#:package directives are read from the leading block only, with and without a version",
             error is null && packages.Count == 2 && packages[0] == ("A.B", "1.2.3") && packages[1] == ("C", null));
+        var block = Extras.ReadDirectives(["/* a", "multi-line */", "#:package A@1.0.0"]);
+        var blockTail = Extras.ReadDirectives(["/* c */ #:package B@2.0.0"]);
+        Check("a block comment before the directives is skipped, and an unclosed one is an error",
+            block.Error is null && block.Packages.Count == 1 && blockTail.Packages.Count == 1 && Extras.ReadDirectives(["/* never closed", "#:package A@1.0.0"]).Error is not null);
         Check("an unreadable #:package directive is an error, never skipped",
             new[] { "#:package A@*", "#:package", "#:package a;b@1", "#:package A@1 x" }.All(l => Extras.ReadDirectives([l]).Error is not null));
         Check("the generated project carries the references and leaves a missing version to Directory.Packages.props",
-            Extras.ProjectXml([("A.B", "1.2.3"), ("C", null)]) is var xml && xml.Contains("Include=\"A.B\" Version=\"1.2.3\"") && xml.Contains("<PackageReference Include=\"C\" />"));
+            Extras.ProjectXml([("A.B", "1.2.3"), ("C", null)]) is var xml && xml.Contains("Include=\"A.B\" VersionOverride=\"1.2.3\"") && !xml.Contains(" Version=") && xml.Contains("<PackageReference Include=\"C\" />"));
 
         var tmp = Path.Combine(Path.GetTempPath(), "dependency-audit-selftest-extras-" + Guid.NewGuid().ToString("N"));
         try
