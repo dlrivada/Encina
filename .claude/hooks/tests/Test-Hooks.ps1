@@ -753,6 +753,7 @@ $ps1Scripts = [ordered]@{
     ParamAdvancedDefault = "[CmdletBinding()]`nparam([string]`$OutDir = 'artifacts/report')`n# never under src/ or tests/`nSet-Content -Path (Join-Path `$OutDir 'r.md') -Value 'x'`n"
     ParamTwoWordless    = "param([string]`$A, [string]`$Path = 'artifacts/out.txt')`nSet-Content -LiteralPath `$Path -Value 'x'`n"
     ParamDefaultOpaque  = "param([string]`$Path = '$outside\enc-out.txt')`nsv Path 'x.txt'`nSet-Content -LiteralPath `$Path -Value 'x'`n"
+    ParamNoPositional   = "[CmdletBinding(PositionalBinding=`$false)]`nparam([string]`$OutDir)`n# never under src/ or tests/`nSet-Content -Path (Join-Path `$OutDir 'r.md') -Value 'x'`n"
     ParamVariableDrive  ="param([string]`$OutDir = 'artifacts/report')`n# never under src/ or tests/`n`${variable:OutDir} = 'src/report'`nSet-Content -Path (Join-Path `$OutDir 'r.md') -Value 'x'`n"
 }
 # B2: a chain of reused variables (each doubling the previous) writing under src/ must be judged quickly and denied.
@@ -1554,6 +1555,11 @@ $orchestratorCases = @(
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamDefaultArtifacts)' | Write-Output" }, $main, $null, 0, 'main session (#3240 PR review): arguments after | belong to the next command: allowed'),
     @('PowerShell', @{ command = "pwsh -nop -File '$($ps1ScriptPath.ParamDefaultArtifacts)'" }, $main, $null, 0, 'main session (#3240 PR review): -nop is -NoProfile, so the literal default applies: allowed'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamOutDir)' -OutDir '$main\artifacts\a' -OutDir '$main\artifacts\b'" }, $main, $null, 2, 'main session (#3240 PR review): the same parameter given twice binds nothing: denied'),
+    @('Bash', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamDefaultArtifacts -replace '\\', '/')' &>/dev/null -OutDir '$main\src\x'" }, $main, $null, 2, 'main session (#3240 PR review 2): a Bash &> redirection is no command end, so the default does not apply: denied'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamOutDir)' -OutDir -- '$main\artifacts\a'" }, $main, $null, 2, 'main session (#3240 PR review 2): -- after a parameter name binds nothing: denied'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamOutDir)' -- -OutDir '$main\artifacts\a'" }, $main, $null, 2, 'main session (#3240 PR review 2): a parameter name after -- is a positional value: denied'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamOutDir)' -OutDir '$main\artifacts\a' -- extra" }, $main, $null, 0, 'main session (#3240 PR review 2): a named literal followed by -- and a plain value still binds: allowed'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamNoPositional)' '$main\artifacts\a'" }, $main, $null, 2, 'main session (#3240 PR review 2): PositionalBinding=$false in the attribute binds no positional: denied'),
     # #4614: the board refresh has a sanctioned route, for the orchestrator and for subagents.
     @('PowerShell', @{ command = "pwsh -File '$refreshTracked' -Sp '$main\artifacts\board'" }, $main, $null, 0, 'main session (#4614): the tracked refresh-dash.ps1 with -Sp under artifacts/: allowed'),
     @('PowerShell', @{ command = "pwsh -File '$refreshTracked' -Sp '$outside\scratchpad'" }, $main, $null, 0, 'main session (#4614): the tracked refresh-dash.ps1 with -Sp in the scratchpad: allowed'),

@@ -108,8 +108,10 @@ function Get-BoundArgument($Tokens, [int]$From, [object[]]$Positions, [int]$Want
 # no `--`, no attached redirection) and NoProfile (the host was started with -NoProfile, so no profile can set
 # $PSDefaultParameterValues for the script). pwsh hands its -File arguments to the script as plain strings, so a
 # quoted '-Name' is a parameter name too. Redirections (`2>&1`, `> file`) are not arguments; the outer analysis
-# judges their targets. `--`, an unknown or attached redirection leave Complete false: Test-ScriptWritesAreSafe then
-# binds only exact named literals, never a positional or a default. A token that can move the other arguments (a
+# judges their targets. A `--` followed by a plain value, or an unknown or attached redirection, leave Complete false:
+# Test-ScriptWritesAreSafe then binds only exact named literals, never a positional or a default. A `--` right after a
+# parameter name or before a parameter name, and an unquoted token with an `&` other than a lone `&` or a stream merge
+# (Bash `&>file`), bind nothing at all, like the tokens below. A token that can move the other arguments (a
 # variable or other shell-rewritten token, `-Name:` with an empty value, `-1`, an empty or double-quoted argument, an
 # en or em dash, a quoted segment joined to more text, Unicode white space other than space, tab and line breaks in
 # the command, $PSNativeCommandArgumentPassing in the command) returns no items at all: nothing binds. NoProfile is
@@ -130,6 +132,7 @@ function Get-LaunchArguments($Tokens, $FileToken, [bool]$NoProfile = $false, [bo
     for ($i = 0; $i -lt $Tokens.Count; $i++) { if ([object]::ReferenceEquals($Tokens[$i], $FileToken)) { $at = $i; break } }
     if ($at -lt 0) { return $result }
     $complete = $true
+    $afterDash = $false
     # #3896: a value the shell expands (an escape, `$$`, `$?`, `$^` in double quotes) is not what the script receives,
     # so it never binds. A whitelist: only a value made of simple path characters (letters, digits, space,
     # `\ / : . _ -`) binds. Any other character (`$`, a backtick, `%`, `@`, a quote, a wildcard) may be expanded by an
@@ -143,8 +146,13 @@ function Get-LaunchArguments($Tokens, $FileToken, [bool]$NoProfile = $false, [bo
     for ($i = $at + 1; $i -lt $Tokens.Count; $i++) {
         $t = $Tokens[$i]
         $v = [string]$t.Value
-        # A background `&` (not part of `2>&1` / `*>&1`) ends this command: what follows belongs to the next one.
-        if (-not $t.Quoted -and $v -match '(?<!>)&' -and $v -notmatch '\A(\d|\*)?>&\d\z') { break }
+        # A lone background `&` ends this command: what follows belongs to the next one. Any other unquoted token with
+        # an `&` that is not exactly a stream merge (`2>&1`, `*>&1`) is a Bash `&>file`, `&>>file` or `x&y`: it does
+        # not end the command and the arguments after it still reach the script, so none can be placed (PR 5317 review).
+        if (-not $t.Quoted -and $v -match '&') {
+            if ($v -ceq '&') { break }
+            if ($v -notmatch '\A(\d|\*)?>&\d\z') { return [pscustomobject]@{ Items = [System.Collections.Generic.List[object]]::new(); Complete = $false; NoProfile = $NoProfile } }
+        }
         if (-not $t.Quoted) {
             # A merge (`2>&1`) is no argument; a redirection operator takes the next token as its file.
             if ($v -match '\A(\d|\*)?>&\d\z' -or $v -match '\A(\d|\*)?>>?\$null\z') { continue }
@@ -161,7 +169,17 @@ function Get-LaunchArguments($Tokens, $FileToken, [bool]$NoProfile = $false, [bo
         # A quoted segment joined to more text (`'x'src`) is one token here but two arguments for PowerShell, which
         # ends an argument that starts with a quote at the closing quote (second review of #3240).
         if ($t.Quoted -and -not ($t.PSObject.Properties['Literal'] -and $t.Literal)) { return [pscustomobject]@{ Items = [System.Collections.Generic.List[object]]::new(); Complete = $false; NoProfile = $NoProfile } }
-        if ($v -ceq '--') { $complete = $false; continue }
+        # `--` ends the parameters: what follows is positional, so a name after it is a value, and right after a
+        # parameter name PowerShell may take it as that parameter's value. Either way the arguments cannot be placed
+        # (PR 5317 review); a plain value after `--` leaves the named literals standing and voids positionals/defaults.
+        if ($v -ceq '--') {
+            $last = if ($result.Items.Count -gt 0) { $result.Items[$result.Items.Count - 1] } else { $null }
+            if ($null -ne $last -and $last.IsName -and -not $last.HasInline) { return [pscustomobject]@{ Items = [System.Collections.Generic.List[object]]::new(); Complete = $false; NoProfile = $NoProfile } }
+            $afterDash = $true
+            $complete = $false
+            continue
+        }
+        if ($afterDash -and $v.StartsWith('-')) { return [pscustomobject]@{ Items = [System.Collections.Generic.List[object]]::new(); Complete = $false; NoProfile = $NoProfile } }
         if ($v.StartsWith('-') -and $v.Length -ge 2) {
             $name = $v.Substring(1)
             $colon = $name.IndexOf(':')
@@ -858,7 +876,8 @@ function Test-ScriptWritesAreSafe {
                 else { $placed = $false }
                 $boundLiteral[$owner] = $value
             }
-            $paramBlockText = if ($null -ne $root.ParamBlock) { [string]$root.ParamBlock.Extent.Text } else { '' }
+            # [CmdletBinding(PositionalBinding=$false)] is an attribute of the param block that its Extent leaves out.
+            $paramBlockText = if ($null -ne $root.ParamBlock) { (@($root.ParamBlock.Attributes | ForEach-Object { [string]$_.Extent.Text }) + [string]$root.ParamBlock.Extent.Text) -join "`n" } else { '' }
             $positionsKnown = $paramBlockText -notmatch '(?i)\b(Position|ParameterSetName|ValueFromRemainingArguments|PositionalBinding)\b'
             if ($positional.Count -gt 0) {
                 if (-not $placed -or -not $positionsKnown) { $placed = $false }
@@ -1577,6 +1596,11 @@ function Get-ShellWrites {
                 $hostArgs = @($hostTokens | Select-Object -Skip ($k + 1))
                 $hostFlags = @($hostArgs | Where-Object { -not $_.Dynamic -and [string]$_.Value -match '\A(?i)-(noprofile|nop|nologo|nol|noninteractive|noni|file|f|fi|fil)\z' })
                 $noProfile = $hostFlags.Count -eq $hostArgs.Count -and @($hostFlags | Where-Object { [string]$_.Value -match '\A(?i)-(noprofile|nop)\z' }).Count -gt 0
+                # Known usability cost (PR 5317 review): this test reads the whole command, not only the launching
+                # statement, so a brace or an exotic space in ANOTHER statement of the same command also voids the
+                # bindings of this launch (it stays denied when its text names src/ or tests/). Narrowing it to the
+                # statement is not safe: the tokenizer ends a statement at a brace and splits Unicode white space
+                # differently from Bash, so the statement's tokens cannot show what the shell expanded.
                 # Unicode white space other than space, tab and line breaks splits a token here but not in Bash.
                 # A brace ends the statement for this tokenizer, but Bash expands `{a,b}` into several arguments and
                 # PowerShell passes a script block as more arguments (third review of #3240).
