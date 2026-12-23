@@ -252,7 +252,7 @@ public sealed class TenantResolutionMiddlewareClaimWinsTests
     {
         var options = Options.Create(_aspNetCoreOptions);
 
-        new ClaimTenantResolver(options).IsAuthoritative.ShouldBeTrue();
+        CreateClaimResolver(options).IsAuthoritative.ShouldBeTrue();
         new HeaderTenantResolver(options, _headerLogger).IsAuthoritative.ShouldBeFalse();
         new RouteTenantResolver(options).IsAuthoritative.ShouldBeFalse();
         new SubdomainTenantResolver(options).IsAuthoritative.ShouldBeFalse();
@@ -376,7 +376,7 @@ public sealed class TenantResolutionMiddlewareClaimWinsTests
         ITenantResolver[] resolvers =
         [
             new HeaderTenantResolver(options, _headerLogger),
-            new ClaimTenantResolver(options),
+            CreateClaimResolver(options),
             new RouteTenantResolver(options),
             new SubdomainTenantResolver(options),
         ];
@@ -414,6 +414,9 @@ public sealed class TenantResolutionMiddlewareClaimWinsTests
 
         return context;
     }
+
+    private static ClaimTenantResolver CreateClaimResolver(IOptions<TenancyAspNetCoreOptions> options) =>
+        new(options, new ClaimsRequestIdentityFactory(Options.Create(new RequestIdentityOptions())));
 
     private static ClaimsPrincipal PrincipalWithTenants(params string[] tenants) =>
         new(tenants.Select(tenant => new ClaimsIdentity([new Claim("tenant_id", tenant)], "test")));

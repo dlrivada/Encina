@@ -220,8 +220,51 @@ public class TenantResolverChainTests
         result.ConflictingResolver.ShouldBe(nameof(ClaimTenantResolver));
     }
 
-    private static ClaimTenantResolver CreateClaimResolver() =>
-        new(Microsoft.Extensions.Options.Options.Create(new TenancyAspNetCoreOptions()));
+    [Fact]
+    public async Task ResolveAsync_ConflictBehindAnEarlierAuthoritativeValue_IsStillAMismatch()
+    {
+        var context = new DefaultHttpContext
+        {
+            User = new System.Security.Claims.ClaimsPrincipal(
+            [
+                new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("tenant_id", "t1")], "test"),
+                new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("tenant_id", "t2")], "test"),
+            ])
+        };
+        var chain = new TenantResolverChain([new TestResolver(1, "other", authoritative: true), CreateClaimResolver()]);
+
+        var result = await chain.ResolveAsync(context);
+
+        result.IsMismatch.ShouldBeTrue();
+        result.TenantId.ShouldBeNull();
+        result.ConflictingResolver.ShouldBe(nameof(ClaimTenantResolver));
+    }
+
+    [Fact]
+    public async Task ResolveAsync_ConflictingClaimsWithClaimResolverDisabled_IsNotAMismatch()
+    {
+        var options = new TenancyAspNetCoreOptions();
+        options.ClaimResolver.Enabled = false;
+        var context = new DefaultHttpContext
+        {
+            User = new System.Security.Claims.ClaimsPrincipal(
+            [
+                new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("tenant_id", "t1")], "test"),
+                new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("tenant_id", "t2")], "test"),
+            ])
+        };
+        var chain = new TenantResolverChain([new TestResolver(100, "h"), CreateClaimResolver(options)]);
+
+        var result = await chain.ResolveAsync(context);
+
+        result.IsMismatch.ShouldBeFalse();
+        result.TenantId.ShouldBe("h");
+    }
+
+    private static ClaimTenantResolver CreateClaimResolver(TenancyAspNetCoreOptions? options = null) =>
+        new(
+            Microsoft.Extensions.Options.Options.Create(options ?? new TenancyAspNetCoreOptions()),
+            new ClaimsRequestIdentityFactory(Microsoft.Extensions.Options.Options.Create(new RequestIdentityOptions())));
 
     private sealed class TestResolver(int priority, string? tenantId, bool authoritative = false) : ITenantResolver
     {
