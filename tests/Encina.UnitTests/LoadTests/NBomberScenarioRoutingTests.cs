@@ -1,4 +1,5 @@
 using Encina.NBomber;
+using Encina.NBomber.Scenarios.Database;
 
 namespace Encina.UnitTests.LoadTests;
 
@@ -36,29 +37,120 @@ public sealed class NBomberScenarioRoutingTests
 
     [Theory]
     [MemberData(nameof(WorkflowScenarioNames))]
-    public void WorkflowScenarioName_IsKnownToTheRouter_OrIsDatabaseUntilItsRunnerExists(string name)
+    public void WorkflowScenarioName_IsKnownToTheRouter(string name)
     {
+        // Only the --scenario value is asserted, not the other flags the workflow passes.
         var options = NbomberOptions.Parse(["--scenario", name]);
         options.Normalize();
 
         var known = ScenarioRouter.TryResolve(options.Scenario, out var family);
 
-        if (options.Scenario.StartsWith("db-", StringComparison.Ordinal))
-        {
-            // The database runner lands in a later change: until then db-* exit 2 as unknown, never the ping.
-            known.ShouldBeFalse($"'{name}' must not fall back to another workload.");
-        }
-        else
-        {
-            known.ShouldBeTrue($"The workflow passes --scenario {name} but the router does not know it.");
-            family.ShouldNotBe(ScenarioFamily.Ping, $"--scenario {name} must run its own workload, not the ping.");
-        }
+        known.ShouldBeTrue($"The workflow passes --scenario {name} but the router does not know it.");
+        family.ShouldNotBe(ScenarioFamily.Ping, $"--scenario {name} must run its own workload, not the ping.");
+    }
+
+    [Theory]
+    [InlineData("db-uow", "UnitOfWork")]
+    [InlineData("db-tenancy", "Tenancy")]
+    [InlineData("db-readwrite", "ReadWrite")]
+    public void DatabaseScenario_WithAKnownProvider_ResolvesToTheDatabaseFamilyAndItsFeature(string name, string feature)
+    {
+        var options = NbomberOptions.Parse(["--scenario", name, "--provider", "ado-sqlserver"]);
+        options.Normalize();
+
+        ScenarioRouter.TryResolve(options.Scenario, out var family).ShouldBeTrue();
+        family.ShouldBe(ScenarioFamily.Database);
+        ScenarioRouter.DatabaseFeatureOf(options.Scenario)!.Value.ToString().ShouldBe(feature);
+        options.ValidateDatabaseSelection().ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("db-uow")]
+    [InlineData("db-tenancy")]
+    [InlineData("db-readwrite")]
+    public void DatabaseScenario_WithoutProvider_IsRejectedWithTheValidList(string name)
+    {
+        var options = NbomberOptions.Parse(["--scenario", name]);
+        options.Normalize();
+
+        var error = options.ValidateDatabaseSelection();
+
+        error.ShouldNotBeNull();
+        error.ShouldContain("Valid providers:");
+        error.ShouldNotContain("sqlite", Case.Insensitive);
+        ScenarioRouter.InvalidArgumentsExitCode.ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData("ado-sqlite")]
+    [InlineData("dapper-sqlite")]
+    [InlineData("efcore-sqlite")]
+    [InlineData("nope")]
+    [InlineData("efcore-postgresql,nope")]
+    public void DatabaseScenario_WithAnUnknownProvider_IsRejected(string provider)
+    {
+        var options = NbomberOptions.Parse(["--scenario", "db-uow", "--provider", provider]);
+        options.Normalize();
+
+        options.ValidateDatabaseSelection().ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void DatabaseScenario_WithSeveralKnownProviders_IsAccepted()
+    {
+        var options = NbomberOptions.Parse(["--scenario", "db-readwrite", "--provider", "efcore-postgresql, dapper-mysql"]);
+        options.Normalize();
+
+        options.ValidateDatabaseSelection().ShouldBeNull();
+        options.ProviderList.ShouldBe(["efcore-postgresql", "dapper-mysql"]);
+    }
+
+    [Fact]
+    public void NonDatabaseScenario_NeedsNoProvider()
+    {
+        var options = NbomberOptions.Parse(["--scenario", "messaging"]);
+        options.Normalize();
+
+        options.ValidateDatabaseSelection().ShouldBeNull();
+    }
+
+    [Fact]
+    public void ProviderList_HoldsTheTenProvidersOfTheMatrix_AndNoSqlite()
+    {
+        var providers = DatabaseProviderRegistry.AllProviders;
+
+        providers.Count.ShouldBe(10);
+        providers.ShouldAllBe(name => !name.Contains("sqlite", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void FeatureOption_IsNoLongerParsed_BecauseTheScenarioNameCarriesIt()
+    {
+        // The parent threw ArgumentException for an invalid --feature value.
+        var options = NbomberOptions.Parse(["--scenario", "db-uow", "--feature", "bogus", "--provider", "ado-mysql"]);
+        options.Normalize();
+
+        options.Scenario.ShouldBe("db-uow");
+        typeof(NbomberOptions).GetProperty("Feature").ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task DatabaseRunner_WithNoProviderThatInitialises_BuildsZeroScenarios_SoTheRunFails()
+    {
+        // An unknown name fails inside DatabaseWarmup (caught, zero contexts, no container started): D5 fails the run.
+        await using var runner = new DatabaseScenarioRunner(
+            DatabaseFeature.UnitOfWork, ["not-a-provider"]);
+
+        var scenarios = await runner.CreateScenariosAsync();
+
+        scenarios.ShouldBeEmpty();
+        ScenarioRouter.ExitCodeForBuiltScenarios(scenarios.Length).ShouldBe(1);
     }
 
     [Theory]
     [InlineData("nope")]
     [InlineData("msg-inmemory")]
-    [InlineData("db-uow")]
+    [InlineData("db-all")]
     [InlineData("")]
     public void UnknownScenario_ReturnsExitCode2_AndListsTheKnownNames(string name)
     {

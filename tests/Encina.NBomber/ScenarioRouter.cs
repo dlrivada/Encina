@@ -21,7 +21,10 @@ internal enum ScenarioFamily
     Locking,
 
     /// <summary>Message broker workloads (<c>BrokerScenarioRunner</c>).</summary>
-    Brokers
+    Brokers,
+
+    /// <summary>Database workloads (<c>DatabaseScenarioRunner</c>); <c>--provider</c> is required.</summary>
+    Database
 }
 
 /// <summary>
@@ -32,6 +35,9 @@ internal static class ScenarioRouter
 {
     /// <summary>Exit code of a run whose <c>--scenario</c> value is not in the table.</summary>
     internal const int UnknownScenarioExitCode = 2;
+
+    /// <summary>Exit code of a run whose arguments are unusable (a database scenario without a valid <c>--provider</c>).</summary>
+    internal const int InvalidArgumentsExitCode = 2;
 
     /// <summary>Exit code of a run whose dispatch built no scenario to execute.</summary>
     internal const int NoScenariosExitCode = 1;
@@ -48,8 +54,24 @@ internal static class ScenarioRouter
         (NbomberScenarios.Messaging, ScenarioFamily.Messaging),
         (NbomberScenarios.Caching, ScenarioFamily.Caching),
         (NbomberScenarios.Locking, ScenarioFamily.Locking),
-        (NbomberScenarios.Brokers, ScenarioFamily.Brokers)
+        (NbomberScenarios.Brokers, ScenarioFamily.Brokers),
+        (NbomberScenarios.DbUow, ScenarioFamily.Database),
+        (NbomberScenarios.DbTenancy, ScenarioFamily.Database),
+        (NbomberScenarios.DbReadWrite, ScenarioFamily.Database)
     ];
+
+    /// <summary>
+    /// Gets the database feature a <c>db-*</c> scenario name selects.
+    /// </summary>
+    /// <param name="name">The normalized <c>--scenario</c> value.</param>
+    /// <returns>The feature, or <see langword="null"/> when the name is not a database scenario.</returns>
+    internal static DatabaseFeature? DatabaseFeatureOf(string? name) => name switch
+    {
+        NbomberScenarios.DbUow => DatabaseFeature.UnitOfWork,
+        NbomberScenarios.DbTenancy => DatabaseFeature.Tenancy,
+        NbomberScenarios.DbReadWrite => DatabaseFeature.ReadWrite,
+        _ => null
+    };
 
     /// <summary>Gets every known scenario name, in table order.</summary>
     internal static IReadOnlyList<string> KnownNames { get; } = Entries.Select(entry => entry.Name).ToArray();
