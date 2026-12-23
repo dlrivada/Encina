@@ -27,7 +27,10 @@
 // references, so Directory.Packages.props still supplies a version that has none), restored and listed with the same
 // calls as the main one; the report names the extras and shows the original path of a file-based app.
 // Not covered, and named in the report: folders skipped by the scan (.git, .claude, .backup, artifacts, bin, obj,
-// node_modules), `#:sdk`/`#:project` directives and any other source of packages (Docker images, GitHub Actions).
+// node_modules), `#:sdk`/`#:project`/`#:property` directives, the .NET tools (.config/dotnet-tools.json: reportgenerator,
+// dotnet-stryker, docfx; `dotnet tool install --global dotnet-sonarscanner` in sonarcloud.yml and dotnet-stryker in the
+// full CI template), which are NuGet packages that no project lists, and the non-NuGet sources (Docker images, GitHub
+// Actions).
 // A #:package directive or a project that cannot be read is exit 2. --extras needs the restore: with --no-restore the
 // generated projects have no assets file and the run is exit 2.
 //
@@ -409,13 +412,21 @@ static partial class Extras
     static bool IsProject(string file) =>
         Path.GetExtension(file) is var e && (e.Equals(".csproj", StringComparison.OrdinalIgnoreCase) || e.Equals(".fsproj", StringComparison.OrdinalIgnoreCase) || e.Equals(".vbproj", StringComparison.OrdinalIgnoreCase));
 
-    static IEnumerable<string> Walk(string dir)
+    // A folder that cannot be listed is a failure of the extras source, and the walk goes on with the others.
+    static void Walk(string dir, string baseDir, List<string> found, List<Failure> failures, Func<string, string[]> listFiles, Func<string, string[]> listDirs)
     {
-        foreach (var file in Directory.EnumerateFiles(dir)) yield return file;
-        foreach (var sub in Directory.EnumerateDirectories(dir))
+        string[] files, subs;
+        try { files = listFiles(dir); subs = listDirs(dir); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            failures.Add(new Failure("extras", Text.NormalisePath(dir, baseDir) + ": folder not readable (" + e.GetType().Name + ")"));
+            return;
+        }
+        found.AddRange(files);
+        foreach (var sub in subs)
         {
             if (SkippedDirs.Contains(Path.GetFileName(sub), StringComparer.OrdinalIgnoreCase)) continue;
-            foreach (var f in Walk(sub)) yield return f;
+            Walk(sub, baseDir, found, failures, listFiles, listDirs);
         }
     }
 
@@ -428,17 +439,18 @@ static partial class Extras
         foreach (var raw in lines)
         {
             var line = raw.Trim().TrimStart('\uFEFF');
-            if (inBlock)
+            while (true) // strip every block comment of the line, however many
             {
-                var end = line.IndexOf("*/", StringComparison.Ordinal);
-                if (end < 0) continue;
-                inBlock = false;
-                line = line[(end + 2)..].Trim();
-            }
-            if (line.StartsWith("/*", StringComparison.Ordinal))
-            {
+                if (inBlock)
+                {
+                    var close = line.IndexOf("*/", StringComparison.Ordinal);
+                    if (close < 0) { line = ""; break; }
+                    inBlock = false;
+                    line = line[(close + 2)..].Trim();
+                }
+                if (!line.StartsWith("/*", StringComparison.Ordinal)) break;
                 var end = line.IndexOf("*/", 2, StringComparison.Ordinal);
-                if (end < 0) { inBlock = true; continue; }
+                if (end < 0) { inBlock = true; line = ""; break; }
                 line = line[(end + 2)..].Trim();
             }
             if (line.Length == 0 || line.StartsWith("//", StringComparison.Ordinal)) continue;
@@ -455,14 +467,16 @@ static partial class Extras
         return inBlock ? (packages, "unclosed block comment before the directives") : (packages, null);
     }
 
-    public static ExtraTarget? Prepare(string baseDir, IReadOnlyList<string> solutionProjects)
+    public static ExtraTarget? Prepare(string baseDir, IReadOnlyList<string> solutionProjects, Func<string, string[]>? listFiles = null, Func<string, string[]>? listDirs = null)
     {
         var generated = Path.Combine(baseDir, "artifacts", GeneratedDir);
         var target = new ExtraTarget { SolutionFull = Path.Combine(generated, "extras.slnx") };
         var inSolution = new HashSet<string>(solutionProjects.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
         var apps = new List<(string Display, List<(string Id, string? Version)> Packages)>();
 
-        foreach (var file in Walk(baseDir).OrderBy(f => f, StringComparer.Ordinal))
+        var all = new List<string>();
+        Walk(baseDir, baseDir, all, target.Failures, listFiles ?? Directory.GetFiles, listDirs ?? Directory.GetDirectories);
+        foreach (var file in all.OrderBy(f => f, StringComparer.Ordinal))
         {
             var display = Text.NormalisePath(file, baseDir);
             if (IsProject(file))
@@ -492,9 +506,11 @@ static partial class Extras
         for (var i = 0; i < apps.Count; i++)
         {
             var stem = new string(Path.GetFileNameWithoutExtension(apps[i].Display).Select(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' ? c : '_').ToArray());
-            var dir = Path.Combine(generated, "fileapps", i + "-" + stem);
+            // fileapp-<i>-<stem>: the project name never equals a package id (Serilog.cs with #:package Serilog is NU1108).
+            var name = "fileapp-" + i + "-" + stem;
+            var dir = Path.Combine(generated, "fileapps", name);
             Directory.CreateDirectory(dir);
-            var project = Path.Combine(dir, stem + ".csproj");
+            var project = Path.Combine(dir, name + ".csproj");
             File.WriteAllText(project, ProjectXml(apps[i].Packages));
             target.Projects.Add(project);
             target.ProjectDisplays.Add(apps[i].Display);
@@ -798,7 +814,8 @@ static class Report
         names.AddRange(r.Failures.Select(f => f.Source).Where(s => !names.Contains(s)).Distinct(StringComparer.Ordinal));
         foreach (var n in names)
         {
-            var failures = r.Failures.Where(f => f.Source == n).Select(f => f.Reason).ToList();
+            // The extras source also fails when a restore or list of the extras failed (their reasons start with "extras: ").
+            var failures = r.Failures.Where(f => f.Source == n || (n == "extras" && f.Reason.StartsWith("extras: ", StringComparison.Ordinal))).Select(f => f.Reason).ToList();
             yield return (n, failures.Count == 0 ? "ok" : "failed", string.Join("; ", failures));
         }
     }
@@ -824,7 +841,7 @@ static class Report
                 .Append(r.ExtraFileApps.Count).Append(" file-based app(s) with `#:package` references");
             var extras = r.ExtraProjects.Concat(r.ExtraFileApps).Select(Text.Md).ToList();
             sb.Append(extras.Count == 0 ? ".\n" : ": " + string.Join(", ", extras) + ".\n");
-            sb.Append("Not covered: folders the scan skips (.git, .claude, .backup, artifacts, bin, obj, node_modules), `#:sdk` and `#:project` directives, and sources of packages other than NuGet.\n\n");
+            sb.Append("Not covered: folders the scan skips (.git, .claude, .backup, artifacts, bin, obj, node_modules), `#:sdk`, `#:project` and `#:property` directives, the .NET tools (`.config/dotnet-tools.json` and the `dotnet tool install` steps of the workflows), which are NuGet packages no project lists, and the non-NuGet sources (Docker images, GitHub Actions).\n\n");
         }
         else sb.Append("Not covered: projects outside the solution and the `#:package` references of file-based apps (run with `--extras`).\n\n");
 
@@ -1019,6 +1036,8 @@ static class SelfTest
         var blockTail = Extras.ReadDirectives(["/* c */ #:package B@2.0.0"]);
         Check("a block comment before the directives is skipped, and an unclosed one is an error",
             block.Error is null && block.Packages.Count == 1 && blockTail.Packages.Count == 1 && Extras.ReadDirectives(["/* never closed", "#:package A@1.0.0"]).Error is not null);
+        Check("several block comments on one line are all stripped",
+            Extras.ReadDirectives(["/* a */ /* b */ #:package X@1.0.0"]) is { Error: null, Packages.Count: 1 });
         Check("an unreadable #:package directive is an error, never skipped",
             new[] { "#:package A@*", "#:package", "#:package a;b@1", "#:package A@1 x" }.All(l => Extras.ReadDirectives([l]).Error is not null));
         Check("the generated project carries the references and leaves a missing version to Directory.Packages.props",
@@ -1046,8 +1065,18 @@ static class SelfTest
                 extra.ProjectDisplays.SequenceEqual(["bench/B/B.csproj", "tools/x.cs"]) && extra.FileAppDisplays.SequenceEqual(["tools/x.cs"]) && extra.Failures.Count == 0);
             var slnx = File.ReadAllText(extra.SolutionFull);
             Check("Prepare writes the generated solution with both projects and maps the generated project to the app",
-                slnx.Contains("../../bench/B/B.csproj") && slnx.Contains("fileapps/0-x/x.csproj") && extra.Rename.Values.SequenceEqual(["tools/x.cs"])
+                slnx.Contains("../../bench/B/B.csproj") && slnx.Contains("fileapps/fileapp-0-x/fileapp-0-x.csproj") && extra.Rename.Values.SequenceEqual(["tools/x.cs"])
                 && File.ReadAllText(extra.Projects[1]).Contains("Newtonsoft.Json"));
+            Check("a pinned version goes through the generated project as VersionOverride, and the project name is not the package id",
+                File.ReadAllText(extra.Projects[1]).Contains("Include=\"Newtonsoft.Json\" VersionOverride=\"12.0.1\"") && Path.GetFileName(extra.Projects[1]).StartsWith("fileapp-", StringComparison.Ordinal));
+
+            // A folder that cannot be listed is a failure of the extras, and the rest of the scan goes on.
+            var sub = Path.Combine(tmp, "tools");
+            var unlistable = Extras.Prepare(tmp, [Path.Combine(tmp, "src", "A", "A.csproj")],
+                listDirs: d => d == sub ? throw new UnauthorizedAccessException("denied") : Directory.GetDirectories(d));
+            Check("an unreadable folder is a failure of the extras source and the scan continues",
+                unlistable is not null && unlistable.Failures.Count == 1 && unlistable.Failures[0].Source == "extras" && unlistable.Failures[0].Reason == "tools: folder not readable (UnauthorizedAccessException)"
+                && unlistable.ProjectDisplays.Contains("bench/B/B.csproj"));
 
             Put("tools/bad.cs", "#:package Bad@*\n");
             var bad = Extras.Prepare(tmp, [Path.Combine(tmp, "src", "A", "A.csproj")])!;
@@ -1077,6 +1106,11 @@ static class SelfTest
         Check("a shortfall in the extras listing exits 2 and says it is the extras", shortfall.Report.ExitCode == 2 && Reason(shortfall, "extras: 0 of 1 projects listed"));
         var restoreFailed = Execute(Opts() with { Extras = true }, ExtraFake(VulnerableExtra, 1), extra: AppExtra());
         Check("a failed restore of the extras exits 2", restoreFailed.Report.ExitCode == 2 && Reason(restoreFailed, "extras: dotnet restore exited 1"));
+        Check("a failed restore of the extras marks the extras source failed in the report",
+            JsonNode.Parse(Report.ToJson(restoreFailed.Report))!["sources"]!.AsArray().Any(s => (string)s!["name"]! == "extras" && (string)s["status"]! == "failed"));
+        // --no-restore: the generated projects have no assets file, so the run cannot read them and is exit 2.
+        var noRestore = Execute(Opts() with { Extras = true, NoRestore = true }, ExtraFake(CleanMain), read: p => p.Contains("dependency-audit-extras") ? null : Assets, extra: AppExtra());
+        Check("--extras with --no-restore exits 2", noRestore.Report.ExitCode == 2 && Reason(noRestore, "1 project(s) without a readable obj/project.assets.json"));
         var unreadable = AppExtra();
         unreadable.Failures.Add(new Failure("extras", "tools/bad.cs: unreadable #:package directive"));
         var withFailure = Execute(Opts() with { Extras = true }, ExtraFake(VulnerableExtra), extra: unreadable);
