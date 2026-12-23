@@ -4,7 +4,9 @@ using Encina.Compliance.Retention.Model;
 using Encina.Compliance.Retention.ReadModels;
 using LanguageExt;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Testing;
 using NSubstitute;
 using Shouldly;
 using static LanguageExt.Prelude;
@@ -227,6 +229,36 @@ public sealed class RetentionFluentPolicyHostedServiceTests
             Arg.Any<string?>(),
             Arg.Any<string?>(), Arg.Any<string?>(),
             Arg.Any<CancellationToken>());
+    }
+
+    #endregion
+
+    #region StartAsync - Lookup Failures
+
+    [Fact]
+    public async Task StartAsync_LookupReturnsStoreError_CreatesNothingAndLogsTheCode()
+    {
+        var descriptor = new RetentionFluentPolicyDescriptor([
+            new RetentionPolicyDescriptor("lookup-cat", TimeSpan.FromDays(30), true, "Reason", null)
+        ]);
+
+        _policyService.GetPolicyByCategoryAsync("lookup-cat", Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, RetentionPolicyReadModel>(
+                RetentionErrors.StoreError("GetPolicyByCategory", "Connection refused")));
+
+        var logger = new FakeLogger<RetentionFluentPolicyHostedService>();
+        var sut = new RetentionFluentPolicyHostedService(descriptor, CreateScopeFactory(), logger);
+
+        await sut.StartAsync(CancellationToken.None);
+
+        await _policyService.DidNotReceive().CreatePolicyAsync(
+            Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<bool>(),
+            Arg.Any<RetentionPolicyType>(),
+            Arg.Any<string?>(), Arg.Any<string?>(),
+            Arg.Any<string?>(), Arg.Any<string?>(),
+            Arg.Any<CancellationToken>());
+        logger.Collector.GetSnapshot().ShouldContain(r =>
+            r.Level == LogLevel.Warning && r.Message.Contains("retention.store_error"));
     }
 
     #endregion

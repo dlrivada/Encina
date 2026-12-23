@@ -5,7 +5,9 @@ using Encina.Compliance.Retention.Model;
 using Encina.Compliance.Retention.ReadModels;
 using LanguageExt;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Shouldly;
@@ -212,6 +214,37 @@ public sealed class RetentionAutoRegistrationHostedServiceTests
 
         // Should not throw — exception is caught and logged
         await sut.StartAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartAsync_LookupReturnsStoreError_CreatesNothingAndLogsTheCode()
+    {
+        var fluentDescriptor = new RetentionFluentPolicyDescriptor([
+            new RetentionPolicyDescriptor("lookup-category", TimeSpan.FromDays(30), true, "Reason", null)
+        ]);
+
+        _policyService.GetPolicyByCategoryAsync("lookup-category", Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, RetentionPolicyReadModel>(
+                RetentionErrors.StoreError("GetPolicyByCategory", "Connection refused")));
+
+        var logger = new FakeLogger<RetentionAutoRegistrationHostedService>();
+        var sut = new RetentionAutoRegistrationHostedService(
+            new RetentionAutoRegistrationDescriptor([]),
+            Options.Create(new RetentionOptions { AutoRegisterFromAttributes = false }),
+            CreateScopeFactory(),
+            logger,
+            fluentDescriptor);
+
+        await sut.StartAsync(CancellationToken.None);
+
+        await _policyService.DidNotReceive().CreatePolicyAsync(
+            Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<bool>(),
+            Arg.Any<RetentionPolicyType>(),
+            Arg.Any<string?>(), Arg.Any<string?>(),
+            Arg.Any<string?>(), Arg.Any<string?>(),
+            Arg.Any<CancellationToken>());
+        logger.Collector.GetSnapshot().ShouldContain(r =>
+            r.Level == LogLevel.Warning && r.Message.Contains("retention.store_error"));
     }
 
     #endregion
