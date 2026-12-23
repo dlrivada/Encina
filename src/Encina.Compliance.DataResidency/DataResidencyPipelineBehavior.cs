@@ -157,7 +157,7 @@ public sealed class DataResidencyPipelineBehavior<TRequest, TResponse> : IPipeli
             return await nextStep().ConfigureAwait(false);
         }
 
-        var dataCategory = ResolveDataCategory(CachedResidencyInfo, CachedNoCrossInfo, requestTypeName);
+        var dataCategory = ResolveDataCategory(CachedResidencyInfo, CachedNoCrossInfo);
 
         // Step 3: Get current region from IRegionContextProvider
         var regionResult = await _regionContextProvider.GetCurrentRegionAsync(cancellationToken)
@@ -230,11 +230,9 @@ public sealed class DataResidencyPipelineBehavior<TRequest, TResponse> : IPipeli
 
     private static string ResolveDataCategory(
         DataResidencyAttributeInfo? residencyInfo,
-        NoCrossBorderTransferInfo? noCrossInfo,
-        string requestTypeName) =>
-        residencyInfo?.DataCategory
-            ?? noCrossInfo?.DataCategory
-            ?? requestTypeName;
+        NoCrossBorderTransferInfo? noCrossInfo) =>
+        DataResidencyCategoryResolver.Resolve(
+            residencyInfo?.DataCategory, noCrossInfo?.DataCategory, typeof(TRequest));
 
     private async ValueTask<Either<EncinaError, TResponse>> HandleRegionErrorAsync(
         EncinaError regionError,

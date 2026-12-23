@@ -91,6 +91,7 @@ internal static class StreamDispatcher
         Encina.Log.StreamHandlerMissing(encina._logger, requestType.Name, itemType.Name);
         rejection = EncinaErrors.Create(
             EncinaErrorCodes.HandlerMissing,
+            ErrorCategory.Internal,
             $"No handler registered for {requestType.Name} -> IAsyncEnumerable<{itemType.Name}>.",
             details: new Dictionary<string, object?>
             {
