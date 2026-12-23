@@ -209,7 +209,8 @@ public sealed class InboxOrchestratorTests
         var metadata = new InboxMetadata
         {
             CorrelationId = "corr-123",
-            UserId = "user-456",
+            UserId = "service:worker",
+            IdentityKind = IdentityKind.Service,
             TenantId = "tenant-789"
         };
 
@@ -237,7 +238,7 @@ public sealed class InboxOrchestratorTests
             Arg.Any<string>(),
             Arg.Any<DateTime>(),
             Arg.Any<DateTime>(),
-            Arg.Is<InboxMetadata?>(m => m != null && m.UserId == "user-456"));
+            Arg.Is<InboxMetadata?>(m => m != null && m.UserId == "service:worker"));
     }
 
     #endregion
