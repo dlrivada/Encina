@@ -3,6 +3,7 @@ using Encina.Security.Encryption;
 using Encina.Security.Encryption.Abstractions;
 using Encina.Security.Encryption.Algorithms;
 using Encina.Security.Encryption.Health;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -92,6 +93,69 @@ public class EncryptionGuardTests
 
         result.Match(Right: _ => string.Empty, Left: e => e.GetCode().IfNone(string.Empty))
             .ShouldBe(EncryptionErrors.TenantRequiredCode);
+    }
+
+    [Fact]
+    public async Task AesGcmFieldEncryptor_DecryptBytesAsync_RequireTenantWithoutTenant_ReturnsTenantRequiredInsteadOfThrowing()
+    {
+        var keyProvider = new InMemoryKeyProvider();
+        keyProvider.AddKey("k1", new byte[32]);
+        var encryptor = new AesGcmFieldEncryptor(
+            keyProvider,
+            Options.Create(new EncryptionOptions { RequireTenant = true }));
+
+        var value = new EncryptedValue
+        {
+            Ciphertext = [1],
+            Algorithm = EncryptionAlgorithm.Aes256Gcm,
+            KeyId = "k1",
+            Nonce = [.. new byte[12]],
+            Tag = [.. new byte[16]]
+        };
+
+        var result = await encryptor.DecryptBytesAsync(value, new EncryptionContext { KeyId = "k1" });
+
+        result.Match(Right: _ => string.Empty, Left: e => e.GetCode().IfNone(string.Empty))
+            .ShouldBe(EncryptionErrors.TenantRequiredCode);
+    }
+
+    [Fact]
+    public async Task AesGcmFieldEncryptor_MessagePayloadWithoutTenantWhenRequired_SucceedsAndWarnsOnceThroughTheLogger()
+    {
+        var keyProvider = new InMemoryKeyProvider();
+        keyProvider.AddKey("k1", new byte[32]);
+        var logger = Substitute.For<ILogger<AesGcmFieldEncryptor>>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
+        var encryptor = new AesGcmFieldEncryptor(
+            keyProvider,
+            Options.Create(new EncryptionOptions { RequireTenant = true }),
+            logger: logger);
+        var message = new EncryptionContext { KeyId = "k1", IsMessagePayload = true };
+
+        var first = await encryptor.EncryptBytesAsync(new byte[] { 1 }, message);
+        var second = await encryptor.EncryptBytesAsync(new byte[] { 2 }, message);
+
+        first.IsRight.ShouldBeTrue();
+        second.IsRight.ShouldBeTrue();
+        logger.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(ILogger.Log)).ShouldBe(1);
+    }
+
+    [Fact]
+    public void AesGcmFieldEncryptor_Constructor_ExplicitOptOutWithTenancyRegistered_LogsTheOptOut()
+    {
+        var keyProvider = new InMemoryKeyProvider();
+        var isService = Substitute.For<IServiceProviderIsService>();
+        isService.IsService(typeof(global::Encina.Tenancy.ITenantProvider)).Returns(true);
+        var logger = Substitute.For<ILogger<AesGcmFieldEncryptor>>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
+
+        _ = new AesGcmFieldEncryptor(
+            keyProvider,
+            Options.Create(new EncryptionOptions { RequireTenant = false }),
+            isService,
+            logger);
+
+        logger.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(ILogger.Log)).ShouldBe(1);
     }
 
     [Fact]

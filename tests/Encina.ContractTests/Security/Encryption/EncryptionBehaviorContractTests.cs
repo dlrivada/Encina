@@ -55,6 +55,32 @@ public sealed class EncryptionBehaviorContractTests : IDisposable
     #region IFieldEncryptor contract
 
     [Fact]
+    public async Task FieldEncryptor_RequireTenant_DeniesEncryptionAndDecryptionWithoutTenant()
+    {
+        var strict = new AesGcmFieldEncryptor(_keys, Options.Create(new EncryptionOptions { RequireTenant = true }));
+        var withTenant = new EncryptionContext { TenantId = "tenant-1", Purpose = "p" };
+
+        var encryptedWithoutTenant = await strict.EncryptStringAsync("hello", new EncryptionContext { Purpose = "p" });
+        var stored = Unwrap(await _encryptor.EncryptStringAsync("hello", new EncryptionContext { Purpose = "p" }));
+        var decryptedWithoutTenant = await strict.DecryptStringAsync(stored, new EncryptionContext { Purpose = "p" });
+        var encryptedWithTenant = await strict.EncryptStringAsync("hello", withTenant);
+
+        encryptedWithoutTenant.Match(Right: _ => "", Left: e => e.GetCode().IfNone("")).ShouldBe(EncryptionErrors.TenantRequiredCode);
+        decryptedWithoutTenant.Match(Right: _ => "", Left: e => e.GetCode().IfNone("")).ShouldBe(EncryptionErrors.TenantRequiredCode);
+        encryptedWithTenant.IsRight.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task FieldEncryptor_ReservedMessagePurpose_IsRejectedOnEveryOperation()
+    {
+        var reserved = new EncryptionContext { TenantId = "tenant-1", Purpose = "Encina.Messaging.Payload.v1" };
+
+        var result = await _encryptor.EncryptBytesAsync(new byte[] { 1 }, reserved);
+
+        result.Match(Right: _ => "", Left: e => e.GetCode().IfNone("")).ShouldBe(EncryptionErrors.ReservedPurposeCode);
+    }
+
+    [Fact]
     public async Task FieldEncryptor_EncryptString_ProducesAesGcmValueWithKeyNonceAndTag()
     {
         var result = await _encryptor.EncryptStringAsync("hello", new EncryptionContext());
