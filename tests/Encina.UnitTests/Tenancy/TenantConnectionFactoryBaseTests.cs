@@ -215,7 +215,9 @@ public sealed class TenantConnectionFactoryBaseTests
         var result = await factory.GetConnectionStringAsync("acme");
 
         result.IsLeft.ShouldBeTrue();
-        result.LeftToSeq().Single().Message.ShouldStartWith("No default connection string configured.");
+        var message = result.LeftToSeq().Single().Message;
+        message.ShouldStartWith("No default connection string configured.");
+        message.ShouldContain("TenancyOptions.DefaultConnectionString");
     }
 
     [Theory]
@@ -248,6 +250,22 @@ public sealed class TenantConnectionFactoryBaseTests
 
         result.IsLeft.ShouldBeTrue();
         result.LeftToSeq().Single().GetCode().ShouldBe(Prelude.Some("tenancy.tenant_database_not_configured"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(TenantConnectionString)]
+    public async Task CreateConnectionAsync_UndefinedStrategy_ReturnsNotConfiguredWithoutConnection(string? connectionString)
+    {
+        _tenantStore.GetTenantAsync("acme", Arg.Any<CancellationToken>())
+            .Returns(new TenantInfo("acme", "Acme", (TenantIsolationStrategy)99, connectionString));
+        var factory = CreateFactory(requireTenant: true);
+
+        var result = await factory.CreateConnectionAsync("acme");
+
+        result.IsLeft.ShouldBeTrue();
+        result.LeftToSeq().Single().GetCode().ShouldBe(Prelude.Some(TenancyErrors.TenantDatabaseNotConfiguredCode));
+        factory.CreatedConnections.ShouldBeEmpty();
     }
 
     [Theory]

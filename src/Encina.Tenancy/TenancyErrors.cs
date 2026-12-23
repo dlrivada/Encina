@@ -28,8 +28,9 @@ public static class TenancyErrors
     public const string TenantRequiredCode = "tenancy.tenant_required";
 
     /// <summary>
-    /// Error code when a known tenant uses <see cref="TenantIsolationStrategy.DatabasePerTenant"/> and has no
-    /// connection string of its own.
+    /// Error code when the isolated database of a known tenant cannot be determined: a
+    /// <see cref="TenantIsolationStrategy.DatabasePerTenant"/> tenant with no connection string of its own, or a
+    /// strategy that is not a defined value.
     /// </summary>
     public const string TenantDatabaseNotConfiguredCode = "tenancy.tenant_database_not_configured";
 
@@ -63,9 +64,15 @@ public static class TenancyErrors
             "A tenant is required and none is available. Access denied.");
 
     /// <summary>
-    /// Creates the error returned when a <see cref="TenantIsolationStrategy.DatabasePerTenant"/> tenant has no
-    /// connection string configured. The default database is never used for such a tenant.
+    /// Creates the error <see cref="TenantConnectionFactoryBase{TConnection}"/> returns, instead of using the
+    /// default database, for a <see cref="TenantIsolationStrategy.DatabasePerTenant"/> tenant with no connection
+    /// string or a tenant whose strategy is not a defined value.
     /// </summary>
+    /// <remarks>
+    /// This describes the base class only. None of the included providers derives from it today: the factories in
+    /// the <c>Encina.ADO.*</c>, <c>Encina.Dapper.*</c> and <c>Encina.EntityFrameworkCore</c> packages still use the
+    /// default database in that case, and are the pending later parts of issue #3686.
+    /// </remarks>
     /// <returns>
     /// An error with code <see cref="TenantDatabaseNotConfiguredCode"/> and category
     /// <see cref="ErrorCategory.Internal"/> (ADR-062 rules R1 and R4); its message carries no tenant identifier.

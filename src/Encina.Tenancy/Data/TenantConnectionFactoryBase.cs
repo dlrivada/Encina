@@ -25,9 +25,20 @@ namespace Encina.Tenancy;
 /// <item>A known <see cref="TenantIsolationStrategy.DatabasePerTenant"/> tenant: its
 /// <see cref="TenantInfo.ConnectionString"/>, or <see cref="TenancyErrors.TenantDatabaseNotConfigured"/> and no
 /// connection when it is null, empty or whitespace.</item>
-/// <item>A known tenant with any other strategy: <see cref="TenantConnectionOptions.DefaultConnectionString"/>,
-/// whether or not it has a connection string of its own.</item>
+/// <item>A known <see cref="TenantIsolationStrategy.SharedSchema"/> or
+/// <see cref="TenantIsolationStrategy.SchemaPerTenant"/> tenant:
+/// <see cref="TenantConnectionOptions.DefaultConnectionString"/>, whether or not it has a connection string of
+/// its own.</item>
+/// <item>A known tenant whose strategy is not a defined value:
+/// <see cref="TenancyErrors.TenantDatabaseNotConfigured"/>, and no connection is created.</item>
 /// </list>
+/// <para>
+/// These rules describe this base class only. None of the included providers derives from it today: the factories
+/// in <c>Encina.ADO.SqlServer</c>, <c>Encina.ADO.PostgreSQL</c>, <c>Encina.ADO.MySQL</c>,
+/// <c>Encina.Dapper.SqlServer</c>, <c>Encina.Dapper.PostgreSQL</c>, <c>Encina.Dapper.MySQL</c> and
+/// <c>Encina.EntityFrameworkCore</c> still use the default database for a <c>DatabasePerTenant</c> tenant without
+/// a connection string. They are the pending later parts of issue #3686.
+/// </para>
 /// <para>An exception thrown by the tenant store propagates (ADR-006); it never falls back to the default.</para>
 /// </remarks>
 /// <example>
@@ -162,20 +173,17 @@ public abstract class TenantConnectionFactoryBase<TConnection> : ITenantConnecti
 
     // The strategy decides, not the presence of a connection string: TenantInfo.HasDedicatedDatabase is false
     // for a DatabasePerTenant tenant without one, which must not fall back to the default database.
-    private Either<EncinaError, string> GetConnectionStringForTenant(TenantInfo tenant)
-    {
-        if (tenant.Strategy != TenantIsolationStrategy.DatabasePerTenant)
+    // Only the shared strategies reach the default: a value the enum does not define (for example from a custom
+    // store) is refused, because the isolation the tenant was promised is unknown.
+    private Either<EncinaError, string> GetConnectionStringForTenant(TenantInfo tenant) =>
+        tenant.Strategy switch
         {
-            return GetDefaultConnectionString();
-        }
-
-        if (string.IsNullOrWhiteSpace(tenant.ConnectionString))
-        {
-            return TenancyErrors.TenantDatabaseNotConfigured();
-        }
-
-        return tenant.ConnectionString;
-    }
+            TenantIsolationStrategy.SharedSchema or TenantIsolationStrategy.SchemaPerTenant =>
+                GetDefaultConnectionString(),
+            TenantIsolationStrategy.DatabasePerTenant when !string.IsNullOrWhiteSpace(tenant.ConnectionString) =>
+                tenant.ConnectionString,
+            _ => TenancyErrors.TenantDatabaseNotConfigured(),
+        };
 
     private Either<EncinaError, string> GetDefaultConnectionString()
     {
@@ -186,6 +194,6 @@ public abstract class TenantConnectionFactoryBase<TConnection> : ITenantConnecti
 
         return EncinaError.New(
             "No default connection string configured. " +
-            "Set TenantConnectionOptions.DefaultConnectionString.");
+            "Set TenancyOptions.DefaultConnectionString.");
     }
 }
