@@ -324,7 +324,7 @@ Encina does not look up separate keys per tenant in the key provider; the `ITena
 |-----------------|---------------------------|
 | `null` (default) | Fails closed when `Encina.Tenancy` is registered (an `ITenantProvider` service exists); allowed when tenancy is not registered |
 | `true` | Always fails closed |
-| `false` | Explicit opt-out: allowed even in a multi-tenant application; the encryptor logs a warning once at startup |
+| `false` | Explicit opt-out: allowed even in a multi-tenant application; the encryptor logs a warning once, when it is first created (a lazy singleton, so on first resolution) |
 
 ```csharp
 services.AddEncinaEncryption(options => options.RequireTenant = true);
