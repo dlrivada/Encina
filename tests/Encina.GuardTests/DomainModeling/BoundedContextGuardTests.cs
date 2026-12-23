@@ -125,13 +125,10 @@ public class BoundedContextGuardTests
                 () => BoundedContextExtensions.AddBoundedContextModule<TestContractModule>(null!))
             .ParamName.ShouldBe("services");
 
-    // With a factory the null collection is only used by services.AddSingleton, which throws the same
-    // ArgumentNullException("services"), so this test cannot tell the member's own check from the DI
-    // extension's; it still pins the exception type and parameter name of the public contract.
     [Fact]
     public void AddBoundedContext_Factory_NullServices_Throws()
         => Should.Throw<ArgumentNullException>(
-                () => BoundedContextExtensions.AddBoundedContext<TestModule>(null!, _ => new TestModule()))
+                () => BoundedContextExtensions.AddBoundedContext<TestModule>(null!, (Func<IServiceProvider, TestModule>)null!))
             .ParamName.ShouldBe("services");
 
     [Fact]

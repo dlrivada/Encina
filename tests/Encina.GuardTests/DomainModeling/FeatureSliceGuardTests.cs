@@ -73,7 +73,7 @@ public class FeatureSliceGuardTests
 
     [Fact]
     public void GetFeatureSlice_NullServiceProvider_Throws()
-        => Should.Throw<ArgumentNullException>(() => FeatureSliceExtensions.GetFeatureSlice(null!, "Orders"))
+        => Should.Throw<ArgumentNullException>(() => FeatureSliceExtensions.GetFeatureSlice(null!, null!))
             .ParamName.ShouldBe("serviceProvider");
 
     [Fact]
