@@ -1,7 +1,7 @@
 {
   "package": "Encina.Compliance.DataResidency",
   "generated": "2026-03-27T12:05:17Z",
-  "totalFiles": 50,
+  "totalFiles": 51,
   "targets": {
     "contract": 15,
     "guard": 20,
@@ -79,7 +79,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "guard": 66,
+        "unit": 100
+      },
+      "justifications": {
+        "guard": "The guard tests construct the attribute with null and valid region codes and reach 4 of 6 lines (measured 66.67%); the target is rounded down to 66 and the remaining lines are property accessors tested in the unit flag.",
+        "unit": "Unit tests construct the attribute and read every property, 6 of 6 lines (measured 100%)."
+      }
     },
     "Attributes/NoCrossBorderTransferAttribute.cs": {
       "defaultTests": [
@@ -87,15 +95,28 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "guard": 50,
+        "unit": 100
+      },
+      "justifications": {
+        "guard": "The guard tests reach the attribute type construction, 1 of 2 lines (measured 50%); the property accessor is tested in the unit flag.",
+        "unit": "Unit tests construct the attribute and read its properties, 2 of 2 lines (measured 100%)."
+      }
     },
     "DataResidencyAttributeInfo.cs": {
       "defaultTests": [
-        "unit",
-        "guard"
+        "unit"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Internal record without argument checks: only the unit flag applies",
+      "targets": {
+        "unit": 75
+      },
+      "justifications": {
+        "unit": "Unit tests construct and read the record through the attribute scan, 3 of 4 lines (measured 75%)."
+      }
     },
     "DataResidencyAutoRegistrationDescriptor.cs": {
       "defaultTests": [
@@ -117,8 +138,27 @@
         "guard": 30
       },
       "justifications": {
-        "unit": "Startup discovery, seeding, the policy-not-found, refused, failed, thrown and cancelled lookup paths are driven through a mocked policy service (measured 96.7%).",
-        "guard": "Guard tests cover the constructor and SeedPolicyAsync argument checks and the three lookup outcomes; assembly scanning is not reachable from guard tests (measured 30.9%)."
+        "unit": "Startup discovery, conflict fail-closed seeding between types, between an attribute and a fluent policy and between two fluent policies, the regionless-category drop, the fluent transfer bases kept when agreeing, and the seeding paths (policy-not-found, refused, failed, thrown and cancelled lookup) are driven through a mocked policy service.",
+        "guard": "Guard tests cover the constructor and SeedPolicyAsync argument checks and the three lookup outcomes; assembly scanning is not reachable from guard tests."
+      }
+    },
+    "DataResidencyCategoryResolver.cs": {
+      "defaultTests": [
+        "unit",
+        "guard",
+        "property"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Internal static resolver with an injectivity invariant",
+      "targets": {
+        "guard": 100,
+        "property": 100,
+        "unit": 100
+      },
+      "justifications": {
+        "guard": "Every overload checks its type argument and the guard tests call all three methods, including both return paths of the category overload, reaching 12 of 12 lines (measured 100%).",
+        "property": "The property tests run DefaultFor, both Resolve overloads over every type of two assemblies, reaching every line (measured 100%).",
+        "unit": "Unit tests cover the attribute precedence, the full-name default, nested types and a type without a full name (measured 100%)."
       }
     },
     "DataResidencyEnforcementMode.cs": {
@@ -162,8 +202,24 @@
         "guard": 20
       },
       "justifications": {
-        "unit": "Every line runs with a mocked or real policy service, including the multi-tenant restart case (measured 100%).",
-        "guard": "Guard tests reach only the constructor null checks; StartAsync takes only a cancellation token (measured 21.9%)."
+        "unit": "Every line runs with a mocked or real policy service: seeding, the reconciled conflict, agreeing duplicates, the regionless policy and the multi-tenant restart case.",
+        "guard": "Guard tests reach only the constructor null checks; StartAsync takes only a cancellation token."
+      }
+    },
+    "DataResidencyFluentPolicyReconciler.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Internal static reconciler of the fluent policies shared by both hosted services",
+      "targets": {
+        "guard": 30,
+        "unit": 100
+      },
+      "justifications": {
+        "guard": "The guard tests check both arguments and the empty input, 6 of 20 lines (measured 30%); reconciliation is behavior, tested in the unit flag.",
+        "unit": "Unit tests reach every line through both hosted services: disagreement on regions or adequacy, agreement with united transfer bases, 20 of 20 lines (measured 100%)."
       }
     },
     "DataResidencyMartenExtensions.cs": {
@@ -203,7 +259,17 @@
         "contract"
       ],
       "defaultRule": "*PipelineBehavior.cs",
-      "reason": "Mediator pipeline with mockeable next delegate"
+      "reason": "Mediator pipeline with mockeable next delegate",
+      "targets": {
+        "contract": 67,
+        "guard": 17,
+        "unit": 94
+      },
+      "justifications": {
+        "contract": "The contract tests run the behavior through the pipeline contract, 114 of 168 lines (measured 67.86%); the target is rounded down to 67 and the policy branches are behavior, tested in the unit flag.",
+        "guard": "The guard tests reach the constructor and Handle argument checks, 30 of 168 lines (measured 17.86%); the target is rounded down to 17 and the decision branches are behavior, tested in the unit flag.",
+        "unit": "Unit tests cover the category derivation and each enforcement path with mocked services, 158 of 168 lines (measured 94.05%)."
+      }
     },
     "DefaultAdequacyDecisionProvider.cs": {
       "defaultTests": [
@@ -236,7 +302,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "guard": 92,
+        "unit": 100
+      },
+      "justifications": {
+        "guard": "The constructor guards and the null-request routes through DetermineTargetRegionAsync (unattributed type, a restricted type refused, an allowed type, and a type refused in the current region routed to its first allowed region) reach 83 of 90 lines (measured 92.22%); the remaining fail-closed policy branches are behavior, tested in the unit flag.",
+        "unit": "Every routing branch, including each fail-closed path, has a unit test with mocked services (measured 100%)."
+      }
     },
     "Diagnostics/DataResidencyDiagnostics.cs": {
       "defaultTests": [

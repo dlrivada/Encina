@@ -1,0 +1,2 @@
+- `Encina.Audit.Marten`: the retention service now takes its timer from the injected `TimeProvider`, logs a purge that returns an error as a failed retention cycle (EventId 11337, error code only) instead of a failed audit record with an empty id, does not report a failure caused by the host stopping, and logs that it stopped.
+- `Encina.Audit.Marten`: with `EnableAutoPurge`, a `PurgeIntervalHours` outside 1 to 1193 is now rejected at registration instead of failing when the retention service starts.

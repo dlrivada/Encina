@@ -23,10 +23,12 @@ public sealed class OutboxMessageConfiguration : IEntityTypeConfiguration<Outbox
             .IsRequired();
 
         builder.Property(x => x.CreatedAtUtc)
-            .IsRequired();
+            .IsRequired()
+            .HasConversion(UtcDateTimeConverter.Instance);
 
         builder.Property(x => x.ProcessedAtUtc)
-            .IsRequired(false);
+            .IsRequired(false)
+            .HasConversion(UtcDateTimeConverter.Instance);
 
         builder.Property(x => x.ErrorMessage)
             .IsRequired(false);
@@ -36,7 +38,8 @@ public sealed class OutboxMessageConfiguration : IEntityTypeConfiguration<Outbox
             .HasDefaultValue(0);
 
         builder.Property(x => x.NextRetryAtUtc)
-            .IsRequired(false);
+            .IsRequired(false)
+            .HasConversion(UtcDateTimeConverter.Instance);
 
         // Index for efficient outbox processing queries
         builder.HasIndex(x => new { x.ProcessedAtUtc, x.NextRetryAtUtc })

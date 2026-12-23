@@ -103,7 +103,7 @@ public interface ISubjectKeyProvider
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// <c>Right&lt;CryptoShreddingResult&gt;</c> with deletion metrics on success, or
-    /// <c>Left&lt;EncinaError&gt;</c> if deletion fails.
+    /// <c>Left&lt;EncinaError&gt;</c> if nothing can be deleted or deletion fails.
     /// </returns>
     /// <remarks>
     /// <para>
@@ -111,6 +111,16 @@ public interface ISubjectKeyProvider
     /// encrypted with the subject's keys become permanently unreadable. The encrypted
     /// ciphertext remains in the immutable event store, but without the key material,
     /// it cannot be decrypted — satisfying GDPR Article 17 without modifying event history.
+    /// </para>
+    /// <para>
+    /// A <c>Right</c> means that at least one key was destroyed. Implementations MUST return <c>Left</c> with
+    /// error code <c>crypto.subject_has_no_keys</c> when the subject has no key and was not forgotten before,
+    /// and MUST NOT mark it as forgotten: nothing was erased, and a later key creation for that subject
+    /// succeeds. A subject cannot be forgotten before its first key exists.
+    /// </para>
+    /// <para>
+    /// A repeated call for a subject whose keys were already destroyed returns <c>Left</c> with error code
+    /// <c>crypto.subject_forgotten</c>, which erasure callers treat as success.
     /// </para>
     /// <para>
     /// Publishes a <see cref="SubjectForgottenEvent"/> notification after successful deletion.

@@ -182,6 +182,34 @@ public class DataResidencyPipelineBehaviorContractTests
     }
 
     // ================================================================
+    // Contract: Without an explicit category the policy is looked up under the request type's full name
+    // ================================================================
+
+    [Fact]
+    public async Task Handle_NoExplicitCategory_ShouldLookUpThePolicyUnderTheRequestTypeFullName()
+    {
+        // Arrange
+        var (sut, regionProvider, policyService) = CreateBehavior<UncategorizedRequest, DecoratedResponse>(
+            DataResidencyEnforcementMode.Block);
+
+        regionProvider.GetCurrentRegionAsync(Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Region>(RegionRegistry.DE));
+        policyService.IsAllowedAsync(Arg.Any<string>(), Arg.Any<Region>(), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, bool>(true));
+
+        // Act
+        await sut.Handle(
+            new UncategorizedRequest(),
+            Substitute.For<IRequestContext>(),
+            () => ValueTask.FromResult<Either<EncinaError, DecoratedResponse>>(new DecoratedResponse()),
+            CancellationToken.None);
+
+        // Assert
+        await policyService.Received(1).IsAllowedAsync(
+            typeof(UncategorizedRequest).FullName!, RegionRegistry.DE, Arg.Any<CancellationToken>());
+    }
+
+    // ================================================================
     // Helpers
     // ================================================================
 
@@ -226,6 +254,9 @@ public class DataResidencyPipelineBehaviorContractTests
 
     [DataResidency("DE", "FR", DataCategory = "test-data")]
     private sealed record DecoratedRequest : IRequest<DecoratedResponse>;
+
+    [DataResidency("DE")]
+    private sealed record UncategorizedRequest : IRequest<DecoratedResponse>;
 
     private sealed record DecoratedResponse;
 }

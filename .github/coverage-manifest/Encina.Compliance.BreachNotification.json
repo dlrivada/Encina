@@ -5,6 +5,7 @@
   "targets": {
     "contract": 15,
     "guard": 20,
+    "integration": 67,
     "property": 15,
     "unit": 70
   },
@@ -31,7 +32,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 0,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "Interface with XML documentation only: no coverable lines.",
+        "guard": "Interface with XML documentation only: no coverable lines."
+      }
     },
     "Abstractions/IBreachNotifier.cs": {
       "defaultTests": [
@@ -72,7 +81,19 @@
         "contract"
       ],
       "defaultRule": "*PipelineBehavior.cs",
-      "reason": "Mediator pipeline with mockeable next delegate"
+      "reason": "Mediator pipeline with mockeable next delegate",
+      "targets": {
+        "unit": 100,
+        "guard": 17,
+        "contract": 33,
+        "integration": 67
+      },
+      "justifications": {
+        "unit": "Every branch of Handle, enforcement and recording, including the tenant of the request passed to RecordBreachAsync, is driven by the unit tests (measured 100%).",
+        "guard": "Guard tests reach the constructor null checks and the request null check; the rest of Handle needs a detector and a service that the guard tests do not set up (measured 17.5%).",
+        "contract": "Contract tests instantiate the behavior and check its pipeline contract on the passthrough and the detection paths (measured 33.3%).",
+        "integration": "The end-to-end tests on PostgreSQL through Marten drive the detection and recording path of the pipeline behavior (measured 67.5%)."
+      }
     },
     "BreachNotificationErrors.cs": {
       "defaultTests": [
@@ -173,7 +194,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 46,
+        "guard": 12
+      },
+      "justifications": {
+        "unit": "Unit tests reach only the static meter and counter initializers: no production code calls the activity helpers or the outcome recorders of this file, so the service and pipeline paths cannot reach them (measured 46.2%).",
+        "guard": "Guard tests call the three outcome recorders with a null activity, their valid input; no member of the file validates an argument, and the activity helpers have no production caller (measured 12.5%)."
+      }
     },
     "Diagnostics/BreachNotificationLogMessages.cs": {
       "defaultTests": [],
@@ -375,11 +404,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "guard": 3,
-        "unit": 93
+        "unit": 96
       },
       "justifications": {
-        "guard": "Guard tests can only reach the constructor null guards: the command and query methods validate no argument themselves (the aggregate does), so the happy and error paths belong to unit tests (measured 3.9%).",
-        "unit": "Unit tests drive each of the six transitions against substituted repositories (success with cache invalidation, save Left, rejected command, and load and save exceptions) (measured 93%); uncovered are GetBreachesByTenantAsync, the service-error catches of RecordBreach and GetBreach, and query predicates that a substituted read-model repository never invokes."
+        "guard": "Guard tests can only reach the constructor null guards: the command and query methods validate no argument themselves (the aggregate does), so the happy and error paths belong to unit tests (measured 3.4%).",
+        "unit": "Unit tests drive each of the six transitions against substituted repositories (success, save Left, rejected command, and load and save exceptions), the reads and their service-error paths (measured 96.6%); uncovered are the service-error catch of RecordBreach and query predicates that a substituted read-model repository never invokes."
       }
     }
   }

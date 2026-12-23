@@ -1,5 +1,6 @@
 using Encina.Compliance.DataResidency;
 using Encina.Compliance.DataResidency.Abstractions;
+using Encina.Compliance.DataResidency.Attributes;
 using Encina.Compliance.DataResidency.Model;
 using Encina.Compliance.DataResidency.ReadModels;
 
@@ -219,6 +220,355 @@ public class DataResidencyAutoRegistrationHostedServiceTests
             logger,
             new DataResidencyFluentPolicyDescriptor(
                 [new DataResidencyFluentPolicyEntry("data", [RegionRegistry.DE], false, [])]));
+
+    [Fact]
+    public async Task StartAsync_WithTwoNestedTypesSharingAShortName_ShouldSeedOnePolicyPerType()
+    {
+        // Arrange
+        var policyService = CreateSeedingPolicyService();
+        var sut = CreateAttributeScanningService(policyService);
+
+        // Act
+        await sut.StartAsync(CancellationToken.None);
+
+        // Assert
+        await AssertSeededAsync(policyService, typeof(SeedPatientOps.Command).FullName!, ["DE"]);
+        await AssertSeededAsync(policyService, typeof(SeedStatsOps.Command).FullName!, ["US"]);
+    }
+
+    [Fact]
+    public async Task StartAsync_WithNoCrossBorderTransferCategory_ShouldSeedUnderThatCategory()
+    {
+        // Arrange
+        var policyService = CreateSeedingPolicyService();
+        var sut = CreateAttributeScanningService(policyService);
+
+        // Act
+        await sut.StartAsync(CancellationToken.None);
+
+        // Assert: the category the behavior and the router look up is the one seeded
+        await AssertSeededAsync(policyService, "seed-classified-records", ["FR"]);
+        await policyService.DidNotReceive().CreatePolicyAsync(
+            typeof(SeedNoCrossCategoryRequest).FullName!, Arg.Any<IReadOnlyList<string>>(),
+            Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task StartAsync_WithTypesSharingACategoryButDifferentRegions_ShouldNotSeedItAndLogAnError()
+    {
+        // Arrange
+        var policyService = CreateSeedingPolicyService();
+        var logger = new RecordingLogger();
+        var sut = CreateAttributeScanningService(policyService, logger);
+
+        // Act
+        await sut.StartAsync(CancellationToken.None);
+
+        // Assert: fail closed, neither the DE nor the US declaration is chosen
+        await policyService.DidNotReceive().CreatePolicyAsync(
+            "seed-conflict-shared", Arg.Any<IReadOnlyList<string>>(),
+            Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        var error = logger.Errors.Where(e => e.Contains("seed-conflict-shared")).ShouldHaveSingleItem();
+        error.ShouldContain(nameof(SeedConflictDe));
+        error.ShouldContain(nameof(SeedConflictUs));
+    }
+
+    [Fact]
+    public async Task StartAsync_WithFluentPolicyForAConflictedCategory_ShouldNotSeedIt()
+    {
+        // Arrange
+        var policyService = CreateSeedingPolicyService();
+        var fluentDescriptor = new DataResidencyFluentPolicyDescriptor(
+            [new DataResidencyFluentPolicyEntry("seed-conflict-shared", [RegionRegistry.DE], true, [])]);
+        var sut = CreateAttributeScanningService(policyService, fluentDescriptor: fluentDescriptor);
+
+        // Act
+        await sut.StartAsync(CancellationToken.None);
+
+        // Assert: the fluent merge must not seed a category the scan left unseeded
+        await policyService.DidNotReceive().CreatePolicyAsync(
+            "seed-conflict-shared", Arg.Any<IReadOnlyList<string>>(),
+            Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task StartAsync_WithDerivedTypeThatChangesTheRegionsAndInheritsTheCategory_ShouldNotSeedIt()
+    {
+        // Arrange
+        var policyService = CreateSeedingPolicyService();
+        var logger = new RecordingLogger();
+        var sut = CreateAttributeScanningService(policyService, logger);
+
+        // Act
+        await sut.StartAsync(CancellationToken.None);
+
+        // Assert
+        await policyService.DidNotReceive().CreatePolicyAsync(
+            "seed-conflict-inherited", Arg.Any<IReadOnlyList<string>>(),
+            Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        logger.Errors.ShouldContain(e => e.Contains("seed-conflict-inherited") && e.Contains(nameof(SeedInheritedDerived)));
+    }
+
+    [Fact]
+    public async Task StartAsync_WithTypesSharingACategoryAndTheSameDeclaration_ShouldSeedItOnce()
+    {
+        // Arrange
+        var policyService = CreateSeedingPolicyService();
+        var sut = CreateAttributeScanningService(policyService);
+
+        // Act
+        await sut.StartAsync(CancellationToken.None);
+
+        // Assert
+        await AssertSeededAsync(policyService, "seed-agreeing-shared", ["IT"]);
+    }
+
+    [Theory]
+    [InlineData("seed-fluent-regions", nameof(SeedFluentRegionsAttribute))]
+    [InlineData("seed-fluent-open", nameof(SeedFluentOpenAttribute))]
+    public async Task StartAsync_WithFluentPolicyThatDisagreesOnRegions_ShouldNotSeedItAndLogAnError(
+        string category, string attributedTypeName)
+    {
+        // Arrange: a seeded attribute policy with the wrong (or zero) regions would let other regions through
+        var policyService = CreateSeedingPolicyService();
+        var logger = new RecordingLogger();
+        var fluentDescriptor = new DataResidencyFluentPolicyDescriptor(
+            [new DataResidencyFluentPolicyEntry(category, [RegionRegistry.DE], false, [])]);
+        var sut = CreateAttributeScanningService(policyService, logger, fluentDescriptor);
+
+        // Act
+        await sut.StartAsync(CancellationToken.None);
+
+        // Assert
+        await policyService.DidNotReceive().CreatePolicyAsync(
+            category, Arg.Any<IReadOnlyList<string>>(),
+            Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        var error = logger.Errors.Where(e => e.Contains(category)).ShouldHaveSingleItem();
+        error.ShouldContain(attributedTypeName);
+    }
+
+    [Fact]
+    public async Task StartAsync_WithFluentPolicyThatDisagreesOnAdequacy_ShouldNotSeedItAndLogAnError()
+    {
+        // Arrange
+        var policyService = CreateSeedingPolicyService();
+        var logger = new RecordingLogger();
+        var fluentDescriptor = new DataResidencyFluentPolicyDescriptor(
+            [new DataResidencyFluentPolicyEntry("seed-fluent-adequacy", [RegionRegistry.DE], true, [])]);
+        var sut = CreateAttributeScanningService(policyService, logger, fluentDescriptor);
+
+        // Act
+        await sut.StartAsync(CancellationToken.None);
+
+        // Assert
+        await policyService.DidNotReceive().CreatePolicyAsync(
+            "seed-fluent-adequacy", Arg.Any<IReadOnlyList<string>>(),
+            Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        logger.Errors.ShouldContain(e => e.Contains("seed-fluent-adequacy") && e.Contains(nameof(SeedFluentAdequacyAttribute)));
+    }
+
+    [Fact]
+    public async Task StartAsync_WithFluentPolicyThatAgreesWithTheAttribute_ShouldSeedItOnceWithoutAnError()
+    {
+        // Arrange
+        var policyService = CreateSeedingPolicyService();
+        var logger = new RecordingLogger();
+        var fluentDescriptor = new DataResidencyFluentPolicyDescriptor(
+            [new DataResidencyFluentPolicyEntry("seed-fluent-agree", [RegionRegistry.DE], false, [])]);
+        var sut = CreateAttributeScanningService(policyService, logger, fluentDescriptor);
+
+        // Act
+        await sut.StartAsync(CancellationToken.None);
+
+        // Assert
+        await AssertSeededAsync(policyService, "seed-fluent-agree", ["DE"]);
+        logger.Errors.ShouldNotContain(e => e.Contains("seed-fluent-agree"));
+    }
+
+    [Fact]
+    public async Task StartAsync_WithAttributeWithoutRegionsAndRequiredAdequacy_ShouldNotSeedItAndLogAnError()
+    {
+        // Arrange: an empty region list reads as "all regions allowed" in IsAllowedAsync
+        var policyService = CreateSeedingPolicyService();
+        var logger = new RecordingLogger();
+        var sut = CreateAttributeScanningService(policyService, logger);
+
+        // Act
+        await sut.StartAsync(CancellationToken.None);
+
+        // Assert
+        await policyService.DidNotReceive().CreatePolicyAsync(
+            "seed-no-regions", Arg.Any<IReadOnlyList<string>>(),
+            Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        logger.Errors.ShouldContain(e => e.Contains("seed-no-regions") && e.Contains(nameof(SeedNoRegionsAttribute)));
+    }
+
+    [Fact]
+    public async Task StartAsync_WithFluentPolicyThatAgreesWithTheAttribute_ShouldKeepTheFluentTransferBases()
+    {
+        // Arrange
+        var policyService = CreateSeedingPolicyService();
+        var fluentDescriptor = new DataResidencyFluentPolicyDescriptor(
+            [new DataResidencyFluentPolicyEntry(
+                "seed-fluent-agree", [RegionRegistry.DE], false, [TransferLegalBasis.StandardContractualClauses])]);
+        var sut = CreateAttributeScanningService(policyService, fluentDescriptor: fluentDescriptor);
+
+        // Act
+        await sut.StartAsync(CancellationToken.None);
+
+        // Assert
+        await policyService.Received(1).CreatePolicyAsync(
+            "seed-fluent-agree", Arg.Any<IReadOnlyList<string>>(), Arg.Any<bool>(),
+            Arg.Is<IReadOnlyList<TransferLegalBasis>>(b => b.SequenceEqual(new[] { TransferLegalBasis.StandardContractualClauses })),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task StartAsync_WithTwoFluentPoliciesThatDisagree_ShouldNotSeedItAndLogAnError()
+    {
+        // Arrange
+        var policyService = CreateSeedingPolicyService();
+        var logger = new RecordingLogger();
+        var fluentDescriptor = new DataResidencyFluentPolicyDescriptor(
+        [
+            new DataResidencyFluentPolicyEntry("seed-fluent-twice", [RegionRegistry.DE], false, []),
+            new DataResidencyFluentPolicyEntry("seed-fluent-twice", [RegionRegistry.DE, RegionRegistry.US], false, [])
+        ]);
+        var sut = new DataResidencyAutoRegistrationHostedService(
+            new DataResidencyAutoRegistrationDescriptor([]),
+            Options.Create(new DataResidencyOptions { AutoRegisterFromAttributes = false }),
+            CreateScopeFactory(policyService),
+            logger,
+            fluentDescriptor);
+
+        // Act
+        await sut.StartAsync(CancellationToken.None);
+
+        // Assert
+        await policyService.DidNotReceive().CreatePolicyAsync(
+            "seed-fluent-twice", Arg.Any<IReadOnlyList<string>>(),
+            Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        logger.Errors.ShouldContain(e => e.Contains("seed-fluent-twice"));
+    }
+
+    private static IResidencyPolicyService CreateSeedingPolicyService()
+    {
+        var policyService = Substitute.For<IResidencyPolicyService>();
+        policyService.GetPolicyByCategoryAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, ResidencyPolicyReadModel>(
+                DataResidencyErrors.PolicyNotFound("data")));
+        policyService.CreatePolicyAsync(
+            Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(),
+            Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Guid>(Guid.NewGuid()));
+        return policyService;
+    }
+
+    private static DataResidencyAutoRegistrationHostedService CreateAttributeScanningService(
+        IResidencyPolicyService policyService,
+        ILogger<DataResidencyAutoRegistrationHostedService>? logger = null,
+        DataResidencyFluentPolicyDescriptor? fluentDescriptor = null) =>
+        new(
+            new DataResidencyAutoRegistrationDescriptor([typeof(DataResidencyAutoRegistrationHostedServiceTests).Assembly]),
+            Options.Create(new DataResidencyOptions { AutoRegisterFromAttributes = true }),
+            CreateScopeFactory(policyService),
+            logger ?? NullLogger<DataResidencyAutoRegistrationHostedService>.Instance,
+            fluentDescriptor);
+
+    private sealed class RecordingLogger : ILogger<DataResidencyAutoRegistrationHostedService>
+    {
+        public List<string> Errors { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Error)
+            {
+                Errors.Add(formatter(state, exception));
+            }
+        }
+    }
+
+    [DataResidency("DE", "US")]
+    [NoCrossBorderTransfer(DataCategory = "seed-fluent-regions")]
+    private sealed class SeedFluentRegionsAttribute;
+
+    [DataResidency]
+    [NoCrossBorderTransfer(DataCategory = "seed-fluent-open")]
+    private sealed class SeedFluentOpenAttribute;
+
+    [DataResidency("DE")]
+    [NoCrossBorderTransfer(DataCategory = "seed-fluent-adequacy")]
+    private sealed class SeedFluentAdequacyAttribute;
+
+    [DataResidency(RequireAdequacyDecision = true)]
+    [NoCrossBorderTransfer(DataCategory = "seed-no-regions")]
+    private sealed class SeedNoRegionsAttribute;
+
+    [DataResidency("DE")]
+    [NoCrossBorderTransfer(DataCategory = "seed-fluent-agree")]
+    private sealed class SeedFluentAgreeAttribute;
+
+    [DataResidency("DE")]
+    [NoCrossBorderTransfer(DataCategory = "seed-conflict-shared")]
+    private sealed class SeedConflictDe;
+
+    [DataResidency("US")]
+    [NoCrossBorderTransfer(DataCategory = "seed-conflict-shared")]
+    private sealed class SeedConflictUs;
+
+    [DataResidency("DE")]
+    [NoCrossBorderTransfer(DataCategory = "seed-conflict-inherited")]
+    private class SeedInheritedBase;
+
+    [DataResidency("US")]
+    private sealed class SeedInheritedDerived : SeedInheritedBase;
+
+    [DataResidency("IT")]
+    [NoCrossBorderTransfer(DataCategory = "seed-agreeing-shared")]
+    private sealed class SeedAgreeingFirst;
+
+    [DataResidency("IT")]
+    [NoCrossBorderTransfer(DataCategory = "seed-agreeing-shared")]
+    private sealed class SeedAgreeingSecond;
+
+    private static async Task AssertSeededAsync(
+        IResidencyPolicyService policyService, string category, string[] regions) =>
+        await policyService.Received(1).CreatePolicyAsync(
+            category,
+            Arg.Is<IReadOnlyList<string>>(r => r.SequenceEqual(regions)),
+            Arg.Any<bool>(), Arg.Any<IReadOnlyList<TransferLegalBasis>>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+
+    private static class SeedPatientOps
+    {
+        [DataResidency("DE")]
+        internal sealed class Command;
+    }
+
+    private static class SeedStatsOps
+    {
+        [DataResidency("US")]
+        internal sealed class Command;
+    }
+
+    [DataResidency("FR")]
+    [NoCrossBorderTransfer(DataCategory = "seed-classified-records")]
+    private sealed class SeedNoCrossCategoryRequest;
 
     private static IServiceScopeFactory CreateScopeFactory(IResidencyPolicyService? policyService = null)
     {

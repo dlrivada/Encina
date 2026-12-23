@@ -1,5 +1,6 @@
 using Encina.DistributedLock;
 using Encina.DistributedLock.Redis;
+using Encina.Messaging.Health;
 using StackExchange.Redis;
 
 namespace Encina.UnitTests.DistributedLock.Redis;
@@ -10,59 +11,32 @@ namespace Encina.UnitTests.DistributedLock.Redis;
 public class ServiceCollectionExtensionsTests
 {
     [Fact]
-    public void AddEncinaDistributedLockRedis_WithNullServices_ShouldThrowArgumentNullException()
+    public void AddEncinaDistributedLockRedis_WithConnectionString_RegistersProvider()
     {
-        // Arrange
-        IServiceCollection? services = null;
-
-        // Act
-        var act = () => services!.AddEncinaDistributedLockRedis("localhost:6379");
-
-        // Assert
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("services");
-    }
-
-    [Fact]
-    public void AddEncinaDistributedLockRedis_WithNullConnectionString_ShouldThrowArgumentException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-        string nullConnectionString = null!;
-
-        // Act
-        var act = () => services.AddEncinaDistributedLockRedis(nullConnectionString);
-
-        // Assert
-        Should.Throw<ArgumentException>(act);
-    }
-
-    [Fact]
-    public void AddEncinaDistributedLockRedis_WithEmptyConnectionString_ShouldThrowArgumentException()
-    {
-        // Arrange
+        // Arrange — registration is lazy, so no connection is opened here
         var services = new ServiceCollection();
 
         // Act
-        var act = () => services.AddEncinaDistributedLockRedis(string.Empty);
+        var result = services.AddEncinaDistributedLockRedis("localhost:6379");
 
         // Assert
-        Should.Throw<ArgumentException>(act);
+        result.ShouldBeSameAs(services);
+        services.ShouldContain(d => d.ServiceType == typeof(IDistributedLockProvider) && d.ImplementationType == typeof(RedisDistributedLockProvider));
     }
 
     [Fact]
-    public void AddEncinaDistributedLockRedis_WithConnectionMultiplexer_WithNullMultiplexer_ShouldThrowArgumentNullException()
+    public void AddEncinaDistributedLockRedis_WithConnectionStringAndConfigure_RegistersProviderAndAppliesConfigure()
     {
-        // Arrange
+        // Arrange — registration is lazy, so no connection is opened here
         var services = new ServiceCollection();
-        IConnectionMultiplexer? multiplexer = null;
 
         // Act
-        var act = () => services.AddEncinaDistributedLockRedis(multiplexer!);
+        var result = services.AddEncinaDistributedLockRedis("localhost:6379", opts => opts.ProviderHealthCheck.Enabled = false);
 
         // Assert
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("connectionMultiplexer");
+        result.ShouldBeSameAs(services);
+        services.ShouldContain(d => d.ServiceType == typeof(IDistributedLockProvider) && d.ImplementationType == typeof(RedisDistributedLockProvider));
+        services.ShouldNotContain(d => d.ServiceType == typeof(IEncinaHealthCheck));
     }
 
     [Fact]

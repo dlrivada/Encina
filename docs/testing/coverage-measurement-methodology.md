@@ -191,7 +191,7 @@ The per-file targets are summarised as target attainment (next subsection) and s
 
 #### Target check (`--check-targets`)
 
-`--check-targets` (#1651) judges the per-file targets of the package manifests against the measured Cobertura data and tells you which targets a run does not meet. Two workflows call it, report-only: `ci-full.yml` runs `--check-targets --require-all-flags` after the weighted report on the full run (findings in the job summary, `check-targets.json` uploaded with the coverage-report artifact), and `ci.yml` runs a diff-aware `coverage-targets` job (`--check-targets --files-from <files the PR touches>`) on PRs that touch `src/`. Neither uses `--enforce` yet and the job is not part of `ci-result`; flipping to `--enforce` and adding the job to `ci-result` is the planned follow-up tracked by #1651. Run it locally after the measurement commands above, from the repository root.
+`--check-targets` (#1651) judges the per-file targets of the package manifests against the measured Cobertura data and tells you which targets a run does not meet. Two workflows call it, report-only: `ci-full.yml` runs `--check-targets --require-all-flags` after the weighted report on the full run (findings in the job summary, `check-targets.json` uploaded with the coverage-report artifact), and `ci.yml` runs a diff-aware `coverage-targets` job (`--check-targets --files-from <files the PR touches>`) on PRs that touch `src/`, and uploads its `touched.txt`, `check-targets.json` and `pr-coverage-comment.md` as the `coverage-targets` artifact. Neither uses `--enforce` yet and the job is not part of `ci-result`; flipping to `--enforce` and adding the job to `ci-result` is the planned follow-up tracked by #1651. Run it locally after the measurement commands above, from the repository root.
 
 ```powershell
 dotnet run --file .github/scripts/coverage-report.cs -- --check-targets [--files-from <list>] [--enforce] [--require-all-flags] [--input <dir>] [--output <dir>] [--manifest <dir>]
@@ -222,6 +222,7 @@ Finding kinds:
 | `dropped-path` | A touched path could not be checked. | With `--files-from`, a line names a `src/` C# file in a form the filter cannot read: quoted, with a leading `./` or `/`, with an upper-case `.CS` or `SRC/`, containing `..`, or, in a path that starts with `src/` and ends in `.cs`, with characters other than ASCII letters, digits and `. / - _ +`. Surrounding spaces are trimmed and backslashes read as `/` first. The finding gives the 1-based line numbers in the touched-file list and never echoes the paths. |
 | `no-manifest` | The manifests cannot vouch for anything. | No manifest was loaded, or at least one did not parse. A manifest whose `package` or `files` is missing or `null`, or that is the JSON literal `null`, counts as one that did not parse. |
 | `no-coverage` | There is nothing to judge. | No Cobertura file of a known flag was found while targets exist, or the input directory is missing. A missing input directory gives this as the only finding. |
+| `probable-dropout` | A unit or guard run recorded almost no hits. | The unit or guard flag has at least 10000 coverable src/ lines and under 0.5% of them covered (a lost-hit-data run; see the dropout subsection of Known limitations). It is listed first in `check-targets.json`. |
 
 To verify the script's own logic without repository data, run `dotnet run --file .github/scripts/coverage-report.cs -- --self-test`; it asserts the finding rules and the exact fields of `check-targets.json`. To exercise the modes end to end against fixture manifests and Cobertura files (the finding kinds, the exit codes and the rewrite of a stale `check-targets.json`), run the fixture self-test (`ci.yml` runs it in the `coverage-citations` job):
 
@@ -418,6 +419,77 @@ Open the job summary or `report.json` and find the check that is above its ceili
 
 - **H2 forbidden:** move the content to the right place, or delete the file when the test type is now implemented. Never justify a unit, guard or contract gap.
 - **H3:** change the flagged contract test so that it instantiates and calls a real implementation, then regenerate the baseline with `--print-baseline` in the same pull request.
+
+### Inventory gate
+
+The inventory gate asks a closed-world question: does every package have the obligations it should, including the ones nothing else would notice are missing? `.github/scripts/check-inventory.cs` walks every `src/**/*.csproj` and checks each rule below ([#2896](https://github.com/dlrivada/Encina/issues/2896)). It does not measure line coverage: a package with no measured lines in the coverage report is a separate rule ([#2827](https://github.com/dlrivada/Encina/issues/2827)). Which packages are mutated is decided by [ADR-056](../architecture/adr/056-mutation-testing-scope.md); the gate only checks that every package has a recorded decision (INV-7).
+
+| Rule | Finding |
+| --- | --- |
+| INV-1 | A project has no manifest in `.github/coverage-manifest/`. |
+| INV-2 | A manifest has no project (`defaults.json` is exempt). |
+| INV-3 | A folder `src/<dir>/` has tracked `.cs` files and no `.csproj` of its own. `check-src-projects.cs` ([#2838](https://github.com/dlrivada/Encina/issues/2838)) also guards against project-less folders, including untracked ones on disk. |
+| INV-4 | A package has a benchmark gap: no benchmark and no justification, and no baseline entry. |
+| INV-5 | A package has a load-test gap: no load test and no justification, and no baseline entry. |
+| INV-6 | A baseline entry names an unknown package or rule, is a duplicate, records a gap that is already resolved, or has no issue number. With `--base-ref`, an entry added since that commit is also a finding. |
+| INV-7 | A package has no recorded mutation-scope decision, or an entry of `.github/inventory/mutation-scope.json` is invalid: it names a missing package, is a duplicate, has an unknown decision, or lacks its reason or issue. With `--base-ref`, a `deferred` entry added since that commit is also a finding. |
+
+INV-4 and INV-5 also report a project that is missing from the scan output. The scan lists only folders with a `.csproj` directly under `src/<dir>/`, and names each one after its folder.
+
+Whether a package has a benchmark or a load test, or is not applicable (N/A), comes from the output of `.github/scripts/perf-coverage-scan.cs`, including its hard-coded N/A patterns. The gate has no heuristics of its own for this.
+
+#### Close a gap with a test
+
+Adding a test class is not always enough, because the scan detects tests only in these ways:
+
+| Gap | What the scan counts |
+| --- | --- |
+| Benchmark | A manifest in `.github/perf-manifest/` whose `project` value maps to the package, for example `Encina.Caching.Benchmarks` to `Encina.Caching`. Classes under `tests/Encina.BenchmarkTests` are not scanned. |
+| Load test | A `*ScenarioFactory.cs` or `*ScenarioRunner.cs` file under `tests/Encina.NBomber`, in an area folder that the script's `areaToPackages` map assigns to the package. |
+| Load test | A `*LoadTests.cs` file under `tests/Encina.LoadTests` whose name contains `GDPR` (every `Encina.Compliance.*` package), `Audit` (`Encina.Audit.Marten` and `Encina.Security.Audit`) or `Cdc` (every `Encina.Cdc*` package). |
+
+If your test matches none of these, the gap stays open until `perf-coverage-scan.cs` learns to detect it.
+
+#### Close a gap with a justification
+
+Where [AGENTS.md section 9](../../AGENTS.md) allows skipping the test, a justification file closes the gap only if all of these hold:
+
+- It is a `.md` file under `tests/Encina.BenchmarkTests` (for a benchmark gap) or `tests/Encina.LoadTests` (for a load-test gap).
+- It has the heading `## Status: Not Implemented`.
+- Its `## Related Files` section contains the literal path `src/<Package>/`. A wildcard closes nothing.
+- The `Status` and `Related Files` headings count only outside fenced code blocks (` ``` ` or `~~~` fences). An example inside a fence closes nothing, and a path inside a fence is ignored.
+
+#### The known-gaps baseline
+
+`.github/inventory/known-gaps.json` lists the benchmark and load-test gaps that are accepted for now. Each entry has a `package`, a `rule` (`benchmark` or `load`) and the `issue` that will close it. The list can only shrink, and it must be empty to release 1.0 (the maintainer's decision on [#2896](https://github.com/dlrivada/Encina/issues/2896)). The script prints the current count as `Known gaps: <n> (<b> benchmark, <l> load)`.
+
+#### The mutation-scope decisions
+
+`.github/inventory/mutation-scope.json` holds one entry per `src/**/*.csproj` package: `{package, decision, reason, issue}`. The `decision` is one of:
+
+- `required`: the package is in the mutation scope. It carries a `reason`.
+- `excluded`: the package is deliberately out of the scope. It carries a `reason`.
+- `deferred`: the decision is not made yet. It carries the `issue` that will make it. The file is seeded with `Encina` required and every other package deferred, all linked to [#5510](https://github.com/dlrivada/Encina/issues/5510).
+
+INV-7 reports a package without an entry, an entry that names a missing package, a duplicate, an unknown decision, and an entry without its reason or issue. With `--base-ref`, adding a `deferred` entry is a finding too, so the deferred list can only shrink, and it must be empty to release 1.0 (the maintainer's decision on [#2896](https://github.com/dlrivada/Encina/issues/2896#issuecomment-6438477333)); a new package states its scope in its own pull request. The script prints the totals as `Mutation scope: <r> required, <e> excluded, <d> deferred`.
+
+The rule checks that a decision exists, not that Stryker is wired to mutate the package ([#2829](https://github.com/dlrivada/Encina/issues/2829)). Removing a package from `required` is not checked by the gate; a reviewer checks it against [ADR-056](../architecture/adr/056-mutation-testing-scope.md).
+
+#### CI step
+
+A step of the `coverage-citations` job in `.github/workflows/ci.yml` runs the gate. It passes `--base-ref` with the base commit of the pull request, so a pull request cannot add a baseline entry or a `deferred` mutation-scope entry. A base commit without the baseline file is the first landing, and additions are not compared.
+
+#### Run it locally
+
+From the repository root, produce the scan first, then run the gate:
+
+```powershell
+dotnet run --file .github/scripts/perf-coverage-scan.cs -- --output artifacts/inventory/benchmark-coverage.json
+dotnet run --file .github/scripts/check-inventory.cs -- --scan artifacts/inventory/benchmark-coverage.json --known-gaps .github/inventory/known-gaps.json
+dotnet run --file .github/scripts/check-inventory.cs -- --self-test
+```
+
+Exit codes: 0 when clean, 1 on a finding or an input that cannot be read, 2 for invalid arguments.
 
 ### Per-package targets
 
@@ -681,6 +753,38 @@ The methodology is deliberate and imperfect. These are the trade-offs we know ab
 7. **There is no source-code deep linking.** The dashboard knows which files belong to which package but does not generate links back to the GitHub source. The data to do so is present; the UI is not wired for it. This is a future improvement.
 
 8. **The overall thresholds 70/50 for green/amber/red are historical, not computed.** Unlike per-package targets (which come from manifests), the overall dashboard headline uses fixed cutoffs. They reflect where Encina was when the dashboard was built and may need revision as the project matures.
+
+### A local run that records almost no hits (dropout)
+
+This section is for a contributor whose local coverage run passed every test but reports next to nothing covered.
+
+**Symptom.** A local unit run with `--filter "FullyQualifiedName~Dapper|FullyQualifiedName~DeadLetter"` passed its tests, but its Cobertura file reported almost nothing covered, and 0 covered lines in the three Dapper assemblies (`Encina.Dapper.SqlServer`, `Encina.Dapper.PostgreSQL`, `Encina.Dapper.MySQL`). It was observed once and its Cobertura file was not retained. A rerun with the Include setting `[Encina.Dapper.*]*` reported the expected per-file numbers ([#4917](https://github.com/dlrivada/Encina/issues/4917)). These observations come from worker local runs (December 2026) that left no retained artifact, not from dashboard data, so this page types no figure for them.
+
+**Cause (not confirmed).** The hypothesis of [#4917](https://github.com/dlrivada/Encina/issues/4917) is that the hit data is lost when the test host exits with many assemblies instrumented. Six controlled worker runs (one at a time, `-maxcpucount:4`, Release, filter `FullyQualifiedName~Encina.UnitTests.Messaging`) did not reproduce it: the three runs without the Include setting gave nearly identical results from run to run, and the three with it gave identical results. Those runs also left no retained artifact.
+
+**What to do.**
+
+- Run one coverage run at a time: no parallel build or test run on the same worktree or machine.
+- To measure the package you changed, restrict instrumentation to its assembly with the coverlet Include setting, passed after `--`:
+
+  ```powershell
+  dotnet test tests\Encina.UnitTests -c Release --filter "FullyQualifiedName~Encina.UnitTests.Messaging" --collect "XPlat Code Coverage" -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Include="[Encina.Messaging]*"
+  ```
+
+  The guard flag takes the same form (same form, not measured here):
+
+  ```powershell
+  dotnet test tests\Encina.GuardTests -c Release --filter "FullyQualifiedName~Encina.GuardTests.Messaging" --collect "XPlat Code Coverage" -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Include="[Encina.Messaging]*"
+  ```
+
+  Include makes the instrumented set much smaller. The lines of the other assemblies are then absent, so never use it for a run whose output feeds the full per-flag targets. An Include run may or may not fall below the 10000-line floor of the check below (a small package does, a bigger one such as Dapper may not), so a dropout inside an Include run is detected only when it stays above the floor; otherwise compare it with the expected per-file numbers of that package.
+- Rerun when in doubt.
+
+**The check ([#4917](https://github.com/dlrivada/Encina/issues/4917)).** In every mode that reads coverage data, `.github/scripts/coverage-report.cs` prints `WARNING: probable coverage dropout in the <flag> flag` when the unit or guard flag has at least 10000 coverable `src/` lines and fewer than 0.5% of them covered. The contract, property and integration flags are narrow and are never judged. `--check-targets` also records a `probable-dropout` finding, which fails under `--enforce`; CI runs `--check-targets` report-only today, so there it is a warning in the job summary. A heavily filtered local run can legitimately sit under the threshold; the warning then tells you to confirm with the Include setting. Self-tests: `dotnet run --file .github/scripts/coverage-report.cs -- --self-test` and scenario 24 of `.github/scripts/coverage-report-selftest.ps1`.
+
+**Margin.** The published per-flag coverage history (`docs/coverage/data/history.json`) has the unit and guard flags well above the 0.5% threshold, but it predates this check, so read the first full CI report after the check merges for the warning.
+
+**Limit.** The check judges only the flag total. A partial dropout is not detected: some assemblies at 0, or a lost unit shard hidden by the per-line maximum merge, while the flag stays at 0.5% or more. A per-package rule is tracked in [#5514](https://github.com/dlrivada/Encina/issues/5514).
 
 ## How to read the dashboard
 

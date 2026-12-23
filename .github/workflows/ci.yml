@@ -176,7 +176,7 @@ jobs:
           - name: Infrastructure
             filter: "FullyQualifiedName~Encina.UnitTests.Cdc|FullyQualifiedName~Encina.UnitTests.Sharding|FullyQualifiedName~Encina.UnitTests.Tenancy|FullyQualifiedName~Encina.UnitTests.IdGeneration|FullyQualifiedName~Encina.UnitTests.GraphQL|FullyQualifiedName~Encina.UnitTests.Database|FullyQualifiedName~Encina.UnitTests.Migrations|FullyQualifiedName~Encina.UnitTests.AuditMarten"
           - name: Remaining
-            filter: "FullyQualifiedName~Encina.UnitTests.Core|FullyQualifiedName~Encina.UnitTests.DomainModeling|FullyQualifiedName~Encina.UnitTests.AspNetCore|FullyQualifiedName~Encina.UnitTests.gRPC|FullyQualifiedName~Encina.UnitTests.SignalR|FullyQualifiedName~Encina.UnitTests.GuardClauses|FullyQualifiedName~Encina.UnitTests.MQTT|FullyQualifiedName~Encina.UnitTests.NATS|FullyQualifiedName~Encina.UnitTests.RabbitMQ|FullyQualifiedName~Encina.UnitTests.AmazonSQS|FullyQualifiedName~Encina.UnitTests.Kafka|FullyQualifiedName~Encina.UnitTests.Workflows|FullyQualifiedName~Encina.UnitTests.MiniValidator|FullyQualifiedName~Encina.UnitTests.FluentValidation|FullyQualifiedName~Encina.UnitTests.DataAnnotations|FullyQualifiedName~Encina.UnitTests.Quartz|FullyQualifiedName~Encina.UnitTests.Hangfire|FullyQualifiedName~Encina.UnitTests.Extensions|FullyQualifiedName~Encina.UnitTests.Refit|FullyQualifiedName~Encina.UnitTests.Cli|FullyQualifiedName~Encina.UnitTests.Pipeline|FullyQualifiedName~Encina.UnitTests.Dispatchers|FullyQualifiedName~Encina.UnitTests.TestResults|FullyQualifiedName~Encina.UnitTests.Validation"
+            filter: "FullyQualifiedName!~Encina.UnitTests.Testing&FullyQualifiedName!~Encina.UnitTests.Messaging&FullyQualifiedName!~Encina.UnitTests.Caching&FullyQualifiedName!~Encina.UnitTests.InMemory&FullyQualifiedName!~Encina.UnitTests.EntityFrameworkCore&FullyQualifiedName!~Encina.UnitTests.Dapper&FullyQualifiedName!~Encina.UnitTests.ADO&FullyQualifiedName!~Encina.UnitTests.MongoDB&FullyQualifiedName!~Encina.UnitTests.Marten&FullyQualifiedName!~Encina.UnitTests.AzureFunctions&FullyQualifiedName!~Encina.UnitTests.AzureServiceBus&FullyQualifiedName!~Encina.UnitTests.Polly&FullyQualifiedName!~Encina.UnitTests.AwsLambda&FullyQualifiedName!~Encina.UnitTests.Aspire&FullyQualifiedName!~Encina.UnitTests.OpenTelemetry&FullyQualifiedName!~Encina.UnitTests.DistributedLock&FullyQualifiedName!~Encina.UnitTests.Security&FullyQualifiedName!~Encina.UnitTests.Compliance&FullyQualifiedName!~Encina.UnitTests.Cdc&FullyQualifiedName!~Encina.UnitTests.Sharding&FullyQualifiedName!~Encina.UnitTests.Tenancy&FullyQualifiedName!~Encina.UnitTests.IdGeneration&FullyQualifiedName!~Encina.UnitTests.GraphQL&FullyQualifiedName!~Encina.UnitTests.Database&FullyQualifiedName!~Encina.UnitTests.Migrations&FullyQualifiedName!~Encina.UnitTests.AuditMarten"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -570,8 +570,22 @@ jobs:
               echo "Passed: $(jq -r '.passed' artifacts/coverage-targets/out/check-targets.json); checked targets: $(jq -r '.checkedTargets' artifacts/coverage-targets/out/check-targets.json); findings: $(jq '.findings | length' artifacts/coverage-targets/out/check-targets.json)."
               echo ""
               jq -r '.findings[:50][] | "- `\(.kind)` \(.subject)"' artifacts/coverage-targets/out/check-targets.json
+              jq -r 'if (.findings | length) > 50 then "- ... and \((.findings | length) - 50) more findings, see check-targets.json in the coverage-targets artifact" else empty end' artifacts/coverage-targets/out/check-targets.json
             } >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      # #1651 items (2) and (5): the 1-based line numbers of a dropped-path finding point into touched.txt,
+      # and the summary truncates at 50 findings, so both files travel with the run.
+      - name: Upload per-file coverage target check
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-targets
+          path: |
+            artifacts/coverage-targets/touched.txt
+            artifacts/coverage-targets/out/check-targets.json
+            artifacts/coverage-targets/out/pr-coverage-comment.md
+          if-no-files-found: ignore
 
   # SPEC-001 (REQ-005): every cov: citation in docs/, src/ and the root .md files must resolve against this tree's
   # coverage manifests and source files. Runs on every PR, docs-only included, needs no build
@@ -598,6 +612,9 @@ jobs:
 
       - name: Self-test release-readiness.cs
         run: dotnet run --file .github/scripts/release-readiness.cs -- --self-test
+
+      - name: Self-test mutation-history.cs
+        run: dotnet run --file .github/scripts/mutation-history.cs -- --self-test
 
       - name: Check coverage citations for dangling DocRefs
         run: |
@@ -637,6 +654,24 @@ jobs:
         run: |
           dotnet run .github/scripts/check-src-projects.cs -- --self-test
           dotnet run .github/scripts/check-src-projects.cs
+
+      # #2896: closed-world inventory. Every src project has a coverage manifest, a benchmark and a load test
+      # or a justification; .github/inventory/known-gaps.json lists the earlier gaps and can only shrink.
+      - name: Check the closed-world package inventory
+        shell: pwsh
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet run --file .github/scripts/check-inventory.cs -- --self-test
+          dotnet run --file .github/scripts/perf-coverage-scan.cs -- --output artifacts/inventory/benchmark-coverage.json
+          $gate = @('--scan', 'artifacts/inventory/benchmark-coverage.json', '--known-gaps', '.github/inventory/known-gaps.json', '--summary', $env:GITHUB_STEP_SUMMARY)
+          if ($env:BASE_SHA) {
+            git fetch --no-tags --depth=1 origin $env:BASE_SHA
+            $gate += @('--base-ref', $env:BASE_SHA)
+          }
+          dotnet run --file .github/scripts/check-inventory.cs -- @gate
 
   # Every fragment under changelog.d/ must have a valid name, section and entry content
   # (#1097). Runs on every PR, docs-only included, needs no build. fetch-depth: 0 also gives the
@@ -791,6 +826,11 @@ jobs:
 
       - name: Self-test check-pr-size.cs
         run: dotnet run --file .github/scripts/check-pr-size.cs -- --self-test
+
+      # #1451: the daily dependency audit keeps its exit codes and allow-lists (fixtures only, no network).
+      # A failure of this step shows up under the "PR size" job.
+      - name: Self-test dependency-audit.cs
+        run: dotnet run --file tools/ai/dependency-audit.cs -- --self-test
 
       # --head is the PR head commit, not HEAD: on pull_request the checkout is the merge commit.
       - name: Check pull request size
