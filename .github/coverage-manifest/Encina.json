@@ -1083,7 +1083,12 @@
         "unit"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO with defaults and validation"
+      "reason": "Configuration POCO with defaults and validation",
+      "targets": { "unit": 100, "guard": 100 },
+      "justifications": {
+        "unit": "Every member, including the three refusing setters, is run by the Modules unit tests (#5207).",
+        "guard": "The Modules guard tests call every setter with accepted and refused values and every method with its argument checks (#5207)."
+      }
     },
     "Modules/Isolation/ModuleIsolationStrategy.cs": {
       "defaultTests": [
@@ -1091,7 +1096,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 0, "guard": 0 },
+      "justifications": {
+        "unit": "An enum declaration has no executable lines to cover.",
+        "guard": "An enum declaration has no executable lines and no parameters to guard."
+      }
     },
     "Modules/Isolation/ModuleIsolationViolationException.cs": {
       "defaultTests": [
@@ -1112,7 +1122,12 @@
         "unit"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO with defaults and validation"
+      "reason": "Configuration POCO with defaults and validation",
+      "targets": { "unit": 25, "guard": 100 },
+      "justifications": {
+        "unit": "The Modules unit tests only build the record through its init properties; GetAllowedSchemas and WithAdditionalAllowedSchemas are run by the guard flag (measured 25% unit, #5207).",
+        "guard": "The ModuleIsolationOptions guard tests run every member of the record."
+      }
     },
     "Modules/Isolation/ModuleSchemaRegistry.cs": {
       "defaultTests": [
