@@ -383,10 +383,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 100, "guard": 68, "contract": 80 },
+      "targets": { "unit": 100, "guard": 100, "contract": 80 },
       "justifications": {
         "unit": "Stream dispatch, the missing-handler path, the ungated-stream refusal with its activity error status and the staged stream behaviors are exercised by StagedPipelineExecutionTests and UngatedStreamGuardTests (measured 100%).",
-        "guard": "Guard tests stream an unhandled request, a null request and a request refused by the ungated-stream guard through IEncina.Stream; the handler pipeline path is left to the unit and contract tests (measured 68.00%).",
+        "guard": "Guard tests stream an unhandled request, a null request, a refused request and the handler pipeline through IEncina.Stream (measured 100%).",
         "contract": "Contract tests stream a request through the handler wrapper and a request refused by the ungated-stream guard (measured 80.00%); the missing-handler path is covered by unit tests."
       }
     },
@@ -1600,6 +1600,20 @@
         "unit": "UngatedStreamGuardTests drive every step kind, counterpart matching, neutral declarations, both opt-outs, the factory message, the per container cache and the read-only verdict (measured 100%).",
         "guard": "The guard tests construct the settings and the guard with null and valid arguments, refuse open generic and factory steps, apply the global switch and stream a refused request through IEncina, and every guard-test AddEncina host evaluates the core neutral steps (measured 96.36%).",
         "contract": "StreamRefusalContractTests stream a refused and a neutral-step request through IEncina.Stream, which runs the whole evaluation; the opt-out log paths are not part of that contract (measured 93.64%)."
+      }
+    },
+    "Pipeline/Streaming/UngatedStreamStartupCheck.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Hosted service that fails the host start when a registered stream request handler would be served without its request pipeline steps (#4928)",
+      "targets": { "unit": 100, "guard": 100, "contract": 90 },
+      "justifications": {
+        "unit": "UngatedStreamStartupCheckTests start hosts with closed and open generic stream handlers next to gates, counterparts, neutral steps, exemptions, factory steps and the global switch (measured 100%).",
+        "guard": "UngatedStreamStartupCheckGuardTests execute the constructor checks, the cancelled token, the closed and open handler verdicts and the steps closed over a stream request (measured 100%).",
+        "contract": "StreamRefusalContractTests start hosts through the registered hosted services with an ungated, neutral, open generic and global switch case; the stream-request-closed step and the logger-less paths are left to unit and guard tests (measured 91.89%)."
       }
     },
     "Pipeline/StreamPipelineBuilder.cs": {
