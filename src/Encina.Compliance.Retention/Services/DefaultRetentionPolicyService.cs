@@ -6,6 +6,7 @@ using Encina.Compliance.Retention.ReadModels;
 using Encina.Diagnostics;
 using Encina.Marten;
 using Encina.Marten.Projections;
+using Encina.Tenancy;
 using LanguageExt;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -28,9 +29,15 @@ namespace Encina.Compliance.Retention.Services;
 /// A projection that fails after the commit is only logged by default (#2153).
 /// </para>
 /// <para>
+/// Every operation works within the tenant of the request (<see cref="RetentionTenantScope"/>):
+/// queries filter by it, a policy of another tenant reached by id is reported as not found, and a
+/// required but missing tenant is refused.
+/// </para>
+/// <para>
 /// The <see cref="GetRetentionPeriodAsync"/> method implements a fallback strategy:
 /// first checks for a category-specific policy, then falls back to
-/// <see cref="RetentionOptions.DefaultRetentionPeriod"/> if configured.
+/// <see cref="RetentionOptions.DefaultRetentionPeriod"/> if configured. A tenant without a policy of
+/// its own does not receive the default.
 /// </para>
 /// </remarks>
 internal sealed class DefaultRetentionPolicyService : IRetentionPolicyService
@@ -40,6 +47,7 @@ internal sealed class DefaultRetentionPolicyService : IRetentionPolicyService
     private readonly IOptions<RetentionOptions> _options;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<DefaultRetentionPolicyService> _logger;
+    private readonly RetentionTenantScope _tenantScope;
 
     /// <summary>
     /// Initializes a new instance of <see cref="DefaultRetentionPolicyService"/>.
@@ -49,24 +57,35 @@ internal sealed class DefaultRetentionPolicyService : IRetentionPolicyService
     /// <param name="options">The retention module configuration options.</param>
     /// <param name="timeProvider">The time provider for UTC timestamps.</param>
     /// <param name="logger">The logger instance.</param>
+    /// <param name="requestContextAccessor">The accessor of the ambient request context, the source of the tenant.</param>
+    /// <param name="tenantProvider">
+    /// Present only when <c>Encina.Tenancy</c> is registered; used solely to detect a multi-tenant application.
+    /// </param>
+    /// <param name="multiTenancy">The container signal of a multi-tenant application, if registered.</param>
     public DefaultRetentionPolicyService(
         IAggregateRepository<RetentionPolicyAggregate> repository,
         IReadModelRepository<RetentionPolicyReadModel> readModelRepository,
         IOptions<RetentionOptions> options,
         TimeProvider timeProvider,
-        ILogger<DefaultRetentionPolicyService> logger)
+        ILogger<DefaultRetentionPolicyService> logger,
+        IRequestContextAccessor requestContextAccessor,
+        ITenantProvider? tenantProvider = null,
+        MultiTenancyMarker? multiTenancy = null)
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(readModelRepository);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(logger);
+        ArgumentNullException.ThrowIfNull(requestContextAccessor);
 
         _repository = repository;
         _readModelRepository = readModelRepository;
         _options = options;
         _timeProvider = timeProvider;
         _logger = logger;
+        _tenantScope = new RetentionTenantScope(
+            requestContextAccessor, options.Value, tenantProvider is not null || multiTenancy is not null, logger);
     }
 
     // ========================================================================
@@ -89,6 +108,11 @@ internal sealed class DefaultRetentionPolicyService : IRetentionPolicyService
             "Creating retention policy. DataCategory='{DataCategory}', RetentionPeriod={RetentionPeriod}",
             dataCategory, retentionPeriod);
 
+        if (!_tenantScope.TryResolveWrite("CreatePolicy", tenantId, out var effectiveTenantId, out var tenantError))
+        {
+            return tenantError;
+        }
+
         try
         {
             var id = Guid.NewGuid();
@@ -96,7 +120,7 @@ internal sealed class DefaultRetentionPolicyService : IRetentionPolicyService
 
             var aggregate = RetentionPolicyAggregate.Create(
                 id, dataCategory, retentionPeriod, autoDelete, policyType,
-                reason, legalBasis, occurredAtUtc, tenantId, moduleId);
+                reason, legalBasis, occurredAtUtc, effectiveTenantId, moduleId);
 
             var result = await _repository.CreateAsync(aggregate, cancellationToken);
 
@@ -117,7 +141,7 @@ internal sealed class DefaultRetentionPolicyService : IRetentionPolicyService
     }
 
     /// <inheritdoc />
-    public async ValueTask<Either<EncinaError, Unit>> UpdatePolicyAsync(
+    public ValueTask<Either<EncinaError, Unit>> UpdatePolicyAsync(
         Guid policyId,
         TimeSpan retentionPeriod,
         bool autoDelete,
@@ -127,78 +151,28 @@ internal sealed class DefaultRetentionPolicyService : IRetentionPolicyService
     {
         _logger.LogDebug("Updating retention policy '{PolicyId}'", policyId);
 
-        try
-        {
-            var loadResult = await _repository.LoadAsync(policyId, cancellationToken);
-
-            return await loadResult.MatchAsync<Either<EncinaError, Unit>>(
-                RightAsync: async aggregate =>
-                {
-                    var occurredAtUtc = _timeProvider.GetUtcNow();
-                    aggregate.Update(retentionPeriod, autoDelete, reason, legalBasis, occurredAtUtc);
-                    var saveResult = await _repository.SaveAsync(aggregate, cancellationToken);
-
-                    return saveResult.Match<Either<EncinaError, Unit>>(
-                        Right: _ =>
-                        {
-                            _logger.RetentionPolicyUpdatedES(policyId, retentionPeriod);
-                            return Unit.Default;
-                        },
-                        Left: error => error);
-                },
-                Left: _ => RetentionErrors.PolicyNotFound(policyId.ToString()));
-        }
-        catch (InvalidOperationException)
-        {
-            _logger.RetentionInvalidStateTransition(policyId, "UpdatePolicy");
-            return RetentionErrors.InvalidStateTransition(policyId, "UpdatePolicy");
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.RetentionServiceError("UpdatePolicy", ex.ForLogging());
-            return RetentionErrors.ServiceError("UpdatePolicy", ex);
-        }
+        return ChangeOwnedPolicyAsync(
+            "UpdatePolicy",
+            policyId,
+            aggregate => aggregate.Update(retentionPeriod, autoDelete, reason, legalBasis, _timeProvider.GetUtcNow()),
+            () => _logger.RetentionPolicyUpdatedES(policyId, retentionPeriod),
+            cancellationToken);
     }
 
     /// <inheritdoc />
-    public async ValueTask<Either<EncinaError, Unit>> DeactivatePolicyAsync(
+    public ValueTask<Either<EncinaError, Unit>> DeactivatePolicyAsync(
         Guid policyId,
         string reason,
         CancellationToken cancellationToken = default)
     {
         _logger.LogDebug("Deactivating retention policy '{PolicyId}'", policyId);
 
-        try
-        {
-            var loadResult = await _repository.LoadAsync(policyId, cancellationToken);
-
-            return await loadResult.MatchAsync<Either<EncinaError, Unit>>(
-                RightAsync: async aggregate =>
-                {
-                    var occurredAtUtc = _timeProvider.GetUtcNow();
-                    aggregate.Deactivate(reason, occurredAtUtc);
-                    var saveResult = await _repository.SaveAsync(aggregate, cancellationToken);
-
-                    return saveResult.Match<Either<EncinaError, Unit>>(
-                        Right: _ =>
-                        {
-                            _logger.RetentionPolicyDeactivatedES(policyId, reason);
-                            return Unit.Default;
-                        },
-                        Left: error => error);
-                },
-                Left: _ => RetentionErrors.PolicyNotFound(policyId.ToString()));
-        }
-        catch (InvalidOperationException)
-        {
-            _logger.RetentionInvalidStateTransition(policyId, "DeactivatePolicy");
-            return RetentionErrors.InvalidStateTransition(policyId, "DeactivatePolicy");
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.RetentionServiceError("DeactivatePolicy", ex.ForLogging());
-            return RetentionErrors.ServiceError("DeactivatePolicy", ex);
-        }
+        return ChangeOwnedPolicyAsync(
+            "DeactivatePolicy",
+            policyId,
+            aggregate => aggregate.Deactivate(reason, _timeProvider.GetUtcNow()),
+            () => _logger.RetentionPolicyDeactivatedES(policyId, reason),
+            cancellationToken);
     }
 
     // ========================================================================
@@ -212,13 +186,14 @@ internal sealed class DefaultRetentionPolicyService : IRetentionPolicyService
     {
         _logger.LogDebug("Getting retention policy '{PolicyId}'", policyId);
 
+        if (!_tenantScope.TryResolve("GetPolicy", out var tenantId, out var tenantError))
+        {
+            return tenantError;
+        }
+
         try
         {
-            var result = await _readModelRepository.GetByIdAsync(policyId, cancellationToken);
-
-            return result.Match<Either<EncinaError, RetentionPolicyReadModel>>(
-                Right: readModel => readModel,
-                Left: _ => RetentionErrors.PolicyNotFound(policyId.ToString()));
+            return await LoadOwnedReadModelAsync(policyId, tenantId, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -234,17 +209,14 @@ internal sealed class DefaultRetentionPolicyService : IRetentionPolicyService
     {
         _logger.LogDebug("Getting retention policy for category '{DataCategory}'", dataCategory);
 
+        if (!_tenantScope.TryResolve("GetPolicyByCategory", out var tenantId, out var tenantError))
+        {
+            return tenantError;
+        }
+
         try
         {
-            var result = await _readModelRepository.QueryAsync(
-                q => q.Where(p => p.DataCategory == dataCategory && p.IsActive),
-                cancellationToken);
-
-            return result.Match<Either<EncinaError, RetentionPolicyReadModel>>(
-                Right: policies => policies.Count > 0
-                    ? policies[0]
-                    : RetentionErrors.NoPolicyForCategory(dataCategory),
-                Left: error => error);
+            return await FindByCategoryAsync(dataCategory, tenantId, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -259,10 +231,15 @@ internal sealed class DefaultRetentionPolicyService : IRetentionPolicyService
     {
         _logger.LogDebug("Getting all active retention policies");
 
+        if (!_tenantScope.TryResolve("GetActivePolicies", out var tenantId, out var tenantError))
+        {
+            return tenantError;
+        }
+
         try
         {
             return await _readModelRepository.QueryAsync(
-                q => q.Where(p => p.IsActive),
+                q => q.Where(p => p.IsActive && p.TenantId == tenantId),
                 cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -279,9 +256,14 @@ internal sealed class DefaultRetentionPolicyService : IRetentionPolicyService
     {
         _logger.LogDebug("Resolving retention period for category '{DataCategory}'", dataCategory);
 
+        if (!_tenantScope.TryResolve("GetRetentionPeriod", out var tenantId, out var tenantError))
+        {
+            return tenantError;
+        }
+
         try
         {
-            var policyResult = await GetPolicyByCategoryAsync(dataCategory, cancellationToken);
+            var policyResult = await FindByCategoryAsync(dataCategory, tenantId, cancellationToken);
 
             return policyResult.Match<Either<EncinaError, TimeSpan>>(
                 Right: policy =>
@@ -289,19 +271,7 @@ internal sealed class DefaultRetentionPolicyService : IRetentionPolicyService
                     _logger.RetentionPeriodResolved(dataCategory, policy.RetentionPeriod.TotalDays, policy.Id.ToString());
                     return policy.RetentionPeriod;
                 },
-                Left: _ =>
-                {
-                    // Fall back to default retention period if configured
-                    var defaultPeriod = _options.Value.DefaultRetentionPeriod;
-                    if (defaultPeriod.HasValue)
-                    {
-                        _logger.RetentionPeriodResolvedFromDefault(dataCategory, defaultPeriod.Value.TotalDays);
-                        return defaultPeriod.Value;
-                    }
-
-                    _logger.RetentionNoPolicyForCategory(dataCategory);
-                    return RetentionErrors.NoPolicyForCategory(dataCategory);
-                });
+                Left: error => ResolveMissingPeriod(error, dataCategory, tenantId));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -311,15 +281,159 @@ internal sealed class DefaultRetentionPolicyService : IRetentionPolicyService
     }
 
     /// <inheritdoc />
-    public ValueTask<Either<EncinaError, IReadOnlyList<object>>> GetPolicyHistoryAsync(
+    public async ValueTask<Either<EncinaError, IReadOnlyList<object>>> GetPolicyHistoryAsync(
         Guid policyId,
         CancellationToken cancellationToken = default)
     {
-        // Event history retrieval requires direct Marten event stream access,
-        // which is not available through the generic IAggregateRepository.
-        // This will be implemented when Marten-specific integration is configured (Phase 4+).
-        _logger.LogDebug("Event history requested for policy '{PolicyId}' (not yet available)", policyId);
-        return ValueTask.FromResult<Either<EncinaError, IReadOnlyList<object>>>(
-            RetentionErrors.EventHistoryUnavailable(policyId));
+        if (!_tenantScope.TryResolve("GetPolicyHistory", out var tenantId, out var tenantError))
+        {
+            return tenantError;
+        }
+
+        try
+        {
+            var owned = await LoadOwnedReadModelAsync(policyId, tenantId, cancellationToken);
+
+            // Event history retrieval requires direct Marten event stream access,
+            // which is not available through the generic IAggregateRepository.
+            // This will be implemented when Marten-specific integration is configured (Phase 4+).
+            _logger.LogDebug("Event history requested for policy '{PolicyId}' (not yet available)", policyId);
+            return owned.Match<Either<EncinaError, IReadOnlyList<object>>>(
+                Right: _ => RetentionErrors.EventHistoryUnavailable(policyId),
+                Left: error => error);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.RetentionServiceError("GetPolicyHistory", ex.ForLogging());
+            return RetentionErrors.ServiceError("GetPolicyHistory", ex);
+        }
     }
+
+    // ========================================================================
+    // Helpers
+    // ========================================================================
+
+    /// <summary>Applies a command to a policy of the tenant and saves it.</summary>
+    private async ValueTask<Either<EncinaError, Unit>> ChangeOwnedPolicyAsync(
+        string operation,
+        Guid policyId,
+        Action<RetentionPolicyAggregate> command,
+        Action logSuccess,
+        CancellationToken cancellationToken)
+    {
+        if (!_tenantScope.TryResolve(operation, out var tenantId, out var tenantError))
+        {
+            return tenantError;
+        }
+
+        try
+        {
+            var loadResult = await LoadOwnedAggregateAsync(policyId, tenantId, cancellationToken);
+
+            return await loadResult.MatchAsync<Either<EncinaError, Unit>>(
+                RightAsync: async aggregate =>
+                {
+                    command(aggregate);
+                    var saveResult = await _repository.SaveAsync(aggregate, cancellationToken);
+
+                    return saveResult.Match<Either<EncinaError, Unit>>(
+                        Right: _ =>
+                        {
+                            logSuccess();
+                            return Unit.Default;
+                        },
+                        Left: error => error);
+                },
+                Left: error => error);
+        }
+        catch (InvalidOperationException)
+        {
+            _logger.RetentionInvalidStateTransition(policyId, operation);
+            return RetentionErrors.InvalidStateTransition(policyId, operation);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.RetentionServiceError(operation, ex.ForLogging());
+            return RetentionErrors.ServiceError(operation, ex);
+        }
+    }
+
+    private async ValueTask<Either<EncinaError, RetentionPolicyAggregate>> LoadOwnedAggregateAsync(
+        Guid policyId,
+        string? tenantId,
+        CancellationToken cancellationToken)
+    {
+        var result = await _repository.LoadAsync(policyId, cancellationToken);
+
+        return result.Match<Either<EncinaError, RetentionPolicyAggregate>>(
+            Right: aggregate => RetentionTenantScope.Matches(aggregate.TenantId, tenantId)
+                ? aggregate
+                : RetentionErrors.PolicyNotFound(policyId.ToString()),
+            Left: error => MapLoadError(error, policyId));
+    }
+
+    private async ValueTask<Either<EncinaError, RetentionPolicyReadModel>> LoadOwnedReadModelAsync(
+        Guid policyId,
+        string? tenantId,
+        CancellationToken cancellationToken)
+    {
+        var result = await _readModelRepository.GetByIdAsync(policyId, cancellationToken);
+
+        return result.Match<Either<EncinaError, RetentionPolicyReadModel>>(
+            Right: readModel => RetentionTenantScope.Matches(readModel.TenantId, tenantId)
+                ? readModel
+                : RetentionErrors.PolicyNotFound(policyId.ToString()),
+            Left: error => MapLoadError(error, policyId));
+    }
+
+    private async ValueTask<Either<EncinaError, RetentionPolicyReadModel>> FindByCategoryAsync(
+        string dataCategory,
+        string? tenantId,
+        CancellationToken cancellationToken)
+    {
+        var result = await _readModelRepository.QueryAsync(
+            q => q.Where(p => p.DataCategory == dataCategory && p.IsActive && p.TenantId == tenantId),
+            cancellationToken);
+
+        return result.Match<Either<EncinaError, RetentionPolicyReadModel>>(
+            Right: policies => policies.Count > 0
+                ? policies[0]
+                : NoPolicyFor(dataCategory, tenantId),
+            Left: error => error);
+    }
+
+    /// <summary>
+    /// The default period stands in only for a missing policy, never for another failure, and never
+    /// for a tenant that has no policy of its own (see <see cref="RetentionTenantScope.AllowsDefaultPeriod"/>).
+    /// </summary>
+    private Either<EncinaError, TimeSpan> ResolveMissingPeriod(EncinaError error, string dataCategory, string? tenantId)
+    {
+        if (!HasCode(error, RetentionErrors.NoPolicyForCategoryCode))
+        {
+            return error;
+        }
+
+        if (_options.Value.DefaultRetentionPeriod is { } defaultPeriod && _tenantScope.AllowsDefaultPeriod(tenantId))
+        {
+            _logger.RetentionPeriodResolvedFromDefault(dataCategory, defaultPeriod.TotalDays);
+            return defaultPeriod;
+        }
+
+        _logger.RetentionNoPolicyForCategory(dataCategory);
+        return error;
+    }
+
+    private static EncinaError NoPolicyFor(string dataCategory, string? tenantId) =>
+        tenantId is null
+            ? RetentionErrors.NoPolicyForCategory(dataCategory)
+            : RetentionErrors.NoPolicyForCategoryInTenant(dataCategory);
+
+    /// <summary>Only a genuine not-found is reported as such; any other load failure is returned as is.</summary>
+    private static EncinaError MapLoadError(EncinaError error, Guid policyId) =>
+        HasCode(error, MartenErrorCodes.AggregateNotFound) || HasCode(error, ProjectionErrorCodes.ReadModelNotFound)
+            ? RetentionErrors.PolicyNotFound(policyId.ToString())
+            : error;
+
+    private static bool HasCode(EncinaError error, string expected) =>
+        error.GetCode().Exists(code => code == expected);
 }

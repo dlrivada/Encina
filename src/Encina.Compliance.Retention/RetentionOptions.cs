@@ -46,6 +46,23 @@ public sealed class RetentionOptions
     public TimeSpan? DefaultRetentionPeriod { get; set; }
 
     /// <summary>
+    /// Gets or sets whether retention policy operations require a tenant in the request context.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>null</c> (the default) decides from the application: a tenant is required when multi-tenancy is
+    /// registered (<c>AddEncinaTenancy</c>, or a registered <c>MultiTenancyMarker</c>), and not otherwise.
+    /// <c>false</c> opts out explicitly, which is logged when the application is multi-tenant;
+    /// <c>true</c> requires a tenant in every application.
+    /// </para>
+    /// <para>
+    /// A tenant that has no policy of its own for a data category does not receive
+    /// <see cref="DefaultRetentionPeriod"/>, unless this option is <c>false</c>.
+    /// </para>
+    /// </remarks>
+    public bool? RequireTenantContext { get; set; }
+
+    /// <summary>
     /// Gets or sets the number of days before expiration to generate alerts.
     /// </summary>
     /// <remarks>

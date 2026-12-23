@@ -1,10 +1,17 @@
 using Encina.Compliance.Retention;
 using Encina.Compliance.Retention.Abstractions;
+using Encina.Compliance.Retention.Aggregates;
 using Encina.Compliance.Retention.Health;
+using Encina.Compliance.Retention.ReadModels;
 using Encina.Compliance.Retention.Services;
+using Encina.Marten;
+using Encina.Marten.Projections;
+using Encina.Tenancy;
+using LanguageExt;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
+using NSubstitute;
 using Shouldly;
 
 namespace Encina.UnitTests.Compliance.Retention;
@@ -207,6 +214,53 @@ public sealed class ServiceCollectionExtensionsTests
 
         policyDescriptor.ShouldNotBeNull();
         policyDescriptor!.Lifetime.ShouldBe(ServiceLifetime.Scoped);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task AddEncinaRetention_TenancySignal_ProviderValidatesAndScopesThePolicyService(
+        bool marker, bool tenantProvider)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(Substitute.For<IAggregateRepository<RetentionPolicyAggregate>>());
+        services.AddSingleton(Substitute.For<IAggregateRepository<RetentionRecordAggregate>>());
+        services.AddSingleton(Substitute.For<IAggregateRepository<LegalHoldAggregate>>());
+        var policies = Substitute.For<IReadModelRepository<RetentionPolicyReadModel>>();
+        policies.QueryAsync(
+                Arg.Any<Func<IQueryable<RetentionPolicyReadModel>, IQueryable<RetentionPolicyReadModel>>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Prelude.Right<EncinaError, IReadOnlyList<RetentionPolicyReadModel>>([]));
+        services.AddSingleton(policies);
+        services.AddSingleton(Substitute.For<IReadModelRepository<RetentionRecordReadModel>>());
+        services.AddSingleton(Substitute.For<IReadModelRepository<LegalHoldReadModel>>());
+        if (marker)
+        {
+            services.AddSingleton<MultiTenancyMarker>();
+        }
+
+        if (tenantProvider)
+        {
+            services.AddScoped(_ => Substitute.For<ITenantProvider>());
+        }
+
+        services.AddEncinaRetention(options =>
+        {
+            options.EnableAutomaticEnforcement = false;
+            options.AutoRegisterFromAttributes = false;
+        });
+
+        using var provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        using var scope = provider.CreateScope();
+        var sut = scope.ServiceProvider.GetRequiredService<IRetentionPolicyService>();
+
+        var result = await sut.GetActivePoliciesAsync();
+
+        provider.GetRequiredService<IRequestContextAccessor>().ShouldBeOfType<RequestContextAccessor>();
+        result.IsLeft.ShouldBe(marker || tenantProvider);
     }
 
     [Fact]
