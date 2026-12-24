@@ -1,0 +1,2 @@
+- **Breaking:** `Encina.Compliance.NIS2` now requires BreachNotification (ADR-050): call `AddEncinaBreachNotification()` and `AddBreachNotificationAggregates()`, or the host fails to start and resolving `INIS2IncidentHandler` throws. (#2392)
+- `ReportIncidentAsync` no longer reports success when the incident was not recorded as a breach: the breach service's error is returned, a thrown exception or timeout becomes an error and caller cancellation propagates. (#2392)

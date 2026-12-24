@@ -2,7 +2,16 @@ using Encina.Audit.Marten;
 using Encina.Audit.Marten.Crypto;
 using Encina.IntegrationTests.Infrastructure.Marten.Fixtures;
 
+using Marten;
+using Marten.Services;
+
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Testing;
+
+using Npgsql;
+
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 using Shouldly;
 
@@ -110,6 +119,120 @@ public sealed class MartenTemporalKeyProviderIntegrationTests : IAsyncLifetime
 
         // Assert
         result.IsLeft.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task DestroyKeysBeforeAsync_CutoffInsideAPeriod_KeepsThatPeriodsKey()
+    {
+        // A schema of its own: the purge destroys every older period of the schema it runs against (issue #5512).
+        using var store = DocumentStore.For(options =>
+        {
+            options.Connection(_fixture.ConnectionString);
+            options.DatabaseSchemaName = $"audit_keys_period_{Guid.NewGuid():N}"[..40];
+        });
+        await store.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+        await using var session = store.LightweightSession();
+        var sut = new MartenTemporalKeyProvider(
+            session, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+        (await sut.GetOrCreateKeyAsync("2020-01")).IsRight.ShouldBeTrue();
+        (await sut.GetOrCreateKeyAsync("2020-02")).IsRight.ShouldBeTrue();
+
+        var result = await sut.DestroyKeysBeforeAsync(
+            new DateTime(2020, 2, 15, 0, 0, 0, DateTimeKind.Utc),
+            TemporalKeyGranularity.Monthly);
+
+        result.IsRight.ShouldBeTrue();
+        ((int)result).ShouldBe(1);
+        (await sut.GetKeyAsync("2020-01")).IsLeft.ShouldBeTrue();
+        (await sut.GetKeyAsync("2020-02")).IsRight.ShouldBeTrue("the period contains the cutoff and has not ended");
+    }
+
+    [Fact]
+    public async Task DestroyKeysBeforeAsync_WithCancelledToken_Propagates()
+    {
+        await using var session = _fixture.Store!.LightweightSession();
+        var sut = new MartenTemporalKeyProvider(
+            session, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(async () => await sut.DestroyKeysBeforeAsync(
+            new DateTime(1700, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            TemporalKeyGranularity.Monthly,
+            cancellationToken: cts.Token));
+    }
+
+    [Fact]
+    public async Task DestroyKeysBeforeAsync_CancelledDuringTheSecondMarkerQuery_StagesAndLogsNothing()
+    {
+        using var store = await CreateStoreAsync();
+        await using var session = store.LightweightSession();
+        var logger = new FakeLogger<MartenTemporalKeyProvider>();
+        var sut = new MartenTemporalKeyProvider(session, TimeProvider.System, logger);
+        (await sut.GetOrCreateKeyAsync("2020-01")).IsRight.ShouldBeTrue();
+        (await sut.GetOrCreateKeyAsync("2020-02")).IsRight.ShouldBeTrue();
+
+        using var cts = new CancellationTokenSource();
+        var markerQueries = 0;
+        var queryLogger = Substitute.For<IMartenSessionLogger>();
+        queryLogger.When(l => l.OnBeforeExecute(Arg.Any<NpgsqlCommand>())).Do(call =>
+        {
+            if (call.Arg<NpgsqlCommand>().CommandText.Contains("temporalkeydestroyedmarker", StringComparison.OrdinalIgnoreCase)
+                && ++markerQueries == 2)
+            {
+                cts.Cancel();
+            }
+        });
+        session.Logger = queryLogger;
+
+        await Should.ThrowAsync<OperationCanceledException>(async () => await sut.DestroyKeysBeforeAsync(
+            new DateTime(2020, 3, 1, 0, 0, 0, DateTimeKind.Utc),
+            TemporalKeyGranularity.Monthly,
+            cancellationToken: cts.Token));
+        await session.SaveChangesAsync();
+
+        markerQueries.ShouldBe(2);
+        logger.Collector.GetSnapshot().ShouldNotContain(r => r.Message.StartsWith("Destroyed temporal keys", StringComparison.Ordinal));
+        await using var verification = store.LightweightSession();
+        var reader = new MartenTemporalKeyProvider(verification, TimeProvider.System, logger);
+        (await reader.GetKeyAsync("2020-01")).IsRight.ShouldBeTrue("nothing was staged, so the later save destroyed nothing");
+        (await reader.GetKeyAsync("2020-02")).IsRight.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task DestroyKeysBeforeAsync_WhenTheSaveFails_LogsNoDestruction()
+    {
+        using var store = await CreateStoreAsync();
+        var listener = Substitute.For<IDocumentSessionListener>();
+        await using var seeding = store.LightweightSession();
+        var seeder = new MartenTemporalKeyProvider(
+            seeding, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+        (await seeder.GetOrCreateKeyAsync("2020-01")).IsRight.ShouldBeTrue();
+        listener.BeforeSaveChangesAsync(Arg.Any<IDocumentSession>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("save failed"));
+        var options = new SessionOptions();
+        options.Listeners.Add(listener);
+        await using var session = store.LightweightSession(options);
+        var logger = new FakeLogger<MartenTemporalKeyProvider>();
+        var sut = new MartenTemporalKeyProvider(session, TimeProvider.System, logger);
+
+        var result = await sut.DestroyKeysBeforeAsync(
+            new DateTime(2020, 3, 1, 0, 0, 0, DateTimeKind.Utc), TemporalKeyGranularity.Monthly);
+
+        result.IsLeft.ShouldBeTrue();
+        logger.Collector.GetSnapshot().ShouldNotContain(r => r.Message.StartsWith("Destroyed temporal keys", StringComparison.Ordinal));
+        (await seeder.GetKeyAsync("2020-01")).IsRight.ShouldBeTrue();
+    }
+
+    private async Task<DocumentStore> CreateStoreAsync()
+    {
+        var store = DocumentStore.For(options =>
+        {
+            options.Connection(_fixture.ConnectionString);
+            options.DatabaseSchemaName = $"audit_keys_{Guid.NewGuid():N}"[..40];
+        });
+        await store.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
+        return store;
     }
 
     [Fact]
