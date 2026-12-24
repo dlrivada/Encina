@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Refit.Benchmarks.RestApiRequestHandlerBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 2.71GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.08 GB Available
+.NET SDK 11.0.101
+  [Host]   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  ShortRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method               </th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Rank</th><th>Gen0</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>DirectRefitCall_Baseline</td><td>16.01 μs</td><td>4.755 μs</td><td>0.261 μs</td><td>1.00</td><td>0.00</td><td>1</td><td>0.2441</td><td>4.16 KB</td><td>1.00</td>
+</tr><tr><td>EncinaRefitCall</td><td>41.09 μs</td><td>3.872 μs</td><td>0.212 μs</td><td>2.57</td><td>0.04</td><td>2</td><td>0.3662</td><td>6.78 KB</td><td>1.63</td>
+</tr><tr><td>DirectRefitCall_Sequential5</td><td>74.85 μs</td><td>4.972 μs</td><td>0.273 μs</td><td>4.68</td><td>0.07</td><td>3</td><td>1.2207</td><td>20.71 KB</td><td>4.97</td>
+</tr><tr><td>DirectRefitCall_Batch10</td><td>155.56 μs</td><td>3.345 μs</td><td>0.183 μs</td><td>9.72</td><td>0.14</td><td>4</td><td>2.4414</td><td>41.73 KB</td><td>10.02</td>
+</tr><tr><td>EncinaRefitCall_Sequential5</td><td>203.73 μs</td><td>16.764 μs</td><td>0.919 μs</td><td>12.73</td><td>0.19</td><td>5</td><td>1.9531</td><td>33.8 KB</td><td>8.12</td>
+</tr><tr><td>EncinaRefitCall_Batch10</td><td>459.06 μs</td><td>96.800 μs</td><td>5.306 μs</td><td>28.69</td><td>0.50</td><td>6</td><td>3.9063</td><td>68.75 KB</td><td>16.51</td>
+</tr></tbody></table>
+</body>
+</html>
