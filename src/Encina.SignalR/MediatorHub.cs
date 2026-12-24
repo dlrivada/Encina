@@ -25,6 +25,13 @@ namespace Encina.SignalR;
 /// registered with <c>allowAnonymous: true</c>.
 /// </para>
 /// <para>
+/// A hub is open by default: connecting to it, and calling the methods the application adds to it,
+/// pass no Encina check. Require authorization on the whole hub with the standard ASP.NET Core
+/// mechanisms and name the policy: <c>[Authorize(Policy = "RequireAdmin")]</c> on the hub class, or
+/// <c>app.MapHub&lt;AppHub&gt;("/hub").RequireAuthorization("RequireAdmin")</c>. Without a name the
+/// default policy applies, which usually admits any authenticated user.
+/// </para>
+/// <para>
 /// Clients can invoke:
 /// <list type="bullet">
 /// <item><description><c>SendCommand</c>: Execute a command and receive the result</description></item>
@@ -36,6 +43,7 @@ namespace Encina.SignalR;
 /// <example>
 /// <code>
 /// // Server-side: Create your application hub
+/// [Authorize] // without it, anonymous clients can connect and call JoinOrderGroup
 /// public class AppHub : EncinaHub
 /// {
 ///     public AppHub(IEncina Encina, IOptions&lt;SignalROptions&gt; options, ILogger&lt;AppHub&gt; logger)
