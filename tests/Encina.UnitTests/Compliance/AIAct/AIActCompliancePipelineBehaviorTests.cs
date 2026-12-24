@@ -254,12 +254,22 @@ public class AIActCompliancePipelineBehaviorTests
             new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
         await using var scope = provider.CreateAsyncScope();
 
-        // Act
-        var behaviors = scope.ServiceProvider.GetServices<IPipelineBehavior<SampleHighRiskRequest, Unit>>().ToList();
+        var handlerCalls = 0;
 
-        // Assert
-        behaviors.ShouldHaveSingleItem().ShouldBeOfType<AIActCompliancePipelineBehavior<SampleHighRiskRequest, Unit>>();
-        (scope.ServiceProvider.GetService<IHumanOversightGate>() is not null).ShouldBe(registerGate);
+        // Act
+        var behavior = scope.ServiceProvider.GetServices<IPipelineBehavior<OversightOnlyRequest, Unit>>()
+            .ShouldHaveSingleItem()
+            .ShouldBeOfType<AIActCompliancePipelineBehavior<OversightOnlyRequest, Unit>>();
+        var result = await behavior.Handle(
+            new OversightOnlyRequest(), RequestContext.CreateForTest(), CountingNext(() => handlerCalls++), CancellationToken.None);
+
+        // Assert: the container passed the registered gate, or none, to the behavior
+        result.IsRight.ShouldBe(registerGate);
+        handlerCalls.ShouldBe(registerGate ? 1 : 0);
+        if (!registerGate)
+        {
+            ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(AIActErrors.HumanOversightNotConfiguredCode);
+        }
     }
 
     // -- Violations in Block mode --
