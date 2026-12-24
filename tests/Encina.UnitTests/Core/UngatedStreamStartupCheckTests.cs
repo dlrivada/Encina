@@ -287,6 +287,19 @@ public sealed class UngatedStreamStartupCheckTests
         message.ShouldContain("Gate`2");
     }
 
+    [Theory]
+    [InlineData(typeof(OpenHandler<,>))]
+    [InlineData(typeof(ExportOnlyGateStream))]
+    public async Task Start_OpenCounterpartThatIsNotAnOpenStreamBehavior_DoesNotCoverTheHandlers(Type counterpart)
+    {
+        var services = new ServiceCollection();
+        AddGate(services);
+        AddOpenHandler(services);
+        var settings = new UngatedStreamGuardSettings(services.AddScoped(typeof(IStreamPipelineBehavior<,>), counterpart));
+        var check = new UngatedStreamStartupCheck(new UngatedStreamGuard(settings), settings); // the container refuses both at build
+        await Should.ThrowAsync<InvalidOperationException>(() => check.StartAsync(TestContext.Current.CancellationToken));
+    }
+
     [Fact]
     public async Task Start_OpenGenericStreamHandlerWithAStepClosedOverAStreamRequest_Fails()
     {

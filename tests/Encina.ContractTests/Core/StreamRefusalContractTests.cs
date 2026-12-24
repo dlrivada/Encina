@@ -111,13 +111,15 @@ public sealed class StreamRefusalContractTests
     // Stands for an open generic stream handler; the check reads registrations only
     private sealed class ContractOpenHandler<TRequest, TItem>;
 
-    private static async Task StartOpenAsync(Type stepType, bool allowAll)
+    private static async Task StartOpenAsync(Type stepType, bool allowAll, Type? counterpart = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddEncina(configuration => configuration.AllowUngatedStreams = allowAll);
         services.AddScoped(typeof(IStreamRequestHandler<,>), typeof(ContractOpenHandler<,>));
         services.AddScoped(typeof(IPipelineBehavior<,>), stepType);
+        if (counterpart is not null) services.AddScoped(typeof(IStreamPipelineBehavior<,>), counterpart);
+
         await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
         foreach (var hosted in provider.GetServices<Microsoft.Extensions.Hosting.IHostedService>())
         {
@@ -137,6 +139,9 @@ public sealed class StreamRefusalContractTests
     public async Task Startup_WithAnOpenGenericHandlerAndTheGlobalSwitch_Succeeds()
         => await StartOpenAsync(typeof(ContractGate<,>), allowAll: true);
 
+    [Fact]
+    public async Task Startup_WithAnOpenGenericHandlerAndAnOpenCounterpart_Succeeds()
+        => await StartOpenAsync(typeof(ContractGate<,>), allowAll: false, typeof(ContractGateStream<,>));
     [Fact]
     public async Task Startup_WithANeutralStep_Succeeds()
         => await StartAsync(typeof(ContractObserver<,>));
