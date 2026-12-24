@@ -427,8 +427,8 @@ Every `IPersonalDataLocator` sets two required properties on each `PersonalDataL
 
 | Property | Value |
 |----------|-------|
-| `SubjectId` | The data subject the locator was asked for. It is personal data: never log it |
-| `Origin` | `PersonalDataOrigin.EventStore` for the Marten event store, `PersonalDataOrigin.ApplicationStore` for your own tables or collections |
+| `SubjectId` | The subject identifier the locator reads from the stored record, in its canonical string form; never copy it from the `subjectId` parameter. The executor compares it ordinally with the requested subject. It is personal data: never log it |
+| `Origin` | `PersonalDataOrigin.EventStore` for the Marten event store, `PersonalDataOrigin.ApplicationStore` for your own tables or collections. Use `EventStore` only for `[CryptoShredded]` fields. With `Encina.Marten.GDPR`, an `EventStore` location whose `EntityType` neither declares a `[CryptoShredded]` property nor reaches one through its serialized members is refused with `dsr.location_not_crypto_shredded`: no key is destroyed, the location is not rerouted to your application strategy, and it counts in `FieldsFailed`. A type that mixes encrypted and plain fields still passes this check |
 
 On erasure, `DefaultDataErasureExecutor` refuses a location whose `SubjectId` is not ordinal-equal to the requested subject (`dsr.location_subject_mismatch`) or whose `Origin` is not a defined value (`dsr.location_origin_unknown`). A refused field is neither erased nor listed as retained: it counts in `FieldsFailed`. Access and portability do not apply this check. With `Encina.Marten.GDPR`, `Origin` also decides how a field is erased ([ADR-034](../architecture/adr/034-crypto-shredding-through-the-stj-contract.md)).
 
@@ -673,14 +673,14 @@ services.AddEncinaDataSubjectRights(options =>
 
 ## Multi-tenancy
 
-`DefaultDSRService` reads the ambient tenant from `IRequestContextAccessor.RequestContext.TenantId` and scopes every operation to it (#1963; see [SPEC-002](../specifications/SPEC-002-eu-regulatory-readiness.md) DEC-006 and DEC-009 for the fail-closed rule).
+`DefaultDSRService` reads the ambient tenant from `IRequestContextAccessor.RequestContext.TenantId` and scopes the request-store and restriction operations in the table below to it (#1963; see [SPEC-002](../specifications/SPEC-002-eu-regulatory-readiness.md) DEC-006 and DEC-009 for the fail-closed rule). `HandleAccessAsync`, `HandleErasureAsync` and `HandlePortabilityAsync` are not scoped by the service: they neither check the ambient tenant nor pass it to the locator, the erasure executor or the portability exporter.
 
 | Operation | Tenant behavior |
 |-----------|-----------------|
 | `GetRequestsBySubjectAsync`, `GetPendingRequestsAsync`, `GetOverdueRequestsAsync`, `HasActiveRestrictionAsync` | Filter `DSRRequestReadModel.TenantId` by the ambient tenant |
 | `GetRequestAsync`, `VerifyIdentityAsync`, `StartProcessingAsync`, `CompleteRequestAsync`, `DenyRequestAsync`, `ExtendDeadlineAsync`, `ExpireRequestAsync` | Another tenant's request is `dsr.request_not_found` and is never changed |
 | `SubmitRequestAsync` | Uses the ambient tenant when `tenantId` is `null`; a `tenantId` that contradicts it is refused with `dsr.tenant_required` |
-| `HandleRestrictionAsync` | Records the restriction under the ambient tenant |
+| `HandleRestrictionAsync`, `HandleObjectionAsync` | Record the request under the ambient tenant |
 
 Cache keys are tenant-scoped: `dsr:tenant:{tenantId|-}:request:{id}` and `dsr:tenant:{tenantId|-}:restriction:{subjectId}` (`-` when there is no tenant).
 
@@ -831,6 +831,7 @@ result.Match(
 | `dsr.location_subject_mismatch` | Per-field error: the location belongs to another subject, or names none; the caller gets `dsr.erasure_incomplete` |
 | `dsr.location_origin_unknown` | Per-field error: `PersonalDataLocation.Origin` is not a defined value; the caller gets `dsr.erasure_incomplete` |
 | `dsr.location_origin_not_event_store` | Per-field error of `CryptoShredErasureStrategy`: the location is not from the event store, so no key was destroyed |
+| `dsr.location_not_crypto_shredded` | Per-field error of `CryptoShredErasureStrategy`: the `EntityType` of an event-store location neither declares nor reaches a `[CryptoShredded]` property, so no key was destroyed; the caller gets `dsr.erasure_incomplete` |
 | `dsr.export_failed` | Data export failed |
 | `dsr.format_not_supported` | No `IExportFormatWriter` for the requested format |
 | `dsr.deadline_expired` | DSR request deadline exceeded (Article 12(3)) |

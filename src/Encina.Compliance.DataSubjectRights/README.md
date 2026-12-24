@@ -291,6 +291,7 @@ Two components follow the same rule:
 | `dsr.location_subject_mismatch` | Per-field erasure error: the location belongs to another subject, or names none (`DSRErrors.LocationSubjectMismatchCode`); the caller gets `dsr.erasure_incomplete` |
 | `dsr.location_origin_unknown` | Per-field erasure error: `PersonalDataLocation.Origin` is not a defined value (`DSRErrors.LocationOriginUnknownCode`); the caller gets `dsr.erasure_incomplete` |
 | `dsr.location_origin_not_event_store` | Crypto-shredding was asked to erase a location that is not from the event store, so no key was destroyed (`DSRErrors.LocationOriginNotEventStoreCode`) |
+| `dsr.location_not_crypto_shredded` | The `EntityType` of an event-store location neither declares a `[CryptoShredded]` property nor reaches one through its serialized members, so no key was destroyed (`DSRErrors.LocationNotCryptoShreddedCode`); it counts in `FieldsFailed` and the caller gets `dsr.erasure_incomplete` |
 | `dsr.export_failed` | Data export operation failed (Article 20) |
 | `dsr.format_not_supported` | Requested export format has no registered writer |
 | `dsr.exemption_applies` | An Article 17(3) exemption prevents the operation |
@@ -325,7 +326,7 @@ services.AddEncinaDataSubjectRights(options =>
 });
 ```
 
-A custom `IPersonalDataLocator` must set `SubjectId` (the subject it was asked for) and `Origin` (`PersonalDataOrigin.EventStore` or `PersonalDataOrigin.ApplicationStore`) on every `PersonalDataLocation` it returns. Erasure does not erase a location of another subject or of an undefined origin; it counts it in `FieldsFailed`. See [what a locator must set](../../docs/features/data-subject-rights.md#what-a-locator-must-set).
+A custom `IPersonalDataLocator` must set `SubjectId` and `Origin` (`PersonalDataOrigin.EventStore` or `PersonalDataOrigin.ApplicationStore`) on every `PersonalDataLocation` it returns. It reads `SubjectId` from the stored record, in its canonical string form, and never copies it from the `subjectId` parameter; the executor compares it ordinally, and it is personal data that is never logged. Use `EventStore` only for `[CryptoShredded]` fields; a type that mixes encrypted and plain fields still passes the crypto-shredding check. Erasure does not erase a location of another subject or of an undefined origin; it counts it in `FieldsFailed`. See [what a locator must set](../../docs/features/data-subject-rights.md#what-a-locator-must-set).
 
 ## Testing
 

@@ -178,7 +178,14 @@ services.AddEncinaMartenGdpr(options =>
 // Erasure workflow triggers crypto-shredding automatically
 var executor = serviceProvider.GetRequiredService<IDataErasureExecutor>();
 var scope = new ErasureScope { Reason = ErasureReason.ConsentWithdrawn };
-await executor.EraseAsync("user-123", scope, cancellationToken);
+var result = await executor.EraseAsync("user-123", scope, cancellationToken);
+
+// A Right can be incomplete: check FieldsFailed before treating the erasure as done
+result.Match(
+    Right: r => Console.WriteLine(r.FieldsFailed > 0
+        ? $"Erasure incomplete: {r.FieldsFailed} field(s) failed"
+        : $"Erased {r.FieldsErased}, retained {r.FieldsRetained}"),
+    Left: e => Console.WriteLine($"Erasure failed: {e.GetCode().IfNone("encina.unknown")}"));
 ```
 
 `MartenEventPersonalDataLocator` discovers all PII locations in the Marten event stream for the specified subject and sets `SubjectId` and `Origin = PersonalDataOrigin.EventStore` on each. `CryptoShredErasureStrategy` destroys the keys of `location.SubjectId` (never of `EntityId`) and fails with `dsr.location_origin_not_event_store` for any other origin. It counts `crypto.subject_forgotten` as success; a subject that has no key (`crypto.subject_has_no_keys`) fails the field, which is not counted as erased. `PersonalDataLocation.FieldName` is the path of the field (`Email`, `Contact.Email`, `Items[].Note`). Erasure is subject-wide: it shreds every crypto-shredded field of the subject whatever `FieldName` or `ErasureScope.SpecificFields` say (#1144).
