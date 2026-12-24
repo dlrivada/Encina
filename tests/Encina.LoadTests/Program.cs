@@ -13,14 +13,7 @@ var scenarioIndex = System.Array.IndexOf(commandLine, "--scenario");
 if (scenarioIndex >= 0)
 {
     var scenario = scenarioIndex + 1 < commandLine.Length ? commandLine[scenarioIndex + 1] : string.Empty;
-    if (scenario != "abac-decision-audit")
-    {
-        Console.Error.WriteLine($"Unknown scenario '{scenario}'. Known scenarios: abac-decision-audit.");
-        return 2;
-    }
-
-    await Encina.LoadTests.Security.ABAC.ABACDecisionAuditLoadTests.RunAllAsync(options.SendWorkers, options.Duration).ConfigureAwait(false);
-    return 0;
+    return await Encina.LoadTests.ScenarioTable.RunAsync(scenario, options, Console.Error).ConfigureAwait(false);
 }
 
 Console.WriteLine("Encina Load Harness");

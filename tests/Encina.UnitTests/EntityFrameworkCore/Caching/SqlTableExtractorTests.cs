@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 using Encina.EntityFrameworkCore.Caching;
 
 namespace Encina.UnitTests.EntityFrameworkCore.Caching;
@@ -505,6 +507,27 @@ public class SqlTableExtractorTests
         result.ShouldContain("Products");
         result.ShouldContain("Categories");
     }
+
+    #endregion
+
+    #region Regex Timeout Tests (#5507)
+
+    [Theory]
+    [InlineData("FROM [")]
+    [InlineData("JOIN [")]
+    public void ExtractTableNames_WhenTheRegexTimesOut_ThrowsInsteadOfReturningAPartialList(string clause)
+    {
+        // Arrange: a readable first table, then a tail the regex cannot get through in time.
+        var sql = PathologicalSql(clause);
+
+        // Act & Assert
+        Should.Throw<RegexMatchTimeoutException>(() => SqlTableExtractor.ExtractTableNames(sql));
+    }
+
+    // Every unclosed bracket makes the regex scan to the end of the text, so the cost grows with the
+    // square of the size and passes the one-second regex timeout without any sleep or clock.
+    internal static string PathologicalSql(string clause = "FROM [") =>
+        "SELECT * FROM Orders JOIN Customers ON 1 = 1 " + string.Concat(Enumerable.Repeat(clause, 200_000));
 
     #endregion
 }

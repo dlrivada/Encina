@@ -1,0 +1,1 @@
+- `EitherHelpers.TryAsync` (all four overloads) now throws `ArgumentNullException` for a null `operation` instead of returning it as an `Internal` error. Exceptions raised inside the operation, guard exceptions included, still become a `Left`; `OperationCanceledException` still propagates. (#5564)

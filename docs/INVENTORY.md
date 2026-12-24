@@ -6059,7 +6059,7 @@ Basado en investigación exhaustiva de GDPR Articles 5-49, NIS2 Directive (EU 20
 - ✅ `IBreachNotifier` con `NotifyAuthorityAsync` y `NotifyDataSubjectsAsync` (preservado)
 - ✅ `IBreachDetectionRule` con 4 reglas integradas: `UnauthorizedAccessRule`, `MassDataExfiltrationRule`, `PrivilegeEscalationRule`, `AnomalousQueryPatternRule` (preservado)
 - ✅ `BreachDetectionPipelineBehavior<TRequest, TResponse>` con `[BreachMonitored]` attribute y modos Block/Warn/Disabled (preservado)
-- ✅ `BreachNotificationOptions` con thresholds configurables, alert hours, auto-notify, enforcement mode
+- ✅ `BreachNotificationOptions` con alert hours, auto-notify, enforcement mode
 - ✅ `BreachNotificationErrors` con 14 error codes estructurados (`breach.detected`, `breach.not_found`, etc.)
 - ✅ `BreachNotificationMartenExtensions.AddBreachNotificationAggregates()` — registro Marten DI
 - ✅ OpenTelemetry: ActivitySource + Meter (7 counters + 2 histograms) + 14 structured log events (EventId 8700–8799)
