@@ -370,10 +370,13 @@ internal static partial class NIS2LogMessages
         Message = "NIS2 incident forwarded to BreachNotificationService. IncidentId={IncidentId}, BreachId={BreachId}")]
     internal static partial void IncidentForwardedToBreachNotification(this ILogger logger, string incidentId, string breachId);
 
-    /// <summary>NIS2 incident forwarding to BreachNotificationService failed (non-blocking).</summary>
+    /// <summary>
+    /// NIS2 incident forwarding to BreachNotificationService failed, so the incident report fails.
+    /// <c>Reason</c> is the error code, never the error message.
+    /// </summary>
     [LoggerMessage(
         EventId = 9281,
-        Level = LogLevel.Warning,
+        Level = LogLevel.Error,
         Message = "NIS2 incident breach forwarding failed. IncidentId={IncidentId}, Reason={Reason}")]
     internal static partial void IncidentBreachForwardingFailed(this ILogger logger, string incidentId, string reason);
 
@@ -418,4 +421,18 @@ internal static partial class NIS2LogMessages
         Level = LogLevel.Warning,
         Message = "NIS2-GDPR alignment check error")]
     internal static partial void GDPRAlignmentError(this ILogger logger, Exception exception);
+
+    /// <summary>NIS2 cannot start: BreachNotification, which NIS2 requires (ADR-050), cannot be resolved.</summary>
+    [LoggerMessage(
+        EventId = 9288,
+        Level = LogLevel.Critical,
+        Message = "NIS2 requires BreachNotification (ADR-050) and IBreachNotificationService cannot be resolved. Call AddEncinaBreachNotification() and AddBreachNotificationAggregates(), and register Marten and an IRequestContext.")]
+    internal static partial void BreachForwardingUnavailable(this ILogger logger, Exception exception);
+
+    /// <summary>The caller cancelled an incident report; the breach may or may not have been stored.</summary>
+    [LoggerMessage(
+        EventId = 9289,
+        Level = LogLevel.Warning,
+        Message = "NIS2 incident report cancelled; the breach may already be stored. IncidentId={IncidentId}")]
+    internal static partial void IncidentReportCancelled(this ILogger logger, string incidentId, Exception exception);
 }

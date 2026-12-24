@@ -26,6 +26,13 @@ NIS2 Directive (EU 2022/2555) compliance for Encina. Provides a stateless rule e
 dotnet add package Encina.Compliance.NIS2
 ```
 
+NIS2 requires `Encina.Compliance.BreachNotification` ([ADR-050](../../docs/architecture/adr/050-modules-may-require-modules.md)), because every reported incident is recorded as a breach. Register it with `AddEncinaBreachNotification()` and `AddBreachNotificationAggregates()`. Without them the host fails to start (log EventId 9288, `Critical` level), and resolving `INIS2IncidentHandler` throws.
+
+The breach service has its own prerequisites, which the application registers too:
+
+- Marten: `AddMarten(...)` and `services.AddEncinaMarten()`.
+- An `IRequestContext`. No package registers it, so add it yourself, as in the sample below. The sample returns the ambient context from `IRequestContextAccessor` (which `AddEncina` registers) when there is one: `EncinaContextMiddleware` in `Encina.AspNetCore` sets it for HTTP requests when the application calls `app.UseEncinaContext()`, and Encina sets it during a dispatch. Outside them, such as in the startup check, the sample returns an anonymous context.
+
 ## Quick Start
 
 ### 1. Register Services
@@ -33,6 +40,16 @@ dotnet add package Encina.Compliance.NIS2
 ```csharp
 services.AddEncina(config =>
     config.RegisterServicesFromAssemblyContaining<Program>());
+
+// Prerequisites of the breach service
+services.AddMarten(options => options.Connection(connectionString));
+services.AddEncinaMarten();
+services.AddScoped<IRequestContext>(sp =>
+    sp.GetRequiredService<IRequestContextAccessor>().RequestContext ?? RequestContext.Create());
+
+// Required by NIS2 (ADR-050)
+services.AddEncinaBreachNotification();
+services.AddBreachNotificationAggregates();
 
 services.AddEncinaNIS2(options =>
 {
@@ -112,16 +129,16 @@ public sealed record MigrateDataCommand(string DataSetId)
 ```csharp
 var handler = serviceProvider.GetRequiredService<INIS2IncidentHandler>();
 
-// Report a significant incident
+// Report an incident. Success does not prove the breach is in the read model
+// (see Breach Notification Forwarding)
 var result = await handler.ReportIncidentAsync(incident);
 
 result.Match(
-    Right: reported => Console.WriteLine(
-        $"Incident '{reported.Id}' reported. Phase: {reported.CurrentPhase}"),
+    Right: _ => Console.WriteLine($"Incident '{incident.Id}' reported."),
     Left: error => Console.WriteLine($"Report failed: {error.Message}"));
 
-// Advance to next notification phase
-var advanceResult = await handler.AdvancePhaseAsync(incidentId);
+// Get the next pending notification phase and its deadline
+var next = await handler.GetNextDeadlineAsync(incident);
 ```
 
 ### 6. Validate Overall Compliance
@@ -180,16 +197,16 @@ result.Match(
 
 ## Cross-Cutting Integrations
 
-All integrations are opt-in — they activate only when the corresponding service is registered in DI.
+[Breach notification forwarding](#breach-notification-forwarding) is required. The other integrations are opt-in: they activate only when the corresponding service is registered in DI.
 
 ### Resilience
 
-All external service calls are protected by a two-tier resilience strategy:
+External service calls, except the breach write described under [Breach Notification Forwarding](#breach-notification-forwarding), are protected by a two-tier resilience strategy:
 
 1. **Polly v8 pipeline** — Register a `ResiliencePipeline` with key `"nis2-external"` for retry, circuit breaker, and timeout
 2. **Timeout fallback** — When no Polly pipeline is registered, calls use `NIS2Options.ExternalCallTimeout` (default: 5s)
 
-Any exception in external calls returns a safe fallback — compliance evaluation never fails due to infrastructure outages.
+An exception in one of these calls returns a safe fallback, so compliance evaluation does not fail due to an infrastructure outage.
 
 ```csharp
 // Optional: register a Polly pipeline for NIS2 external calls
@@ -207,7 +224,25 @@ When `ICacheProvider` is registered, compliance results are cached for `NIS2Opti
 
 ### Breach Notification Forwarding
 
-When `IBreachNotificationService` is registered, significant NIS2 incidents are automatically forwarded with severity mapping (Critical→Critical, High→High, Medium→Medium, Low→Low). Forwarding failures do not block incident reporting.
+NIS2 requires BreachNotification ([ADR-050](../../docs/architecture/adr/050-modules-may-require-modules.md)). The default `INIS2IncidentHandler` records every reported incident, significant or not, through `IBreachNotificationService`, with severity mapping (Critical→Critical, High→High, Medium→Medium, Low→Low). Whether every incident should be a GDPR breach record is tracked in [#5522](https://github.com/dlrivada/Encina/issues/5522).
+
+`ReportIncidentAsync` returns success only when the breach service reports that it recorded the breach:
+
+| Outcome of the breach write | Result of `ReportIncidentAsync` |
+|---|---|
+| The breach service returns a `Left`, including a store that reports the `ExternalCallTimeout` cancellation as a `Left` | That error, unchanged (log EventId 9281, `Error` level, error code only) |
+| It throws, including an `OperationCanceledException` from the timeout | `nis2.incident_report_failed` |
+| The caller cancels | `OperationCanceledException` is thrown. If the inline projection turns the cancellation into a success ([#2162](https://github.com/dlrivada/Encina/issues/2162)), the report succeeds |
+
+The breach write is not retried and does not go through the `nis2-external` pipeline, because each call creates a new breach and a retry would duplicate it. An error does not guarantee that nothing was stored.
+
+**Any outcome can leave the breach out of the read model.** After a success, an error (including a timeout) or a cancellation, the breach may be missing from it, because the inline projection runs after the breach event is committed and can fail there ([#2153](https://github.com/dlrivada/Encina/issues/2153), [#2162](https://github.com/dlrivada/Encina/issues/2162), [#5411](https://github.com/dlrivada/Encina/issues/5411)); a timeout can also end in success. The deadline query `GetApproachingDeadlineBreachesAsync`, which the opt-in breach deadline monitor and health check use, reads that model, so for a breach missing from it, nobody gets the 72-hour warning.
+
+**When in doubt, report the incident again.** A duplicate breach ([#5571](https://github.com/dlrivada/Encina/issues/5571)) is better than no record. The read model cannot be repaired today, because the projection rebuild fails ([#1906](https://github.com/dlrivada/Encina/issues/1906)).
+
+- **GDPR 72-hour clock**: the breach deadline runs from when the breach is recorded, not from `DetectedAtUtc`, because `RecordBreachAsync` takes no detection time. The handler puts `DetectedAtUtc` (ISO 8601, UTC) in the breach description. Passing it as an argument is tracked in [#5577](https://github.com/dlrivada/Encina/issues/5577).
+- **Repeated reports**: reporting the same incident again (for example at another notification phase) creates another breach with its own deadline ([#5571](https://github.com/dlrivada/Encina/issues/5571)).
+- **Cancellation**: when the handler throws `OperationCanceledException` for the caller's cancellation, it logs EventId 9289 (`Warning`).
 
 ### Encryption Infrastructure Verification
 
@@ -221,7 +256,7 @@ When `IProcessingActivityRegistry` is registered, the `RiskAnalysisEvaluator` en
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `ExternalCallTimeout` | `TimeSpan` | `5s` | Timeout for external service calls when no Polly pipeline is registered |
+| `ExternalCallTimeout` | `TimeSpan` | `5s` | Timeout for external service calls when no Polly pipeline is registered; always bounds the breach write |
 | `ComplianceCacheTTL` | `TimeSpan` | `5min` | Cache TTL for compliance results (`TimeSpan.Zero` disables caching) |
 | `EntityType` | `NIS2EntityType` | `Essential` | Entity classification (Essential or Important) per Art. 3 |
 | `Sector` | `NIS2Sector` | — | Sector per Annexes I/II (18 sectors) |
@@ -323,7 +358,8 @@ Tags: `encina`, `nis2`, `compliance`, `security`, `ready`
 ## Testing
 
 ```csharp
-// Use default implementations for unit testing
+// Use default implementations for unit testing.
+// Resolving INIS2IncidentHandler also needs an IBreachNotificationService.
 services.AddEncinaNIS2(options =>
 {
     options.EntityType = NIS2EntityType.Essential;
