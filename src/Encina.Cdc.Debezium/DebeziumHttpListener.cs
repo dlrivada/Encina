@@ -285,7 +285,7 @@ internal sealed class DebeziumHttpListener : BackgroundService
     internal static TimeSpan GetRetryDelay(TimeSpan baseDelay, int retryCount)
     {
         var cap = Math.Max(baseDelay.TotalMilliseconds, MaxRetryBackoff.TotalMilliseconds);
-        var grown = baseDelay.TotalMilliseconds * Math.Pow(2, Math.Max(retryCount - 1, 0));
+        var grown = baseDelay.TotalMilliseconds * Math.Pow(2, Math.Max(retryCount, 1) - 1);
         return TimeSpan.FromMilliseconds(Math.Min(grown, cap));
     }
 
