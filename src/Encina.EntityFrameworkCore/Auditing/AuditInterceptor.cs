@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Encina.Diagnostics;
 using Encina.DomainModeling;
 using Encina.DomainModeling.Auditing;
@@ -67,12 +68,11 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
     private readonly ILogger<AuditInterceptor> _logger;
     private readonly IAuditLogStore? _auditLogStore;
 
-    // The interceptor instance is shared by every context but keeps no per-save state of its own except this set of
-    // context types already warned about. The pending entries live in a static AsyncLocal list (captured before the
-    // save, persisted after it): taking and clearing the list before the store is called fixes the re-entrancy of a
-    // store that saves through the same context (#2477), but the list is per async flow, not per context, so two
-    // contexts saving concurrently in the same flow would share it (tracked as a follow-up issue).
-    private static readonly AsyncLocal<List<PendingAuditEntry>> PendingEntries = new();
+    // The pending entries of a save are held per context instance: captured before the save and persisted after it.
+    // An AsyncLocal would be lost inside EF Core's CompositeSaveChangesInterceptor (it is async and discards a value
+    // first set inside it), and would be shared by every context saving in the same flow. A failed, cancelled or
+    // completed save of one context never touches another context's entries (#2477).
+    private static readonly ConditionalWeakTable<DbContext, List<PendingAuditEntry>> PendingEntries = new();
     private readonly ConcurrentDictionary<Type, byte> _warnedContextTypes = new();
 
     /// <summary>
@@ -159,7 +159,7 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
     {
         if (_options.LogChangesToStore)
         {
-            await PersistAuditEntriesAsync(eventData.Context, cancellationToken).ConfigureAwait(false);
+            await PersistAuditEntriesAsync(eventData.Context).ConfigureAwait(false);
         }
 
         return await base.SavedChangesAsync(eventData, result, cancellationToken).ConfigureAwait(false);
@@ -168,8 +168,7 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
     /// <inheritdoc/>
     public override void SaveChangesFailed(DbContextErrorEventData eventData)
     {
-        // Clear pending entries on failure
-        PendingEntries.Value?.Clear();
+        DiscardPending(eventData.Context);
         base.SaveChangesFailed(eventData);
     }
 
@@ -178,9 +177,33 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
         DbContextErrorEventData eventData,
         CancellationToken cancellationToken = default)
     {
-        // Clear pending entries on failure
-        PendingEntries.Value?.Clear();
+        DiscardPending(eventData.Context);
         return base.SaveChangesFailedAsync(eventData, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    public override void SaveChangesCanceled(DbContextEventData eventData)
+    {
+        DiscardPending(eventData.Context);
+        base.SaveChangesCanceled(eventData);
+    }
+
+    /// <inheritdoc/>
+    public override Task SaveChangesCanceledAsync(
+        DbContextEventData eventData,
+        CancellationToken cancellationToken = default)
+    {
+        DiscardPending(eventData.Context);
+        return base.SaveChangesCanceledAsync(eventData, cancellationToken);
+    }
+
+    // A failed or cancelled save changed nothing in the database, so its entries must not be logged by a later save.
+    private static void DiscardPending(DbContext? context)
+    {
+        if (context is not null)
+        {
+            PendingEntries.Remove(context);
+        }
     }
 
     /// <summary>
@@ -294,7 +317,7 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
             return;
         }
 
-        var pendingList = PendingEntries.Value ??= [];
+        var pendingList = PendingEntries.GetOrCreateValue(context);
         foreach (var entry in entries)
         {
             pendingList.Add(ToPendingEntry(entry, ActionOf(entry.State)!.Value, requestContext, nowUtc));
@@ -367,61 +390,88 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
     /// </summary>
     private void PersistAuditEntriesSync(DbContext? context)
     {
-        var pendingList = TakePending();
-        if (pendingList.Count == 0)
+        var (store, pendingList) = PrepareToPersist(context);
+        if (store is null)
         {
             return;
         }
 
+        var failures = 0;
+        foreach (var pending in pendingList)
+        {
+            try
+            {
+                // The write happens after the business save is committed, so it is not tied to the caller's token.
+                store.LogAsync(ToLogEntry(pending), CancellationToken.None).GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                failures++;
+                Log.FailedToPersistAuditEntries(_logger, ex.ForLogging());
+                DetachFailedAuditEntities(context);
+            }
+        }
+
+        LogPersisted(pendingList.Count - failures);
+    }
+
+    // Takes the pending entries of the context and empties its list before they are stored: the store saves through
+    // the same context, which re-enters this interceptor, and an entry still in the list would be stored again.
+    private (IAuditLogStore? Store, List<PendingAuditEntry> Pending) PrepareToPersist(DbContext? context)
+    {
+        if (context is null || !PendingEntries.TryGetValue(context, out var pendingList) || pendingList.Count == 0)
+        {
+            return (null, []);
+        }
+
+        var taken = pendingList.ToList();
+        PendingEntries.Remove(context);
         try
         {
-            var store = ResolveStore(context);
-            if (store is null)
-            {
-                return;
-            }
-
-            foreach (var pending in pendingList)
-            {
-                var entry = new AuditLogEntry(
-                    Id: Guid.NewGuid().ToString(),
-                    EntityType: pending.EntityType,
-                    EntityId: pending.EntityId,
-                    Action: pending.Action,
-                    UserId: pending.UserId,
-                    TimestampUtc: pending.TimestampUtc,
-                    OldValues: pending.OldValues,
-                    NewValues: pending.NewValues,
-                    CorrelationId: pending.CorrelationId);
-
-                // Fire-and-forget for sync path - not ideal but matches sync SaveChanges behavior
-                store.LogAsync(entry, CancellationToken.None).GetAwaiter().GetResult();
-            }
-
-            if (_options.LogAuditChanges)
-            {
-                Log.AuditEntriesPersisted(_logger, pendingList.Count);
-            }
+            return (ResolveStore(context), taken);
         }
         catch (Exception ex)
         {
             Log.FailedToPersistAuditEntries(_logger, ex.ForLogging());
+            return (null, taken);
         }
     }
 
-    // Takes the pending entries and empties the list before they are stored: the store saves through the same
-    // context, which re-enters this interceptor, and an entry still in the list would be stored again (#2477).
-    private static List<PendingAuditEntry> TakePending()
+    private static AuditLogEntry ToLogEntry(PendingAuditEntry pending) =>
+        new(
+            Id: Guid.NewGuid().ToString(),
+            EntityType: pending.EntityType,
+            EntityId: pending.EntityId,
+            Action: pending.Action,
+            UserId: pending.UserId,
+            TimestampUtc: pending.TimestampUtc,
+            OldValues: pending.OldValues,
+            NewValues: pending.NewValues,
+            CorrelationId: pending.CorrelationId);
+
+    // A failed audit write leaves its row tracked as Added in the business context, where every later save would
+    // retry it; it is detached so the failure stays that one entry's.
+    private static void DetachFailedAuditEntities(DbContext? context)
     {
-        var pendingList = PendingEntries.Value;
-        if (pendingList is null || pendingList.Count == 0)
+        if (context is null)
         {
-            return [];
+            return;
         }
 
-        var taken = pendingList.ToList();
-        pendingList.Clear();
-        return taken;
+        foreach (var failed in context.ChangeTracker.Entries<AuditLogEntryEntity>()
+                     .Where(static e => e.State == EntityState.Added)
+                     .ToList())
+        {
+            failed.State = EntityState.Detached;
+        }
+    }
+
+    private void LogPersisted(int persisted)
+    {
+        if (_options.LogAuditChanges && persisted > 0)
+        {
+            Log.AuditEntriesPersisted(_logger, persisted);
+        }
     }
 
     // The changes are captured only when a store can be resolved: serializing every entity of every save for a
@@ -429,102 +479,75 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
     private bool ShouldCaptureForStore(DbContext? context) =>
         _options.LogChangesToStore && context is not null && ResolveStore(context) is not null;
 
-    // The store is scoped and the interceptor is a singleton, so it is resolved per save from the provider of the
-    // scope the context was created in; a store passed to the constructor wins (#2477). A pooled or factory
-    // context takes its options from the root provider: a scoped store is never resolved from the root (it would
-    // be one long-lived store over a shared context), so nothing is persisted for it and a warning is logged once
-    // per context type (#5716 tracks making it work).
-    private IAuditLogStore? ResolveStore(DbContext? context)
+    // The store that receives the rows of a save (#2477, F2):
+    //  - a store passed to the constructor wins;
+    //  - a custom IAuditLogStore the application registered is used as resolved from the scope the context was
+    //    created in, never from the root provider (a scoped store from the root is one long-lived store over a
+    //    shared context);
+    //  - the built-in store is built over the context BEING SAVED, never over the scope's DbContext, so the rows go
+    //    to the database of that context, and nothing else tracked elsewhere is flushed with them. That also covers
+    //    pooled and factory contexts, whose options come from the root provider (#5716).
+    // When none applies, a warning is logged once per context type and nothing is captured.
+    private IAuditLogStore? ResolveStore(DbContext context)
     {
         if (_auditLogStore is not null)
         {
             return _auditLogStore;
         }
 
-        var provider = context?.GetService<IDbContextOptions>()
+        var provider = context.GetService<IDbContextOptions>()
             .FindExtension<CoreOptionsExtension>()?.ApplicationServiceProvider ?? _serviceProvider;
-        if (ReferenceEquals(provider, _serviceProvider))
+        var isRoot = ReferenceEquals(provider, _serviceProvider);
+        var registered = isRoot ? null : provider.GetService<IAuditLogStore>();
+        if (registered is not null and not AuditLogStoreEF)
         {
-            WarnOnce(context, rootScope: true);
-            return null;
+            return registered;
         }
 
-        var store = provider.GetService<IAuditLogStore>();
-        if (store is null)
+        var builtIn = registered is AuditLogStoreEF
+            || (isRoot && _serviceProvider.GetService<AuditLogStoreEFRegistration>() is not null);
+        if (builtIn && context.Model.FindEntityType(typeof(AuditLogEntryEntity)) is not null)
         {
-            WarnOnce(context, rootScope: false);
+            return new AuditLogStoreEF(context);
         }
 
-        return store;
-    }
-
-    private void WarnOnce(DbContext? context, bool rootScope)
-    {
-        if (context is null || !_warnedContextTypes.TryAdd(context.GetType(), 0))
+        if (_warnedContextTypes.TryAdd(context.GetType(), 0))
         {
-            return;
+            Log.AuditLogStoreUnavailable(_logger, context.GetType());
         }
 
-        if (rootScope)
-        {
-            Log.AuditLogStoreUnavailableForRootScope(_logger, context.GetType());
-        }
-        else
-        {
-            Log.AuditLogStoreNotRegistered(_logger, context.GetType());
-        }
+        return null;
     }
 
     /// <summary>
     /// Persists pending audit entries asynchronously.
     /// </summary>
     /// <param name="context">The context that was saved.</param>
-    /// <param name="cancellationToken">A token to cancel the operation.</param>
-    private async Task PersistAuditEntriesAsync(DbContext? context, CancellationToken cancellationToken)
+    private async Task PersistAuditEntriesAsync(DbContext? context)
     {
-        var pendingList = TakePending();
-        if (pendingList.Count == 0)
+        var (store, pendingList) = PrepareToPersist(context);
+        if (store is null)
         {
             return;
         }
 
-        try
+        var failures = 0;
+        foreach (var pending in pendingList)
         {
-            var store = ResolveStore(context);
-            if (store is null)
+            try
             {
-                return;
+                // The write happens after the business save is committed, so it is not tied to the caller's token.
+                await store.LogAsync(ToLogEntry(pending), CancellationToken.None).ConfigureAwait(false);
             }
-
-            foreach (var pending in pendingList)
+            catch (Exception ex)
             {
-                var entry = new AuditLogEntry(
-                    Id: Guid.NewGuid().ToString(),
-                    EntityType: pending.EntityType,
-                    EntityId: pending.EntityId,
-                    Action: pending.Action,
-                    UserId: pending.UserId,
-                    TimestampUtc: pending.TimestampUtc,
-                    OldValues: pending.OldValues,
-                    NewValues: pending.NewValues,
-                    CorrelationId: pending.CorrelationId);
-
-                await store.LogAsync(entry, cancellationToken).ConfigureAwait(false);
-            }
-
-            if (_options.LogAuditChanges)
-            {
-                Log.AuditEntriesPersisted(_logger, pendingList.Count);
+                failures++;
+                Log.FailedToPersistAuditEntries(_logger, ex.ForLogging());
+                DetachFailedAuditEntities(context);
             }
         }
-        catch (Exception ex)
-        {
-            Log.FailedToPersistAuditEntries(_logger, ex.ForLogging());
-        }
-        finally
-        {
-            pendingList.Clear();
-        }
+
+        LogPersisted(pendingList.Count - failures);
     }
 
     /// <summary>
@@ -577,12 +600,6 @@ internal static partial class Log
     [LoggerMessage(
         EventId = 20176,
         Level = LogLevel.Warning,
-        Message = "Audit log store not used for {ContextType}: the context takes its options from the root provider (pooled or factory registration), so no audit log rows are written for it")]
-    public static partial void AuditLogStoreUnavailableForRootScope(ILogger logger, Type contextType);
-
-    [LoggerMessage(
-        EventId = 20177,
-        Level = LogLevel.Warning,
-        Message = "Audit log store not used for {ContextType}: LogChangesToStore is enabled but no IAuditLogStore is registered, so no audit log rows are written")]
-    public static partial void AuditLogStoreNotRegistered(ILogger logger, Type contextType);
+        Message = "No audit log store can be used for {ContextType}: LogChangesToStore is enabled but no IAuditLogStore is registered, or the context does not map AuditLogEntryEntity, so no audit log rows are written for it")]
+    public static partial void AuditLogStoreUnavailable(ILogger logger, Type contextType);
 }

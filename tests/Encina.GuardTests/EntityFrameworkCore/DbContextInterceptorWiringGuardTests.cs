@@ -17,8 +17,16 @@ public sealed class DbContextInterceptorWiringGuardTests
     public void Attach_NullServices_ThrowsArgumentNullException()
     {
         Should.Throw<ArgumentNullException>(
-            () => DbContextInterceptorWiring.Attach<GuardDbContext, AuditInterceptor>(null!))
+            () => DbContextInterceptorWiring.Attach<GuardDbContext, AuditInterceptor>(null!, typeof(GuardDbContext)))
             .ParamName.ShouldBe("services");
+    }
+
+    [Fact]
+    public void Attach_NullServiceKey_ThrowsArgumentNullException()
+    {
+        Should.Throw<ArgumentNullException>(
+            () => DbContextInterceptorWiring.Attach<GuardDbContext, AuditInterceptor>(new ServiceCollection(), null!))
+            .ParamName.ShouldBe("serviceKey");
     }
 
     [Fact]
@@ -26,7 +34,7 @@ public sealed class DbContextInterceptorWiringGuardTests
     {
         var services = new ServiceCollection();
 
-        DbContextInterceptorWiring.Attach<GuardDbContext, AuditInterceptor>(services);
+        DbContextInterceptorWiring.Attach<GuardDbContext, AuditInterceptor>(services, typeof(GuardDbContext));
 
         services.ShouldContain(descriptor =>
             descriptor.ServiceType == typeof(IDbContextOptionsConfiguration<GuardDbContext>));

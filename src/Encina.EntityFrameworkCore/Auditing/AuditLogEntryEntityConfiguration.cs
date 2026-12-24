@@ -72,12 +72,12 @@ public sealed class AuditLogEntryEntityConfiguration : IEntityTypeConfiguration<
 
         // Filtered index on UserId for user activity tracking
         builder.HasIndex(x => x.UserId)
-            .HasFilter("UserId IS NOT NULL")
+            .HasFilter(IndexFilters.IsNotNull("UserId"))
             .HasDatabaseName("IX_AuditLogs_UserId");
 
         // Filtered index on CorrelationId for request correlation tracking
         builder.HasIndex(x => x.CorrelationId)
-            .HasFilter("CorrelationId IS NOT NULL")
+            .HasFilter(IndexFilters.IsNotNull("CorrelationId"))
             .HasDatabaseName("IX_AuditLogs_CorrelationId");
     }
 }

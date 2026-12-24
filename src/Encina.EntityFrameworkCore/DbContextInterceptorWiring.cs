@@ -24,18 +24,23 @@ internal static class DbContextInterceptorWiring
     /// <typeparam name="TDbContext">The context type that receives the interceptor.</typeparam>
     /// <typeparam name="TInterceptor">The interceptor type, registered as a singleton by the caller.</typeparam>
     /// <param name="services">The service collection.</param>
-    internal static void Attach<TDbContext, TInterceptor>(IServiceCollection services)
+    /// <param name="serviceKey">
+    /// The key the interceptor is registered under as a keyed singleton, so each context type gets its own
+    /// instance with its own options.
+    /// </param>
+    internal static void Attach<TDbContext, TInterceptor>(IServiceCollection services, object serviceKey)
         where TDbContext : DbContext
         where TInterceptor : class, IInterceptor
     {
         ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(serviceKey);
 
         services.ConfigureDbContext<TDbContext>(
-            static (serviceProvider, builder) => AttachOnce<TInterceptor>(serviceProvider, builder),
+            (serviceProvider, builder) => AttachOnce<TInterceptor>(serviceProvider, builder, serviceKey),
             ServiceLifetime.Singleton);
     }
 
-    private static void AttachOnce<TInterceptor>(IServiceProvider serviceProvider, DbContextOptionsBuilder builder)
+    private static void AttachOnce<TInterceptor>(IServiceProvider serviceProvider, DbContextOptionsBuilder builder, object serviceKey)
         where TInterceptor : class, IInterceptor
     {
         var interceptors = builder.Options.FindExtension<CoreOptionsExtension>()?.Interceptors;
@@ -44,6 +49,6 @@ internal static class DbContextInterceptorWiring
             return;
         }
 
-        builder.AddInterceptors(serviceProvider.GetRequiredService<TInterceptor>());
+        builder.AddInterceptors(serviceProvider.GetRequiredKeyedService<TInterceptor>(serviceKey));
     }
 }

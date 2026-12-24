@@ -231,40 +231,15 @@ public sealed class InterceptorWiringRegistrationTests : IDisposable
         failingStore.ReceivedCalls().ShouldNotBeEmpty();
     }
 
-    // Pins a known limitation: a pooled context takes its options from the root provider, so the scoped store cannot
-    // be resolved for it (scope validation refuses it); the save succeeds and the log rows are not written.
-    [Fact]
-    public async Task UseAuditing_PooledContextWithTheAuditLogStore_SavesButWritesNoLogRows()
-    {
-        // Arrange
-        var services = NewServices();
-        services.AddDbContextPool<WiringDbContext>(options => options.UseSqlite(_connection));
-        services.AddEncinaEntityFrameworkCore<WiringDbContext>(config =>
-        {
-            config.UseAuditing = true;
-            config.UseAuditLogStore = true;
-            config.AuditingOptions.LogChangesToStore = true;
-        });
-        using var provider = Build(services);
-        using var scope = provider.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<WiringDbContext>();
-        await context.Database.EnsureCreatedAsync();
-
-        // Act
-        context.AuditedDocs.Add(new AuditedDoc { Id = Guid.NewGuid(), Name = "pooled" });
-        await context.SaveChangesAsync();
-
-        // Assert
-        ScalarLong("SELECT COUNT(*) FROM AuditedDocs").ShouldBe(1);
-        ScalarLong("SELECT COUNT(*) FROM AuditLogs").ShouldBe(0);
-    }
-
-    // Without scope validation nothing stops the root provider from building a scoped store: it must still never be
-    // used, because it would be one long-lived store over a context shared across threads (#5716).
+    // A pooled or factory context takes its options from the root provider, where the scoped store cannot be resolved
+    // (and must not be: it would be one long-lived store over a shared context). The built-in store is built over
+    // the context being saved instead, with or without scope validation (#5716).
     [Theory]
-    [InlineData(ContextStyle.AddDbContextPool)]
-    [InlineData(ContextStyle.AddDbContextFactory)]
-    public async Task UseAuditing_RootProviderContextWithoutScopeValidation_NeverUsesTheScopedStore(ContextStyle style)
+    [InlineData(ContextStyle.AddDbContextPool, true)]
+    [InlineData(ContextStyle.AddDbContextPool, false)]
+    [InlineData(ContextStyle.AddDbContextFactory, true)]
+    [InlineData(ContextStyle.AddDbContextFactory, false)]
+    public async Task UseAuditing_RootProviderContext_WritesTheLogRowThroughTheSavedContext(ContextStyle style, bool validateScopes)
     {
         // Arrange
         var services = NewServices();
@@ -283,9 +258,7 @@ public sealed class InterceptorWiringRegistrationTests : IDisposable
             config.UseAuditLogStore = true;
             config.AuditingOptions.LogChangesToStore = true;
         });
-        var recordingStore = Substitute.For<IAuditLogStore>();
-        services.AddScoped(_ => recordingStore);
-        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = validateScopes });
         using var scope = provider.CreateScope();
         await using var lease = CreateContext(style, scope.ServiceProvider);
         await lease.Context.Database.EnsureCreatedAsync();
@@ -296,7 +269,192 @@ public sealed class InterceptorWiringRegistrationTests : IDisposable
 
         // Assert
         ScalarLong("SELECT COUNT(*) FROM AuditedDocs").ShouldBe(1);
-        recordingStore.ReceivedCalls().ShouldBeEmpty();
+        ScalarLong("SELECT COUNT(*) FROM AuditLogs").ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task UseAuditing_TwoContextTypes_TheRowsGoToTheDatabaseOfTheSavedContext()
+    {
+        // Arrange: the first registered context (WiringDbContext) is the one the shared DbContext service resolves to
+        using var otherConnection = new SqliteConnection("DataSource=:memory:");
+        otherConnection.Open();
+        var services = NewServices();
+        services.AddDbContext<WiringDbContext>(options => options.UseSqlite(_connection));
+        services.AddDbContext<OtherDbContext>(options => options.UseSqlite(otherConnection));
+        services.AddEncinaEntityFrameworkCore<WiringDbContext>(config =>
+        {
+            config.UseAuditing = true;
+            config.UseAuditLogStore = true;
+            config.AuditingOptions.LogChangesToStore = true;
+        });
+        services.AddEncinaEntityFrameworkCore<OtherDbContext>(config =>
+        {
+            config.UseAuditing = true;
+            config.UseAuditLogStore = true;
+            config.AuditingOptions.LogChangesToStore = true;
+        });
+        using var provider = Build(services);
+        using var scope = provider.CreateScope();
+        var first = scope.ServiceProvider.GetRequiredService<WiringDbContext>();
+        var other = scope.ServiceProvider.GetRequiredService<OtherDbContext>();
+        await first.Database.EnsureCreatedAsync();
+        await other.Database.EnsureCreatedAsync();
+
+        // Act
+        other.AuditedDocs.Add(new AuditedDoc { Id = Guid.NewGuid(), Name = "other" });
+        await other.SaveChangesAsync();
+
+        // Assert
+        ScalarLong(otherConnection, "SELECT COUNT(*) FROM AuditLogs").ShouldBe(1);
+        ScalarLong("SELECT COUNT(*) FROM AuditLogs").ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task UseAuditing_CancelledSave_DoesNotLetALaterSaveLogTheCancelledChange()
+    {
+        // Arrange
+        using var provider = BuildAuditLogProvider();
+        using var scope = provider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<WiringDbContext>();
+        await context.Database.EnsureCreatedAsync();
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        var first = new AuditedDoc { Id = Guid.NewGuid(), Name = "cancelled" };
+        context.AuditedDocs.Add(first);
+        await Should.ThrowAsync<OperationCanceledException>(() => context.SaveChangesAsync(cancelled.Token));
+        context.Entry(first).State = EntityState.Detached;
+
+        // Act
+        context.AuditedDocs.Add(new AuditedDoc { Id = Guid.NewGuid(), Name = "kept" });
+        await context.SaveChangesAsync();
+
+        // Assert
+        ScalarLong("SELECT COUNT(*) FROM AuditedDocs").ShouldBe(1);
+        ScalarLong("SELECT COUNT(*) FROM AuditLogs").ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task UseAuditing_FailedSave_DoesNotLetALaterSaveLogTheFailedChange()
+    {
+        // Arrange
+        using var provider = BuildAuditLogProvider();
+        using var scope = provider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<WiringDbContext>();
+        await context.Database.EnsureCreatedAsync();
+        var id = Guid.NewGuid();
+        context.AuditedDocs.Add(new AuditedDoc { Id = id, Name = "first" });
+        await context.SaveChangesAsync();
+        var duplicate = new AuditedDoc { Id = id, Name = "duplicate" };
+        context.ChangeTracker.Clear();
+        context.AuditedDocs.Add(duplicate);
+        await Should.ThrowAsync<DbUpdateException>(() => context.SaveChangesAsync());
+        context.Entry(duplicate).State = EntityState.Detached;
+
+        // Act
+        context.AuditedDocs.Add(new AuditedDoc { Id = Guid.NewGuid(), Name = "second" });
+        await context.SaveChangesAsync();
+
+        // Assert: one row for each saved document, none for the failed one
+        ScalarLong("SELECT COUNT(*) FROM AuditLogs").ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task UseAuditing_FirstFailingStoreEntry_DoesNotDropTheRestOfTheBatch()
+    {
+        // Arrange: the custom store fails on its first entry only
+        var services = NewServices();
+        services.AddDbContext<WiringDbContext>(options => options.UseSqlite(_connection));
+        services.AddEncinaEntityFrameworkCore<WiringDbContext>(config =>
+        {
+            config.UseAuditing = true;
+            config.UseAuditLogStore = true;
+            config.AuditingOptions.LogChangesToStore = true;
+        });
+        var calls = 0;
+        var store = Substitute.For<IAuditLogStore>();
+        store.LogAsync(Arg.Any<AuditLogEntry>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            calls++;
+            return calls == 1 ? Task.FromException(new InvalidOperationException("store down")) : Task.CompletedTask;
+        });
+        services.AddScoped(_ => store);
+        using var provider = Build(services);
+        using var scope = provider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<WiringDbContext>();
+        await context.Database.EnsureCreatedAsync();
+
+        // Act
+        context.AuditedDocs.Add(new AuditedDoc { Id = Guid.NewGuid(), Name = "a" });
+        context.AuditedDocs.Add(new AuditedDoc { Id = Guid.NewGuid(), Name = "b" });
+        await context.SaveChangesAsync();
+
+        // Assert: the first failure did not drop the second entry
+        calls.ShouldBe(2);
+        ScalarLong("SELECT COUNT(*) FROM AuditedDocs").ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task StartupCheck_DerivedContextRegisteredByItsImplementationType_FailsNamingTheOption()
+    {
+        // Arrange: AddDbContext<TService, TImplementation> keeps the configurations of the implementation type only
+        var services = NewServices();
+        services.AddDbContext<WiringDbContext, DerivedWiringDbContext>(options => options.UseSqlite(_connection));
+        services.AddEncinaEntityFrameworkCore<WiringDbContext>(config => config.UseSoftDelete = true);
+        using var provider = Build(services);
+
+        // Act
+        var check = provider.GetServices<Microsoft.Extensions.Hosting.IHostedService>().Single();
+        var failure = await Should.ThrowAsync<InvalidOperationException>(() => check.StartAsync(CancellationToken.None));
+
+        // Assert
+        failure.Message.ShouldContain("UseSoftDelete");
+    }
+
+    [Fact]
+    public async Task StartupCheck_LogChangesToStoreWithoutAStore_FailsNamingTheOption()
+    {
+        // Arrange
+        var services = NewServices();
+        services.AddDbContext<WiringDbContext>(options => options.UseSqlite(_connection));
+        services.AddEncinaEntityFrameworkCore<WiringDbContext>(config =>
+        {
+            config.UseAuditing = true;
+            config.AuditingOptions.LogChangesToStore = true;
+        });
+        using var provider = Build(services);
+
+        // Act
+        var check = provider.GetServices<Microsoft.Extensions.Hosting.IHostedService>().Single();
+        var failure = await Should.ThrowAsync<InvalidOperationException>(() => check.StartAsync(CancellationToken.None));
+
+        // Assert
+        failure.Message.ShouldContain("LogChangesToStore");
+    }
+
+    [Fact]
+    public async Task StartupCheck_EveryEnabledOptionWired_Passes()
+    {
+        // Arrange
+        using var provider = BuildAuditLogProvider();
+        var check = provider.GetServices<Microsoft.Extensions.Hosting.IHostedService>().Single();
+
+        // Act and assert
+        await check.StartAsync(CancellationToken.None);
+        await check.StopAsync(CancellationToken.None);
+    }
+
+    private ServiceProvider BuildAuditLogProvider()
+    {
+        var services = NewServices();
+        services.AddDbContext<WiringDbContext>(options => options.UseSqlite(_connection));
+        services.AddEncinaEntityFrameworkCore<WiringDbContext>(config =>
+        {
+            config.UseAuditing = true;
+            config.UseSoftDelete = true;
+            config.UseAuditLogStore = true;
+            config.AuditingOptions.LogChangesToStore = true;
+        });
+        return Build(services);
     }
 
     [Fact]
@@ -395,9 +553,11 @@ public sealed class InterceptorWiringRegistrationTests : IDisposable
             ? new ContextLease(scopeProvider.GetRequiredService<IDbContextFactory<WiringDbContext>>().CreateDbContext())
             : new ContextLease(scopeProvider.GetRequiredService<WiringDbContext>());
 
-    private long ScalarLong(string sql)
+    private long ScalarLong(string sql) => ScalarLong(_connection, sql);
+
+    private static long ScalarLong(SqliteConnection connection, string sql)
     {
-        using var command = _connection.CreateCommand();
+        using var command = connection.CreateCommand();
         command.CommandText = sql;
         return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
     }
@@ -428,9 +588,27 @@ public sealed class InterceptorWiringRegistrationTests : IDisposable
         public string? ModifiedBy { get; set; }
     }
 
-    public sealed class WiringDbContext(DbContextOptions<WiringDbContext> options) : DbContext(options)
+    public class WiringDbContext : DbContext
     {
+        public WiringDbContext(DbContextOptions<WiringDbContext> options) : base(options)
+        {
+        }
+
+        protected WiringDbContext(DbContextOptions options) : base(options)
+        {
+        }
+
         public DbSet<SoftDoc> SoftDocs => Set<SoftDoc>();
+        public DbSet<AuditedDoc> AuditedDocs => Set<AuditedDoc>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+            modelBuilder.ApplyConfiguration(new AuditLogEntryEntityConfiguration());
+    }
+
+    public sealed class DerivedWiringDbContext(DbContextOptions<DerivedWiringDbContext> options) : WiringDbContext(options);
+
+    public sealed class OtherDbContext(DbContextOptions<OtherDbContext> options) : DbContext(options)
+    {
         public DbSet<AuditedDoc> AuditedDocs => Set<AuditedDoc>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder) =>
