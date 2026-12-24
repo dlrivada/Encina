@@ -718,7 +718,7 @@ internal sealed class UnitOfWorkRepositoryADO<TEntity, TId> : IFunctionalReposit
         AddVersionedEntityParameters(command, entity, versionedEntity);
         AddParameter(command, "@Id", id);
 
-        if (await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false) != 0)
+        if (await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false) > 0)
         {
             versionedEntity.Version++;
             return Right<EncinaError, TEntity>(entity);

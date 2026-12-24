@@ -77,12 +77,15 @@ public sealed class VersionedUpdateADOTests : IAsyncLifetime
         ParameterValue("@OriginalVersion").ShouldBe(3);
     }
 
+    // -1 is an unknown row count (SET NOCOUNT ON): it must not count as an applied update.
+    public static MatrixTheoryData<string, int> UnappliedUpdates => new(["functional", "tenant", "unitofwork"], [0, -1]);
+
     [Theory]
-    [MemberData(nameof(Repositories))]
-    public async Task UpdateAsync_Conflict_KeepsVersion(string kind)
+    [MemberData(nameof(UnappliedUpdates))]
+    public async Task UpdateAsync_Conflict_KeepsVersion(string kind, int rows)
     {
         var entity = CreateEntity();
-        _command.ExecuteNonQuery().Returns(0);
+        _command.ExecuteNonQuery().Returns(rows);
         _command.ExecuteScalar().Returns(1);
 
         var result = await CreateRepository(kind).UpdateAsync(entity);

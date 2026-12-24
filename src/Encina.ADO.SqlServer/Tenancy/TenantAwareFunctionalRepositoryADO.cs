@@ -937,7 +937,7 @@ public sealed class TenantAwareFunctionalRepositoryADO<TEntity, TId> : IFunction
         AddParameter(command, "@Id", id);
         AddTenantParameter(command, tenantId);
 
-        if (await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false) != 0)
+        if (await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false) > 0)
         {
             versionedEntity.Version++;
             return Right<EncinaError, TEntity>(entity);
