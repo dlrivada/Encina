@@ -136,8 +136,8 @@ public sealed class SoftDeleteInterceptor : SaveChangesInterceptor
     }
 
     // The owned types of a soft-deleted aggregate are deleted with it by EF Core, which would erase their columns
-    // (or fail on a required one) while the owner row stays: they return to their previous state and are soft-deleted
-    // with their owner. Nested owned types follow their owner in turn. Entities of OTHER types that EF Core cascades
+    // (or fail on a required one) while the owner row stays: they return to their previous state, so their columns are
+    // kept and only the owner carries the deleted flag. Nested owned types follow their owner in turn. Entities of OTHER types that EF Core cascades
     // to are not touched (documented in docs/features/soft-delete.md).
     private static void RestoreOwnedDependents(DbContext context, List<EntityEntry> softDeletedOwners)
     {
