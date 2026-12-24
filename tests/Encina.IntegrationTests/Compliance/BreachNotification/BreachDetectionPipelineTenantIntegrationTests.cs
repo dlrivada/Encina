@@ -113,6 +113,33 @@ public sealed class BreachDetectionPipelineTenantIntegrationTests
         breachesB[0].Id.ShouldNotBe(breachesA[0].Id);
     }
 
+    [Fact]
+    public async Task Pipeline_OneRuleFails_BreachOfTheOtherRulesIsStillRecorded()
+    {
+        // Arrange
+        using var provider = BuildServiceProvider();
+        provider.GetRequiredService<IBreachDetector>().RegisterDetectionRule(new FailingRule());
+        var tenantA = $"tenant-a-{Guid.NewGuid():N}";
+
+        // Act
+        await RunMonitoredRequestAsync(provider, tenantA);
+
+        // Assert
+        var breaches = await GetByTenantAsync(provider, tenantA);
+        breaches.Count.ShouldBe(1);
+        breaches[0].DetectedByRule.ShouldBe("UnauthorizedAccess");
+    }
+
+    private sealed class FailingRule : IBreachDetectionRule
+    {
+        public string Name => "FailingRule";
+
+        public ValueTask<Either<EncinaError, Option<PotentialBreach>>> EvaluateAsync(
+            SecurityEvent securityEvent,
+            CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Rule crashed");
+    }
+
     [BreachMonitored(EventType = SecurityEventType.UnauthorizedAccess)]
     public sealed record TenantMonitoredRequest(string UserId) : ICommand<Unit>;
 }

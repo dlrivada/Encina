@@ -1,7 +1,7 @@
 {
   "package": "Encina.Compliance.BreachNotification",
   "generated": "2026-03-27T12:05:17Z",
-  "totalFiles": 46,
+  "totalFiles": 47,
   "targets": {
     "contract": 15,
     "guard": 20,
@@ -24,7 +24,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 0,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "Interface with XML documentation only: no coverable lines.",
+        "guard": "Interface with XML documentation only: no coverable lines."
+      }
     },
     "Abstractions/IBreachNotificationService.cs": {
       "defaultTests": [
@@ -93,14 +101,14 @@
       "targets": {
         "unit": 100,
         "guard": 17,
-        "contract": 33,
+        "contract": 60,
         "integration": 67
       },
       "justifications": {
-        "unit": "Every branch of Handle, enforcement and recording, including the tenant of the request passed to RecordBreachAsync, is driven by the unit tests (measured 100%).",
-        "guard": "Guard tests reach the constructor null checks and the request null check; the rest of Handle needs a detector and a service that the guard tests do not set up (measured 17.5%).",
-        "contract": "Contract tests instantiate the behavior and check its pipeline contract on the passthrough and the detection paths (measured 33.3%).",
-        "integration": "The end-to-end tests on PostgreSQL through Marten drive the detection and recording path of the pipeline behavior (measured 67.5%)."
+        "unit": "Every branch of Handle, enforcement, failed detection rules, cancellation and recording, including the tenant of the request passed to RecordBreachAsync, is driven by the unit tests (measured 100%).",
+        "guard": "Guard tests reach the constructor null checks and the request null check; the rest of Handle needs a detector and a service that the guard tests do not set up (measured 18.2%).",
+        "contract": "Contract tests instantiate the behavior and check its pipeline contract on the passthrough paths and on the failed detection rule path in Block mode (measured 60.6%).",
+        "integration": "The end-to-end tests on PostgreSQL through Marten drive the detection and recording path of the pipeline behavior, including one failed rule beside a detecting one (measured 69.7%)."
       }
     },
     "BreachNotificationErrors.cs": {
@@ -113,7 +121,7 @@
         "unit": 100
       },
       "justifications": {
-        "unit": "Every error factory is called by the compliance category tests and the existing error tests, asserting code, category and status (measured 100%)."
+        "unit": "Every error factory is called by the compliance category tests, the existing error tests or, for DetectionRulesFailed, the pipeline behavior unit tests, asserting code or details (measured 100%)."
       }
     },
     "BreachNotificationMartenExtensions.cs": {
@@ -160,7 +168,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 19
+      },
+      "justifications": {
+        "unit": "Unit tests drive every rule outcome (breach, none, Left, exception and cancellation) and the registration members (measured 100%).",
+        "guard": "Guard tests reach the constructor, DetectAsync and RegisterDetectionRule null checks; rule evaluation needs rules that belong to unit tests (measured 19.7%)."
+      }
     },
     "Detection/Rules/AnomalousQueryPatternRule.cs": {
       "defaultTests": [
@@ -284,6 +300,22 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks"
+    },
+    "Model/BreachDetectionResult.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*Result.cs",
+      "reason": "Result type",
+      "targets": {
+        "unit": 100,
+        "guard": 45
+      },
+      "justifications": {
+        "unit": "Unit tests read the breaches, the failed rule names and HasFailedRules of results with and without failures (measured 100%).",
+        "guard": "Guard tests reach the two null checks of the constructor; the property members need a valid result, which belongs to unit tests (measured 45.5%)."
+      }
     },
     "Model/BreachRecord.cs": {
       "defaultTests": [

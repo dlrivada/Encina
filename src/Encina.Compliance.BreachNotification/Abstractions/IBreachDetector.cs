@@ -13,7 +13,8 @@ namespace Encina.Compliance.BreachNotification;
 /// The breach detector is the central entry point for security event evaluation.
 /// When a <see cref="SecurityEvent"/> is submitted via <see cref="DetectAsync"/>,
 /// the detector iterates all registered <see cref="IBreachDetectionRule"/> implementations
-/// and aggregates their findings into a list of <see cref="PotentialBreach"/> results.
+/// and aggregates their findings into a <see cref="BreachDetectionResult"/>, which also names
+/// the rules that could not be evaluated.
 /// </para>
 /// <para>
 /// Detection rules can be registered at startup through dependency injection or
@@ -44,10 +45,14 @@ namespace Encina.Compliance.BreachNotification;
 /// var result = await detector.DetectAsync(securityEvent, cancellationToken);
 ///
 /// result.Match(
-///     Right: breaches =>
+///     Right: detection =>
 ///     {
-///         foreach (var breach in breaches)
+///         foreach (var breach in detection.Breaches)
 ///             Console.WriteLine($"Detected by {breach.DetectionRuleName}: {breach.Description}");
+///
+///         // An empty breach list is not "no breach" while some rules failed
+///         if (detection.HasFailedRules)
+///             Console.WriteLine($"Rules not evaluated: {string.Join(", ", detection.FailedRuleNames)}");
 ///     },
 ///     Left: error => Console.WriteLine($"Detection failed: {error.Message}"));
 /// </code>
@@ -60,9 +65,9 @@ public interface IBreachDetector
     /// <param name="securityEvent">The security event to evaluate.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>
-    /// A read-only list of <see cref="PotentialBreach"/> instances detected by the
-    /// registered rules. Returns an empty list if no rules detected a breach.
-    /// Returns an <see cref="EncinaError"/> if the detection process could not be executed.
+    /// A <see cref="BreachDetectionResult"/> with the <see cref="PotentialBreach"/> instances found and
+    /// the names of the rules that failed. Returns an <see cref="EncinaError"/> only when detection
+    /// could not run.
     /// </returns>
     /// <remarks>
     /// <para>
@@ -71,12 +76,14 @@ public interface IBreachDetector
     /// that detected it via <see cref="PotentialBreach.DetectionRuleName"/>.
     /// </para>
     /// <para>
-    /// If an individual rule fails during evaluation, its error is logged but does
-    /// not prevent other rules from executing. The method only returns an error if
-    /// the detection process itself cannot be started.
+    /// Every rule is evaluated. A rule that returns <c>Left</c> or throws is listed in
+    /// <see cref="BreachDetectionResult.FailedRuleNames"/>, so the caller can tell "no breach"
+    /// apart from "not evaluated". <c>Left</c> is only for when detection could not run.
+    /// Cancellation requested through <paramref name="cancellationToken"/> propagates as an
+    /// <see cref="OperationCanceledException"/>.
     /// </para>
     /// </remarks>
-    ValueTask<Either<EncinaError, IReadOnlyList<PotentialBreach>>> DetectAsync(
+    ValueTask<Either<EncinaError, BreachDetectionResult>> DetectAsync(
         SecurityEvent securityEvent,
         CancellationToken cancellationToken = default);
 
