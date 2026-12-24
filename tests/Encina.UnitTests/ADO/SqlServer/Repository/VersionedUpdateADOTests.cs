@@ -169,12 +169,12 @@ public sealed class VersionedUpdateADOTests : IAsyncLifetime
     }
 
     [Theory]
-    [MemberData(nameof(Repositories))]
-    public async Task UpdateRangeAsync_OneRowNotAffected_AdvancesOnlyTheAppliedEntity(string kind)
+    [MemberData(nameof(UnappliedUpdates))]
+    public async Task UpdateRangeAsync_OneRowNotAffected_AdvancesOnlyTheAppliedEntity(string kind, int rows)
     {
         var applied = CreateEntity();
         var rejected = CreateEntity();
-        _command.ExecuteNonQuery().Returns(1, 0);
+        _command.ExecuteNonQuery().Returns(1, rows);
 
         var result = await CreateRepository(kind).UpdateRangeAsync([applied, rejected]);
 
