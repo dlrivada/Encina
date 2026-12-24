@@ -32,7 +32,7 @@ The `MessageId` stored in `IInboxStore` is the composed key built by `InboxMessa
 
 - **Tenant.** A tenant on the request always wins. With no tenant on the request and multi-tenancy off, the fixed tenant `InboxMessageKey.DefaultTenant` (`default`) is used. With multi-tenancy on (`AddEncinaTenancy` ran) and no tenant, the request is refused with `inbox.tenant_required`.
 - **User.** Only a user identity adds its user id, so service and anonymous callers share a key per tenant, request type and client key. A service identity's subject is deliberately not part of the key. Within one tenant, two services that send the same client key for the same request type therefore receive the same cached response, so such callers must use client keys that are unique across them. A user identity without a user id, or an anonymous identity that carries one, is refused (see [InboxErrorCodes](#inboxerrorcodes)).
-- **Length.** A client idempotency key longer than 255 characters is refused with `inbox.message_id_too_long` (see [InboxErrorCodes](#inboxerrorcodes)).
+- **Length.** A client key arriving as the HTTP idempotency header is bounded earlier, by `InboundRequestNormalizer.IdempotencyKey` (`InboundRequestInfo.MaxIdempotencyKeyLength`, 255 characters): a header key longer than 255 characters, or with control characters, is dropped, so the request has no key and the client receives `inbox.missing_message_id`. `inbox.message_id_too_long` appears only when a key longer than 255 characters reaches the inbox another way, through `WithIdempotencyKey` on the request context, and the pipeline behavior refuses it through `InboxOrchestrator.ValidateMessageId` (see [InboxErrorCodes](#inboxerrorcodes)).
 - **Lookup.** A reader who looks a message up in the store must compose the key the same way, with `InboxMessageKey.Create` and the same tenant, the same client key, the runtime `Type` of the request object (not the stored request type string) and, for a user identity, the same user id; the client key alone finds nothing.
 
 ## How a delivery is processed
@@ -189,8 +189,8 @@ MongoDB creates an ordinary index `IX_Inbox_Expires` on `ExpiresAtUtc` and no TT
 
 | Code | Constant | Meaning |
 |---|---|---|
-| `inbox.missing_message_id` | `MissingMessageId` | An `IIdempotentRequest` arrived with no `IdempotencyKey` in its `IRequestContext`. |
-| `inbox.message_id_too_long` | `MessageIdTooLong` | The client idempotency key is longer than 255 characters. Category `InvalidRequest`. |
+| `inbox.missing_message_id` | `MissingMessageId` | An `IIdempotentRequest` arrived with no `IdempotencyKey` in its `IRequestContext`, including one whose HTTP header key was dropped for being longer than 255 characters or containing control characters. |
+| `inbox.message_id_too_long` | `MessageIdTooLong` | The pipeline behavior received a key longer than 255 characters that the context carries, for example through `WithIdempotencyKey`. A key longer than 255 characters (or with control characters) in the HTTP idempotency header never reaches the inbox: the request has no key and fails with `inbox.missing_message_id`. Category `InvalidRequest`. |
 | `inbox.max_retries_exceeded` | `MaxRetriesExceeded` | `RetryCount` reached `MaxRetries`; the handler was not run. |
 | `inbox.deserialization_failed` | `DeserializationFailed` | The cached response could not be deserialized. |
 | `inbox.cached_error` | `CachedError` | Redelivery of a message whose cached response was a `Left`. The error keeps its original `ErrorCategory`; `Internal` when the cached row has no valid category ([ADR-062](../architecture/adr/062-error-category-contract.md)). |
