@@ -10,7 +10,7 @@ This page is for developers who receive messages that can arrive more than once 
 
 ## What the inbox does
 
-A message broker or a webhook sender delivers at least once, so the same message can reach a handler twice. The inbox records each message by its `MessageId` (the idempotency key) in a store. The first delivery runs the handler and caches its result; later deliveries of the same `MessageId` get the cached result without running the handler again.
+A message broker or a webhook sender delivers at least once, so the same message can reach a handler twice. The inbox records each message by its `MessageId` in a store. The `MessageId` is not the client's idempotency key itself but a key composed from it (see [The stored key](#the-stored-key)). The first delivery runs the handler and caches its result; later deliveries with the same composed key get the cached result without running the handler again.
 
 The inbox is opt-in, like every messaging pattern in Encina:
 
@@ -24,15 +24,26 @@ services.AddEncinaEntityFrameworkCore<AppDbContext>(config =>
 
 `UseInbox` and `InboxOptions` belong to `MessagingConfiguration`, which the ADO.NET, Dapper and EF Core registration methods pass to your callback (the example uses the EF Core one). The MongoDB provider declares the same two members on `EncinaMongoDbOptions`. `InboxOptions` is a read-only property; you set its members, you do not replace it.
 
-A request enters the inbox when its type implements the marker interface `IIdempotentRequest` and the `IRequestContext` carries an `IdempotencyKey`; that key is the `MessageId`. `InboxPipelineBehavior<TRequest, TResponse>` does the work: a request without the marker skips the inbox, a marked request with no `IdempotencyKey` fails with `inbox.missing_message_id`, and a marked request sent from inside another dispatch without a key of its own runs without an inbox entry, covered by the entry point's one.
+A request enters the inbox when its type implements the marker interface `IIdempotentRequest` and the `IRequestContext` carries an `IdempotencyKey`; that key is the client key from which the `MessageId` is composed. `InboxPipelineBehavior<TRequest, TResponse>` does the work: a request without the marker skips the inbox, a marked request with no `IdempotencyKey` fails with `inbox.missing_message_id`, and a marked request sent from inside another dispatch without a key of its own runs without an inbox entry, covered by the entry point's one.
+
+## The stored key
+
+The `MessageId` stored in `IInboxStore` is the composed key built by `InboxMessageKey.Create`: the SHA-256 hash of the tenant, the runtime request type, the client idempotency key and, for a user identity only, the user id, written as 64 lower-case hexadecimal characters. The hash has a fixed width, cannot be parsed back and never exposes the tenant or the user id, which are personal data.
+
+- **Tenant.** A tenant on the request always wins. With no tenant on the request and multi-tenancy off, the fixed tenant `InboxMessageKey.DefaultTenant` (`default`) is used. With multi-tenancy on (`AddEncinaTenancy` ran) and no tenant, the request is refused with `inbox.tenant_required`.
+- **User.** Only a user identity adds its user id, so service and anonymous callers share a key per tenant, request type and client key. A service identity's subject is deliberately not part of the key. Within one tenant, two services that send the same client key for the same request type therefore receive the same cached response, so such callers must use client keys that are unique across them. A user identity without a user id, or an anonymous identity that carries one, is refused (see [InboxErrorCodes](#inboxerrorcodes)).
+- **Length.** A client key arriving as the HTTP idempotency header is bounded earlier, by `InboundRequestNormalizer.IdempotencyKey` (`InboundRequestInfo.MaxIdempotencyKeyLength`, 255 characters): a header key longer than 255 characters, or with control characters, is dropped, so the request has no key and the client receives `inbox.missing_message_id`. `inbox.message_id_too_long` appears only when a key longer than 255 characters reaches the inbox another way, through `WithIdempotencyKey` on the request context, and the pipeline behavior refuses it through `InboxOrchestrator.ValidateMessageId` (see [InboxErrorCodes](#inboxerrorcodes)).
+- **Lookup.** A reader who looks a message up in the store must compose the key the same way, with `InboxMessageKey.Create` and the same tenant, the same client key, the runtime `Type` of the request object (not the stored request type string) and, for a user identity, the same user id; the client key alone finds nothing.
 
 ## How a delivery is processed
 
-The pipeline behavior calls `InboxOrchestrator.ProcessAsync`, which takes the request, the `MessageId`, the request type, a correlation id, optional `InboxMetadata`, a callback that runs your handler and a `CancellationToken`. It asks `IInboxStore` for the message and then follows one of three paths.
+The pipeline behavior calls `InboxOrchestrator.ProcessAsync`, which takes the request, the client key, the request type, a correlation id, optional `InboxMetadata`, a callback that runs your handler and a `CancellationToken`. It asks `IInboxStore` for the message and then follows one of three paths.
 
 ```mermaid
 flowchart TD
-    A[Delivery with MessageId] --> B{GetMessageAsync}
+    A[Delivery with client key] --> K{Compose the MessageId}
+    K -- tenant, user or identity refused --> Z[Return inbox.tenant_required, inbox.user_required or inbox.identity_invalid]
+    K -- composed --> B{GetMessageAsync}
     B -- Left --> L[Return the store Left]
     B -- Right None --> C[AddAsync new entry]
     C -- Left --> L
@@ -178,10 +189,14 @@ MongoDB creates an ordinary index `IX_Inbox_Expires` on `ExpiresAtUtc` and no TT
 
 | Code | Constant | Meaning |
 |---|---|---|
-| `inbox.missing_message_id` | `MissingMessageId` | An `IIdempotentRequest` arrived with no `IdempotencyKey` in its `IRequestContext`. |
+| `inbox.missing_message_id` | `MissingMessageId` | An `IIdempotentRequest` arrived with no `IdempotencyKey` in its `IRequestContext`, including one whose HTTP header key was dropped for being longer than 255 characters or containing control characters. |
+| `inbox.message_id_too_long` | `MessageIdTooLong` | The pipeline behavior received a key longer than 255 characters that the context carries, for example through `WithIdempotencyKey`. A key longer than 255 characters (or with control characters) in the HTTP idempotency header never reaches the inbox: the request has no key and fails with `inbox.missing_message_id`. Category `InvalidRequest`. |
 | `inbox.max_retries_exceeded` | `MaxRetriesExceeded` | `RetryCount` reached `MaxRetries`; the handler was not run. |
 | `inbox.deserialization_failed` | `DeserializationFailed` | The cached response could not be deserialized. |
 | `inbox.cached_error` | `CachedError` | Redelivery of a message whose cached response was a `Left`. The error keeps its original `ErrorCategory`; `Internal` when the cached row has no valid category ([ADR-062](../architecture/adr/062-error-category-contract.md)). |
+| `inbox.tenant_required` | `TenantRequired` | Multi-tenancy is on and the request has no tenant. Category `InvalidRequest`. |
+| `inbox.user_required` | `UserRequired` | The identity is a user but carries no user id. Category `InvalidRequest`. |
+| `inbox.identity_invalid` | `IdentityInvalid` | The identity contradicts itself: an anonymous identity carries a user id. Category `InvalidRequest`. |
 | `inbox.processing_failed` | none (literal in `InboxOrchestrator`) | The handler threw; the attempt was recorded. |
 
 ## See also
