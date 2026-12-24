@@ -10,7 +10,7 @@ services.AddEncinaAIAct(options =>
 {
     options.EnforcementMode = AIActEnforcementMode.Block;
     options.AutoRegisterFromAttributes = true;
-    options.AssembliesToScan = [typeof(Program).Assembly];
+    options.AssembliesToScan.Add(typeof(Program).Assembly);
 });
 
 // Your approval check; without one, the command below is refused in Block mode
@@ -69,9 +69,9 @@ public sealed record ApproveLoanCommand(string ApplicationId, decimal Amount) : 
 
 In Block mode such a request runs only when the registered `IHumanOversightGate` returns `Right`. No gate is registered by default, so it is refused with `aiact.human_oversight_not_configured`; a gate's `Left` is returned unchanged. Register yours with `services.AddScoped<IHumanOversightGate, MyOversightGate>()`. It receives a `HumanOversightGateContext` (`Request`, `SystemId`, `RequestTypeName`, `CorrelationId`, `Reason`) and is responsible for binding an approval to the request and for single use. Recording a decision with `IHumanOversightEnforcer` does not by itself let a request through. The review workflow is planned in [#839](https://github.com/dlrivada/Encina/issues/839). See the [gate example](../../docs/features/aiact-compliance.md#human-oversight).
 
-`AIActOptions.AllowExecutionWithoutHumanOversight` (default `false`) opts out: the gate is not called and every request let through is logged at Warning with `aiact.human_oversight_required`. Warn mode does the same; Disabled checks nothing.
+Warn mode lets such a request run without calling the gate and logs `aiact.human_oversight_required` at Warning; Disabled checks nothing.
 
-A system registered as high risk requires oversight, so `[HighRiskAI]` alone (auto-registered as high risk) also needs the gate. `[RequireHumanOversight]` alone is enough: in Block mode (without the opt-out), a request type that carries it is held for oversight, with or without `[HighRiskAI]` or a `SystemId`. If you set a `SystemId`, register that system in `IAISystemRegistry` (auto-registration reads only `[HighRiskAI]`): with the default validator, an unregistered system is a violation, refused in Block mode before the gate is asked.
+A system registered as high risk requires oversight, so `[HighRiskAI]` alone (auto-registered as high risk) also needs the gate. `[RequireHumanOversight]` alone is enough: in Block mode, a request type that carries it is held for oversight, with or without `[HighRiskAI]` or a `SystemId`. If you set a `SystemId`, register that system in `IAISystemRegistry` (auto-registration reads only `[HighRiskAI]`): with the default validator, an unregistered system is a violation, refused in Block mode before the gate is asked.
 
 ### `[AITransparency]`
 
@@ -92,13 +92,10 @@ services.AddEncinaAIAct(options =>
 
     // Auto-register AI systems from [HighRiskAI] attributes at startup
     options.AutoRegisterFromAttributes = true;
-    options.AssembliesToScan = [typeof(Program).Assembly];
+    options.AssembliesToScan.Add(typeof(Program).Assembly);
 
     // Health check (opt-in)
     options.AddHealthCheck = true;
-
-    // Run oversight-required requests without the gate (default: false)
-    options.AllowExecutionWithoutHumanOversight = false;
 });
 ```
 
@@ -126,8 +123,8 @@ services.AddEncinaAIAct(options =>
 | `aiact.system_not_registered` | AI system not found in registry |
 | `aiact.prohibited_use` | Prohibited practice detected (Art. 5) |
 | `aiact.compliance_validation_failed` | Compliance violations found |
-| `aiact.human_oversight_not_configured` | Human oversight required and no `IHumanOversightGate` registered (Forbidden) |
-| `aiact.human_oversight_required` | Logged at Warning when oversight is skipped (Warn mode or opt-out); not returned by the pipeline |
+| `aiact.human_oversight_not_configured` | Human oversight required and no `IHumanOversightGate` registered (Internal) |
+| `aiact.human_oversight_required` | Logged at Warning when oversight is skipped (Warn mode); not returned by the pipeline |
 | `aiact.transparency_required` | Transparency obligation not met; not returned by the pipeline |
 | `aiact.classification_failed` | Risk classification failed |
 | `aiact.registry_lookup_failed` | Registry lookup error |

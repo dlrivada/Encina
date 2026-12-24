@@ -93,7 +93,7 @@ services.AddEncinaAIAct(options =>
 {
     options.EnforcementMode = AIActEnforcementMode.Block;
     options.AutoRegisterFromAttributes = true;
-    options.AssembliesToScan = [typeof(Program).Assembly];
+    options.AssembliesToScan.Add(typeof(Program).Assembly);
 });
 
 // Your approval check (see Human Oversight); without one, step 3 is refused
@@ -158,7 +158,7 @@ Declares that a request needs human oversight before it is executed (Art. 14). S
 public sealed record ApproveLoanCommand(string ApplicationId, decimal Amount) : ICommand<LoanDecision>;
 ```
 
-The attribute alone is enough: in Block mode (without the opt-out), a request type that carries it is held for oversight, with or without `[HighRiskAI]` or a `SystemId`. If you set a `SystemId`, register that system in `IAISystemRegistry` (auto-registration reads only `[HighRiskAI]`): with the default validator, an unregistered system is a violation, refused in Block mode before the gate is asked.
+The attribute alone is enough: in Block mode, a request type that carries it is held for oversight, with or without `[HighRiskAI]` or a `SystemId`. If you set a `SystemId`, register that system in `IAISystemRegistry` (auto-registration reads only `[HighRiskAI]`): with the default validator, an unregistered system is a violation, refused in Block mode before the gate is asked.
 
 Human decisions are recorded via `IHumanOversightEnforcer`. Recording a decision does not by itself let a request through: the pipeline only asks `IHumanOversightGate`.
 
@@ -184,7 +184,7 @@ var result = await enforcer.HasHumanApprovalAsync(decisionId);
 
 ## Human Oversight
 
-A request requires human oversight when its type carries `[RequireHumanOversight]` or its compliance result asks for it. In Block mode, such a request runs only when the registered `IHumanOversightGate` returns `Right`. No gate is registered by default, so the request is refused with `aiact.human_oversight_not_configured` (category Forbidden). A `Left` from your gate is returned to the caller unchanged. A system registered as high risk requires oversight, so `[HighRiskAI]` alone (auto-registered as high risk) also needs the gate.
+A request requires human oversight when its type carries `[RequireHumanOversight]` or its compliance result asks for it. In Block mode, such a request runs only when the registered `IHumanOversightGate` returns `Right`. No gate is registered by default, so the request is refused with `aiact.human_oversight_not_configured` (category Internal). A `Left` from your gate is returned to the caller unchanged. A system registered as high risk requires oversight, so `[HighRiskAI]` alone (auto-registered as high risk) also needs the gate.
 
 This example approves only `ApproveLoanCommand` and refuses every other request type; your gate must handle each request that needs oversight, such as the Quick Start's `ScreenCandidateCommand`.
 
@@ -215,7 +215,7 @@ services.AddScoped<IHumanOversightGate, MyOversightGate>();
 
 `HumanOversightGateContext` carries `Request`, `SystemId`, `RequestTypeName`, `CorrelationId` and `Reason`. Binding an approval to the request, and making it single use, are the gate's responsibility. The review workflow is planned in [#839](https://github.com/dlrivada/Encina/issues/839).
 
-Set `AIActOptions.AllowExecutionWithoutHumanOversight` (default `false`) to opt out. The gate is then not called, and every request let through is logged at Warning with the code `aiact.human_oversight_required`. Warn mode does the same. Disabled mode checks nothing.
+Warn mode lets such a request run without calling the gate and logs it at Warning with the code `aiact.human_oversight_required`. Disabled mode checks nothing.
 
 ---
 
@@ -273,13 +273,10 @@ services.AddEncinaAIAct(options =>
 
     // Auto-registration from [HighRiskAI] attributes
     options.AutoRegisterFromAttributes = true;
-    options.AssembliesToScan = [typeof(Program).Assembly];
+    options.AssembliesToScan.Add(typeof(Program).Assembly);
 
     // Health check registration
     options.AddHealthCheck = true;
-
-    // Opt out of the human oversight gate (default: false)
-    options.AllowExecutionWithoutHumanOversight = false;
 });
 ```
 
@@ -369,7 +366,7 @@ result.Match(
 );
 ```
 
-`aiact.human_oversight_required` appears in the Warning log when oversight is skipped (Warn mode or the opt-out); the pipeline does not return it.
+`aiact.human_oversight_required` appears in the Warning log when oversight is skipped (Warn mode); the pipeline does not return it.
 
 ---
 
