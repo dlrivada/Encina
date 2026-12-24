@@ -22,21 +22,46 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 0,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "The class is marked [ExcludeFromCodeCoverage] and holds only [LoggerMessage] source-generated declarations, so there are no lines to measure.",
+        "guard": "The class is marked [ExcludeFromCodeCoverage] and holds only [LoggerMessage] source-generated declarations, so there are no lines to measure."
+      }
     },
     "DebeziumCdcOptions.cs": {
       "defaultTests": [
         "unit"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO with defaults and validation"
+      "reason": "Configuration POCO with defaults and validation",
+      "targets": {
+        "unit": 100,
+        "guard": 66
+      },
+      "justifications": {
+        "unit": "Unit tests set and read every property and the redacted ToString (measured 100%).",
+        "guard": "The file has no guarded parameters; guard tests reach only the properties that registration and listener construction use (measured 66.67%)."
+      }
     },
     "DebeziumCdcOptionsValidator.cs": {
       "defaultTests": [
-        "unit"
+        "unit",
+        "guard"
       ],
       "defaultRule": "*Validator.cs",
-      "reason": "Internal IValidateOptions validator for the inbound listener prefix (format only, #852)"
+      "reason": "Internal IValidateOptions validator for the inbound listener prefix (format only, #852)",
+      "targets": {
+        "unit": 100,
+        "guard": 3
+      },
+      "justifications": {
+        "unit": "Unit tests drive every listener-prefix, port, path, channel-capacity and retry-delay rule, accepted and rejected (measured 100%).",
+        "guard": "Guard tests reach only the null-options check, the validator's one argument check (measured 3.57%); the range rules are covered by the unit tests."
+      }
     },
     "DebeziumCdcPosition.cs": {
       "defaultTests": [
@@ -71,12 +96,12 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "unit": 80,
-        "guard": 10
+        "unit": 84,
+        "guard": 20
       },
       "justifications": {
-        "unit": "Unit tests drive the real loopback listener through 200, 400 (malformed and blank body), 401, 405 and 503 responses (measured 83.5%); only the listener start-retry and the 500 fallback paths are uncovered.",
-        "guard": "Guard tests assert the constructor null checks and build the service (measured 13.6%); the listener loop and request handling are covered by the unit tests."
+        "unit": "Unit tests drive the real loopback listener through 200, 400, 401, 405 and 503 responses and, in host tests, a dropped client, stop (idle, mid-body and with a queued request, never answered 2xx), port release and the start retry (measured 84.68%); the failed-accept path is uncovered, as it cannot be provoked with a real listener, and which response-failure fallbacks run depends on the platform's listener.",
+        "guard": "Guard tests check the constructor's null arguments and that a listen URL HttpListener rejects (not http or https) fails the start with ArgumentException, which runs the start retry path (measured 20.16%); the running listener is covered by the unit flag."
       }
     },
     "Health/DebeziumCdcHealthCheck.cs": {
