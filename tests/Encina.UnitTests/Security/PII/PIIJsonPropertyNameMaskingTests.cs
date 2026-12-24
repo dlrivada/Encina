@@ -147,6 +147,29 @@ public sealed class PIIJsonPropertyNameMaskingTests : IDisposable
         public string Email { get; set; } = EmailValue;
     }
 
+    private sealed class WholeTypeConverter : JsonConverter<TypeConverterDto>
+    {
+        public override TypeConverterDto? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            using var document = JsonDocument.ParseValue(ref reader);
+            return new TypeConverterDto { Email = document.RootElement.GetProperty("Email").GetString() };
+        }
+
+        public override void Write(Utf8JsonWriter writer, TypeConverterDto value, JsonSerializerOptions options)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("Email", value.Email);
+            writer.WriteEndObject();
+        }
+    }
+
+    [JsonConverter(typeof(WholeTypeConverter))]
+    private sealed class TypeConverterDto
+    {
+        [PII(PIIType.Email)]
+        public string? Email { get; set; } = EmailValue;
+    }
+
     private static PIIMasker CreateSut() =>
         new(Options.Create(new PIIOptions()), Substitute.For<ILogger<PIIMasker>>(),
             new ServiceCollection().BuildServiceProvider());
@@ -225,6 +248,30 @@ public sealed class PIIJsonPropertyNameMaskingTests : IDisposable
         var result = CreateSut().MaskObject(new HiddenDerived());
 
         AssertMasked(result.Email);
+    }
+
+    [Fact]
+    public void MaskObject_MemberHiddenWithNewAndBothHoldAValue_MasksBothMembers()
+    {
+        var original = new HiddenDerived();
+        ((HiddenBase)original).Email = EmailValue;
+
+        var result = CreateSut().MaskObject(original);
+
+        AssertMasked(result.Email);
+        AssertMasked(((HiddenBase)result).Email);
+    }
+
+    [Fact]
+    public void MaskObject_TypeWithItsOwnConverterAndDeclaredAsObject_FailsClosed()
+    {
+        Should.Throw<InvalidOperationException>(() => CreateSut().MaskObject<object>(new TypeConverterDto()));
+    }
+
+    [Fact]
+    public void MaskObject_PropertyConverterThatWritesAnObjectAndDeclaredAsObject_FailsClosed()
+    {
+        Should.Throw<InvalidOperationException>(() => CreateSut().MaskObject<object>(new ConverterDto()));
     }
 
     [Fact]
