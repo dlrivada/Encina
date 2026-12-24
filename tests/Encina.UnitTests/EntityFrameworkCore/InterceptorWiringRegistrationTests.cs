@@ -3,6 +3,7 @@ using Encina.DomainModeling.Auditing;
 using Encina.EntityFrameworkCore;
 using Encina.EntityFrameworkCore.Auditing;
 using Encina.EntityFrameworkCore.SoftDelete;
+using Encina.Testing.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -238,6 +239,64 @@ public sealed class InterceptorWiringRegistrationTests : IDisposable
 
     private sealed class MissingPerRequestService;
 
+    [Fact]
+    public async Task UseSoftDelete_RemovingAnEntityWithAnOwnedType_KeepsTheOwnedValuesWithTheirOwner()
+    {
+        // Arrange
+        using var provider = BuildAuditAndSoftDeleteProvider();
+        using var scope = provider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<WiringDbContext>();
+        await context.Database.EnsureCreatedAsync();
+        var id = Guid.NewGuid();
+        context.OwnedDocs.Add(new OwnedDoc { Id = id, Home = new HomeAddress { City = "Madrid" } });
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        // Act
+        var tracked = await context.OwnedDocs.SingleAsync(doc => doc.Id == id);
+        context.OwnedDocs.Remove(tracked);
+        await context.SaveChangesAsync();
+
+        // Assert: the owner is soft-deleted and its owned values are not erased
+        ScalarLong("SELECT IsDeleted FROM OwnedDocs").ShouldBe(1);
+        ScalarString("SELECT Home_City FROM OwnedDocs").ShouldBe("Madrid");
+    }
+
+    [Fact]
+    public async Task UseAuditing_ModifiedWithoutAUser_ClearsModifiedByAndCreatedBy()
+    {
+        // Arrange: one user adds, another modifies, then an operation without a user modifies
+        var accessor = Substitute.For<IRequestContextAccessor>();
+        accessor.RequestContext.Returns(TestRequestContext.For(TestIdentity.User("alice")));
+        var services = NewServices();
+        services.AddSingleton(accessor);
+        services.AddDbContext<WiringDbContext>(options => options.UseSqlite(_connection));
+        services.AddEncinaEntityFrameworkCore<WiringDbContext>(config => config.UseAuditing = true);
+        using var provider = Build(services);
+        using var scope = provider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<WiringDbContext>();
+        await context.Database.EnsureCreatedAsync();
+        var doc = new AuditedDoc { Id = Guid.NewGuid(), Name = "doc" };
+        context.AuditedDocs.Add(doc);
+        await context.SaveChangesAsync();
+        accessor.RequestContext.Returns(TestRequestContext.For(TestIdentity.User("bob")));
+        doc.Name = "by bob";
+        await context.SaveChangesAsync();
+        doc.ModifiedBy.ShouldBe("bob");
+        accessor.RequestContext.Returns((IRequestContext?)null);
+
+        // Act
+        doc.Name = "by nobody";
+        var stale = new AuditedDoc { Id = Guid.NewGuid(), Name = "stale", CreatedBy = "stale user" };
+        context.AuditedDocs.Add(stale);
+        await context.SaveChangesAsync();
+
+        // Assert: with no user the fields are null, as the interceptor's documentation says
+        doc.ModifiedBy.ShouldBeNull();
+        doc.CreatedBy.ShouldBe("alice");
+        stale.CreatedBy.ShouldBeNull();
+    }
+
     private ServiceProvider BuildAuditAndSoftDeleteProvider()
     {
         var services = NewServices();
@@ -323,6 +382,13 @@ public sealed class InterceptorWiringRegistrationTests : IDisposable
 
     private long ScalarLong(string sql) => ScalarLong(_connection, sql);
 
+    private string? ScalarString(string sql)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = sql;
+        return Convert.ToString(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     private static long ScalarLong(SqliteConnection connection, string sql)
     {
         using var command = connection.CreateCommand();
@@ -368,9 +434,27 @@ public sealed class InterceptorWiringRegistrationTests : IDisposable
 
         public DbSet<SoftDoc> SoftDocs => Set<SoftDoc>();
         public DbSet<AuditedDoc> AuditedDocs => Set<AuditedDoc>();
+        public DbSet<OwnedDoc> OwnedDocs => Set<OwnedDoc>();
 
-        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
             modelBuilder.ApplyConfiguration(new AuditLogEntryEntityConfiguration());
+            modelBuilder.Entity<OwnedDoc>().OwnsOne(doc => doc.Home);
+        }
+    }
+
+    public sealed class OwnedDoc : ISoftDeletableEntity
+    {
+        public Guid Id { get; set; }
+        public HomeAddress Home { get; set; } = new();
+        public bool IsDeleted { get; set; }
+        public DateTime? DeletedAtUtc { get; set; }
+        public string? DeletedBy { get; set; }
+    }
+
+    public sealed class HomeAddress
+    {
+        public string City { get; set; } = string.Empty;
     }
 
     public sealed class DerivedWiringDbContext(DbContextOptions<DerivedWiringDbContext> options) : WiringDbContext(options);
