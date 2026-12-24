@@ -251,6 +251,39 @@ public class DefaultBreachDetectorTests
             async () => await sut.DetectAsync(CreateTestEvent(), cts.Token));
     }
 
+    [Fact]
+    public async Task DetectAsync_BreachFoundThenCallerCancels_PropagatesCancellation()
+    {
+        // Arrange: whichever rule is evaluated first finds a breach, the next one is cancelled
+        using var cts = new CancellationTokenSource();
+        var evaluations = 0;
+        IBreachDetectionRule CreateRule(string name)
+        {
+            var rule = Substitute.For<IBreachDetectionRule>();
+            rule.Name.Returns(name);
+            rule.EvaluateAsync(Arg.Any<SecurityEvent>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo =>
+                {
+                    if (++evaluations == 1)
+                    {
+                        return CreateMatchingRule(name).EvaluateAsync(
+                            callInfo.Arg<SecurityEvent>(), CancellationToken.None);
+                    }
+
+                    cts.Cancel();
+                    throw new OperationCanceledException(cts.Token);
+                });
+            return rule;
+        }
+
+        var sut = CreateSut(rules: [CreateRule("FirstRule"), CreateRule("SecondRule")]);
+
+        // Act + Assert
+        await Should.ThrowAsync<OperationCanceledException>(
+            async () => await sut.DetectAsync(CreateTestEvent(), cts.Token));
+        evaluations.ShouldBe(2);
+    }
+
     #endregion
 
     #region RegisterDetectionRule Tests

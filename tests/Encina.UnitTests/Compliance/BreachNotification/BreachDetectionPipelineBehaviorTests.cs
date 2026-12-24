@@ -8,6 +8,7 @@ using Encina.Testing.Identity;
 using LanguageExt;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
@@ -960,6 +961,87 @@ public class BreachDetectionPipelineBehaviorTests
             .ShouldBe(BreachNotificationErrors.DetectionFailedCode);
     }
 
+    [Fact]
+    public async Task Handle_RuleFailsAndNoBreach_WarnMode_LogsDetectionFailureWarning()
+    {
+        // Arrange
+        SetupDetectorReturns(new BreachDetectionResult([], ["RuleA"]));
+        var logger = new FakeLogger<BreachDetectionPipelineBehavior<SampleBreachMonitoredRequest, Unit>>();
+        var behavior = CreateMonitoredBehavior(
+            o => o.EnforcementMode = BreachDetectionEnforcementMode.Warn, logger);
+
+        // Act
+        await behavior.Handle(
+            new SampleBreachMonitoredRequest("user-1"), RequestContext.CreateForTest(),
+            Next(Unit.Default), CancellationToken.None);
+
+        // Assert
+        var warning = WarningsOf(logger).ShouldHaveSingleItem();
+        warning.ShouldContain("Breach detection failed for");
+        warning.ShouldContain(BreachNotificationErrors.DetectionRulesFailedCode);
+    }
+
+    [Fact]
+    public async Task Handle_BreachAndFailedRule_LogsFailedRuleNames()
+    {
+        // Arrange
+        SetupDetectorReturns(new BreachDetectionResult([CreatePotentialBreach("Rule1")], ["RuleA", "RuleB"]));
+        var logger = new FakeLogger<BreachDetectionPipelineBehavior<SampleBreachMonitoredRequest, Unit>>();
+        var behavior = CreateMonitoredBehavior(logger: logger);
+
+        // Act
+        await behavior.Handle(
+            new SampleBreachMonitoredRequest("user-1"), RequestContext.CreateForTest(),
+            Next(Unit.Default), CancellationToken.None);
+
+        // Assert
+        WarningsOf(logger).ShouldContain(m => m.Contains("could not evaluate rules [RuleA, RuleB]"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Handle_CallerCancels_LogsAbandonedDetectionOnceAndPropagates(bool duringRecording)
+    {
+        // Arrange
+        using var cts = new CancellationTokenSource();
+        if (duringRecording)
+        {
+            SetupDetectorReturnsBreaches(CreatePotentialBreach("Rule1"));
+            _breachService.RecordBreachAsync(
+                    Arg.Any<string>(), Arg.Any<BreachSeverity>(), Arg.Any<string>(),
+                    Arg.Any<int>(), Arg.Any<string>(), Arg.Any<string?>(),
+                    Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+                .Returns<ValueTask<Either<EncinaError, Guid>>>(_ => Cancel<Either<EncinaError, Guid>>(cts));
+        }
+        else
+        {
+            _detector.DetectAsync(Arg.Any<SecurityEvent>(), Arg.Any<CancellationToken>())
+                .Returns<ValueTask<Either<EncinaError, BreachDetectionResult>>>(
+                    _ => Cancel<Either<EncinaError, BreachDetectionResult>>(cts));
+        }
+
+        var logger = new FakeLogger<BreachDetectionPipelineBehavior<SampleBreachMonitoredRequest, Unit>>();
+        var behavior = CreateMonitoredBehavior(logger: logger);
+
+        // Act
+        await Should.ThrowAsync<OperationCanceledException>(async () => await behavior.Handle(
+            new SampleBreachMonitoredRequest("user-1"), RequestContext.CreateForTest(),
+            Next(Unit.Default), cts.Token));
+
+        // Assert
+        WarningsOf(logger)
+            .Count(m => m == "Breach detection abandoned for 'SampleBreachMonitoredRequest'")
+            .ShouldBe(1);
+        logger.Collector.GetSnapshot().ShouldNotContain(r => r.Level == LogLevel.Error);
+    }
+
+    private static ValueTask<T> Cancel<T>(CancellationTokenSource cts)
+    {
+        cts.Cancel();
+        throw new OperationCanceledException(cts.Token);
+    }
+
     private void SetupDetectorReturns(BreachDetectionResult detection) =>
         _detector.DetectAsync(Arg.Any<SecurityEvent>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<Either<EncinaError, BreachDetectionResult>>(
@@ -1012,7 +1094,8 @@ public class BreachDetectionPipelineBehaviorTests
     private static BreachDetectionResult Detected(params PotentialBreach[] breaches) => new(breaches, []);
 
     private BreachDetectionPipelineBehavior<SampleBreachMonitoredRequest, Unit> CreateMonitoredBehavior(
-        Action<BreachNotificationOptions>? configure = null)
+        Action<BreachNotificationOptions>? configure = null,
+        ILogger<BreachDetectionPipelineBehavior<SampleBreachMonitoredRequest, Unit>>? logger = null)
     {
         var options = new BreachNotificationOptions();
         configure?.Invoke(options);
@@ -1021,8 +1104,15 @@ public class BreachDetectionPipelineBehaviorTests
             _breachService,
             Options.Create(options),
             _timeProvider,
-            NullLogger<BreachDetectionPipelineBehavior<SampleBreachMonitoredRequest, Unit>>.Instance);
+            logger ?? NullLogger<BreachDetectionPipelineBehavior<SampleBreachMonitoredRequest, Unit>>.Instance);
     }
+
+    private static List<string> WarningsOf(
+        FakeLogger<BreachDetectionPipelineBehavior<SampleBreachMonitoredRequest, Unit>> logger) =>
+        logger.Collector.GetSnapshot()
+            .Where(r => r.Level == LogLevel.Warning)
+            .Select(r => r.Message)
+            .ToList();
 
     private BreachDetectionPipelineBehavior<SampleUnmonitoredRequest, Unit> CreateUnmonitoredBehavior(
         Action<BreachNotificationOptions>? configure = null)

@@ -147,6 +147,11 @@ public sealed class BreachDetectionPipelineBehavior<TRequest, TResponse> : IPipe
             return await DetectAndEnforceAsync(requestTypeName, tenantId, securityEvent, result, cancellationToken)
                 .ConfigureAwait(false);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning("Breach detection abandoned for '{RequestType}'", requestTypeName);
+            throw;
+        }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             return HandleUnhandledException(ex, requestTypeName, result);
