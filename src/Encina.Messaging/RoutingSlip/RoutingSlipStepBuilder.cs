@@ -121,9 +121,10 @@ public sealed class RoutingSlipStepBuilder<TData>
     /// </summary>
     /// <param name="stepName">Optional name for the step.</param>
     /// <returns>A new step builder.</returns>
+    /// <exception cref="InvalidOperationException">Thrown when this step has no Execute function.</exception>
     public RoutingSlipStepBuilder<TData> Step(string? stepName = null)
     {
-        Complete();
+        EnsureHasExecute();
         return _parent.Step(stepName);
     }
 
@@ -132,10 +133,11 @@ public sealed class RoutingSlipStepBuilder<TData>
     /// </summary>
     /// <param name="onCompletion">The completion handler.</param>
     /// <returns>The parent builder for fluent chaining.</returns>
+    /// <exception cref="InvalidOperationException">Thrown when this step has no Execute function.</exception>
     public RoutingSlipBuilder<TData> OnCompletion(
         Func<TData, RoutingSlipContext<TData>, CancellationToken, Task> onCompletion)
     {
-        Complete();
+        EnsureHasExecute();
         return _parent.OnCompletion(onCompletion);
     }
 
@@ -144,9 +146,10 @@ public sealed class RoutingSlipStepBuilder<TData>
     /// </summary>
     /// <param name="timeout">The timeout duration.</param>
     /// <returns>The parent builder for fluent chaining.</returns>
+    /// <exception cref="InvalidOperationException">Thrown when this step has no Execute function.</exception>
     public RoutingSlipBuilder<TData> WithTimeout(TimeSpan timeout)
     {
-        Complete();
+        EnsureHasExecute();
         return _parent.WithTimeout(timeout);
     }
 
@@ -154,23 +157,23 @@ public sealed class RoutingSlipStepBuilder<TData>
     /// Builds the routing slip definition.
     /// </summary>
     /// <returns>The built routing slip definition.</returns>
-    public BuiltRoutingSlipDefinition<TData> Build()
-    {
-        Complete();
-        return _parent.Build();
-    }
+    /// <exception cref="InvalidOperationException">Thrown when a step has no Execute function.</exception>
+    /// <exception cref="ArgumentException">Thrown when a step has a blank name.</exception>
+    public BuiltRoutingSlipDefinition<TData> Build() => _parent.Build();
 
-    private void Complete()
+    /// <summary>
+    /// Creates the step definition from the current configuration; the metadata is copied so that
+    /// later configuration does not change a definition already built.
+    /// </summary>
+    internal RoutingSlipStepDefinition<TData> ToDefinition()
     {
-        if (_execute is null)
-        {
-            throw new InvalidOperationException($"Step '{_name}' must have an Execute function defined.");
-        }
-
-        _parent.AddStep(new RoutingSlipStepDefinition<TData>(
+        return new RoutingSlipStepDefinition<TData>(
             _name,
-            _execute,
+            EnsureHasExecute(),
             _compensate,
-            _metadata));
+            _metadata is null ? null : new Dictionary<string, object?>(_metadata));
     }
+
+    private Func<TData, RoutingSlipContext<TData>, CancellationToken, ValueTask<Either<EncinaError, TData>>> EnsureHasExecute()
+        => _execute ?? throw new InvalidOperationException($"Step '{_name}' must have an Execute function defined.");
 }
