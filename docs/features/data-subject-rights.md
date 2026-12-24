@@ -557,6 +557,7 @@ result.Match(
 3. The subject ID is extracted via `SubjectIdProperty` reflection or `IDataSubjectIdExtractor` fallback
 4. `IDSRRequestStore.HasActiveRestrictionAsync` is called to check for active restriction requests
 5. Based on the enforcement mode, the request is blocked, warned, or allowed
+6. If the lookup itself fails (a `Left`, an exception), the restriction status is unknown and the mode decides the outcome; see [Enforcement Modes](#enforcement-modes). A cancellation requested by the caller is not a failure and propagates
 
 ### Applying a Restriction
 
@@ -663,11 +664,11 @@ services.AddEncinaDataSubjectRights(options =>
 
 ## Enforcement Modes
 
-| Mode | Active Restriction | Use Case |
-|------|-------------------|----------|
-| `Block` | Returns `DSRErrors.RestrictionActive` error | Production (GDPR Article 18 compliant) |
-| `Warn` | Logs warning at `Warning` level, proceeds | Migration/testing phase |
-| `Disabled` | Skips all restriction checks (no-op) | Development environments |
+| Mode | Active Restriction | Lookup fails (store error or exception) | Use Case |
+|------|-------------------|------------------------------------------|----------|
+| `Block` | Returns `DSRErrors.RestrictionActive` error | Denies with `dsr.store_error` (`DSRErrors.StoreErrorCode`); a `dsr.tenant_required` result keeps that code | Production (GDPR Article 18 compliant) |
+| `Warn` | Logs warning at `Warning` level, proceeds | Logs the error code only (an exception through `ForLogging()`: type and stack trace, never its message) and proceeds | Migration/testing phase |
+| `Disabled` | Skips all restriction checks (no-op) | No check runs | Development environments |
 
 ---
 
@@ -699,7 +700,7 @@ services.AddEncinaDataSubjectRights(options =>
 });
 ```
 
-In `Block` mode, `ProcessingRestrictionPipelineBehavior` blocks a request whose restriction lookup returns `dsr.tenant_required` (it fails closed instead of the usual fail-open on store errors); in `Warn` mode the request proceeds. `DataSubjectRightsHealthCheck` reports `Degraded` (warning "Overdue DSR requests were not checked: the health probe has no tenant context.", data key `overdueRequestCheck` = `skipped: no tenant context`) when the probe has no tenant in a multi-tenant application, because the tenant-scoped overdue query is refused and the Article 12(3) deadline signal is unknown (fail closed for monitoring); single-tenant applications are unaffected. A deadline sweep across tenants needs a per-tenant probe or a system-scope path, which does not exist yet and is tracked as follow-up work.
+In `Block` mode, `ProcessingRestrictionPipelineBehavior` denies a request whose restriction lookup returns `dsr.tenant_required` and keeps that code; every other lookup failure is also denied, with `dsr.store_error` (see [Enforcement Modes](#enforcement-modes)); in `Warn` mode the request proceeds. `DataSubjectRightsHealthCheck` reports `Degraded` (warning "Overdue DSR requests were not checked: the health probe has no tenant context.", data key `overdueRequestCheck` = `skipped: no tenant context`) when the probe has no tenant in a multi-tenant application, because the tenant-scoped overdue query is refused and the Article 12(3) deadline signal is unknown (fail closed for monitoring); single-tenant applications are unaffected. A deadline sweep across tenants needs a per-tenant probe or a system-scope path, which does not exist yet and is tracked as follow-up work.
 
 ---
 
@@ -944,7 +945,7 @@ Call `store.UpdateStatusAsync(requestId, DSRRequestStatus.Extended, reason: "Com
 The `InMemoryDSRRequestStore` and `InMemoryDSRAuditStore` use `ConcurrentDictionary` for storage. They are suitable for development and testing only. For production, register a database-backed provider (ADO.NET, Dapper, EF Core, or MongoDB) that provides durable persistence and survives application restarts.
 
 **Q: How does restriction enforcement work at the pipeline level?**
-The `ProcessingRestrictionPipelineBehavior` runs before request handlers. It detects `[RestrictProcessing]`, `[ProcessesPersonalData]`, or `[ProcessingActivity]` attributes on the request type (cached per generic type). It extracts the subject ID and calls `IDSRRequestStore.HasActiveRestrictionAsync`. If a restriction exists, the behavior applies the configured enforcement mode (Block, Warn, or Disabled).
+The `ProcessingRestrictionPipelineBehavior` runs before request handlers. It detects `[RestrictProcessing]`, `[ProcessesPersonalData]`, or `[ProcessingActivity]` attributes on the request type (cached per generic type). It extracts the subject ID and calls `IDSRRequestStore.HasActiveRestrictionAsync`. If a restriction exists, the behavior applies the configured enforcement mode (Block, Warn, or Disabled); if the lookup itself fails, `Block` denies the request and `Warn` logs the error code and proceeds.
 
 **Q: What happens if no `[RestrictProcessing]` or personal data attribute is present?**
 The pipeline behavior skips all restriction checks with zero overhead. Attribute presence is cached statically per closed generic type.
