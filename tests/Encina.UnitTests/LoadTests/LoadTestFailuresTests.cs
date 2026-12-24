@@ -9,7 +9,7 @@ namespace Encina.UnitTests.LoadTests;
 /// counter is static, so these tests share one non-parallel collection.
 /// </summary>
 [CollectionDefinition("LoadTestFailures", DisableParallelization = true)]
-public sealed class LoadTestFailuresCollection;
+public sealed class LoadTestFailuresSerialGroup;
 
 /// <summary>Tests of the static failure counter; they also swap <c>Console.Out</c>, so they never run in parallel.</summary>
 [Collection("LoadTestFailures")]
