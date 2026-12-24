@@ -2,7 +2,7 @@
 
 > **Issue**: [#1250](https://github.com/dlrivada/Encina/issues/1250) (SPEC-002 REQ-055 and REQ-020, AC-039 and AC-020, tracking id P-46, priority P0; part of #1186; closes the orphan attribute #857)
 > **Type**: Feature
-> **Complexity**: Very high (key management with KMS wrapping, 10 providers, a key table, 2 KMS packages; 18 pull requests)
+> **Complexity**: Very high (key management with KMS wrapping, 10 providers, a key table, 3 new wrapper packages and a secret-store wrapper; 20 pull requests)
 > **Estimated Scope**: ~3,000-3,800 lines of production code + ~5,000-6,500 lines of tests
 > **Shared with**: #1239 (blob envelope encryption uses `ITenantDataKeyService` and `IKeyWrapper` from this plan)
 
@@ -16,7 +16,7 @@ Make `[EncryptedField]` do what its name says: a marked property is ciphertext i
 
 | Type | Package | Role |
 |------|---------|------|
-| `IKeyWrapper`, `WrappedKey` | `Encina.Security.Encryption` | Wrap and unwrap a data key under a KMS key (used by columns here, by blobs in #1239) |
+| `IKeyWrapper`, `WrappedKey`, `KeyWrapContext` | `Encina.Security.Encryption` | Wrap and unwrap a data key under a KMS key, bound to purpose, tenant and key id (used by columns here, by blobs in #1239, by crypto-shredding keys in #5534 and #1191) |
 | `ITenantDataKeyService`, `DataKey`, `DataKeyPurpose` (`Column`, `BlindIndex`) | `Encina.Security.Encryption` | Current and historical data keys per tenant and purpose; rotation |
 | `IWrappedKeyStore`, `WrappedKeyRecord` | `Encina.Security.Encryption` (contract), 10 provider stores | Persistence of wrapped keys with atomic first-key creation |
 | `IColumnCipher`, `ColumnContext`, `IColumnKeyCache`, `ColumnKeyWarmupService` | `Encina.Security.Encryption` | Synchronous encrypt and decrypt for converters and serializers |
@@ -39,7 +39,7 @@ Make `[EncryptedField]` do what its name says: a marked property is ciphertext i
 - **Affected packages**: `Encina.Security.Encryption` (core), new `Encina.Security.Encryption.AwsKms` and `Encina.Security.Encryption.AzureKeyVault` (Design Choice 3), `Encina.Messaging.Encryption` (the attribute leaves it), `Encina.EntityFrameworkCore`, `Encina.Dapper.{SqlServer,PostgreSQL,MySQL}`, `Encina.ADO.{SqlServer,PostgreSQL,MySQL}`, `Encina.MongoDB`, `Encina.Testing.*` fakes where needed.
 - **Provider category**: Database, all 10 providers (AGENTS.md §5). SQLite is out of the matrix (ADR-024).
 - **Out of scope**: encryption of existing plaintext data (a migration helper is forbidden pre-1.0 by AGENTS.md §3; the guide documents re-save); searchable encryption beyond equality; the fix of #2386 (its own issue, but it should use `IKeyWrapper`); key management UI.
-- **Estimated files**: ~55 production files, ~70 test files, ~20 documentation, script and manifest files. 18 pull requests (see "Pull request cut" under Implementation Phases).
+- **Estimated files**: ~55 production files, ~70 test files, ~20 documentation, script and manifest files. 20 pull requests (see "Pull request cut" under Implementation Phases).
 
 ---
 
@@ -104,14 +104,14 @@ Make `[EncryptedField]` do what its name says: a marked property is ciphertext i
 | **A) Add `AwsKmsKeyWrapper` and `AzureKeyVaultKeyWrapper` to `Encina.Messaging.Encryption.AwsKms` and `.AzureKeyVault`** | Reuses the existing KMS client wiring, options and README | Column encryption users would reference messaging encryption packages (and through them the messaging stack); the names mislead |
 | **B) New packages `Encina.Security.Encryption.AwsKms` and `Encina.Security.Encryption.AzureKeyVault`** | Pay-for-what-you-use at package level; names match the feature; the message packages can later depend on the same wrapper to fix #2386 | Two more packages (csproj, README, manifest, options, validators) |
 
-### Chosen Option: **B — new `Encina.Security.Encryption.AwsKms` and `.AzureKeyVault`** (recommended, pending the maintainer)
+### Chosen Option: **B — new `Encina.Security.Encryption.AwsKms` and `.AzureKeyVault`** (decided by the maintainer, 2026-12-24)
 
 ### Rationale
 
-**Class:** Dilemma. Option B wins when column encryption is adopted without messaging. Option A wins when a team already runs the message encryption satellites and wants the smallest change.
+**Class:** Dilemma (decided). Option B wins when column encryption is adopted without messaging. Option A wins when a team already runs the message encryption satellites and wants the smallest change.
 
-- We recommend B because a provider package must not drag an unrelated pattern into its dependency graph (AGENTS.md §1, pay-for-what-you-use).
-- Cloud triangle (AGENTS.md §5): AWS and Azure are covered; Google Cloud KMS is post-1.0 (SPEC-000 §6.1) and is noted as the gap. A `LocalKeyWrapper` (a configured 256-bit master key, enabled only by an explicit development option and refused outside Development) serves tests and local runs; it wraps with AES Key Wrap with padding (RFC 5649) through `Aes.EncryptKeyWrapPadded`/`DecryptKeyWrapPadded` of the .NET 10 BCL (fact 9), `WrappedKey.Algorithm = "AES-KWP"`, and its unit tests use the RFC 5649 section 6 vectors. No hand-written key wrap and no third-party library.
+- B was chosen; it was recommended because a provider package must not drag an unrelated pattern into its dependency graph (AGENTS.md §1, pay-for-what-you-use).
+- Cloud triangle (AGENTS.md §5): AWS and Azure are covered; Google Cloud KMS is post-1.0 (SPEC-000 §6.1) and is noted as the gap. A `LocalKeyWrapper` (a configured 256-bit master key, for Development only and refused elsewhere, with no switch) serves tests and local runs; it wraps with AES Key Wrap with padding (RFC 5649) through `Aes.EncryptKeyWrapPadded`/`DecryptKeyWrapPadded` of the .NET 10 BCL (fact 9), `WrappedKey.Algorithm = "AES-KWP"`, and its unit tests use the RFC 5649 section 6 vectors. No hand-written key wrap and no third-party library.
 - Integration tests: AWS KMS against LocalStack (`LocalStackFixture`, collection `Cloud-LocalStack`); Azure Key Vault keys through a fake `CryptographyClient`, because no emulator for Key Vault keys exists.
 
 </details>
@@ -285,7 +285,7 @@ NIST SP 800-38D section 8.3 limits the number of AES-GCM encryptions with random
 | Data key size | 256 bits | AES-256-GCM; the largest AES key size |
 | Azure Key Vault wrap algorithm | `RsaOaep256` | Standard and Premium vaults hold RSA keys; AES key wrap (`A256KW`) needs a Managed HSM, which can be an option later |
 | `FailStartupOnWarmupError` | `false` | A KMS outage at start-up should not stop hosts that do not touch encrypted columns; the refresh loop keeps trying and a miss fails closed |
-| `AllowLocalKeyWrapper` | `false`, and even when `true` refused outside the Development environment | The local master key is not a KMS |
+| `LocalKeyWrapper` | no option: Development only | Settled on 2026-12-24 (see Maintainer Decisions); the local master key is not a KMS |
 | Retired key versions | kept and readable, never deleted by the service | Rows written under them must stay readable; deleting a key is crypto-shredding, outside this plan |
 | `MaxKeyAge` (optional rotation trigger, choice 8) | not set | Rotation by age is a policy the application chooses |
 | `DefaultTenantId` | `default` | The fixed default tenant of REQ-061 |
@@ -297,6 +297,8 @@ NIST SP 800-38D section 8.3 limits the number of AES-GCM encryptions with random
 ## Implementation Phases
 
 **Pull request cut.** Phases 5, 11 and 12 are not pull requests of their own: each item lands with the code it concerns. Counts include tests, scripts, PublicAPI files and coverage manifests; every pull request stays within 15 files and 1,500 changed lines.
+
+Milestones (2026-12-24): v0.14.0 takes PR 1, 3, 5, 6, 7, 19 and the `LocalKeyWrapper` part of PR 4 (it needs PR 1 only). Every other row, including the rest of PR 4, is v0.17.0.
 
 | PR | Content | Files | Est. lines |
 |----|---------|-------|-----------|
@@ -318,6 +320,8 @@ NIST SP 800-38D section 8.3 limits the number of AES-GCM encryptions with random
 | 16 | Phase 8, ADO.NET SqlServer and PostgreSQL: per provider `ColumnProtectorADO`, `EntityMappingBuilder` and repository (modified), PublicAPI, S20 integration test, manifest; one unit test | 13 | ~1,200 |
 | 17 | Phase 10, the rest of Phase 11 and Phase 12: `ResilientKeyWrapper`, audit recording in `TenantDataKeyService`, counters and spans in `EncryptionDiagnostics`, PublicAPI; unit tests (decorator, audit, AC-044 exporter test); benchmark of the converter path; load justification; manifest | 10 | ~1,000 |
 | 18 | Phase 13: ADR 066, `docs/features/column-encryption.md`, core README update, `docs/INVENTORY.md`, `ROADMAP.md`, 2 changelog fragments | 7 | ~700 |
+| 19 | Phase 3 secret store (v0.14.0, depends on PR 1): wrapper whose master key is read through `ISecretReader` of `Encina.Security.Secrets`; its package and type name are fixed in that pull request | ~11 | ~700 |
+| 20 | Phase 3 Vault transit (v0.17.0, #5808, after PR 1, 4, 6 and 7): new package `Encina.Security.Encryption.HashiCorpVaultTransit` | ~14 | not estimated |
 
 ### Phase 1: Core cipher, contracts and models
 
@@ -327,10 +331,10 @@ NIST SP 800-38D section 8.3 limits the number of AES-GCM encryptions with random
 <summary><strong>Tasks</strong></summary>
 
 1. **Move `EncryptedFieldAttribute`** to `src/Encina.Security.Encryption/Attributes/` (namespace `Encina.Security.Encryption`), add `BlindIndex` and `Purpose`; update `Encina.Messaging.Encryption` references.
-2. **`IKeyWrapper.cs`**: `ValueTask<Either<EncinaError, WrappedKey>> WrapAsync(ReadOnlyMemory<byte> dataKey, string kekId, CancellationToken)` and `ValueTask<Either<EncinaError, byte[]>> UnwrapAsync(WrappedKey wrapped, CancellationToken)`; `WrappedKey(string KekId, ImmutableArray<byte> Bytes, string Algorithm)`.
+2. **`IKeyWrapper.cs`**: `ValueTask<Either<EncinaError, WrappedKey>> WrapAsync(ReadOnlyMemory<byte> dataKey, string kekId, KeyWrapContext context, CancellationToken)` and `ValueTask<Either<EncinaError, byte[]>> UnwrapAsync(WrappedKey wrapped, KeyWrapContext context, CancellationToken)`; `KeyWrapContext(string Purpose, string TenantId, string KeyId)`; `WrappedKey(string KekId, ImmutableArray<byte> Bytes, string Algorithm, int FormatVersion)`. The store persists `KekId` and `FormatVersion` with the bytes. Every adapter binds the context, and a different context fails to unwrap: AWS KMS through its encryption context; `LocalKeyWrapper` through AES-GCM associated data or an HKDF-derived wrapping key (`AES-KWP` has no associated data, so keeping it means the HKDF route); Azure Key Vault `RSA-OAEP` has no context parameter, so the adapter wraps the key together with a hash of the context and compares the hash on unwrap.
 3. **`IColumnCipher.cs`, `ColumnCipher.cs`**: `byte[] Encrypt(ReadOnlySpan<byte> plaintext, in ColumnContext context)` and `byte[]? Decrypt(ReadOnlySpan<byte> value, in ColumnContext context)`; `ColumnContext(string TenantId, string Table, string Column)`; uses `HKDF` (per-value subkey, choice 8) and `AesGcm` with the format of Design Choice 7; reads keys from `IColumnKeyCache`; throws `ColumnEncryptionKeyUnavailableException` (code `encryption.column_key_unavailable`) on a miss and `ColumnEncryptionException` (code `encryption.column_decrypt_failed`) on a tag mismatch.
 4. **`BlindIndex.cs`**: `byte[] Compute(ReadOnlySpan<byte> value, in ColumnContext context)` (HMAC-SHA256, key purpose `BlindIndex`).
-5. **`ColumnEncryptionErrors.cs`, `ColumnEncryptionOptions.cs`** (`DefaultTenantId`, `KeyCacheDuration`, `KeyRefreshInterval`, `KekIdTemplate`, `AllowLocalKeyWrapper`, `FailStartupOnWarmupError`, `MaxKeyAge`; defaults of choice 11).
+5. **`ColumnEncryptionErrors.cs`, `ColumnEncryptionOptions.cs`** (`DefaultTenantId`, `KeyCacheDuration`, `KeyRefreshInterval`, `KekIdTemplate` (configurable per purpose), `FailStartupOnWarmupError`, `MaxKeyAge`; defaults of choice 11).
 6. `PublicAPI.Unshipped.txt`.
 
 </details>
@@ -350,7 +354,7 @@ CONTEXT:
   Each AES-GCM subkey encrypts one value, so the NIST SP 800-38D 2^32 random-nonce limit per key does not apply.
 
 TASK:
-Move the attribute, create IKeyWrapper/WrappedKey, IColumnCipher/ColumnCipher/ColumnContext, BlindIndex, the options and the errors,
+Move the attribute, create IKeyWrapper/WrappedKey/KeyWrapContext (purpose, tenant, key id; format version in WrappedKey), IColumnCipher/ColumnCipher/ColumnContext, BlindIndex, the options and the errors,
 with unit, guard and property tests (round trip, nonce uniqueness per write, tampered tag, wrong tenant/table/column AAD, wrong key version).
 
 KEY RULES:
@@ -378,7 +382,7 @@ REFERENCE FILES:
 
 1. **`IWrappedKeyStore.cs`**: `GetAsync(tenantId, purpose, version)`, `GetCurrentAsync(tenantId, purpose)`, `TryAddCurrentAsync(WrappedKeyRecord)` (returns the existing current record when the unique constraint is hit), `RetireAsync(tenantId, purpose, version)`, `ListAsync(tenantId, purpose)`; all `ValueTask<Either<EncinaError, ...>>`.
 2. **`InMemoryWrappedKeyStore.cs`** (tests and development; the event-sourced no-InMemory rule of AGENTS.md §3 does not apply to this package).
-3. **`TenantDataKeyService.cs : ITenantDataKeyService`**: `GetCurrentKeyAsync` reads the current record, or generates a 256-bit key with `RandomNumberGenerator`, wraps it through `IKeyWrapper` with `KekIdTemplate`, `TryAddCurrentAsync`, and unwraps; `GetKeyAsync(version)`; `RotateAsync` creates a new current version and retires the old one; `RewrapAsync(tenantId, newKekId)` re-wraps every record without touching data.
+3. **`TenantDataKeyService.cs : ITenantDataKeyService`**: `GetCurrentKeyAsync` reads the current record, or generates a 256-bit key with `RandomNumberGenerator`, wraps it through `IKeyWrapper` with `KekIdTemplate`, `TryAddCurrentAsync`, and unwraps; `GetKeyAsync(version)`; `RotateAsync` creates a new current version and retires the old one. `RewrapAsync(tenantId, newKekId)`, which re-wraps every record under a new master key without touching data, is a later slice (2026-12-24), not part of PR 3.
 4. **`ColumnKeyCache.cs : IColumnKeyCache`** (`TryGet(tenantId, purpose, version, out DataKey)`, `Set`, absolute expiry from `TimeProvider`) and **`ColumnKeyWarmupService.cs`** (`BackgroundService` over a `PeriodicTimer` with `KeyRefreshInterval`: at start and on every tick it loads the current key of every tenant returned by `IColumnEncryptionTenantSource` (choice 9) plus the default tenant, and re-unwraps every key already in the cache; it catches per iteration and logs by code, a failure is retried at the next tick, never fatal for the host unless `FailStartupOnWarmupError` is set).
 4a. **`IColumnEncryptionTenantSource.cs`** and its default implementation (default tenant plus tenants ensured at runtime); the guide shows the adapter over `ITenantStore` for applications using `Encina.Tenancy`.
 5. **`ColumnKeyEnsurer.cs`**: `ValueTask EnsureAsync(string tenantId, CancellationToken)` used by the provider hooks (Phase 6-9).
@@ -399,9 +403,9 @@ CONTEXT:
 - The first current key of a tenant must be created atomically: the store's unique constraint decides the winner, the loser reads it.
 
 TASK:
-Create IWrappedKeyStore, InMemoryWrappedKeyStore, TenantDataKeyService (current/get/rotate/rewrap), ColumnKeyCache,
+Create IWrappedKeyStore, InMemoryWrappedKeyStore, TenantDataKeyService (current/get/rotate), ColumnKeyCache,
 ColumnKeyWarmupService and ColumnKeyEnsurer, with unit tests using FakeTimeProvider and a fake IKeyWrapper (concurrent first-key
-creation yields one current key; rotation keeps old versions readable; rewrap changes KekId only).
+creation yields one current key; rotation keeps old versions readable).
 
 KEY RULES:
 - Time from TimeProvider; all I/O async with CancellationToken; Either results.
@@ -431,7 +435,7 @@ REFERENCE FILES:
 
 1. **`src/Encina.Security.Encryption.AwsKms/`**: `AwsKmsKeyWrapper : IKeyWrapper` using `Encrypt` and `Decrypt` of the KMS client (data key sizes are well under the 4096-byte limit), `AwsKmsWrapperOptions` (region, endpoint override for LocalStack; no secrets in options, credentials come from the SDK chain), validator, `AddEncinaColumnEncryptionAwsKms()`, log messages, README, PublicAPI.
 2. **`src/Encina.Security.Encryption.AzureKeyVault/`**: `AzureKeyVaultKeyWrapper` using `CryptographyClient.WrapKeyAsync` / `UnwrapKeyAsync` (`RsaOaep256`, choice 11), options, validator, DI, README.
-3. **`LocalKeyWrapper`** in the core package for development and tests (PR 4): RFC 5649 through `Aes.EncryptKeyWrapPadded` / `Aes.DecryptKeyWrapPadded` (.NET 10 BCL, fact 9), `Algorithm = "AES-KWP"`; refuses to start unless `AllowLocalKeyWrapper` is set and the environment is Development; unit tests with the RFC 5649 section 6 vectors and a tampered wrapped key that fails to unwrap.
+3. **`LocalKeyWrapper`** in the core package for development and tests (PR 4): RFC 5649 through `Aes.EncryptKeyWrapPadded` / `Aes.DecryptKeyWrapPadded` (.NET 10 BCL, fact 9), `Algorithm = "AES-KWP"`; refuses to start outside the Development environment (the environment alone decides); unit tests with the RFC 5649 section 6 vectors and a tampered wrapped key that fails to unwrap.
 4. Dependencies: `AWSSDK.KeyManagementService` and `Azure.Security.KeyVault.Keys` are already in `Directory.Packages.props`.
 
 </details>
@@ -453,6 +457,7 @@ unwrap through each wrapper, and the LocalStack integration test for AWS KMS.
 
 KEY RULES:
 - Wrap and unwrap the SAME key bytes; a test proves unwrap(wrap(k)) == k and that two wraps of one key differ only in the wrapped bytes.
+- Bind the KeyWrapContext; a test proves that unwrap with another purpose, tenant or key id fails.
 - Options hold no secret; if one is added it is [JsonIgnore] with a ToString() override.
 - Provider failures return Left with encryption.* codes; log exception type via ForLogging(), never the message.
 - Register the assemblies in EncinaEventIdAllocationTests if they log (SecurityColumnEncryption range).
@@ -496,7 +501,7 @@ Add AddEncinaColumnEncryption, the options validation, the health check and the 
 
 KEY RULES:
 - TryAdd for defaults; the in-memory key store is replaced by a provider store regardless of order.
-- Production start-up fails when only the in-memory store or LocalKeyWrapper is registered outside Development.
+- Outside Development, start-up fails when no wrapper is registered, or only the in-memory store or LocalKeyWrapper is; there is no switch.
 - Health results carry codes only.
 
 REFERENCE FILES:
@@ -875,7 +880,7 @@ REFERENCE FILES:
 1. XML docs on all new public APIs; `PublicAPI.Unshipped.txt` for every touched package.
 2. `changelog.d/1250-column-encryption.added.md` and a `changed` fragment for the moved attribute.
 3. ADR (next free number; 066 on 2026-11-11 per the ADR registry of the plan batch; reserved in the ADR index when work starts): the synchronous-cache model, key table, wrapper packages, format.
-4. Package READMEs (core update, two new); `docs/features/column-encryption.md` (usage, query limits of the blind index, rotation, re-saving existing plaintext, KMS setup); `docs/INVENTORY.md`; `ROADMAP.md`.
+4. Package READMEs (core update, two new); `docs/features/column-encryption.md` (usage, query limits of the blind index, rotation, re-saving existing plaintext, KMS setup, and that a key service which never releases the key is stronger than a master key read through `Encina.Security.Secrets`); `docs/INVENTORY.md`; `ROADMAP.md`.
 5. Close #857 with the Phase 6 pull request; open a follow-up for #2386 to use `IKeyWrapper`.
 6. `dotnet build --configuration Release` with 0 warnings, `dotnet test`, every flag at target.
 
@@ -979,7 +984,7 @@ REFERENCE FILES:
 | Load justification file | 1 | |
 | Documentation | 7 | |
 | Coverage manifest edits | 12 | |
-| Total | 115 | Distinct files; the per-PR table under Implementation Phases counts 211 file changes over 18 pull requests, because PublicAPI files, manifests, registrations and `EncinaEventIdAllocationTests.cs` change in several |
+| Total | 115 | Distinct files; the per-PR table under Implementation Phases counts 211 file changes over pull requests 1-18 (about 25 more in 19 and 20), because PublicAPI files, manifests, registrations and `EncinaEventIdAllocationTests.cs` change in several |
 
 ---
 
@@ -1053,14 +1058,28 @@ REFERENCE FILES:
 ### Parallel and follow-up work
 
 - #1239: consumes `ITenantDataKeyService` and `IKeyWrapper` (blob envelope encryption); PR 1-5 of this plan come first.
-- Crypto-shredding subject keys (REQ-006, #1191) are a separate key hierarchy and not part of this plan.
+- Crypto-shredding subject keys (REQ-006, #1191) and temporal audit keys (#5534) consume `IKeyWrapper` and the key service of this plan. The Marten `IWrappedKeyStore` used by `Encina.Marten.GDPR` and `Encina.Audit.Marten` is delivered by the #5534/#1191 work, not by this plan's 10 provider stores.
 - Google Cloud KMS: post-1.0 (SPEC-000 §6.1), recorded as the cloud triangle gap.
 
 ---
 
 ## Next Steps
 
-1. The maintainer answers the Dilemmas of this plan (choices 1, 2, 3, 5, 7, 8, 9, 10 and 11); the orchestrator adds the Maintainer Decisions section.
+1. Choice 3 is answered (2026-12-24). The maintainer still answers choices 1, 2, 5, 7, 8, 9, 10 and 11; the answers go into the Maintainer Decisions section.
 2. Open the follow-up issue for #2386 to use `IKeyWrapper` (or comment on it) when work starts.
 3. Link this plan from #1250; reserve the ADR number in `docs/architecture/adr/index.md`.
-4. Implement the pull requests in the order of the cut above; PR 1-5 unblock the #1239 blob encryption.
+4. Implement the v0.14.0 pull requests first, then the others in the order of the cut above; PR 1-5 unblock the #1239 blob encryption.
+
+---
+
+## Maintainer Decisions (2026-12-24, on #5534 and #1191)
+
+- **One key service.** The crypto-shredding keys (#5534 temporal audit keys, #1191 subject keys) use this plan's `IKeyWrapper` and key service. The master key wraps one intermediate key, kept through `IWrappedKeyStore`. The intermediate key wraps those keys in process. It stays in memory for a bounded time.
+- **Milestones.** The wrapper pull requests move from v0.17.0 to v0.14.0: PR 1, PR 3, PR 5, the `LocalKeyWrapper` part of PR 4, PR 6, PR 7 and the new PR 19. The rest of the plan stays in v0.17.0.
+- **Production wrappers.** AWS KMS, Azure Key Vault, and a master key read through `Encina.Security.Secrets` (`ISecretReader`). The documentation states that a key service which never releases the key (AWS KMS, Azure Key Vault) is the stronger choice.
+- **Packages (Design Choice 3, option B).** New `Encina.Security.Encryption.AwsKms` and `Encina.Security.Encryption.AzureKeyVault`.
+- **Bound context.** A wrapped key is bound to its purpose, tenant and key id, with a version for that format. A row copied to another subject does not unwrap.
+- **Master key id.** It is stored with each wrapped key and is configurable per purpose. Re-wrapping under a new master key is a later slice.
+- **No switch.** Outside Development the application does not start without a wrapper. `LocalKeyWrapper` is for Development only and is refused elsewhere.
+- **Vault transit.** A wrapper for the Vault transit engine comes later (PR 20, #5808, sub-issue of #1250).
+- **Open sequencing point.** PR 5 (registration, start-up check that refuses to start without a wrapper outside Development, and the `SecurityColumnEncryption` EventId range) also moves to v0.14.0, because PR 6 and PR 7 log in that range and #5534 needs the start-up check.
