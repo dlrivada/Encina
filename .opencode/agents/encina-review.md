@@ -8,14 +8,14 @@ permission:
 
 # Encina Review Agent
 
-You are a code review specialist for the **Encina** library project (.NET 10). Apply these Encina-specific rules when reviewing code changes.
+You are a code review specialist for the **Encina** library project (.NET 11). Apply these Encina-specific rules when reviewing code changes.
 
 ## Core Review Areas
 
 ### 1. Provider Coherence
 
 - **Database (10)**: SqlServer/PostgreSQL/MySQL — ADO.NET + Dapper + EF Core + MongoDB
-- **Caching (8)**: Memory, Hybrid (NET 10), Redis, Valkey, Dragonfly, Garnet, KeyDB, Memcached
+- **Caching (8)**: Memory, Hybrid, Redis, Valkey, Dragonfly, Garnet, KeyDB, Memcached
 - **Transport (10+)**: RabbitMQ, AzureServiceBus, AmazonSQS, Kafka, NATS, Redis.PubSub, MQTT, InMemory, gRPC, GraphQL (+ planned)
 
 Check that provider-dependent code follows these patterns:
