@@ -305,16 +305,25 @@ internal sealed class DefaultDataLocationService : IDataLocationService
                 RightAsync: async locations =>
                 {
                     var removedCount = 0;
+                    EncinaError? firstFailure = null;
 
+                    // Attempt every location, then report the first failure: a failed removal is never reported as success (#5801).
                     foreach (var location in locations)
                     {
                         var removeResult = await RemoveLocationAsync(location.Id, reason, cancellationToken);
-                        removeResult.Match(
-                            Right: _ => removedCount++,
-                            Left: _ => { }); // Log but continue with remaining locations
+                        if (removeResult.IsLeft)
+                        {
+                            removeResult.IfLeft(error => firstFailure ??= error);
+                        }
+                        else
+                        {
+                            removedCount++;
+                        }
                     }
 
-                    return removedCount;
+                    return firstFailure is { } failure
+                        ? Either<EncinaError, int>.Left(failure)
+                        : Either<EncinaError, int>.Right(removedCount);
                 },
                 Left: error => error);
         }

@@ -254,7 +254,7 @@ public class DefaultDataLocationServiceTenantScopeTests
 {
     private const string EntityId = "customer-42";
 
-    private readonly HashSet<Guid> _failingSaves = [];
+    private readonly System.Collections.Generic.HashSet<Guid> _failingSaves = [];
     private readonly Dictionary<Guid, DataLocationAggregate> _aggregates = [];
     private readonly List<DataLocationReadModel> _readModels = [];
     private readonly Dictionary<string, DataLocationReadModel> _cacheEntries = [];
