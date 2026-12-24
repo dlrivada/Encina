@@ -8,7 +8,7 @@ namespace Encina.GuardTests.Cdc.Debezium;
 /// <summary>
 /// Guard tests for the <see cref="DebeziumHttpListener"/> constructor: null arguments are rejected with the
 /// right parameter name, valid arguments build the service, and a listen URL that is not http or https is
-/// rejected when the service starts.
+/// rejected when the service starts, and an out-of-range retry count gives the base retry delay.
 /// </summary>
 [Trait("Category", "Guard")]
 public sealed class DebeziumHttpListenerGuardTests
@@ -63,5 +63,16 @@ public sealed class DebeziumHttpListenerGuardTests
 
         // HttpListener accepts only http:// and https:// prefixes; the exhausted start surfaces the rejection.
         await Should.ThrowAsync<ArgumentException>(() => sut.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(30)));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(int.MinValue)]
+    public void GetRetryDelay_RetryCountBelowOne_ReturnsTheBaseDelay(int retryCount)
+    {
+        var baseDelay = TimeSpan.FromSeconds(2);
+
+        DebeziumHttpListener.GetRetryDelay(baseDelay, retryCount).ShouldBe(baseDelay);
     }
 }
