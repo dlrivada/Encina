@@ -2682,7 +2682,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 100, "guard": 10 },
+      "justifications": {
+        "unit": "Internal phase over IReshardingServices and ILogger: unit tests reach every line with substitutes (measured 100% on 2026-12-23, #2127).",
+        "guard": "Guard tests can reach only the constructor and ExecuteAsync null checks (measured 10.20% on 2026-12-23, #2127)."
+      }
     },
     "Sharding/Resharding/Phases/CopyingPhase.cs": {
       "defaultTests": [
@@ -2690,7 +2695,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 100, "guard": 5 },
+      "justifications": {
+        "unit": "Internal phase over IReshardingServices and ILogger: unit tests reach every line with substitutes (measured 100% on 2026-12-23, #2127).",
+        "guard": "Guard tests can reach only the constructor and ExecuteAsync null checks (measured 7.58% on 2026-12-23, #2127)."
+      }
     },
     "Sharding/Resharding/Phases/CuttingOverPhase.cs": {
       "defaultTests": [
@@ -2743,7 +2753,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 100, "guard": 5 },
+      "justifications": {
+        "unit": "Internal phase over IReshardingServices and ILogger: unit tests reach every line with substitutes (measured 100% on 2026-12-23, #2127).",
+        "guard": "Guard tests can reach only the constructor and ExecuteAsync null checks (measured 7.81% on 2026-12-23, #2127)."
+      }
     },
     "Sharding/Resharding/Phases/ReshardingPhaseExecutor.cs": {
       "defaultTests": [
@@ -2764,7 +2779,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 100, "guard": 5 },
+      "justifications": {
+        "unit": "Internal phase over IReshardingServices and ILogger: unit tests reach every line with substitutes (measured 100% on 2026-12-23, #2127).",
+        "guard": "Guard tests can reach only the constructor and ExecuteAsync null checks (measured 8.47% on 2026-12-23, #2127)."
+      }
     },
     "Sharding/Resharding/ReshardingBuilder.cs": {
       "defaultTests": [
@@ -2803,10 +2823,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 95, "guard": 20 },
+      "targets": { "unit": 100, "guard": 20 },
       "justifications": {
-        "unit": "Unit tests run planning, execution, rollback with and without metadata and progress retrieval.",
-        "guard": "Guard tests cover the constructor and method argument checks and the rollback without metadata; execution and rollback against services are unit-tested."
+        "unit": "Every line, including the Left arm of a failing phase, is run with substitutes for the services (measured 100% on 2026-12-23, #2127).",
+        "guard": "Guard tests reach the constructor, PlanAsync, ExecuteAsync and RollbackAsync null checks only (measured 22.91% on 2026-12-23, #2127); the rest is workflow logic covered by unit tests."
       }
     },
     "Sharding/Resharding/ReshardingPhase.cs": {
