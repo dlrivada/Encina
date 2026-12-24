@@ -193,10 +193,15 @@ public sealed class HangfireGuardTests
         { "ScheduleNotificationAt", c => c.ScheduleNotificationAt(new TestNotification(), DateTimeOffset.UnixEpoch) },
     };
 
+    // The payload is null as well: Hangfire's own Enqueue/Schedule extensions reject a null client with
+    // ArgumentNullException("client"), so only the member's own client check (which runs before the payload
+    // check) can make this throw "client"; without it the payload check would throw "request"/"notification".
     [Theory]
-    [MemberData(nameof(NullClientCalls))]
-    public void BackgroundJobExtensions_NullClient_Throws(string method, Action<IBackgroundJobClient> call)
+    [MemberData(nameof(NullPayloadCalls))]
+    public void BackgroundJobExtensions_NullClient_Throws(string method, string payloadParamName, Action<IBackgroundJobClient> call)
     {
+        payloadParamName.ShouldNotBe("client");
+
         var ex = Should.Throw<ArgumentNullException>(() => call(null!), method);
         ex.ParamName.ShouldBe("client");
     }
@@ -236,8 +241,30 @@ public sealed class HangfireGuardTests
         client.ReceivedCalls().Count().ShouldBe(1, method);
     }
 
+    // Every other argument is null as well: Hangfire's AddOrUpdate extension rejects a null manager with
+    // ArgumentNullException("manager"), so only the member's own manager check (first in order) makes this
+    // throw "manager"; without it the recurringJobId check would throw "recurringJobId".
+    [Fact]
+    public void AddOrUpdateRecurringRequest_NullManager_Throws()
+    {
+        var ex = Should.Throw<ArgumentNullException>(() =>
+            ((IRecurringJobManager)null!).AddOrUpdateRecurringRequest<TestRequest, TestResponse>(
+                null!, null!, null!));
+
+        ex.ParamName.ShouldBe("manager");
+    }
+
+    [Fact]
+    public void AddOrUpdateRecurringNotification_NullManager_Throws()
+    {
+        var ex = Should.Throw<ArgumentNullException>(() =>
+            ((IRecurringJobManager)null!).AddOrUpdateRecurringNotification<TestNotification>(
+                null!, null!, null!));
+
+        ex.ParamName.ShouldBe("manager");
+    }
+
     [Theory]
-    [InlineData("manager")]
     [InlineData("recurringJobId")]
     [InlineData("request")]
     [InlineData("cronExpression")]
@@ -246,7 +273,7 @@ public sealed class HangfireGuardTests
         var manager = Substitute.For<IRecurringJobManager>();
 
         var ex = Should.Throw<ArgumentNullException>(() =>
-            (paramName == "manager" ? null! : manager).AddOrUpdateRecurringRequest<TestRequest, TestResponse>(
+            manager.AddOrUpdateRecurringRequest<TestRequest, TestResponse>(
                 paramName == "recurringJobId" ? null! : "job",
                 paramName == "request" ? null! : new TestRequest(),
                 paramName == "cronExpression" ? null! : "* * * * *"));
@@ -256,7 +283,6 @@ public sealed class HangfireGuardTests
     }
 
     [Theory]
-    [InlineData("manager")]
     [InlineData("recurringJobId")]
     [InlineData("notification")]
     [InlineData("cronExpression")]
@@ -265,7 +291,7 @@ public sealed class HangfireGuardTests
         var manager = Substitute.For<IRecurringJobManager>();
 
         var ex = Should.Throw<ArgumentNullException>(() =>
-            (paramName == "manager" ? null! : manager).AddOrUpdateRecurringNotification(
+            manager.AddOrUpdateRecurringNotification(
                 paramName == "recurringJobId" ? null! : "job",
                 paramName == "notification" ? null! : new TestNotification(),
                 paramName == "cronExpression" ? null! : "* * * * *"));

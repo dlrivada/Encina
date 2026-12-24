@@ -123,8 +123,10 @@ public sealed class RedisCachingGuardTests
     [Fact]
     public void AddEncinaRedisCache_String_NullServices_Throws()
     {
+        // The connection string is also null: the next call (TryAddSingleton) would throw the same
+        // ArgumentNullException("services"), so only the later explicit check tells the member's own check apart.
         Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddEncinaRedisCache("localhost:6379"))
+            ((IServiceCollection)null!).AddEncinaRedisCache((string)null!))
             .ParamName.ShouldBe("services");
     }
 
@@ -151,7 +153,7 @@ public sealed class RedisCachingGuardTests
     public void AddEncinaRedisCache_StringWithOptions_NullServices_Throws()
     {
         Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddEncinaRedisCache("localhost:6379", _ => { }, _ => { }))
+            ((IServiceCollection)null!).AddEncinaRedisCache((string)null!, null!, null!))
             .ParamName.ShouldBe("services");
     }
 
@@ -193,7 +195,7 @@ public sealed class RedisCachingGuardTests
     public void AddEncinaRedisCache_Multiplexer_NullServices_Throws()
     {
         Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddEncinaRedisCache(Mux))
+            ((IServiceCollection)null!).AddEncinaRedisCache((IConnectionMultiplexer)null!))
             .ParamName.ShouldBe("services");
     }
 
@@ -211,7 +213,7 @@ public sealed class RedisCachingGuardTests
     public void AddEncinaRedisCache_MultiplexerWithOptions_NullServices_Throws()
     {
         Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddEncinaRedisCache(Mux, _ => { }, _ => { }))
+            ((IServiceCollection)null!).AddEncinaRedisCache((IConnectionMultiplexer)null!, null!, null!))
             .ParamName.ShouldBe("services");
     }
 

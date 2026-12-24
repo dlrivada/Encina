@@ -109,7 +109,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 90,
+        "guard": 24
+      },
+      "justifications": {
+        "unit": "Measured 90.32%: left uncovered are the body of StartTransferCheck behind a listener and RecordSkipped, which no unit test reaches.",
+        "guard": "Measured 24.19%: guard tests cover the four Record methods with a null activity; left uncovered are the static instrument initialisers, which run only when an instrument is read, and StartTransferCheck."
+      }
     },
     "Diagnostics/CrossBorderTransferLogMessages.cs": {
       "defaultTests": [],
@@ -237,7 +245,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 95,
+        "guard": 4
+      },
+      "justifications": {
+        "unit": "TransferExpirationMonitorHostTests runs the monitor in a real Host with a fake clock through every cycle outcome, publish failure, timeout and shutdown path (measured 96.79%).",
+        "guard": "The guard tests reach only the constructor and its null checks; the monitor's own code runs only inside the host, so the unit and host tests cover it."
+      }
     },
     "Notifications/TransferNotificationEvents.cs": {
       "defaultTests": [

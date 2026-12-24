@@ -772,6 +772,288 @@
       "note": "A substitution inside a real comment is ignored."
     },
     {
+      "id": "g-3240-default-artifacts-allow",
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\default.ps1",
+      "files": {
+        "{work}\\default.ps1": "param([string]$OutDir = 'artifacts/report')\n# never under src/ or tests/\nSet-Content -Path (Join-Path $OutDir 'report.md') -Value 'x'\n"
+      },
+      "expect": "allow",
+      "source": "#3240",
+      "pending": null,
+      "note": "A parameter the command does not pass takes its literal default under artifacts."
+    },
+    {
+      "id": "g-3240-positional-allow",
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\positional.ps1 {repo}\\artifacts\\board",
+      "files": {
+        "{work}\\positional.ps1": "param([string]$OutDir)\n# never under src/ or tests/\nSet-Content -Path (Join-Path $OutDir 'report.md') -Value 'x'\n"
+      },
+      "expect": "allow",
+      "source": "#3240",
+      "pending": null,
+      "note": "A positional literal under artifacts binds the first parameter."
+    },
+    {
+      "id": "g-3240-quoted-name-allow",
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\quoted.ps1 '-OutDir' {repo}\\artifacts\\board",
+      "files": {
+        "{work}\\quoted.ps1": "param([string]$OutDir)\n# never under src/ or tests/\nSet-Content -Path (Join-Path $OutDir 'report.md') -Value 'x'\n"
+      },
+      "expect": "allow",
+      "source": "#3240",
+      "pending": null,
+      "note": "pwsh -File passes a quoted '-OutDir' as a parameter name, so it binds."
+    },
+    {
+      "id": "g-3240-default-tests-deny",
+      "messageContains": ["which writes to src/ or tests/"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\default.ps1",
+      "files": {
+        "{work}\\default.ps1": "param([string]$OutDir = 'tests/report')\nSet-Content -Path (Join-Path $OutDir 'report.md') -Value 'x'\n"
+      },
+      "cwd": "{repo}",
+      "expect": "deny",
+      "source": "#3240",
+      "pending": null,
+      "note": "A literal default under tests is judged as the target and denied."
+    },
+    {
+      "id": "g-3240-variable-argument-deny",
+      "messageContains": ["The orchestrator does not edit src/ or tests/", "(pwsh -File)"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "$d = '{repo}\\artifacts\\board'; pwsh -NoProfile -File {work}\\variable.ps1 -OutDir $d",
+      "files": {
+        "{work}\\variable.ps1": "param([string]$OutDir)\n# never under src/ or tests/\nSet-Content -Path (Join-Path $OutDir 'report.md') -Value 'x'\n"
+      },
+      "expect": "deny",
+      "source": "#3240",
+      "pending": null,
+      "note": "A variable argument is not a literal, so the target stays unresolved and the text rule denies."
+    },
+    {
+      "id": "g-3240-empty-colon-argument-deny",
+      "messageContains": ["The orchestrator does not edit src/ or tests/", "(pwsh -File)"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\three.ps1 -B: {repo}\\artifacts\\a {repo}\\src\\b",
+      "files": {
+        "{work}\\three.ps1": "param([string]$B, [string]$C, [string]$D)\n# never under src/ or tests/\nSet-Content -Path (Join-Path $C 'r.md') -Value 'x'\n"
+      },
+      "expect": "deny",
+      "source": "#3240",
+      "pending": null,
+      "note": "-B: with an empty value takes the next argument and moves the rest, so nothing binds."
+    },
+    {
+      "id": "g-3240-brace-expansion-deny",
+      "messageContains": ["The orchestrator does not edit src/ or tests/", "(pwsh -File)"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "Bash",
+      "command": "pwsh -NoProfile -File '{work}\\default.ps1' {x,src/a.txt}",
+      "files": {
+        "{work}\\default.ps1": "param([string]$A, [string]$Path = 'artifacts/out.txt')\nSet-Content -LiteralPath $Path -Value 'x'\n"
+      },
+      "expect": "deny",
+      "source": "#3240",
+      "pending": null,
+      "note": "Bash brace expansion adds arguments the hook does not see, so no default applies."
+    },
+    {
+      "id": "g-3240-no-noprofile-default-deny",
+      "messageContains": ["The orchestrator does not edit src/ or tests/", "(pwsh -File)"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -File {work}\\default.ps1",
+      "files": {
+        "{work}\\default.ps1": "param([string]$OutDir = 'artifacts/report')\n# never under src/ or tests/\nSet-Content -Path (Join-Path $OutDir 'report.md') -Value 'x'\n"
+      },
+      "expect": "deny",
+      "source": "#3240",
+      "pending": null,
+      "note": "Without -NoProfile a profile may set $PSDefaultParameterValues, so the default does not apply."
+    },
+    {
+      "id": "g-3240-mandatory-default-deny",
+      "messageContains": ["The orchestrator does not edit src/ or tests/", "(pwsh -File)"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "'{repo}\\src\\b' | pwsh -NoProfile -File {work}\\mandatory.ps1",
+      "files": {
+        "{work}\\mandatory.ps1": "param([Parameter(Mandatory)][string]$OutDir = 'artifacts/report')\n# never under src/ or tests/\nSet-Content -Path (Join-Path $OutDir 'r.md') -Value 'x'\n"
+      },
+      "expect": "deny",
+      "source": "#3240",
+      "pending": null,
+      "note": "A Mandatory parameter prompts from piped stdin instead of taking its default."
+    },
+    {
+      "id": "g-3240-semicolon-after-script-allow",
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\default.ps1; Write-Output x",
+      "files": { "{work}\\default.ps1": "param([string]$OutDir = 'artifacts/report')\n# never under src/ or tests/\nSet-Content -Path (Join-Path $OutDir 'report.md') -Value 'x'\n" },
+      "expect": "allow",
+      "source": "PR 5317",
+      "pending": null,
+      "note": "What follows ; is not an argument of the script."
+    },
+    {
+      "id": "g-3240-and-after-script-allow",
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\default.ps1 && Write-Output x",
+      "files": { "{work}\\default.ps1": "param([string]$OutDir = 'artifacts/report')\n# never under src/ or tests/\nSet-Content -Path (Join-Path $OutDir 'report.md') -Value 'x'\n" },
+      "expect": "allow",
+      "source": "PR 5317",
+      "pending": null,
+      "note": "What follows && is not an argument of the script."
+    },
+    {
+      "id": "g-3240-or-after-script-allow",
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\default.ps1 || Write-Output x",
+      "files": { "{work}\\default.ps1": "param([string]$OutDir = 'artifacts/report')\n# never under src/ or tests/\nSet-Content -Path (Join-Path $OutDir 'report.md') -Value 'x'\n" },
+      "expect": "allow",
+      "source": "PR 5317",
+      "pending": null,
+      "note": "What follows || is not an argument of the script."
+    },
+    {
+      "id": "g-3240-newline-after-script-allow",
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\default.ps1\nWrite-Output x",
+      "files": { "{work}\\default.ps1": "param([string]$OutDir = 'artifacts/report')\n# never under src/ or tests/\nSet-Content -Path (Join-Path $OutDir 'report.md') -Value 'x'\n" },
+      "expect": "allow",
+      "source": "PR 5317",
+      "pending": null,
+      "note": "What follows a newline is not an argument of the script."
+    },
+    {
+      "id": "g-3240-pipe-after-script-allow",
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\default.ps1 | Write-Output",
+      "files": { "{work}\\default.ps1": "param([string]$OutDir = 'artifacts/report')\n# never under src/ or tests/\nSet-Content -Path (Join-Path $OutDir 'report.md') -Value 'x'\n" },
+      "expect": "allow",
+      "source": "PR 5317",
+      "pending": null,
+      "note": "What follows | is not an argument of the script."
+    },
+    {
+      "id": "g-3240-nop-default-allow",
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -nop -File {work}\\default.ps1",
+      "files": { "{work}\\default.ps1": "param([string]$OutDir = 'artifacts/report')\n# never under src/ or tests/\nSet-Content -Path (Join-Path $OutDir 'report.md') -Value 'x'\n" },
+      "expect": "allow",
+      "source": "PR 5317",
+      "pending": null,
+      "note": "-nop is -NoProfile, so the literal default applies."
+    },
+    {
+      "id": "g-3240-duplicate-parameter-deny",
+      "messageContains": ["The orchestrator does not edit src/ or tests/", "(pwsh -File)"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\twice.ps1 -OutDir {repo}\\artifacts\\a -OutDir {repo}\\artifacts\\b",
+      "files": { "{work}\\twice.ps1": "param([string]$OutDir)\n# never under src/ or tests/\nSet-Content -Path (Join-Path $OutDir 'report.md') -Value 'x'\n" },
+      "expect": "deny",
+      "source": "PR 5317",
+      "pending": null,
+      "note": "A parameter given twice binds nothing, so the target stays unresolved."
+    },
+    {
+      "id": "g-3240-bash-merge-redirect-deny",
+      "messageContains": ["The orchestrator does not edit src/ or tests/", "(pwsh -File)"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "Bash",
+      "command": "pwsh -NoProfile -File '{work}\\default.ps1' &>/dev/null -OutDir '{repo}\\src\\x'",
+      "files": { "{work}\\default.ps1": "param([string]$OutDir = 'artifacts/report')\n# never under src/ or tests/\nSet-Content -Path (Join-Path $OutDir 'report.md') -Value 'x'\n" },
+      "expect": "deny",
+      "source": "PR 5317",
+      "pending": null,
+      "note": "A Bash &> redirection is no argument and no command end: the -OutDir after it is passed, so the default must not apply."
+    },
+    {
+      "id": "g-3240-name-then-double-dash-deny",
+      "messageContains": ["The orchestrator does not edit src/ or tests/", "(pwsh -File)"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\outdir.ps1 -OutDir -- {repo}\\artifacts\\a",
+      "files": { "{work}\\outdir.ps1": "param([string]$OutDir)\n# never under src/ or tests/\nSet-Content -Path (Join-Path $OutDir 'report.md') -Value 'x'\n" },
+      "expect": "deny",
+      "source": "PR 5317",
+      "pending": null,
+      "note": "A -- after a parameter name is taken by PowerShell as that parameter's value or as the end of parameters, so nothing binds."
+    },
+    {
+      "id": "g-3240-double-dash-then-name-deny",
+      "messageContains": ["The orchestrator does not edit src/ or tests/", "(pwsh -File)"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\outdir.ps1 -- -OutDir {repo}\\artifacts\\a",
+      "files": { "{work}\\outdir.ps1": "param([string]$OutDir)\n# never under src/ or tests/\nSet-Content -Path (Join-Path $OutDir 'report.md') -Value 'x'\n" },
+      "expect": "deny",
+      "source": "PR 5317",
+      "pending": null,
+      "note": "After -- a parameter name is a positional value, so nothing binds."
+    },
+    {
+      "id": "g-3240-named-then-double-dash-extra-allow",
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\outdir.ps1 -OutDir {repo}\\artifacts\\a -- extra",
+      "files": { "{work}\\outdir.ps1": "param([string]$OutDir)\n# never under src/ or tests/\nSet-Content -Path (Join-Path $OutDir 'report.md') -Value 'x'\n" },
+      "expect": "allow",
+      "source": "PR 5317",
+      "pending": null,
+      "note": "A named literal followed by -- and a plain value still binds: the extra value cannot take a named parameter."
+    },
+    {
+      "id": "g-3240-positional-binding-off-deny",
+      "messageContains": ["The orchestrator does not edit src/ or tests/", "(pwsh -File)"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\nopos.ps1 {repo}\\artifacts\\a",
+      "files": { "{work}\\nopos.ps1": "[CmdletBinding(PositionalBinding=$false)]\nparam([string]$OutDir)\n# never under src/ or tests/\nSet-Content -Path (Join-Path $OutDir 'report.md') -Value 'x'\n" },
+      "expect": "deny",
+      "source": "PR 5317",
+      "pending": null,
+      "note": "PositionalBinding=$false sits in the attribute before param(): a positional literal binds nothing."
+    },
+    {
       "id": "g-4614-tracked-board-refresh-allow",
       "hook": "guard-orchestrator-writes.ps1",
       "agent": "orchestrator",
