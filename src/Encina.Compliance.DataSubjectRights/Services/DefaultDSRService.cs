@@ -1020,7 +1020,8 @@ internal sealed class DefaultDSRService : IDSRService
                     && r.RightType == DataSubjectRight.Restriction
                     && (r.Status == DSRRequestStatus.Received
                         || r.Status == DSRRequestStatus.IdentityVerified
-                        || r.Status == DSRRequestStatus.InProgress)),
+                        || r.Status == DSRRequestStatus.InProgress
+                        || r.Status == DSRRequestStatus.Extended)),
                 cancellationToken);
 
             return result.Match<Either<EncinaError, bool>>(

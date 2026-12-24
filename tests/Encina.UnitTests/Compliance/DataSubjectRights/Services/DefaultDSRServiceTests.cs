@@ -867,6 +867,45 @@ public class DefaultDSRServiceTests
         result.Match(value => value.ShouldBeTrue(), _ => { });
     }
 
+    [Theory]
+    [InlineData(DSRRequestStatus.Received, true)]
+    [InlineData(DSRRequestStatus.IdentityVerified, true)]
+    [InlineData(DSRRequestStatus.InProgress, true)]
+    [InlineData(DSRRequestStatus.Extended, true)]
+    [InlineData(DSRRequestStatus.Completed, false)]
+    [InlineData(DSRRequestStatus.Rejected, false)]
+    [InlineData(DSRRequestStatus.Expired, false)]
+    public async Task HasActiveRestrictionAsync_QueryPredicate_CountsEveryNonTerminalStatus(
+        DSRRequestStatus status, bool expectedActive)
+    {
+        // Arrange: run the predicate the service sends to the repository against one stored restriction
+        _cache.GetAsync<bool?>(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<bool?>(null));
+
+        var stored = CreateReadModel(Guid.NewGuid(), status, DataSubjectRight.Restriction);
+        stored.SubjectId = "subject-1";
+        stored.TenantId = null;
+        IReadOnlyList<DSRRequestReadModel>? matched = null;
+
+        _readModelRepository.QueryAsync(
+                Arg.Any<Func<IQueryable<DSRRequestReadModel>, IQueryable<DSRRequestReadModel>>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var query = call.Arg<Func<IQueryable<DSRRequestReadModel>, IQueryable<DSRRequestReadModel>>>();
+                matched = query(new[] { stored }.AsQueryable()).ToList();
+                return Task.FromResult(Right<EncinaError, IReadOnlyList<DSRRequestReadModel>>(matched));
+            });
+
+        // Act
+        var result = await _sut.HasActiveRestrictionAsync("subject-1");
+
+        // Assert
+        result.IsRight.ShouldBeTrue();
+        result.Match(value => value.ShouldBe(expectedActive), _ => { });
+        matched.ShouldNotBeNull().Count.ShouldBe(expectedActive ? 1 : 0);
+    }
+
     [Fact]
     public async Task HasActiveRestrictionAsync_NotCached_WithoutRestrictions_ShouldReturnFalse()
     {
