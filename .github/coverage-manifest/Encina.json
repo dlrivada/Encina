@@ -31,13 +31,15 @@
     },
     "Abstractions/IdGeneration/IdGenerationErrors.cs": {
       "defaultTests": [
-        "unit"
+        "unit",
+        "guard"
       ],
       "defaultRule": "*Errors.cs",
       "reason": "Static error factory methods",
-      "targets": { "unit": 100 },
+      "targets": { "unit": 100, "guard": 100 },
       "justifications": {
-        "unit": "Every factory is a one-line Create call that the IdGeneration unit tests run (measured 100% on 2026-11-11, #3545)."
+        "unit": "Every factory is a single Create call that the unit tests run through the id types, the Snowflake generator and the factory itself, including the retry wait of the clock drift error.",
+        "guard": "The factories check no argument, so guard tests pin the accepted inputs, including a null parsed value, and reach every factory."
       }
     },
     "Abstractions/IdGeneration/IIdGenerator.cs": {
@@ -513,9 +515,11 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 90 },
+      "targets": { "unit": 92, "guard": 75, "contract": 50 },
       "justifications": {
-        "unit": "Publish dispatch, handler resolution, error aggregation and activities are driven by the notification unit tests (measured 93% on 2026-12-01, #4564)."
+        "unit": "Publish dispatch, handler resolution, cancellation, thrown exceptions, a missing Handle method and activities are driven by the notification unit tests (measured 93.10%).",
+        "guard": "DispatcherGuardTests and the other guard tests publish a notification without handlers, a valid one, a cancelled one and one whose handler throws through IEncina.Publish (measured 76.44%).",
+        "contract": "The contract tests publish to handlers that succeed (measured 51.72%); handler failure, exception and cancellation paths are left to the unit and guard tests, and the missing-method path to the unit tests."
       }
     },
     "Dispatchers/Encina.RequestDispatcher.cs": {
@@ -524,7 +528,13 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 96, "guard": 94, "contract": 70 },
+      "justifications": {
+        "unit": "Send dispatch, both handler rejections, the cancellation path and the outcome metrics are exercised by the request dispatcher unit tests (measured 97.80%); only the command and query request kinds are left.",
+        "guard": "DispatcherGuardTests sends an unhandled request, a handler of the wrong type, a valid request and a cancelled one through IEncina.Send (measured 95.60%).",
+        "contract": "The contract tests send plain requests through IEncina.Send, successful and failing (measured 72.53%); the handler rejections, the cancellation path and the command and query kinds are not reached by them."
+      }
     },
     "Dispatchers/MediatorAssemblyScanner.cs": {
       "defaultTests": [
@@ -1713,10 +1723,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 90, "guard": 75, "contract": 95 },
+      "targets": { "unit": 90, "guard": 84, "contract": 95 },
       "justifications": {
-        "unit": "CoreErrorCategoryTests runs all four TryAsync overloads on the success path, on the failure path and with a cancelled operation, which must propagate (measured 100%).",
-        "guard": "CoreErrorCategoryGuardTests calls all four overloads with valid arguments, with a null operation (a Left with the caller's code) and with a null, empty or blank error code on a failing operation (ArgumentException), plus a null message on the two message overloads; the cancellation rethrow is left to the unit and contract tests (measured 86.36%).",
+        "unit": "CoreErrorCategoryTests runs all four TryAsync overloads on the success path, on the failure path, with a guard exception raised inside the operation, with a cancelled operation (which must propagate) and with a null operation (ArgumentNullException) (measured 100%).",
+        "guard": "CoreErrorCategoryGuardTests calls all four overloads with valid arguments, with a null operation (ArgumentNullException naming the parameter) and with a null, empty or blank error code on a failing operation (ArgumentException), plus a null message on the two message overloads; the cancellation rethrow is left to the unit and contract tests (measured 84.62%).",
         "contract": "NotificationStrategyAndIsolationContractTests checks on all four overloads the success values, the Internal category and caller code of a failure, and that cancellation propagates (measured 100%)."
       }
     },
@@ -2701,7 +2711,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 90, "guard": 30 },
+      "justifications": {
+        "unit": "Unit tests drive plan generation, the identical-topologies error and the rebalancer failure; only the empty-steps branch, unreachable with a non-empty range list, is left.",
+        "guard": "Guard tests cover the constructor and request null checks and the identical-topologies result; plan building from affected ranges is behaviour that the unit tests own."
+      }
     },
     "Sharding/Resharding/Phases/ReplicatingPhase.cs": {
       "defaultTests": [
@@ -2717,7 +2732,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 95, "guard": 50 },
+      "justifications": {
+        "unit": "Unit tests run the whole phase sequence, failures, the vetoed cutover and state persistence.",
+        "guard": "Guard tests cover the constructor and argument null checks and a vetoed cutover; the multi-phase sequence and crash recovery need behaviour set-ups that unit tests own."
+      }
     },
     "Sharding/Resharding/Phases/VerifyingPhase.cs": {
       "defaultTests": [
@@ -2763,7 +2783,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 95, "guard": 20 },
+      "justifications": {
+        "unit": "Unit tests run planning, execution, rollback with and without metadata and progress retrieval.",
+        "guard": "Guard tests cover the constructor and method argument checks and the rollback without metadata; execution and rollback against services are unit-tested."
+      }
     },
     "Sharding/Resharding/ReshardingPhase.cs": {
       "defaultTests": [

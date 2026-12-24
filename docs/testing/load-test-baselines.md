@@ -527,16 +527,36 @@ The compliance load tests exercise GDPR Lawful Basis validation components under
 
 ### Running Compliance Load Tests
 
-```bash
-# Run from the load test project
-cd tests/Encina.LoadTests
+```powershell
+# Work around a .NET 10 JIT bug (see AGENTS.md section 8)
+$env:DOTNET_JitObjectStackAllocationConditionalEscape = '0'
 
-# Execute all LawfulBasis scenarios
-dotnet run -- lawful-basis
+# Run one scenario from the repository root
+dotnet run --project tests/Encina.LoadTests -- --scenario <name> --duration 00:00:30
 
 # Or invoke from code:
 # await LawfulBasisValidationLoadTests.RunAllAsync();
 ```
+
+The scenario names come from `tests/Encina.LoadTests/ScenarioTable.cs`:
+
+| Scenario name |
+|---------------|
+| `abac-decision-audit` |
+| `anonymization` |
+| `breachnotification` |
+| `crossborder` |
+| `dataresidency` |
+| `dpia` |
+| `gdpr` |
+| `privacybydesign` |
+| `processor-agreements` |
+| `retention` |
+
+- An unknown name exits with code 2 and prints `Known scenarios: ...` with this list.
+- `abac-decision-audit` is the one Security (ABAC) scenario, not a Compliance class; the other nine are the Compliance classes.
+- `--duration` only affects `abac-decision-audit`; the nine Compliance classes use a fixed internal load.
+- `abac-decision-audit` fails by throwing when an invariant breaks, so the run exits with a failure. In the nine Compliance classes a failing sub-test prints `FAIL`, but the process still exits 0 until sibling S5 of #1760 lands, so read the output rather than the exit code.
 
 ### Related Files (Compliance)
 
