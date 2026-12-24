@@ -254,6 +254,7 @@ public class DefaultDataLocationServiceTenantScopeTests
 {
     private const string EntityId = "customer-42";
 
+    private readonly HashSet<Guid> _failingSaves = [];
     private readonly Dictionary<Guid, DataLocationAggregate> _aggregates = [];
     private readonly List<DataLocationReadModel> _readModels = [];
     private readonly Dictionary<string, DataLocationReadModel> _cacheEntries = [];
@@ -300,6 +301,11 @@ public class DefaultDataLocationServiceTenantScopeTests
             .Returns(call =>
             {
                 var aggregate = call.Arg<DataLocationAggregate>();
+                if (_failingSaves.Contains(aggregate.Id))
+                {
+                    return Task.FromResult(Left<EncinaError, LanguageExt.Unit>(EncinaErrors.Create("test.save_failed", "save failed")));
+                }
+
                 var model = _readModels.Single(m => m.Id == aggregate.Id);
                 model.IsRemoved = aggregate.IsRemoved;
                 model.HasViolation = aggregate.HasViolation;
@@ -501,6 +507,34 @@ public class DefaultDataLocationServiceTenantScopeTests
         var rows = await sut.GetByEntityAsync(EntityId, CancellationToken.None);
 
         rows.ShouldBeSuccess(r => r.Select(x => x.Id).ShouldBe([tenantless]));
+    }
+
+    [Fact]
+    public async Task RemoveByEntityAsync_OneRemovalFails_RemovesTheOthersAndReturnsTheFirstFailure()
+    {
+        var first = await RegisterAsync("tenant-a");
+        var second = await RegisterAsync("tenant-a");
+        var third = await RegisterAsync("tenant-a");
+        _failingSaves.Add(second);
+
+        var result = await CreateService("tenant-a").RemoveByEntityAsync(EntityId, "erasure", CancellationToken.None);
+
+        CodeOf(result).ShouldBe("test.save_failed");
+        _aggregates[first].IsRemoved.ShouldBeTrue();
+        _aggregates[third].IsRemoved.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task RemoveByEntityAsync_SeveralRemovalsFail_ReturnsTheFirstFailure()
+    {
+        var first = await RegisterAsync("tenant-a");
+        var second = await RegisterAsync("tenant-a");
+        _failingSaves.Add(first);
+        _failingSaves.Add(second);
+
+        var result = await CreateService("tenant-a").RemoveByEntityAsync(EntityId, "erasure", CancellationToken.None);
+
+        CodeOf(result).ShouldBe("test.save_failed");
     }
 
     [Fact]
