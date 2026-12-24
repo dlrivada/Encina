@@ -106,14 +106,25 @@ public sealed class AIActCompliancePipelineBehaviorContractTests
     [Theory]
     [InlineData(AIActEnforcementMode.Block)]
     [InlineData(AIActEnforcementMode.Warn)]
-    public async Task Handle_CompliantRegisteredSystem_ProceedsToHandler(AIActEnforcementMode mode)
+    public async Task Handle_CompliantRegisteredSystem_WithApprovingGate_ProceedsToHandler(AIActEnforcementMode mode)
     {
-        var sut = Behavior<CompliantRequest>(mode);
+        var sut = Behavior<CompliantRequest>(mode, new FixedGate(approved: true));
 
         var result = await sut.Handle(new CompliantRequest(), RequestContext.CreateForTest(), Next(), CancellationToken.None);
 
         result.IsRight.ShouldBeTrue();
         _nextCalls.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Handle_HighRiskSystemWithoutOversightAttribute_BlockModeWithoutGate_IsRefused()
+    {
+        var sut = Behavior<CompliantRequest>(AIActEnforcementMode.Block);
+
+        var result = await sut.Handle(new CompliantRequest(), RequestContext.CreateForTest(), Next(), CancellationToken.None);
+
+        CodeOf(result).ShouldBe(AIActErrors.HumanOversightNotConfiguredCode);
+        _nextCalls.ShouldBe(0);
     }
 
     [Fact]
@@ -235,7 +246,7 @@ public sealed class AIActCompliancePipelineBehaviorContractTests
     [Fact]
     public async Task Handle_HandlerResultIsReturnedUnchanged_WhenCheckPasses()
     {
-        var sut = Behavior<CompliantRequest>(AIActEnforcementMode.Block);
+        var sut = Behavior<CompliantRequest>(AIActEnforcementMode.Block, new FixedGate(approved: true));
         var handlerError = EncinaError.New("handler failed");
 
         var result = await sut.Handle(
