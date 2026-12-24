@@ -9,7 +9,8 @@ namespace Encina.SignalR;
 /// <para>
 /// <see cref="EncinaHub"/> runs only the types registered here with
 /// <see cref="AllowRequest{TRequest}(bool)"/> and <see cref="AllowNotification{TNotification}(bool)"/>;
-/// with no registration every client call is denied. A client names a type by its exact,
+/// with no registration every <see cref="EncinaHub.SendCommand"/>, <see cref="EncinaHub.SendQuery"/>
+/// and <see cref="EncinaHub.PublishNotification"/> call is denied. A client names a type by its exact,
 /// case-sensitive <see cref="Type.FullName"/>.
 /// </para>
 /// <para>
@@ -18,9 +19,12 @@ namespace Encina.SignalR;
 /// otherwise the broadcast is refused.
 /// </para>
 /// <para>
-/// These options define no authorization policy. To require a policy on the whole hub, use the
-/// standard ASP.NET Core mechanisms: <c>[Authorize]</c> on the class derived from
-/// <see cref="EncinaHub"/>, or <c>RequireAuthorization</c> on its <c>MapHub</c> call.
+/// These options define no authorization policy, and a hub is open by default: connecting to it,
+/// and calling the methods the application adds to it, pass no Encina check. To require a policy on
+/// the whole hub, use the standard ASP.NET Core mechanisms and name the policy:
+/// <c>[Authorize(Policy = "RequireAdmin")]</c> on the class derived from <see cref="EncinaHub"/>, or
+/// <c>app.MapHub&lt;AppHub&gt;("/hub").RequireAuthorization("RequireAdmin")</c>. Without a name the
+/// default policy applies, which usually admits any authenticated user.
 /// </para>
 /// <para>
 /// The registrations are frozen the first time a hub, the broadcaster or the startup check reads
