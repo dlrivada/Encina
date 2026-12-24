@@ -75,6 +75,19 @@ public sealed class AuditMartenInternalGuardTests
         result.Description!.ShouldNotContain("secret detail");
     }
 
+    [Fact]
+    public async Task HealthCheck_CancelledToken_ThrowsOperationCanceledException()
+    {
+        var sut = HealthCheckWith(provider =>
+            provider.GetActiveKeysAsync(Arg.Any<CancellationToken>())
+                .Returns<ValueTask<Either<EncinaError, IReadOnlyList<TemporalKeyInfo>>>>(
+                    _ => throw new OperationCanceledException()));
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => sut.CheckHealthAsync(HealthContext, cts.Token));
+    }
+
     private static MartenOperationAuditHealthCheck HealthCheckWith(Action<ITemporalKeyProvider> configure)
     {
         var provider = Substitute.For<ITemporalKeyProvider>();

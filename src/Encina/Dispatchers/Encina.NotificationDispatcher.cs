@@ -163,11 +163,8 @@ public sealed partial class Encina
         {
             var handlerType = handler.GetType();
             var runtimeNotificationType = notification?.GetType();
-            var desiredNotificationType = runtimeNotificationType
-                ?? ResolveHandledNotificationType(handlerType)
-                ?? typeof(TNotification);
-
-            var notificationName = notification?.GetType().Name ?? typeof(TNotification).Name;
+            var desiredNotificationType = ResolveDesiredNotificationType(runtimeNotificationType, handlerType, typeof(TNotification));
+            var notificationName = (runtimeNotificationType ?? typeof(TNotification)).Name;
 
             if (!TryGetNotificationExecutor(handlerType, desiredNotificationType, runtimeNotificationType, notificationName, out var executor, out var failure))
             {
@@ -182,32 +179,47 @@ public sealed partial class Encina
             }
             catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
             {
-                // Cancellation is expected behavior
-                var message = $"Notification handler {handlerType.Name} was cancelled while processing {notificationName}.";
-                var metadata = new Dictionary<string, object?>
-                {
-                    ["handler"] = handlerType.FullName,
-                    ["notification"] = notificationName,
-                    ["stage"] = "handler"
-                };
-                return Left<EncinaError, Unit>(EncinaErrors.Create(EncinaErrorCodes.NotificationCancelled, message, ex, metadata)); // NOSONAR S6966: LanguageExt Left is a pure function
+                return HandlerCancelled(handlerType, notificationName, ex);
             }
             catch (Exception ex)
             {
-                // Unexpected exception - indicates a bug in the handler
-                // Handlers should return Left for expected failures instead of throwing
-                var message = $"Unexpected exception in notification handler {handlerType.Name} for {notificationName}. " +
-                              $"Handlers should return Left for expected failures instead of throwing exceptions.";
-                var metadata = new Dictionary<string, object?>
-                {
-                    ["handler"] = handlerType.FullName,
-                    ["notification"] = notificationName,
-                    ["stage"] = "handler",
-                    ["exception_type"] = ex.GetType().FullName
-                };
-                var error = EncinaErrors.FromException(EncinaErrorCodes.NotificationException, ex, message, metadata);
-                return Left<EncinaError, Unit>(error); // NOSONAR S6966: LanguageExt Left is a pure function
+                return HandlerThrew(handlerType, notificationName, ex);
             }
+        }
+
+        private static Type ResolveDesiredNotificationType(Type? runtimeNotificationType, Type handlerType, Type declaredNotificationType)
+            => runtimeNotificationType
+                ?? ResolveHandledNotificationType(handlerType)
+                ?? declaredNotificationType;
+
+        // Cancellation is expected behavior
+        private static Either<EncinaError, Unit> HandlerCancelled(Type handlerType, string notificationName, OperationCanceledException exception)
+        {
+            var message = $"Notification handler {handlerType.Name} was cancelled while processing {notificationName}.";
+            var metadata = new Dictionary<string, object?>
+            {
+                ["handler"] = handlerType.FullName,
+                ["notification"] = notificationName,
+                ["stage"] = "handler"
+            };
+            return Left<EncinaError, Unit>(EncinaErrors.Create(EncinaErrorCodes.NotificationCancelled, ErrorCategory.Cancelled, message, exception, metadata)); // NOSONAR S6966: LanguageExt Left is a pure function
+        }
+
+        // Unexpected exception - indicates a bug in the handler.
+        // Handlers should return Left for expected failures instead of throwing.
+        private static Either<EncinaError, Unit> HandlerThrew(Type handlerType, string notificationName, Exception exception)
+        {
+            var message = $"Unexpected exception in notification handler {handlerType.Name} for {notificationName}. " +
+                          $"Handlers should return Left for expected failures instead of throwing exceptions.";
+            var metadata = new Dictionary<string, object?>
+            {
+                ["handler"] = handlerType.FullName,
+                ["notification"] = notificationName,
+                ["stage"] = "handler",
+                ["exception_type"] = exception.GetType().FullName
+            };
+            var error = EncinaErrors.FromException(EncinaErrorCodes.NotificationException, ErrorCategory.Internal, exception, message, metadata);
+            return Left<EncinaError, Unit>(error); // NOSONAR S6966: LanguageExt Left is a pure function
         }
 
         private static bool TryGetNotificationExecutor(Type handlerType, Type desiredNotificationType, Type? runtimeNotificationType, string notificationName, out Func<object, object?, CancellationToken, Task<Either<EncinaError, Unit>>> executor, [MaybeNullWhen(true)] out EncinaError failure)
@@ -231,7 +243,7 @@ public sealed partial class Encina
                     ["notification"] = notificationName,
                     ["expectedNotification"] = desiredNotificationType.FullName
                 };
-                failure = EncinaErrors.Create(EncinaErrorCodes.NotificationMissingHandle, message, details: metadata);
+                failure = EncinaErrors.Create(EncinaErrorCodes.NotificationMissingHandle, ErrorCategory.Internal, message, details: metadata);
                 executor = static (_, _, _) => Task.FromResult(Right<EncinaError, Unit>(Unit.Default));
                 return false;
             }

@@ -5,6 +5,7 @@ using Encina;
 using Encina.NBomber;
 using Encina.NBomber.Scenarios.Brokers;
 using Encina.NBomber.Scenarios.Caching;
+using Encina.NBomber.Scenarios.Database;
 using Encina.NBomber.Scenarios.IdGeneration;
 using Encina.NBomber.Scenarios.Locking;
 using Encina.NBomber.Scenarios.Messaging;
@@ -20,6 +21,13 @@ options.Normalize();
 if (!ScenarioRouter.TryResolve(options.Scenario, out var scenarioFamily))
 {
     return ScenarioRouter.ReportUnknown(options.Scenario, Console.Error);
+}
+
+var databaseSelectionError = options.ValidateDatabaseSelection();
+if (databaseSelectionError is not null)
+{
+    Console.Error.WriteLine(databaseSelectionError);
+    return ScenarioRouter.InvalidArgumentsExitCode;
 }
 
 Console.WriteLine("Encina NBomber Harness");
@@ -51,8 +59,17 @@ CachingScenarioRunner? cachingRunner = null;
 LockingScenarioRunner? lockingRunner = null;
 BrokerScenarioRunner? brokerRunner = null;
 IdGenerationScenarioRunner? idGenRunner = null;
+DatabaseScenarioRunner? databaseRunner = null;
 
-if (scenarioFamily == ScenarioFamily.IdGeneration)
+if (scenarioFamily == ScenarioFamily.Database)
+{
+    var databaseFeature = ScenarioRouter.DatabaseFeatureOf(options.Scenario)!.Value;
+    Console.WriteLine($"Database Feature: {databaseFeature}");
+    Console.WriteLine($"Database Providers: {string.Join(", ", options.ProviderList)}");
+    databaseRunner = new DatabaseScenarioRunner(databaseFeature, options.ProviderList);
+    scenarios = await databaseRunner.CreateScenariosAsync().ConfigureAwait(false);
+}
+else if (scenarioFamily == ScenarioFamily.IdGeneration)
 {
     // Auto-detect feature from scenario name if not explicitly set via --idgen-feature
     var idGenFeature = options.Scenario switch
@@ -113,7 +130,7 @@ if (buildExitCode != 0)
     return buildExitCode;
 }
 
-NBomberRunner
+var nodeStats = NBomberRunner
     .RegisterScenarios(scenarios)
     .WithTestSuite("Encina")
     .WithTestName(options.Scenario)
@@ -128,6 +145,18 @@ Console.WriteLine();
 Console.WriteLine("NBomber run completed.");
 
 ArtifactWriter.WriteArtifacts(reportDirectory, options);
+
+if (scenarioFamily == ScenarioFamily.Database
+    && ScenarioRouter.ExitCodeForRunStats(nodeStats.ScenarioStats.Select(s => s.Ok.Request.Count)) != 0)
+{
+    // A scenario with no successful request measured nothing: the run is not green (names and counts only).
+    foreach (var stats in nodeStats.ScenarioStats.Where(s => s.Ok.Request.Count <= 0))
+    {
+        Console.Error.WriteLine($"Scenario '{stats.ScenarioName}' measured nothing: {stats.Ok.Request.Count} successful and {stats.Fail.Request.Count} failed requests.");
+    }
+
+    return ScenarioRouter.NoScenariosExitCode;
+}
 
 return 0;
 
@@ -157,6 +186,11 @@ async Task DisposeRunnersAsync()
     if (idGenRunner is not null)
     {
         await idGenRunner.DisposeAsync().ConfigureAwait(false);
+    }
+
+    if (databaseRunner is not null)
+    {
+        await databaseRunner.DisposeAsync().ConfigureAwait(false);
     }
 }
 
@@ -278,6 +312,11 @@ internal static class NbomberScenarios
     internal const string SendBurst = "send-burst";
     internal const string MixedTraffic = "mixed-traffic";
 
+    // Database scenarios: the name selects the feature, --provider selects the providers (required)
+    internal const string DbUow = "db-uow";
+    internal const string DbTenancy = "db-tenancy";
+    internal const string DbReadWrite = "db-readwrite";
+
     // Family names: the feature and provider come from the --*-feature and --*-provider flags
     internal const string Messaging = "messaging";
     internal const string Caching = "caching";
@@ -304,10 +343,7 @@ internal enum DatabaseFeature
     Tenancy,
 
     /// <summary>Read/Write Separation - replica distribution.</summary>
-    ReadWrite,
-
-    /// <summary>All database features.</summary>
-    All
+    ReadWrite
 }
 
 
@@ -338,11 +374,6 @@ internal sealed class NbomberOptions
     /// Database providers to test (comma-separated, e.g., "efcore-postgresql,dapper-mysql").
     /// </summary>
     public string? Providers { get; set; }
-
-    /// <summary>
-    /// Database feature to test (uow, tenancy, readwrite, all).
-    /// </summary>
-    public DatabaseFeature Feature { get; set; } = DatabaseFeature.All;
 
     /// <summary>
     /// Messaging feature to test (inmemorybus, dispatcher, all).
@@ -468,9 +499,6 @@ internal sealed class NbomberOptions
                 case "--provider" when TryReadValue(args, ref index, out var provider):
                     overrides[current] = provider;
                     break;
-                case "--feature" when TryReadValue(args, ref index, out var feature):
-                    overrides[current] = feature;
-                    break;
                 case "--messaging-feature" when TryReadValue(args, ref index, out var msgFeature):
                     overrides[current] = msgFeature;
                     break;
@@ -545,10 +573,6 @@ internal sealed class NbomberOptions
                     break;
                 case "--provider":
                     options.Providers = value;
-                    ValidateProviders(value);
-                    break;
-                case "--feature":
-                    options.Feature = ParseFeature(value);
                     break;
                 case "--messaging-feature":
                     options.MessagingFeature = ParseMessagingFeature(value);
@@ -594,29 +618,47 @@ internal sealed class NbomberOptions
         }
     }
 
-    private static void ValidateProviders(string providerList)
+    /// <summary>
+    /// Checks the <c>--provider</c> selection of a database scenario (<c>db-uow</c>, <c>db-tenancy</c>,
+    /// <c>db-readwrite</c>); call it after <see cref="Normalize"/>.
+    /// </summary>
+    /// <returns>The error text (with the valid names) when the selection is not usable, otherwise <see langword="null"/>.</returns>
+    public string? ValidateDatabaseSelection()
     {
-        var providers = Encina.NBomber.Scenarios.Database.DatabaseProviderRegistry.ParseProviderList(providerList);
-        if (!Encina.NBomber.Scenarios.Database.DatabaseProviderRegistry.ValidateProviders(providers))
+        if (ScenarioRouter.DatabaseFeatureOf(Scenario) is null)
         {
-            var invalid = providers.Where(p => !Encina.NBomber.Scenarios.Database.DatabaseProviderRegistry.AllProviders.Contains(p, StringComparer.OrdinalIgnoreCase)).ToList();
-            var validList = string.Join(", ", Encina.NBomber.Scenarios.Database.DatabaseProviderRegistry.AllProviders);
-            Console.Error.WriteLine($"Invalid provider(s): {string.Join(", ", invalid)}");
-            Console.Error.WriteLine($"Valid providers: {validList}");
-            Environment.Exit(1);
+            return null;
         }
-    }
 
-    private static DatabaseFeature ParseFeature(string value)
-    {
-        return value.ToLowerInvariant() switch
+        var validList = $"Valid providers: {string.Join(", ", Encina.NBomber.Scenarios.Database.DatabaseProviderRegistry.AllProviders)}";
+        var providers = ProviderList;
+        if (providers.Count == 0)
         {
-            "uow" or "unitofwork" => DatabaseFeature.UnitOfWork,
-            "tenancy" or "tenant" => DatabaseFeature.Tenancy,
-            "readwrite" or "rw" => DatabaseFeature.ReadWrite,
-            "all" => DatabaseFeature.All,
-            _ => throw new ArgumentException($"Invalid feature '{value}'. Valid values: uow, tenancy, readwrite, all")
-        };
+            return $"Scenario '{Scenario}' requires --provider.{Environment.NewLine}{validList}";
+        }
+
+        var invalid = providers
+            .Where(p => !Encina.NBomber.Scenarios.Database.DatabaseProviderRegistry.AllProviders.Contains(p, StringComparer.OrdinalIgnoreCase))
+            .ToList();
+        if (invalid.Count > 0)
+        {
+            return $"Invalid provider(s): {string.Join(", ", invalid)}{Environment.NewLine}{validList}";
+        }
+
+        // Known before any container starts: reject instead of omitting the provider silently.
+        if (Scenario == NbomberScenarios.DbReadWrite)
+        {
+            var unsupported = providers
+                .Where(p => !Encina.NBomber.Scenarios.Database.DatabaseProviderRegistry.ReadWriteProviders.Contains(p, StringComparer.OrdinalIgnoreCase))
+                .ToList();
+            if (unsupported.Count > 0)
+            {
+                return $"Provider(s) without read/write separation: {string.Join(", ", unsupported)}{Environment.NewLine}"
+                    + $"Providers for {Scenario}: {string.Join(", ", Encina.NBomber.Scenarios.Database.DatabaseProviderRegistry.ReadWriteProviders)}";
+            }
+        }
+
+        return null;
     }
 
     private static MessagingFeature ParseMessagingFeature(string value)
@@ -774,12 +816,6 @@ internal sealed class NbomberOptions
         if (!string.IsNullOrEmpty(profile.Providers))
         {
             Providers = profile.Providers;
-            ValidateProviders(profile.Providers);
-        }
-
-        if (!string.IsNullOrEmpty(profile.Feature))
-        {
-            Feature = ParseFeature(profile.Feature);
         }
 
         if (!string.IsNullOrEmpty(profile.MessagingFeature))
@@ -859,11 +895,6 @@ internal sealed class NbomberProfile
     /// Database providers to test (comma-separated).
     /// </summary>
     public string? Providers { get; set; }
-
-    /// <summary>
-    /// Database feature to test (uow, tenancy, readwrite, all).
-    /// </summary>
-    public string? Feature { get; set; }
 
     /// <summary>
     /// Messaging feature to test (inmemory, dispatcher, all).

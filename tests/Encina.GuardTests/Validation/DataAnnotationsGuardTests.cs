@@ -207,6 +207,132 @@ public sealed class DataAnnotationsGuardTests
         result.Errors[^1].ErrorMessage.ShouldContain("limit of 100");
     }
 
+    private abstract class Based
+    {
+        private readonly string _reason = "not available";
+
+        private protected Based([Required] string? code, [Required] string? mail, [Required] string? locked)
+        {
+            Code = code;
+            Mail = mail;
+        }
+
+        public virtual string? Code { get; }
+
+        public string? Mail { get; }
+
+        public string? Locked => throw new InvalidOperationException(_reason);
+    }
+
+    private sealed class Shadowing() : Based(null, null, null)
+    {
+        public override string? Code => base.Code;
+
+        public new int Mail { get; init; }
+
+        public new string Locked { get; } = "derived";
+    }
+
+    private sealed record Shadowed(Shadowing Value);
+
+    [Fact]
+    public async Task ValidateAsync_RulesOnBasePropertiesHiddenOrOverridden_ReturnsOneErrorPerRule()
+    {
+        var result = await new DataAnnotationsValidationProvider().ValidateAsync(
+            new Shadowed(new Shadowing()), RequestContext.CreateForTest(), CancellationToken.None);
+
+        result.Errors.Select(e => e.PropertyName).ShouldBe(
+            ["Value.Code", "Value.Mail", "Value.Locked"],
+            ignoreOrder: true);
+    }
+
+    private abstract class Housed([Required] Item? home, [Required] string? missing)
+    {
+        public Item? Home { get; } = home;
+
+        protected string? Unread { get; } = missing;
+    }
+
+    private sealed class Rehoused() : Housed(new Item(0), null)
+    {
+        public new Item Home { get; } = new(9);
+    }
+
+    private sealed record Moved(Rehoused Value);
+
+    [Fact]
+    public async Task ValidateAsync_HiddenBasePropertyOfTheSameType_ValidatesBothValues()
+    {
+        var result = await new DataAnnotationsValidationProvider().ValidateAsync(
+            new Moved(new Rehoused()), RequestContext.CreateForTest(), CancellationToken.None);
+
+        result.Errors.Select(e => e.PropertyName).ShouldBe(["Value.Home.Count", "Value.Home.Count"]);
+    }
+
+    private abstract class Keyed([StringLength(36)] object? key)
+    {
+        public object? Key { get; } = key;
+    }
+
+    private sealed class Rekeyed() : Keyed("key")
+    {
+        public new int Key { get; } = 7;
+    }
+
+    [Fact]
+    public async Task ValidateAsync_RuleThatCannotBeEvaluated_ReturnsFailure()
+    {
+        var result = await new DataAnnotationsValidationProvider().ValidateAsync(
+            new Rekeyed(), RequestContext.CreateForTest(), CancellationToken.None);
+
+        result.Errors.ShouldHaveSingleItem().ErrorMessage.ShouldBe("The value could not be validated.");
+    }
+
+    private sealed record Miscast([property: MinLength(3)] int Size);
+
+    private sealed class Failing : IValidatableObject
+    {
+        public IEnumerable<System.ComponentModel.DataAnnotations.ValidationResult> Validate(ValidationContext validationContext) =>
+            throw new InvalidOperationException("from the object");
+    }
+
+    [Fact]
+    public async Task ValidateAsync_PropertyRuleThatCannotBeEvaluated_ReturnsFailure()
+    {
+        var result = await new DataAnnotationsValidationProvider().ValidateAsync(
+            new Miscast(7), RequestContext.CreateForTest(), CancellationToken.None);
+
+        result.Errors.ShouldHaveSingleItem().PropertyName.ShouldBe("Size");
+    }
+
+    [Fact]
+    public async Task ValidateAsync_ValidateMethodThatThrows_PropagatesTheException()
+    {
+        var sut = new DataAnnotationsValidationProvider();
+
+        await Should.ThrowAsync<InvalidOperationException>(async () =>
+            await sut.ValidateAsync(new Failing(), RequestContext.CreateForTest(), CancellationToken.None));
+    }
+
+    private abstract class CasedBase([Required] string? value)
+    {
+        public string? Value { get; } = value;
+    }
+
+    private sealed class CasedDerived() : CasedBase("base")
+    {
+        public string value { get; } = "set";
+    }
+
+    [Fact]
+    public async Task ValidateAsync_NamesThatDifferOnlyInCase_ReturnsFailure()
+    {
+        var result = await new DataAnnotationsValidationProvider().ValidateAsync(
+            new CasedDerived(), RequestContext.CreateForTest(), CancellationToken.None);
+
+        result.Errors.ShouldHaveSingleItem().PropertyName.ShouldBe("Value");
+    }
+
     [Fact]
     public void AddDataAnnotationsValidation_NullServices_Throws()
     {

@@ -103,6 +103,17 @@ public sealed class SqlSchemaExtractorGuardTests
     }
 
     /// <summary>
+    /// Verifies that ExtractSchemas handles MySQL backtick identifiers and unescapes them.
+    /// </summary>
+    [Fact]
+    public void ExtractSchemas_BacktickIdentifiers_ExtractsUnescapedSchema()
+    {
+        var result = SqlSchemaExtractor.ExtractSchemas("SELECT * FROM `ord``ers`.`Orders`");
+
+        result.ShouldContain("ord`ers");
+    }
+
+    /// <summary>
     /// Verifies that ExtractSchemas extracts from DELETE FROM statements.
     /// </summary>
     [Fact]

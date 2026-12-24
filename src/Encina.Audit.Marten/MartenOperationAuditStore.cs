@@ -142,6 +142,10 @@ public sealed class MartenOperationAuditStore : IOperationAuditStore
                 },
                 Left: error => error).ConfigureAwait(false);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex.ForLogging(), "Failed to record audit entry {EntryId}", entry.Id);
@@ -180,6 +184,10 @@ public sealed class MartenOperationAuditStore : IOperationAuditStore
 
             return Right<EncinaError, IReadOnlyList<OperationAuditEntry>>(entries);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex.ForLogging(), "Failed to query audit entries by entity {EntityType}/{EntityId}", entityType, entityId);
@@ -217,6 +225,10 @@ public sealed class MartenOperationAuditStore : IOperationAuditStore
 
             return Right<EncinaError, IReadOnlyList<OperationAuditEntry>>(entries);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex.ForLogging(), "Failed to query audit entries by user {UserId}", userId);
@@ -246,6 +258,10 @@ public sealed class MartenOperationAuditStore : IOperationAuditStore
             var entries = readModels.Select(MapToAuditEntry).ToList();
 
             return Right<EncinaError, IReadOnlyList<OperationAuditEntry>>(entries);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -314,6 +330,10 @@ public sealed class MartenOperationAuditStore : IOperationAuditStore
 
             return Right(result);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex.ForLogging(), "Failed to execute flexible audit query");
@@ -372,6 +392,10 @@ public sealed class MartenOperationAuditStore : IOperationAuditStore
                         error.GetCode().IfNone("encina.unknown"));
                     return Left(error);
                 });
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {

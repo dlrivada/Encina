@@ -1,4 +1,5 @@
 using Encina.Compliance.DataResidency.Aggregates;
+using Encina.Compliance.DataResidency.ReadModels;
 using Encina.Marten;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -22,6 +23,8 @@ public static class DataResidencyMartenExtensions
     /// <item><see cref="ResidencyPolicyAggregate"/> — Residency policy lifecycle</item>
     /// <item><see cref="DataLocationAggregate"/> — Data location lifecycle</item>
     /// </list>
+    /// and the <see cref="ResidencyPolicyProjection"/> read model the policy lookup reads. The data location
+    /// projection is registered with issue #5329.
     /// </para>
     /// <para>
     /// This method should be called alongside <see cref="ServiceCollectionExtensions.AddEncinaDataResidency"/>
@@ -48,6 +51,7 @@ public static class DataResidencyMartenExtensions
 
         services.AddAggregateRepository<ResidencyPolicyAggregate>();
         services.AddAggregateRepository<DataLocationAggregate>();
+        services.AddProjection<ResidencyPolicyProjection, ResidencyPolicyReadModel>();
 
         return services;
     }

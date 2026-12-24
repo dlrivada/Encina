@@ -173,7 +173,7 @@ INSTRUCTIONS:
       - For ✅ items: ensure the integration is included in the implementation phases (section c)
 
 3. ENCINA RULES (always apply — see AGENTS.md for full details):
-   - .NET 10 / C# 14, nullable enabled
+   - .NET 11 / C# 15 (source: `global.json` and `Directory.Build.props`), nullable enabled
    - ROP: Either<EncinaError, T> on all store/handler methods
    - Provider coherence: if a feature touches provider-specific code, implement across ALL providers in that category
    - Store naming: {Feature}Store{Provider} (e.g., OutboxStoreADO, CacheProviderRedis)

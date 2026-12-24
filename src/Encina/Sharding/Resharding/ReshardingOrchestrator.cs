@@ -189,6 +189,7 @@ internal sealed class ReshardingOrchestrator : IReshardingOrchestrator
             return Either<EncinaError, Unit>.Left(
                 EncinaErrors.Create(
                     ReshardingErrorCodes.RollbackNotAvailable,
+                    ErrorCategory.Conflict,
                     $"No rollback metadata available for resharding operation '{result.Id}'."));
         }
 
@@ -198,50 +199,13 @@ internal sealed class ReshardingOrchestrator : IReshardingOrchestrator
             "Rollback starting. ReshardingId={ReshardingId}, LastCompletedPhase={LastCompletedPhase}",
             result.Id, metadata.LastCompletedPhase);
 
-        // If topology was already swapped (cutover completed), restore original topology
-        if (metadata.LastCompletedPhase >= ReshardingPhase.CuttingOver)
+        var restoreResult = await RestoreTopologyAsync(result.Id, metadata, cancellationToken);
+        if (restoreResult.IsLeft)
         {
-            _logger.LogInformation(
-                "Restoring original topology. ReshardingId={ReshardingId}",
-                result.Id);
-
-            var swapResult = await _services.SwapTopologyAsync(
-                metadata.OldTopology, cancellationToken);
-
-            if (swapResult.IsLeft)
-            {
-                var error = swapResult.Match(Right: _ => default!, Left: e => e);
-                _logger.LogError(
-                    "Failed to restore original topology during rollback. ReshardingId={ReshardingId}",
-                    result.Id);
-
-                return Either<EncinaError, Unit>.Left(
-                    EncinaErrors.Create(
-                        ReshardingErrorCodes.RollbackFailed,
-                        $"Failed to restore original topology for resharding operation '{result.Id}'.",
-                        error.MetadataException.MatchUnsafe(e => e, () => null!)));
-            }
+            return restoreResult;
         }
 
-        // Delete copied data from target shards
-        foreach (var step in metadata.OriginalPlan.Steps)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var cleanupResult = await _services.CleanupSourceDataAsync(
-                step.TargetShardId, // Delete from TARGET (rollback)
-                step.KeyRange,
-                _options.CopyBatchSize,
-                cancellationToken);
-
-            if (cleanupResult.IsLeft)
-            {
-                _logger.LogWarning(
-                    "Failed to clean up target shard during rollback. ReshardingId={ReshardingId}, Target={TargetShardId}",
-                    result.Id, step.TargetShardId);
-                // Continue with remaining steps — best-effort cleanup
-            }
-        }
+        await CleanupTargetShardsAsync(result.Id, metadata, cancellationToken);
 
         // Update state store to mark as rolled back
         var stateResult = await _stateStore.GetStateAsync(result.Id, cancellationToken);
@@ -266,6 +230,68 @@ internal sealed class ReshardingOrchestrator : IReshardingOrchestrator
             result.Id);
 
         return Either<EncinaError, Unit>.Right(Unit.Default);
+    }
+
+    /// <summary>
+    /// Restores the original topology when the cutover had already swapped it; succeeds without doing anything
+    /// otherwise.
+    /// </summary>
+    private async Task<Either<EncinaError, Unit>> RestoreTopologyAsync(
+        Guid reshardingId,
+        RollbackMetadata metadata,
+        CancellationToken cancellationToken)
+    {
+        if (metadata.LastCompletedPhase < ReshardingPhase.CuttingOver)
+        {
+            return Either<EncinaError, Unit>.Right(Unit.Default);
+        }
+
+        _logger.LogInformation(
+            "Restoring original topology. ReshardingId={ReshardingId}",
+            reshardingId);
+
+        var swapResult = await _services.SwapTopologyAsync(metadata.OldTopology, cancellationToken);
+
+        return swapResult.Match(
+            Right: _ => Either<EncinaError, Unit>.Right(Unit.Default),
+            Left: error =>
+            {
+                _logger.LogError(
+                    "Failed to restore original topology during rollback. ReshardingId={ReshardingId}",
+                    reshardingId);
+
+                return Either<EncinaError, Unit>.Left(
+                    EncinaErrors.Create(
+                        ReshardingErrorCodes.RollbackFailed,
+                        $"Failed to restore original topology for resharding operation '{reshardingId}'.",
+                        error.MetadataException.MatchUnsafe(e => e, () => null!)));
+            });
+    }
+
+    /// <summary>Deletes the copied data from the target shards, best effort: a failed step is logged.</summary>
+    private async Task CleanupTargetShardsAsync(
+        Guid reshardingId,
+        RollbackMetadata metadata,
+        CancellationToken cancellationToken)
+    {
+        foreach (var step in metadata.OriginalPlan.Steps)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var cleanupResult = await _services.CleanupSourceDataAsync(
+                step.TargetShardId, // Delete from TARGET (rollback)
+                step.KeyRange,
+                _options.CopyBatchSize,
+                cancellationToken);
+
+            if (cleanupResult.IsLeft)
+            {
+                _logger.LogWarning(
+                    "Failed to clean up target shard during rollback. ReshardingId={ReshardingId}, Target={TargetShardId}",
+                    reshardingId, step.TargetShardId);
+                // Continue with remaining steps — best-effort cleanup
+            }
+        }
     }
 
     /// <inheritdoc />

@@ -25,22 +25,39 @@ public sealed class TenancyAspNetCoreGuardTests
     public void ClaimTenantResolver_NullOptions_Throws()
     {
         Should.Throw<ArgumentNullException>(() =>
-            new ClaimTenantResolver(null!));
+            new ClaimTenantResolver(null!, Substitute.For<IRequestIdentityFactory>()));
     }
 
     [Fact]
-    public void ClaimTenantResolver_ValidOptions_Constructs()
+    public void ClaimTenantResolver_NullIdentityFactory_Throws()
     {
-        var sut = new ClaimTenantResolver(Options.Create(new TenancyAspNetCoreOptions()));
+        Should.Throw<ArgumentNullException>(() =>
+            new ClaimTenantResolver(Options.Create(new TenancyAspNetCoreOptions()), null!));
+    }
+
+    [Fact]
+    public void ClaimTenantResolver_ValidArguments_Constructs()
+    {
+        var sut = new ClaimTenantResolver(Options.Create(new TenancyAspNetCoreOptions()), Substitute.For<IRequestIdentityFactory>());
         sut.ShouldNotBeNull();
     }
 
     [Fact]
     public async Task ClaimTenantResolver_NullContext_Throws()
     {
-        var sut = new ClaimTenantResolver(Options.Create(new TenancyAspNetCoreOptions()));
+        var sut = new ClaimTenantResolver(Options.Create(new TenancyAspNetCoreOptions()), Substitute.For<IRequestIdentityFactory>());
         await Should.ThrowAsync<ArgumentNullException>(
             () => sut.ResolveAsync(null!).AsTask());
+    }
+
+    [Fact]
+    public async Task ClaimTenantResolver_ContextWithoutClaims_ReturnsNull()
+    {
+        var sut = new ClaimTenantResolver(
+            Options.Create(new TenancyAspNetCoreOptions()),
+            new ClaimsRequestIdentityFactory(Options.Create(new RequestIdentityOptions())));
+
+        (await sut.ResolveAsync(new DefaultHttpContext())).ShouldBeNull();
     }
 
     // ─── HeaderTenantResolver guards ───

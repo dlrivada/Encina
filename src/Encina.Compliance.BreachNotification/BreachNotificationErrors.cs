@@ -76,6 +76,28 @@ public static class BreachNotificationErrors
     /// <summary>Error code when breach event history is not available.</summary>
     public const string EventHistoryUnavailableCode = "breach.event_history_unavailable";
 
+    /// <summary>Error code when an explicit tenant contradicts the tenant of the request context.</summary>
+    public const string TenantMismatchCode = "breach.tenant_mismatch";
+
+    // --- Tenant errors ---
+
+    /// <summary>
+    /// Creates an error when the tenant passed by the caller contradicts the tenant of the ambient
+    /// request context.
+    /// </summary>
+    /// <param name="operation">The operation that was refused.</param>
+    /// <returns>An error indicating a tenant mismatch; it names no tenant.</returns>
+    public static EncinaError TenantMismatch(string operation) =>
+        EncinaErrors.Create(
+            code: TenantMismatchCode,
+            category: ErrorCategory.Forbidden,
+            message: $"The tenant passed to breach operation '{operation}' does not match the tenant of the request.",
+            details: new Dictionary<string, object?>
+            {
+                ["operation"] = operation,
+                [MetadataKeyStage] = MetadataKeyStage
+            });
+
     // --- Breach record errors ---
 
     /// <summary>

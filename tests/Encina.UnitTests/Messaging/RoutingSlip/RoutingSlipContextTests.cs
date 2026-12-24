@@ -319,6 +319,47 @@ public sealed class RoutingSlipContextTests
 
     #endregion
 
+    #region Itinerary counters
+
+    [Fact]
+    public void AddMethods_EachCountOneAddition()
+    {
+        var context = CreateContext(remainingSteps: []);
+
+        context.AddStep(CreateStepDefinition("a"));
+        context.AddStepNext(CreateStepDefinition("b"));
+        context.InsertStep(1, CreateStepDefinition("c"));
+
+        context.StepsAddedCount.ShouldBe(3);
+        context.StepsRemovedCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public void RemoveStepAt_CountsOnlyWhatItRemoved()
+    {
+        var context = CreateContext(remainingSteps: [CreateStepDefinition("a"), CreateStepDefinition("b")]);
+
+        context.RemoveStepAt(0).ShouldBeTrue();
+        context.RemoveStepAt(-1).ShouldBeFalse();
+        context.RemoveStepAt(5).ShouldBeFalse();
+
+        context.StepsRemovedCount.ShouldBe(1);
+        context.StepsAddedCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public void ClearRemainingSteps_CountsEveryClearedStepOnce()
+    {
+        var context = CreateContext(remainingSteps: [CreateStepDefinition("a"), CreateStepDefinition("b")]);
+
+        context.ClearRemainingSteps();
+        context.ClearRemainingSteps();
+
+        context.StepsRemovedCount.ShouldBe(2);
+    }
+
+    #endregion
+
     #region GetRemainingStepNames
 
     [Fact]

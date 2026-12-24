@@ -3,6 +3,7 @@ using Encina.Compliance.NIS2.Evaluators;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace Encina.Compliance.NIS2;
@@ -31,7 +32,16 @@ public static class ServiceCollectionExtensions
     /// <item><see cref="IEncryptionValidator"/> → <c>DefaultEncryptionValidator</c> (Singleton, using TryAdd)</item>
     /// <item>10 <see cref="INIS2MeasureEvaluator"/> implementations (Singleton, one per Art. 21(2) measure)</item>
     /// <item><see cref="NIS2CompliancePipelineBehavior{TRequest, TResponse}"/> (Transient, using TryAddEnumerable)</item>
+    /// <item>A startup check that fails the host start when BreachNotification cannot be resolved</item>
     /// </list>
+    /// </para>
+    /// <para>
+    /// <b>Required modules (ADR-050):</b> NIS2 requires BreachNotification, because every reported
+    /// incident is recorded as a breach. Call <c>AddEncinaBreachNotification</c> and
+    /// <c>AddBreachNotificationAggregates</c>, and register what the breach service depends on:
+    /// Marten (<c>AddMarten</c> and <c>AddEncinaMarten</c>) and an <c>IRequestContext</c> that can
+    /// also be built outside a request. Without them the host does not start, and resolving
+    /// <see cref="INIS2IncidentHandler"/> throws.
     /// </para>
     /// <para>
     /// <b>Default registrations:</b>
@@ -49,6 +59,12 @@ public static class ServiceCollectionExtensions
     /// </remarks>
     /// <example>
     /// <code>
+    /// // NIS2 requires BreachNotification (ADR-050), stored in Marten. Also register Marten
+    /// // and an IRequestContext.
+    /// services.AddEncinaMarten();
+    /// services.AddEncinaBreachNotification();
+    /// services.AddBreachNotificationAggregates();
+    ///
     /// // Basic NIS2 compliance setup
     /// services.AddEncinaNIS2(options =>
     /// {
@@ -112,7 +128,9 @@ public static class ServiceCollectionExtensions
         // 3. Register core compliance services (TryAdd allows custom override)
         // ---------------------------------------------------------------
         services.TryAddScoped<INIS2ComplianceValidator, DefaultNIS2ComplianceValidator>();
-        services.TryAddScoped<INIS2IncidentHandler, DefaultNIS2IncidentHandler>();
+        services.TryAddScoped<INIS2IncidentHandler>(CreateIncidentHandler);
+        // NIS2 requires BreachNotification (ADR-050): fail the host start when it cannot be resolved.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, NIS2BreachForwardingStartupCheck>());
         services.TryAddSingleton<ISupplyChainSecurityValidator, DefaultSupplyChainSecurityValidator>();
         services.TryAddSingleton<IMFAEnforcer, DefaultMFAEnforcer>();
         services.TryAddSingleton<IEncryptionValidator, DefaultEncryptionValidator>();
@@ -151,5 +169,13 @@ public static class ServiceCollectionExtensions
         }
 
         return services;
+    }
+
+    // Backstop for applications that never start a host: resolving the handler fails like the
+    // startup check does, instead of reporting incidents that are not recorded.
+    private static DefaultNIS2IncidentHandler CreateIncidentHandler(IServiceProvider serviceProvider)
+    {
+        NIS2BreachForwardingStartupCheck.ResolveBreachService(serviceProvider);
+        return ActivatorUtilities.CreateInstance<DefaultNIS2IncidentHandler>(serviceProvider);
     }
 }

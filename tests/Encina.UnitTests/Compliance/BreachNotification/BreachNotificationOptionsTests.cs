@@ -35,9 +35,6 @@ public class BreachNotificationOptionsTests
         options.DeadlineCheckInterval.ShouldBe(TimeSpan.FromMinutes(15));
         options.AddHealthCheck.ShouldBeFalse();
         options.SupervisoryAuthority.ShouldBeNull();
-        options.UnauthorizedAccessThreshold.ShouldBe(5);
-        options.DataExfiltrationThresholdMB.ShouldBe(100);
-        options.AnomalousQueryThreshold.ShouldBe(1000);
         options.AssembliesToScan.ShouldBeEmpty();
     }
 
@@ -59,6 +56,18 @@ public class BreachNotificationOptionsTests
 
         // Assert
         options.SubjectNotificationSeverityThreshold.ShouldBe(BreachSeverity.High);
+    }
+
+    [Theory]
+    [InlineData("UnauthorizedAccessThreshold")]
+    [InlineData("DataExfiltrationThresholdMB")]
+    [InlineData("AnomalousQueryThreshold")]
+    public void Options_ShouldNotExposeDetectionThresholds_ThatNoRuleCanApply(string propertyName)
+    {
+        // A security event carries no count, volume or time window, so no rule can compare one.
+        var propertyNames = typeof(BreachNotificationOptions).GetProperties().Select(p => p.Name);
+
+        propertyNames.ShouldNotContain(propertyName);
     }
 
     #endregion

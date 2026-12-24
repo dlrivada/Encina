@@ -7,10 +7,13 @@ using Encina.Compliance.BreachNotification.ReadModels;
 using Encina.Compliance.BreachNotification.Services;
 using Encina.Marten;
 using Encina.Marten.Projections;
+using Encina.Tenancy;
 using LanguageExt;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Testing;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Shouldly;
@@ -39,7 +42,9 @@ public sealed class DefaultBreachNotificationServiceTests
         _sut = new DefaultBreachNotificationService(
             _repository,
             _readModelRepository,
+            Options.Create(new BreachNotificationOptions()),
             _timeProvider,
+            Substitute.For<IRequestContextAccessor>(),
             _logger);
     }
 
@@ -84,6 +89,179 @@ public sealed class DefaultBreachNotificationServiceTests
             "Data was exfiltrated");
 
         result.IsLeft.ShouldBeTrue();
+    }
+
+    #endregion
+
+    // ========================================================================
+    // Tenant isolation of RecordBreachAsync (#5414)
+    // ========================================================================
+
+    #region Tenant isolation
+
+    [Fact]
+    public async Task RecordBreachAsync_ExplicitTenantContradictsAmbient_ReturnsTenantMismatchAndRecordsNothing()
+    {
+        // Built through DI, so the test does not depend on the constructor's shape.
+        var accessor = Substitute.For<IRequestContextAccessor>();
+        var context = Substitute.For<IRequestContext>();
+        context.TenantId.Returns("tenant-a");
+        accessor.RequestContext.Returns(context);
+        _repository
+            .CreateAsync(Arg.Any<BreachAggregate>(), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Unit>(Unit.Default));
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<TimeProvider>(_timeProvider);
+        services.AddSingleton(_repository);
+        services.AddSingleton(_readModelRepository);
+        services.AddSingleton(accessor);
+        services.AddEncinaBreachNotification();
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var sut = scope.ServiceProvider.GetRequiredService<IBreachNotificationService>();
+
+        var result = await sut.RecordBreachAsync(
+            "unauthorized access", BreachSeverity.High, "rule-001", 100, "Data was exfiltrated", tenantId: "tenant-b");
+
+        result.IsLeft.ShouldBeTrue("an explicit tenant that contradicts the ambient tenant must be refused");
+        result.Match(_ => { }, error => error.GetCode().IfNone("").ShouldBe("breach.tenant_mismatch"));
+        await _repository.DidNotReceive().CreateAsync(Arg.Any<BreachAggregate>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("tenant-a", null, "tenant-a")]
+    [InlineData("tenant-a", "", "tenant-a")]
+    [InlineData("tenant-a", "tenant-a", "tenant-a")]
+    [InlineData(null, "tenant-b", "tenant-b")]
+    [InlineData("", "tenant-b", "tenant-b")]
+    public async Task RecordBreachAsync_AgreeingTenants_RecordsUnderTheResolvedTenant(
+        string? ambientTenant, string? explicitTenant, string expectedTenant)
+    {
+        var logger = new FakeLogger<DefaultBreachNotificationService>();
+        var sut = CreateTenantSut(ambientTenant, multiTenant: true, logger: logger);
+
+        var (result, recorded) = await RecordAsync(sut, explicitTenant);
+
+        result.IsRight.ShouldBeTrue();
+        recorded.ShouldNotBeNull().TenantId.ShouldBe(expectedTenant);
+        logger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 8795 || r.Id.Id == 8796);
+    }
+
+    [Fact]
+    public async Task RecordBreachAsync_TenantDiffersOnlyInCase_IsRefusedAndLoggedWithoutTheTenants()
+    {
+        var logger = new FakeLogger<DefaultBreachNotificationService>();
+        var sut = CreateTenantSut("tenant-a", multiTenant: true, logger: logger);
+
+        var (result, recorded) = await RecordAsync(sut, "TENANT-A");
+
+        var error = result.Match(_ => throw new ShouldAssertException("Expected Left"), e => e);
+        error.GetCode().IfNone("").ShouldBe(BreachNotificationErrors.TenantMismatchCode);
+        error.GetCategory().ShouldBe(ErrorCategory.Forbidden);
+        recorded.ShouldBeNull();
+        var log = logger.Collector.GetSnapshot().Single(r => r.Id.Id == 8794);
+        log.Level.ShouldBe(LogLevel.Warning);
+        log.Message.ShouldNotContain("tenant-a", Case.Insensitive);
+    }
+
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, true)]
+    public async Task RecordBreachAsync_NoTenantWhenRequired_RecordsWithNullTenantAndWarns(
+        bool multiTenant, bool? requireTenantContext)
+    {
+        var logger = new FakeLogger<DefaultBreachNotificationService>();
+        var sut = CreateTenantSut(null, multiTenant, requireTenantContext, logger);
+
+        var (result, recorded) = await RecordAsync(sut, explicitTenant: "");
+
+        var id = result.Match(value => value, _ => throw new ShouldAssertException("Expected Right"));
+        recorded.ShouldNotBeNull().TenantId.ShouldBeNull();
+        var warning = logger.Collector.GetSnapshot().Single(r => r.Id.Id == 8795);
+        warning.Level.ShouldBe(LogLevel.Warning);
+        warning.Message.ShouldContain(id.ToString());
+    }
+
+    [Fact]
+    public async Task RecordBreachAsync_NoTenantWithExplicitOptOut_RecordsWithoutWarningAndLogsTheOptOut()
+    {
+        var logger = new FakeLogger<DefaultBreachNotificationService>();
+        var sut = CreateTenantSut(null, multiTenant: true, requireTenantContext: false, logger);
+
+        logger.Collector.GetSnapshot().Single().Id.Id.ShouldBe(8796, "the opt-out is logged at construction");
+
+        var (result, recorded) = await RecordAsync(sut, explicitTenant: null);
+
+        result.IsRight.ShouldBeTrue();
+        recorded.ShouldNotBeNull().TenantId.ShouldBeNull();
+        logger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 8795);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    public async Task RecordBreachAsync_SingleTenantApplication_RecordsWithoutTenantWarnings(bool? requireTenantContext)
+    {
+        var logger = new FakeLogger<DefaultBreachNotificationService>();
+        var sut = CreateTenantSut(null, multiTenant: false, requireTenantContext, logger);
+
+        var (result, recorded) = await RecordAsync(sut, explicitTenant: null);
+
+        result.IsRight.ShouldBeTrue();
+        recorded.ShouldNotBeNull().TenantId.ShouldBeNull();
+        logger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 8795 || r.Id.Id == 8796);
+    }
+
+    [Fact]
+    public async Task RecordBreachAsync_NoTenantAndStoreFails_ReturnsLeftWithoutTheRecordedWarning()
+    {
+        var logger = new FakeLogger<DefaultBreachNotificationService>();
+        var sut = CreateTenantSut(null, multiTenant: true, logger: logger);
+        _repository
+            .CreateAsync(Arg.Any<BreachAggregate>(), Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, Unit>(EncinaError.New("create failed")));
+
+        var result = await sut.RecordBreachAsync("n", BreachSeverity.High, "r", 1, "d");
+
+        result.IsLeft.ShouldBeTrue();
+        logger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 8795);
+    }
+
+    private DefaultBreachNotificationService CreateTenantSut(
+        string? ambientTenant,
+        bool multiTenant,
+        bool? requireTenantContext = null,
+        ILogger<DefaultBreachNotificationService>? logger = null)
+    {
+        var accessor = Substitute.For<IRequestContextAccessor>();
+        var context = Substitute.For<IRequestContext>();
+        context.TenantId.Returns(ambientTenant);
+        accessor.RequestContext.Returns(context);
+
+        return new DefaultBreachNotificationService(
+            _repository,
+            _readModelRepository,
+            Options.Create(new BreachNotificationOptions { RequireTenantContext = requireTenantContext }),
+            _timeProvider,
+            accessor,
+            logger ?? _logger,
+            multiTenant ? Substitute.For<ITenantProvider>() : null);
+    }
+
+    private async Task<(Either<EncinaError, Guid> Result, BreachAggregate? Recorded)> RecordAsync(
+        DefaultBreachNotificationService sut, string? explicitTenant)
+    {
+        BreachAggregate? recorded = null;
+        _repository
+            .CreateAsync(Arg.Do<BreachAggregate>(a => recorded = a), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Unit>(Unit.Default));
+
+        var result = await sut.RecordBreachAsync(
+            "unauthorized access", BreachSeverity.High, "rule-001", 100, "Data was exfiltrated", tenantId: explicitTenant);
+
+        return (result, recorded);
     }
 
     #endregion

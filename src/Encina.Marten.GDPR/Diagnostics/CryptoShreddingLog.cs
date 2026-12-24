@@ -84,6 +84,6 @@ internal static partial class CryptoShreddingLog
 
     /// <summary>The in-memory key store is in use: keys are lost on restart. Event ID: 8484.</summary>
     [LoggerMessage(EventId = 8484, Level = LogLevel.Warning,
-        Message = "The in-memory subject key store is in use: every key is lost on restart and older encrypted data then fails to read. Use the PostgreSQL key store in production")]
+        Message = "The in-memory subject key store is in use: every key is lost on restart and older encrypted data then fails to read. Outside Development the host does not start with it; use the PostgreSQL key store")]
     internal static partial void InMemoryKeyStoreInUse(this ILogger logger);
 }

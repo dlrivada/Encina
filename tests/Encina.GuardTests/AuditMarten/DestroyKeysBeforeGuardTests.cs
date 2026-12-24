@@ -42,9 +42,23 @@ public sealed class DestroyKeysBeforeGuardTests
     {
         var sut = new InMemoryTemporalKeyProvider(TimeProvider.System, NullLogger<InMemoryTemporalKeyProvider>.Instance);
 
+        (await sut.GetOrCreateKeyAsync("2000-01")).IsRight.ShouldBeTrue();
+
         var result = await sut.DestroyKeysBeforeAsync(DateTime.UtcNow, TemporalKeyGranularity.Monthly, reference: null);
 
         result.IsRight.ShouldBeTrue();
+        ((int)result).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task InMemory_CancelledToken_ThrowsOperationCanceledException()
+    {
+        var sut = new InMemoryTemporalKeyProvider(TimeProvider.System, NullLogger<InMemoryTemporalKeyProvider>.Instance);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
+            await sut.DestroyKeysBeforeAsync(DateTime.UtcNow, TemporalKeyGranularity.Monthly, cancellationToken: cts.Token));
     }
 
     [Theory]

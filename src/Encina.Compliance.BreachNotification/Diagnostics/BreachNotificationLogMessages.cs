@@ -20,7 +20,7 @@ namespace Encina.Compliance.BreachNotification.Diagnostics;
 /// <item><term>8740-8749</term><description>Deadline monitoring</description></item>
 /// <item><term>8750-8759</term><description>Health check</description></item>
 /// <item><term>8760-8769</term><description>Event stream / audit</description></item>
-/// <item><term>8780-8799</term><description>Service operations</description></item>
+/// <item><term>8780-8799</term><description>Service operations and tenant isolation</description></item>
 /// </list>
 /// </para>
 /// </remarks>
@@ -407,4 +407,25 @@ internal static partial class BreachNotificationLogMessages
         Level = LogLevel.Debug,
         Message = "Breach service operation completed. Operation={Operation}, BreachId={BreachId}")]
     internal static partial void BreachServiceOperationCompleted(this ILogger logger, string operation, string? breachId);
+
+    /// <summary>A caller passed a tenant that contradicts the tenant of the request context.</summary>
+    [LoggerMessage(
+        EventId = 8794,
+        Level = LogLevel.Warning,
+        Message = "Breach operation refused: the explicit tenant does not match the ambient tenant. Operation={Operation}")]
+    internal static partial void BreachTenantMismatch(this ILogger logger, string operation);
+
+    /// <summary>A breach was recorded with no tenant while the application requires one.</summary>
+    [LoggerMessage(
+        EventId = 8795,
+        Level = LogLevel.Warning,
+        Message = "Breach recorded without a tenant although a tenant is required. BreachId={BreachId}")]
+    internal static partial void BreachRecordedWithoutTenant(this ILogger logger, string breachId);
+
+    /// <summary>A multi-tenant application explicitly disabled the tenant requirement.</summary>
+    [LoggerMessage(
+        EventId = 8796,
+        Level = LogLevel.Warning,
+        Message = "Breach notification tenant context requirement explicitly disabled (RequireTenantContext=false) while Encina.Tenancy is registered. A breach recorded without a tenant is no longer reported.")]
+    internal static partial void BreachTenantEnforcementOptedOut(this ILogger logger);
 }

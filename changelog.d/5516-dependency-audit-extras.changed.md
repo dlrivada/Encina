@@ -1,0 +1,1 @@
+- The daily dependency audit (`tools/ai/dependency-audit.cs`, `--extras`) now also audits the projects that `Encina.slnx` does not list (the benchmark projects) and the `#:package` references of file-based apps, and its report names what is not covered; an unreadable source is exit 2 (#5516).

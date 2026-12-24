@@ -120,7 +120,7 @@ public sealed class SnowflakeIdGenerator : IShardedIdGenerator<SnowflakeId>
             if (currentTimestamp < _lastTimestamp
                 && !TryAbsorbClockDrift(ref currentTimestamp, out var drift))
             {
-                return IdGenerationErrors.ClockDriftDetected(drift);
+                return IdGenerationErrors.ClockDriftDetected(drift, _options.ClockDriftToleranceMs);
             }
 
             currentTimestamp = AdvanceSequence(currentTimestamp);

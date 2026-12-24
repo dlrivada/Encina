@@ -1,0 +1,1 @@
+- **Audit.Marten retention purge keeps periods that have not ended** (#5512). `DestroyKeysBeforeAsync` in both temporal key providers now destroys the key of a period only when the whole period has ended at or before the cutoff; before, the period containing the cutoff lost its key and entries still inside retention could no longer be decrypted.

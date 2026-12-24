@@ -25,6 +25,9 @@ public enum CryptoShreddingConfigurationProblem
 
     /// <summary>The resolved <c>IPersonalDataLocator</c> leaves a registered locator (the Marten locator or an application locator) out of data subject requests: with several locators registered it must be a <c>CompositePersonalDataLocator</c> that reaches every one.</summary>
     PersonalDataLocatorBypassed = 6,
+
+    /// <summary>The in-memory subject key store is registered outside the Development environment, or the host environment is unknown: every key would be lost on restart and older encrypted data would become unreadable. Use the PostgreSQL key store (<see cref="CryptoShreddingOptions.UsePostgreSqlKeyStore"/>); there is no switch to allow it.</summary>
+    InMemoryKeyStoreOutsideDevelopment = 7,
 }
 
 /// <summary>

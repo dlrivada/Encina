@@ -453,6 +453,8 @@ Encina.Compliance.Retention.RetentionOptions.EnforcementMode.get -> Encina.Compl
 Encina.Compliance.Retention.RetentionOptions.EnforcementMode.set -> void
 Encina.Compliance.Retention.RetentionOptions.PublishNotifications.get -> bool
 Encina.Compliance.Retention.RetentionOptions.PublishNotifications.set -> void
+Encina.Compliance.Retention.RetentionOptions.RequireTenantContext.get -> bool?
+Encina.Compliance.Retention.RetentionOptions.RequireTenantContext.set -> void
 Encina.Compliance.Retention.RetentionOptions.RetentionOptions() -> void
 Encina.Compliance.Retention.RetentionPeriodAttribute
 Encina.Compliance.Retention.RetentionPeriodAttribute.AutoDelete.get -> bool
@@ -496,6 +498,7 @@ const Encina.Compliance.Retention.RetentionErrors.RecordAlreadyExistsCode = "ret
 const Encina.Compliance.Retention.RetentionErrors.RecordNotFoundCode = "retention.record_not_found" -> string!
 const Encina.Compliance.Retention.RetentionErrors.ServiceErrorCode = "retention.service_error" -> string!
 const Encina.Compliance.Retention.RetentionErrors.StoreErrorCode = "retention.store_error" -> string!
+const Encina.Compliance.Retention.RetentionErrors.TenantMismatchCode = "retention.tenant_mismatch" -> string!
 static Encina.Compliance.Retention.Aggregates.LegalHoldAggregate.Place(System.Guid id, string! entityId, string! reason, string! appliedByUserId, System.DateTimeOffset appliedAtUtc, string? tenantId = null, string? moduleId = null) -> Encina.Compliance.Retention.Aggregates.LegalHoldAggregate!
 static Encina.Compliance.Retention.Aggregates.RetentionPolicyAggregate.Create(System.Guid id, string! dataCategory, System.TimeSpan retentionPeriod, bool autoDelete, Encina.Compliance.Retention.Model.RetentionPolicyType policyType, string? reason, string? legalBasis, System.DateTimeOffset occurredAtUtc, string? tenantId = null, string? moduleId = null) -> Encina.Compliance.Retention.Aggregates.RetentionPolicyAggregate!
 static Encina.Compliance.Retention.Aggregates.RetentionRecordAggregate.Track(System.Guid id, string! entityId, string! dataCategory, System.Guid policyId, System.TimeSpan retentionPeriod, System.DateTimeOffset expiresAtUtc, System.DateTimeOffset occurredAtUtc, string? tenantId = null, string? moduleId = null) -> Encina.Compliance.Retention.Aggregates.RetentionRecordAggregate!
@@ -516,6 +519,7 @@ static Encina.Compliance.Retention.RetentionErrors.RecordAlreadyExists(string! r
 static Encina.Compliance.Retention.RetentionErrors.RecordNotFound(string! recordId) -> Encina.EncinaError!
 static Encina.Compliance.Retention.RetentionErrors.ServiceError(string! operation, System.Exception? exception = null) -> Encina.EncinaError!
 static Encina.Compliance.Retention.RetentionErrors.StoreError(string! operation, string! message, System.Exception? exception = null) -> Encina.EncinaError!
+static Encina.Compliance.Retention.RetentionErrors.TenantMismatch() -> Encina.EncinaError!
 static Encina.Compliance.Retention.RetentionMartenExtensions.AddRetentionAggregates(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Encina.Compliance.Retention.ServiceCollectionExtensions.AddEncinaRetention(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Encina.Compliance.Retention.RetentionOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 Encina.Compliance.Retention.Abstractions.IRetentionDataEraser

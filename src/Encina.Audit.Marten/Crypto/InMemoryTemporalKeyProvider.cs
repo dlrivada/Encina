@@ -77,14 +77,9 @@ public sealed class InMemoryTemporalKeyProvider : ITemporalKeyProvider
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(period);
 
-        if (cancellationToken.IsCancellationRequested)
-        {
-            return ValueTask.FromResult<Either<EncinaError, TemporalKeyInfo>>(
-                Left(MartenAuditErrors.StoreUnavailable("GetOrCreateKey")));
-        }
-
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var state = _periods.GetOrAdd(period, static _ => new PeriodState());
 
             lock (state.SyncRoot)
@@ -121,6 +116,10 @@ public sealed class InMemoryTemporalKeyProvider : ITemporalKeyProvider
                     Right(MapToKeyInfo(period, entry)));
             }
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             return ValueTask.FromResult<Either<EncinaError, TemporalKeyInfo>>(
@@ -136,11 +135,7 @@ public sealed class InMemoryTemporalKeyProvider : ITemporalKeyProvider
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(period);
 
-        if (cancellationToken.IsCancellationRequested)
-        {
-            return ValueTask.FromResult<Either<EncinaError, TemporalKeyInfo>>(
-                Left(MartenAuditErrors.StoreUnavailable("GetKey")));
-        }
+        cancellationToken.ThrowIfCancellationRequested();
 
         if (!_periods.TryGetValue(period, out var state))
         {
@@ -150,34 +145,15 @@ public sealed class InMemoryTemporalKeyProvider : ITemporalKeyProvider
 
         lock (state.SyncRoot)
         {
-            if (state.IsDestroyed)
-            {
-                return ValueTask.FromResult<Either<EncinaError, TemporalKeyInfo>>(
-                    Left(MartenAuditErrors.KeyNotFound(period)));
-            }
-
-            if (version.HasValue)
-            {
-                var entry = state.Keys.Find(k => k.Version == version.Value);
-                if (entry is null)
-                {
-                    return ValueTask.FromResult<Either<EncinaError, TemporalKeyInfo>>(
-                        Left(MartenAuditErrors.KeyNotFound(period)));
-                }
-
-                return ValueTask.FromResult<Either<EncinaError, TemporalKeyInfo>>(
-                    Right(MapToKeyInfo(period, entry)));
-            }
-
-            // Return active (latest) key
-            if (state.Keys.Count == 0)
-            {
-                return ValueTask.FromResult<Either<EncinaError, TemporalKeyInfo>>(
-                    Left(MartenAuditErrors.KeyNotFound(period)));
-            }
+            // A destroyed period has no keys left, so both lookups find nothing. No version means the latest key.
+            var entry = version.HasValue
+                ? state.Keys.Find(k => k.Version == version.Value)
+                : state.Keys.LastOrDefault();
 
             return ValueTask.FromResult<Either<EncinaError, TemporalKeyInfo>>(
-                Right(MapToKeyInfo(period, state.Keys[^1])));
+                entry is null
+                    ? Left(MartenAuditErrors.KeyNotFound(period))
+                    : Right(MapToKeyInfo(period, entry)));
         }
     }
 
@@ -189,14 +165,14 @@ public sealed class InMemoryTemporalKeyProvider : ITemporalKeyProvider
         CancellationToken cancellationToken = default)
     {
         // The reference is validated but not kept: this provider has no destroyed marker and no projection reads it.
-        var rejection = RejectDestroyRequest(olderThanUtc, reference, cancellationToken);
-        if (rejection is { } error)
+        if (MartenAuditErrors.RejectInvalidReference(reference) is { } rejection)
         {
-            return ValueTask.FromResult<Either<EncinaError, int>>(Left(error));
+            return ValueTask.FromResult<Either<EncinaError, int>>(Left(rejection));
         }
 
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var cutoff = new DateTimeOffset(olderThanUtc, TimeSpan.Zero);
             var destroyedCount = 0;
             var now = _timeProvider.GetUtcNow();
@@ -205,7 +181,7 @@ public sealed class InMemoryTemporalKeyProvider : ITemporalKeyProvider
             {
                 var period = kvp.Key;
                 var state = kvp.Value;
-                if (TryDestroyPeriod(state, cutoff, now))
+                if (HasEnded(period, granularity, cutoff) && TryDestroyPeriod(state, now))
                 {
                     destroyedCount++;
                     _logger.LogInformation(
@@ -216,6 +192,10 @@ public sealed class InMemoryTemporalKeyProvider : ITemporalKeyProvider
 
             return ValueTask.FromResult<Either<EncinaError, int>>(Right(destroyedCount));
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             return ValueTask.FromResult<Either<EncinaError, int>>(
@@ -223,29 +203,17 @@ public sealed class InMemoryTemporalKeyProvider : ITemporalKeyProvider
         }
     }
 
-    private static EncinaError? RejectDestroyRequest(
-        DateTime olderThanUtc,
-        KeyDestructionReference? reference,
-        CancellationToken cancellationToken)
-    {
-        if (MartenAuditErrors.RejectInvalidReference(reference) is { } invalid)
-        {
-            return invalid;
-        }
-
-        return cancellationToken.IsCancellationRequested
-            ? MartenAuditErrors.KeyDestructionFailed(olderThanUtc)
-            : (EncinaError?)null;
-    }
+    private static bool HasEnded(string period, TemporalKeyGranularity granularity, DateTimeOffset cutoff) =>
+        Enum.IsDefined(granularity) && TemporalPeriodHelper.TryParsePeriodEnd(period, out var periodEnd) && periodEnd <= cutoff;
 
     /// <summary>
-    /// Destroys the keys of one period when every key predates the cutoff and the period is not destroyed yet.
+    /// Destroys the keys of one period unless it has no keys or is already destroyed.
     /// </summary>
-    private static bool TryDestroyPeriod(PeriodState state, DateTimeOffset cutoff, DateTimeOffset now)
+    private static bool TryDestroyPeriod(PeriodState state, DateTimeOffset now)
     {
         lock (state.SyncRoot)
         {
-            if (state.IsDestroyed || state.Keys.Count == 0 || !state.Keys.TrueForAll(k => k.CreatedAtUtc < cutoff))
+            if (state.IsDestroyed || state.Keys.Count == 0)
             {
                 return false;
             }
@@ -269,11 +237,7 @@ public sealed class InMemoryTemporalKeyProvider : ITemporalKeyProvider
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(period);
 
-        if (cancellationToken.IsCancellationRequested)
-        {
-            return ValueTask.FromResult<Either<EncinaError, bool>>(
-                Left(MartenAuditErrors.StoreUnavailable("IsKeyDestroyed")));
-        }
+        cancellationToken.ThrowIfCancellationRequested();
 
         if (!_periods.TryGetValue(period, out var state))
         {
@@ -290,11 +254,7 @@ public sealed class InMemoryTemporalKeyProvider : ITemporalKeyProvider
     public ValueTask<Either<EncinaError, IReadOnlyList<TemporalKeyInfo>>> GetActiveKeysAsync(
         CancellationToken cancellationToken = default)
     {
-        if (cancellationToken.IsCancellationRequested)
-        {
-            return ValueTask.FromResult<Either<EncinaError, IReadOnlyList<TemporalKeyInfo>>>(
-                Left(MartenAuditErrors.StoreUnavailable("GetActiveKeys")));
-        }
+        cancellationToken.ThrowIfCancellationRequested();
 
         var result = new List<TemporalKeyInfo>();
 

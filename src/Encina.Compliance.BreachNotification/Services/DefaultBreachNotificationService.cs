@@ -6,8 +6,10 @@ using Encina.Compliance.BreachNotification.ReadModels;
 using Encina.Diagnostics;
 using Encina.Marten;
 using Encina.Marten.Projections;
+using Encina.Tenancy;
 using LanguageExt;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Encina.Compliance.BreachNotification.Services;
 
@@ -27,6 +29,10 @@ namespace Encina.Compliance.BreachNotification.Services;
 /// serve a stale state. The read model can still lag behind the event stream when its projection
 /// fails after the commit (issue #2153).
 /// </para>
+/// <para>
+/// A new breach takes the tenant of the ambient request context. An explicit tenant that
+/// contradicts it is refused, and a breach with no tenant at all is still recorded.
+/// </para>
 /// </remarks>
 internal sealed class DefaultBreachNotificationService : IBreachNotificationService
 {
@@ -34,29 +40,43 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
     private readonly IReadModelRepository<BreachReadModel> _readModelRepository;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<DefaultBreachNotificationService> _logger;
+    private readonly BreachTenantScope _tenantScope;
 
     /// <summary>
     /// Initializes a new instance of <see cref="DefaultBreachNotificationService"/>.
     /// </summary>
     /// <param name="repository">The aggregate repository for breach aggregates.</param>
     /// <param name="readModelRepository">The read model repository for breach projections.</param>
+    /// <param name="options">The module options.</param>
     /// <param name="timeProvider">The time provider for UTC timestamps.</param>
+    /// <param name="requestContextAccessor">The accessor of the ambient request context, the source of the tenant.</param>
     /// <param name="logger">The logger instance.</param>
+    /// <param name="tenantProvider">
+    /// The tenant provider of <c>Encina.Tenancy</c>, or <c>null</c>; its presence marks a multi-tenant
+    /// application for <see cref="BreachNotificationOptions.RequireTenantContext"/> auto-detection.
+    /// </param>
     public DefaultBreachNotificationService(
         IAggregateRepository<BreachAggregate> repository,
         IReadModelRepository<BreachReadModel> readModelRepository,
+        IOptions<BreachNotificationOptions> options,
         TimeProvider timeProvider,
-        ILogger<DefaultBreachNotificationService> logger)
+        IRequestContextAccessor requestContextAccessor,
+        ILogger<DefaultBreachNotificationService> logger,
+        ITenantProvider? tenantProvider = null)
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(readModelRepository);
+        ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(timeProvider);
+        ArgumentNullException.ThrowIfNull(requestContextAccessor);
         ArgumentNullException.ThrowIfNull(logger);
 
         _repository = repository;
         _readModelRepository = readModelRepository;
         _timeProvider = timeProvider;
         _logger = logger;
+        _tenantScope = new BreachTenantScope(
+            requestContextAccessor, options.Value, tenantProvider is not null, logger);
     }
 
     // ========================================================================
@@ -81,6 +101,11 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
 
         try
         {
+            if (!_tenantScope.TryResolveWrite("RecordBreach", tenantId, out var resolvedTenantId, out var tenantError))
+            {
+                return tenantError!;
+            }
+
             var id = Guid.NewGuid();
             var detectedAtUtc = _timeProvider.GetUtcNow();
 
@@ -88,7 +113,7 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
                 id, nature, severity, detectedByRule,
                 estimatedAffectedSubjects, description,
                 detectedByUserId, detectedAtUtc,
-                tenantId, moduleId);
+                resolvedTenantId, moduleId);
 
             var result = await _repository.CreateAsync(aggregate, cancellationToken);
 
@@ -97,6 +122,11 @@ internal sealed class DefaultBreachNotificationService : IBreachNotificationServ
                 {
                     _logger.BreachRecorded(id.ToString(), severity.ToString(), nature);
                     BreachNotificationDiagnostics.BreachesDetectedTotal.Add(1);
+                    if (_tenantScope.IsRequiredTenantMissing(resolvedTenantId))
+                    {
+                        _logger.BreachRecordedWithoutTenant(id.ToString());
+                    }
+
                     return id;
                 },
                 Left: error => error);

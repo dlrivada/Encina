@@ -1,0 +1,1 @@
+- `Encina.Compliance.BreachNotification`: `RecordBreachAsync` now takes the breach's tenant from the request context and refuses an explicit tenant that contradicts it with `breach.tenant_mismatch`. A breach with no tenant is still recorded. New option `BreachNotificationOptions.RequireTenantContext` (#5414).
