@@ -10,6 +10,9 @@ using Encina.Marten;
 using Encina.Marten.Projections;
 using Encina.Tenancy;
 
+using Marten;
+
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace Encina.IntegrationTests.Compliance.DataResidency;
@@ -26,9 +29,15 @@ public sealed class ResidencyPolicyTenantScopingIntegrationTests : IAsyncLifetim
 {
     private readonly MartenFixture _fixture;
 
+    // Succeeds on create, so a seeding attempt is visible and never ends as a failed Left.
+    private readonly IAggregateRepository<ResidencyPolicyAggregate> _repository =
+        Substitute.For<IAggregateRepository<ResidencyPolicyAggregate>>();
+
     public ResidencyPolicyTenantScopingIntegrationTests(MartenFixture fixture)
     {
         _fixture = fixture;
+        _repository.CreateAsync(Arg.Any<ResidencyPolicyAggregate>(), Arg.Any<CancellationToken>())
+            .Returns(LanguageExt.Prelude.Right<EncinaError, LanguageExt.Unit>(LanguageExt.Unit.Default));
     }
 
     public ValueTask InitializeAsync()
@@ -103,6 +112,85 @@ public sealed class ResidencyPolicyTenantScopingIntegrationTests : IAsyncLifetim
         result.IfLeft(e => e.GetCode().IfSome(c => c.ShouldBe(DataResidencyErrors.TenantRequiredCode)));
     }
 
+    [Fact]
+    public async Task StartupSeeding_NoTenant_MultiTenantApplication_CreatesNothingOnAnyStart()
+    {
+        // Regression of #5326, with the real read model repository behind the service.
+        var category = $"seeded-{Guid.NewGuid():N}";
+
+        (await SeedAsync(category)).ShouldBeFalse();
+        (await SeedAsync(category)).ShouldBeFalse();
+        await _repository.DidNotReceiveWithAnyArgs().CreateAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task StartupSeeding_SingleTenantApplication_ExistingTenantlessPolicy_IsNotCreatedAgain()
+    {
+        var category = $"seeded-{Guid.NewGuid():N}";
+        await StoreAsync(new ResidencyPolicyReadModel
+        {
+            Id = Guid.NewGuid(),
+            DataCategory = category,
+            AllowedRegionCodes = ["DE"],
+            IsActive = true
+        });
+
+        (await SeedAsync(category, multiTenant: false)).ShouldBeFalse();
+        await _repository.DidNotReceiveWithAnyArgs().CreateAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task StartupSeeding_ThroughTheRealRegistration_SecondStartDoesNotCreateAnotherPolicy()
+    {
+        // Regression of #5326 M1: AddDataResidencyAggregates must register the projections that
+        // write the read model the lookup reads, or every start seeds again. The real aggregate
+        // repository and registration are used, and the read model is never written by hand.
+        var category = $"seeded-di-{Guid.NewGuid():N}";
+        await using var provider = BuildRegisteredProvider();
+
+        var first = await SeedInNewScopeAsync(provider, category);
+        var second = await SeedInNewScopeAsync(provider, category);
+
+        first.ShouldBeTrue();
+        second.ShouldBeFalse();
+        using var scope = provider.CreateScope();
+        var readModels = scope.ServiceProvider.GetRequiredService<IReadModelRepository<ResidencyPolicyReadModel>>();
+        var policies = await readModels.QueryAsync(q => q.Where(p => p.DataCategory == category));
+        policies.IsRight.ShouldBeTrue($"the policy read model should be queryable: {policies}");
+        policies.IfRight(found => found.Count.ShouldBe(1));
+    }
+
+    private ServiceProvider BuildRegisteredProvider()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(_fixture.Store!);
+        services.AddScoped(sp => sp.GetRequiredService<IDocumentStore>().LightweightSession());
+        services.AddScoped(_ => Substitute.For<IRequestContext>());
+        services.AddEncinaMarten(_ => { });
+        services.AddDataResidencyAggregates();
+
+        services.AddSingleton(Substitute.For<ICacheProvider>());
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton(Substitute.For<IRequestContextAccessor>());
+        services.AddSingleton(Options.Create(new DataResidencyOptions()));
+        services.AddScoped<IResidencyPolicyService, DefaultResidencyPolicyService>();
+
+        return services.BuildServiceProvider();
+    }
+
+    private static async Task<bool> SeedInNewScopeAsync(ServiceProvider provider, string category)
+    {
+        using var scope = provider.CreateScope();
+        return await DataResidencyAutoRegistrationHostedService.SeedPolicyAsync(
+            scope.ServiceProvider.GetRequiredService<IResidencyPolicyService>(),
+            category, ["DE"], false, [], NullLogger.Instance, CancellationToken.None);
+    }
+
+    private async Task<bool> SeedAsync(string category, bool multiTenant = true) =>
+        await DataResidencyAutoRegistrationHostedService.SeedPolicyAsync(
+            CreateService(tenantId: null, multiTenant), category, ["DE"], false, [], NullLogger.Instance, CancellationToken.None);
+
     private async Task StoreAsync(ResidencyPolicyReadModel model)
     {
         await using var session = _fixture.Store!.LightweightSession();
@@ -113,7 +201,7 @@ public sealed class ResidencyPolicyTenantScopingIntegrationTests : IAsyncLifetim
     }
 
 #pragma warning disable CA1859 // Typed as the interface on purpose: the tests drive the public contract and its default parameters.
-    private IResidencyPolicyService CreateService(string? tenantId)
+    private IResidencyPolicyService CreateService(string? tenantId, bool multiTenant = true)
     {
         var session = _fixture.Store!.LightweightSession();
         var readModelRepository = new MartenReadModelRepository<ResidencyPolicyReadModel>(
@@ -124,14 +212,14 @@ public sealed class ResidencyPolicyTenantScopingIntegrationTests : IAsyncLifetim
             tenantId is null ? null : RequestContext.CreateForTest(tenantId: tenantId));
 
         return new DefaultResidencyPolicyService(
-            Substitute.For<IAggregateRepository<ResidencyPolicyAggregate>>(),
+            _repository,
             readModelRepository,
             Substitute.For<ICacheProvider>(),
             TimeProvider.System,
             accessor,
             Options.Create(new DataResidencyOptions()),
             NullLogger<DefaultResidencyPolicyService>.Instance,
-            Substitute.For<ITenantProvider>());
+            multiTenant ? Substitute.For<ITenantProvider>() : null);
     }
 #pragma warning restore CA1859
 }

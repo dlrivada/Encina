@@ -60,6 +60,33 @@ public sealed class TemporalPeriodHelperTests
         fromDt.ShouldBe(fromDto);
     }
 
+    // The period is the one of the UTC instant, not of the local date of the offset (issue #5559).
+    [Theory]
+    [InlineData("2020-01-31T23:00:00-02:00", TemporalKeyGranularity.Monthly, "2020-02")]
+    [InlineData("2020-02-01T01:00:00+02:00", TemporalKeyGranularity.Monthly, "2020-01")]
+    [InlineData("2020-03-31T23:00:00-02:00", TemporalKeyGranularity.Quarterly, "2020-Q2")]
+    [InlineData("2020-04-01T01:00:00+02:00", TemporalKeyGranularity.Quarterly, "2020-Q1")]
+    [InlineData("2020-12-31T23:00:00-02:00", TemporalKeyGranularity.Yearly, "2021")]
+    [InlineData("2021-01-01T01:00:00+02:00", TemporalKeyGranularity.Yearly, "2020")]
+    public void GetPeriod_NonZeroOffsetAcrossABoundary_UsesTheUtcInstant(
+        string timestamp, TemporalKeyGranularity granularity, string expected)
+    {
+        var value = DateTimeOffset.Parse(timestamp, System.Globalization.CultureInfo.InvariantCulture);
+
+        TemporalPeriodHelper.GetPeriod(value, granularity).ShouldBe(expected);
+    }
+
+    [Fact]
+    public void EnumeratePeriods_NonZeroOffset_StartsAtThePeriodOfTheUtcInstant()
+    {
+        var from = new DateTimeOffset(2026, 1, 31, 23, 0, 0, TimeSpan.FromHours(-2));
+        var to = new DateTimeOffset(2026, 3, 1, 1, 0, 0, TimeSpan.FromHours(2));
+
+        var periods = TemporalPeriodHelper.EnumeratePeriods(from, to, TemporalKeyGranularity.Monthly).ToList();
+
+        periods.ShouldBe(["2026-02"]);
+    }
+
     // ── FormatKeyId ────────────────────────────────────────────────────────
 
     [Fact]

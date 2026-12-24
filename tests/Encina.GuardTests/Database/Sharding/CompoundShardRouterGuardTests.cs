@@ -75,6 +75,8 @@ public sealed class CompoundShardRouterGuardTests
         ex.ParamName.ShouldBe("partialKey");
     }
 
+    // Indistinguishable: ShardTopology is sealed and re-checks the same argument, so the next call throws
+    // ArgumentNullException("shardId") as well. Kept for the observable contract; not proof of the own check.
     [Fact]
     public void GetShardConnectionString_NullShardId_ThrowsArgumentNullException()
     {

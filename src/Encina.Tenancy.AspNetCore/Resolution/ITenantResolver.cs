@@ -84,7 +84,12 @@ public interface ITenantResolver
     /// <param name="context">The HTTP context containing the request.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>
-    /// The resolved tenant ID, or <c>null</c> if this resolver cannot determine the tenant.
+    /// The resolved tenant ID, or <c>null</c> when there is no tenant.
     /// </returns>
+    /// <remarks>
+    /// <c>null</c> means "no tenant", and the other resolvers may supply one. A resolver that detects
+    /// conflicting tenant values must throw instead of returning <c>null</c>. A resolver that wraps
+    /// another one lets its exception through.
+    /// </remarks>
     ValueTask<string?> ResolveAsync(HttpContext context, CancellationToken cancellationToken = default);
 }

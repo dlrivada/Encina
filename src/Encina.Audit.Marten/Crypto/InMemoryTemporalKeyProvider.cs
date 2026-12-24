@@ -204,7 +204,7 @@ public sealed class InMemoryTemporalKeyProvider : ITemporalKeyProvider
     }
 
     private static bool HasEnded(string period, TemporalKeyGranularity granularity, DateTimeOffset cutoff) =>
-        TemporalPeriodHelper.TryParsePeriodEnd(period, granularity, out var periodEnd) && periodEnd <= cutoff;
+        Enum.IsDefined(granularity) && TemporalPeriodHelper.TryParsePeriodEnd(period, out var periodEnd) && periodEnd <= cutoff;
 
     /// <summary>
     /// Destroys the keys of one period unless it has no keys or is already destroyed.
