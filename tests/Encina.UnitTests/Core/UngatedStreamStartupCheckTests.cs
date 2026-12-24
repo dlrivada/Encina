@@ -127,7 +127,7 @@ public sealed class UngatedStreamStartupCheckTests
     }
 
     [StreamCounterpart(typeof(Gate<,>))]
-    private sealed class ExportOnlyGateStream: IStreamPipelineBehavior<Export, int>
+    private sealed class ExportOnlyGateStream : IStreamPipelineBehavior<Export, int>
     {
         public IAsyncEnumerable<Either<EncinaError, int>> Handle(
             Export request,
