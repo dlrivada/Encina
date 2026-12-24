@@ -80,6 +80,123 @@ public sealed class TenantDbContextFactoryGuardTests
 
     #endregion
 
+    #region Tenant Id Guards
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task CreateDbContextForTenantAsync_BlankTenantIdAndTenantRequired_ReturnsTenantRequired(string? tenantId)
+    {
+        // Arrange
+        var factory = CreateFactory(requireTenant: true);
+
+        // Act
+        var result = await factory.CreateDbContextForTenantAsync(tenantId!);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        result.IfLeft(error => error.GetCode().IfNone(string.Empty).ShouldBe(TenancyErrors.TenantRequiredCode));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task CreateDbContextForTenantAsync_BlankTenantIdAndTenantNotRequired_ReturnsContext(string? tenantId)
+    {
+        // Arrange
+        var factory = CreateFactory(requireTenant: false);
+
+        // Act
+        var result = await factory.CreateDbContextForTenantAsync(tenantId!);
+
+        // Assert
+        result.IsRight.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task CreateDbContextForTenantAsync_UnknownTenantId_ReturnsTenantNotFound()
+    {
+        // Arrange
+        var factory = CreateFactory(requireTenant: true);
+
+        // Act
+        var result = await factory.CreateDbContextForTenantAsync("unknown-tenant");
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        result.IfLeft(error => error.GetCode().IfNone(string.Empty).ShouldBe(TenancyErrors.TenantNotFoundCode));
+    }
+
+    [Fact]
+    public async Task UnknownTenantIdAndTenantNotRequired_ReturnsTenantNotFoundAndNeverInvokesTheDelegate()
+    {
+        // Arrange
+        var tenantProvider = Substitute.For<ITenantProvider>();
+        tenantProvider.GetCurrentTenantId().Returns("unknown-tenant");
+        var invocations = 0;
+        var factory = new TenantDbContextFactory<TestTenantDbContext>(
+            Substitute.For<IServiceProvider>(),
+            tenantProvider,
+            Substitute.For<ITenantStore>(),
+            Options.Create(new TenancyOptions
+            {
+                DefaultConnectionString = "Server=test;Database=default;",
+                RequireTenant = false
+            }),
+            (builder, _, _) =>
+            {
+                invocations++;
+                return builder;
+            });
+
+        // Act
+        var results = new[]
+        {
+            (await factory.CreateDbContextAsync()).Map(_ => true),
+            (await factory.CreateDbContextForTenantAsync("unknown-tenant")).Map(_ => true),
+            (await factory.GetConnectionStringAsync()).Map(_ => true)
+        };
+        var ex = Should.Throw<InvalidOperationException>(() =>
+            factory.ConfigureOptions(new DbContextOptionsBuilder<TestTenantDbContext>()));
+
+        // Assert
+        foreach (var result in results)
+        {
+            result.IsLeft.ShouldBeTrue();
+            result.IfLeft(error => error.GetCode().IfNone(string.Empty).ShouldBe(TenancyErrors.TenantNotFoundCode));
+        }
+
+        ex.Message.ShouldContain(TenancyErrors.TenantNotFoundCode);
+        invocations.ShouldBe(0);
+    }
+
+    [Fact]
+    public void ConfigureOptions_NoTenantIdAndTenantRequired_ThrowsInvalidOperationException()
+    {
+        // Arrange
+        var factory = CreateFactory(requireTenant: true);
+
+        // Act & Assert
+        var ex = Should.Throw<InvalidOperationException>(() =>
+            factory.ConfigureOptions(new DbContextOptionsBuilder<TestTenantDbContext>()));
+        ex.Message.ShouldContain(TenancyErrors.TenantRequiredCode);
+    }
+
+    private static TenantDbContextFactory<TestTenantDbContext> CreateFactory(bool requireTenant)
+        => new(
+            Substitute.For<IServiceProvider>(),
+            Substitute.For<ITenantProvider>(),
+            Substitute.For<ITenantStore>(),
+            Options.Create(new TenancyOptions
+            {
+                DefaultConnectionString = "Server=test;Database=default;",
+                RequireTenant = requireTenant
+            }));
+
+    #endregion
+
     #region Test Infrastructure
 
     private sealed class TestTenantDbContext : DbContext

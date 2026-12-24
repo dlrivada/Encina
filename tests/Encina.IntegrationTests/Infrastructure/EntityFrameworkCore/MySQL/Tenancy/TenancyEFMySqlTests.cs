@@ -122,6 +122,21 @@ public sealed class TenancyEFMySqlTests : IAsyncLifetime
 
     #endregion
 
+    #region Tenant DbContext Factory Tests (#3676)
+
+    [Fact]
+    [Trait("Scenario", "FailClosed")]
+    public void Factory_UnknownTenant_ReturnsTenantNotFoundAndWritesNothingToTheDefaultDatabase()
+    {
+        // No EF Core 10 MySQL provider exists yet, so no context can be built against the database.
+        // The factory is one provider-independent class, pinned by the SQL Server and PostgreSQL cases.
+        Assert.Skip(
+            "MySQL EF Core support requires Pomelo.EntityFrameworkCore.MySql v10.0.0 (EF Core 10 compatible). " +
+            "See: https://github.com/PomeloFoundation/Pomelo.EntityFrameworkCore.MySql/pull/2019");
+    }
+
+    #endregion
+
     #region LINQ Query Tests
 
     [Fact]
