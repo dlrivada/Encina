@@ -30,6 +30,35 @@ public class BreachDetectionPipelineBehaviorContractTests
     private sealed record MonitoredCommand(string Data) : IRequest<Unit>;
 
     [Fact]
+    public async Task Contract_CallerCancelsDuringDetection_PropagatesCancellation()
+    {
+        using var cts = new CancellationTokenSource();
+        var detector = Substitute.For<IBreachDetector>();
+        detector.DetectAsync(Arg.Any<SecurityEvent>(), Arg.Any<CancellationToken>())
+            .Returns<ValueTask<Either<EncinaError, BreachDetectionResult>>>(_ =>
+            {
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            });
+
+        var behavior = new BreachDetectionPipelineBehavior<MonitoredCommand, Unit>(
+            detector,
+            Substitute.For<IBreachNotificationService>(),
+            Options.Create(new BreachNotificationOptions
+            {
+                EnforcementMode = BreachDetectionEnforcementMode.Warn
+            }),
+            TimeProvider.System,
+            NullLogger<BreachDetectionPipelineBehavior<MonitoredCommand, Unit>>.Instance);
+
+        await Should.ThrowAsync<OperationCanceledException>(async () => await behavior.Handle(
+            new MonitoredCommand("test"),
+            Substitute.For<IRequestContext>(),
+            () => ValueTask.FromResult<Either<EncinaError, Unit>>(Unit.Default),
+            cts.Token));
+    }
+
+    [Fact]
     public async Task Contract_BlockMode_FailedRuleWithoutBreach_ReturnsDetectionRulesFailed()
     {
         var rule = Substitute.For<IBreachDetectionRule>();
