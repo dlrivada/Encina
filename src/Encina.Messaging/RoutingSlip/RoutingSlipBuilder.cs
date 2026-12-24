@@ -133,14 +133,21 @@ public sealed class RoutingSlipBuilder<TData>
     }
 
     /// <summary>
-    /// Configures a timeout for the entire routing slip.
+    /// Configures a timeout for the entire routing slip. It takes precedence over
+    /// <see cref="RoutingSlipOptions.DefaultTimeout"/>.
     /// </summary>
     /// <param name="timeout">The maximum duration before the routing slip times out.</param>
     /// <returns>This builder for fluent chaining.</returns>
+    /// <remarks>
+    /// The steps and the completion handler must honour the token they receive: the runner cancels
+    /// it when the timeout elapses, but cannot abort code that ignores it.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="timeout"/> is zero, negative or longer than a timer supports (about 49.7 days).
+    /// </exception>
     public RoutingSlipBuilder<TData> WithTimeout(TimeSpan timeout)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(timeout, TimeSpan.Zero);
-        _timeout = timeout;
+        _timeout = RoutingSlipOptions.ValidateTimeout(timeout, nameof(timeout));
         return this;
     }
 
@@ -198,7 +205,8 @@ public sealed class BuiltRoutingSlipDefinition<TData>
     public Func<TData, RoutingSlipContext<TData>, CancellationToken, Task>? OnCompletion { get; }
 
     /// <summary>
-    /// Gets the optional timeout for the routing slip.
+    /// Gets the optional timeout for the routing slip; when <see langword="null"/> the runner applies
+    /// <see cref="RoutingSlipOptions.DefaultTimeout"/>.
     /// </summary>
     public TimeSpan? Timeout { get; }
 
