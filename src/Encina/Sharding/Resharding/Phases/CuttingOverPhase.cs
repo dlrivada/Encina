@@ -83,7 +83,8 @@ internal sealed class CuttingOverPhase : IReshardingPhase
         {
             proceed = await predicate(context.Plan, cancellationToken);
         }
-        catch (Exception ex)
+        // The caller's cancellation propagates; any other failure of the predicate, its own timeouts included, is a Left.
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex.ForLogging(),
                 "Cutover predicate threw an exception. ReshardingId={ReshardingId}",

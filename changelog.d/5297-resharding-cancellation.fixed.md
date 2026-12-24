@@ -1,0 +1,1 @@
+- Resharding no longer reports the caller's cancellation as a failure: inside the `OnCutoverStarting` predicate it used to return `cutover_failed`, and while calculating the affected key ranges `plan_generation_failed`. The `OperationCanceledException` now propagates. (#5297)
