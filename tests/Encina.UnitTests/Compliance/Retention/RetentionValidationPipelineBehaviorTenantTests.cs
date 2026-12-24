@@ -215,8 +215,8 @@ public sealed class RetentionValidationPipelineBehaviorTenantTests
 
         result.IsRight.ShouldBeTrue();
         await _recordService.Received(1).TrackEntityAsync(
-            "entity-1", "test-category", Guid.Empty, TimeSpan.FromDays(365), null,
-            Arg.Any<string?>(), Arg.Any<CancellationToken>());
+            "entity-1", "test-category", Guid.Empty, TimeSpan.FromDays(365),
+            Arg.Is<string?>(tenant => tenant == null), Arg.Any<string?>(), Arg.Any<CancellationToken>());
     }
 
     private ValueTask<Either<EncinaError, TrackedResponse>> Handler()
