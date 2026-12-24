@@ -1,4 +1,5 @@
 using System.Data;
+using System.Linq.Expressions;
 using Encina.Dapper.MySQL.Repository;
 using Encina.Dapper.MySQL.Tenancy;
 using Encina.Dapper.MySQL.UnitOfWork;
@@ -10,7 +11,7 @@ using Encina.Tenancy;
 namespace Encina.GuardTests.Dapper.MySQL.UnitOfWork;
 
 /// <summary>
-/// Guard tests for the constructor of <see cref="UnitOfWorkRepositoryDapper{TEntity, TId}"/>.
+/// Guard tests for the constructor and methods of <see cref="UnitOfWorkRepositoryDapper{TEntity, TId}"/>.
 /// </summary>
 [Trait("Category", "Guard")]
 public sealed class UnitOfWorkRepositoryDapperGuardTests
@@ -77,6 +78,54 @@ public sealed class UnitOfWorkRepositoryDapperGuardTests
 
         var ex = await Should.ThrowAsync<ArgumentNullException>(() => repository.AddRangeAsync(null!));
         ex.ParamName.ShouldBe("entities");
+    }
+
+    private sealed class AllSpecification : Specification<GuardTenantEntity>
+    {
+        public override Expression<Func<GuardTenantEntity, bool>> ToExpression() => _ => true;
+    }
+
+    [Theory]
+    [InlineData("List", "specification")]
+    [InlineData("FirstOrDefault", "specification")]
+    [InlineData("Count", "specification")]
+    [InlineData("Any", "specification")]
+    [InlineData("GetPaged", "pagination")]
+    [InlineData("GetPagedBySpecification", "specification")]
+    [InlineData("GetPagedBySpecificationWithoutPagination", "pagination")]
+    [InlineData("GetPagedByPagedSpecification", "specification")]
+    [InlineData("Update", "entity")]
+    [InlineData("Delete", "entity")]
+    [InlineData("UpdateRange", "entities")]
+    [InlineData("DeleteRange", "specification")]
+    [InlineData("UpdateImmutable", "modified")]
+    public async Task UnitOfWorkMethod_NullArgument_ThrowsArgumentNullException(string method, string paramName)
+    {
+        var repository = RepositoryGuardTargets.Create(RepositoryGuardTarget.UnitOfWork);
+        Specification<GuardTenantEntity> noSpecification = null!;
+        GuardTenantEntity noEntity = null!;
+        PaginationOptions noPagination = null!;
+
+        Func<Task> act = method switch
+        {
+            "List" => () => repository.ListAsync(noSpecification),
+            "FirstOrDefault" => () => repository.FirstOrDefaultAsync(noSpecification),
+            "Count" => () => repository.CountAsync(noSpecification),
+            "Any" => () => repository.AnyAsync(noSpecification),
+            "GetPaged" => () => repository.GetPagedAsync(noPagination),
+            "GetPagedBySpecification" => () => repository.GetPagedAsync(noSpecification, PaginationOptions.Default),
+            "GetPagedBySpecificationWithoutPagination" => () => repository.GetPagedAsync(new AllSpecification(), noPagination),
+            "GetPagedByPagedSpecification" => () => repository.GetPagedAsync((IPagedSpecification<GuardTenantEntity>)null!),
+            "Update" => () => repository.UpdateAsync(noEntity),
+            "Delete" => () => repository.DeleteAsync(noEntity),
+            "UpdateRange" => () => repository.UpdateRangeAsync(null!),
+            "DeleteRange" => () => repository.DeleteRangeAsync(noSpecification),
+            "UpdateImmutable" => () => repository.UpdateImmutableAsync(noEntity),
+            _ => throw new ArgumentOutOfRangeException(nameof(method)),
+        };
+
+        var ex = await Should.ThrowAsync<ArgumentNullException>(act);
+        ex.ParamName.ShouldBe(paramName);
     }
 }
 
