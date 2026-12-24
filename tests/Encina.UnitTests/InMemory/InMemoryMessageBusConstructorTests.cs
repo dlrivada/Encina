@@ -72,7 +72,7 @@ public sealed class InMemoryMessageBusConstructorTests
         using var bus = new InMemoryMessageBus(logger, Options.Create(options));
 
         // Assert
-        var entry = logger.Collector.GetSnapshot().Single(r => r.Id.Id == 4450);
+        var entry = logger.Collector.GetSnapshot().Single(r => r.Id.Id == 40350);
         entry.Level.ShouldBe(LogLevel.Information);
         entry.Message.ShouldContain("3");
         bus.PendingCount.ShouldBe(0);

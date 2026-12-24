@@ -3,6 +3,33 @@ using System.Text.Json.Serialization;
 namespace Encina.Cdc.MySql;
 
 /// <summary>
+/// How the MySQL binary log replication stream is transported between the connector and the server.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The choice governs only the binlog replication stream. The query that reads the current binlog
+/// position takes its transport settings from <see cref="MySqlCdcOptions.ConnectionString"/>.
+/// </para>
+/// <para>There is deliberately no default value: the application must choose.</para>
+/// </remarks>
+public enum MySqlCdcReplicationTransportSecurity
+{
+    /// <summary>
+    /// The stream is encrypted with TLS, without certificate validation: the server certificate is not
+    /// checked, so the protection of the password and the data depends on a trusted network path (a
+    /// private network or a verified tunnel). The connection fails when the server offers no TLS; it
+    /// never falls back to an unencrypted stream.
+    /// </summary>
+    EncryptedWithoutCertificateValidation = 1,
+
+    /// <summary>
+    /// Unencrypted: no TLS; the user name and the changed data travel unencrypted and the password has no
+    /// transport protection. Use only on a trusted network.
+    /// </summary>
+    Unencrypted = 2,
+}
+
+/// <summary>
 /// Configuration options for the MySQL Binary Log Replication CDC connector.
 /// </summary>
 /// <remarks>
@@ -50,6 +77,27 @@ public sealed class MySqlCdcOptions
     /// host; a warning is logged at startup when it is set.
     /// </value>
     public bool AllowLocalEndpoints { get; set; }
+
+    /// <summary>
+    /// Gets or sets how the binary log replication stream is transported. Required.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Governs only the binlog replication stream. The query that reads the current binlog position
+    /// takes its transport settings from <see cref="ConnectionString"/>.
+    /// </para>
+    /// <para>
+    /// <see cref="MySqlCdcReplicationTransportSecurity.EncryptedWithoutCertificateValidation"/> does not
+    /// validate the server certificate: the protection of the password and the data depends on a trusted
+    /// network path. With <see cref="MySqlCdcReplicationTransportSecurity.Unencrypted"/> the password has
+    /// no transport protection; use it only on a trusted network.
+    /// </para>
+    /// </remarks>
+    /// <value>
+    /// <c>null</c> by default, which is rejected at registration and at startup: there is no default by
+    /// design. The connector logs a warning for either value when it first opens the replication stream.
+    /// </value>
+    public MySqlCdcReplicationTransportSecurity? ReplicationTransportSecurity { get; set; }
 
     /// <summary>
     /// Gets or sets the MySQL server port for binlog replication.
