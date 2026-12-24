@@ -6328,7 +6328,7 @@ The fluent builder chain described in the documentation is fictional. The parame
         Invoke-TargetCase 'issue-worker' "Issue #9014 go.`nSize: 1 files, 100 lines" 0 'size gate: a section without a File(s) bullet skips the path check (20 prose paths ignored)' -NoSize
         Invoke-TargetCase 'issue-worker' "Issue #9005 go.`nSize: 1 files, 100 lines" 0 'size gate: an issue whose template has neither section skips the path check' -NoSize
 
-        # A hung gh is denied once the bound passes (settings.json gives the hook 30 s; a hook timeout would allow).
+        # A hung gh is denied once the bound passes (settings.json gives the hook 60 s; a hook timeout would allow).
         Set-Content (Join-Path $stubDir 'gh-slow.ps1') 'Start-Sleep -Seconds 60'
         $savedSlowGh = $env:ENCINA_ISSUE_GH; $savedLimit = $env:ENCINA_GH_TIMEOUT_SECONDS
         $env:ENCINA_ISSUE_GH = Join-Path $stubDir 'gh-slow.ps1'; $env:ENCINA_GH_TIMEOUT_SECONDS = '2'
@@ -6337,7 +6337,7 @@ The fluent builder chain described in the documentation is fictional. The parame
             Invoke-HookCase $targetGate (@{ tool_name = 'Agent'; cwd = $work; tool_input = @{ subagent_type = 'issue-worker'; prompt = 'Issue #9001 go' } } | ConvertTo-Json -Compress) 2 'spawn gate: a hung gh is denied after the timeout'
             $slowWatch.Stop()
             $script:total++
-            # The stub sleeps 60 s: the hook must end near the 2 s limit, never wait for gh (settings.json allows 30 s).
+            # The stub sleeps 60 s: the hook must end near the 2 s limit, never wait for gh (settings.json allows 60 s).
             if ($slowWatch.Elapsed.TotalSeconds -lt 20) { "PASS spawn gate: the hung-gh denial took $([int]$slowWatch.Elapsed.TotalSeconds) s, not the stub's 60 s" } else { $script:failed++; "FAIL spawn gate: the hung-gh denial took $([int]$slowWatch.Elapsed.TotalSeconds) s" }
         }
         finally { $env:ENCINA_ISSUE_GH = $savedSlowGh; $env:ENCINA_GH_TIMEOUT_SECONDS = $savedLimit }
@@ -7050,6 +7050,23 @@ The fluent builder chain described in the documentation is fictional. The parame
     Remove-Item -LiteralPath $message5105 -Force
     $env:CLAUDE_PROJECT_DIR = $savedProjectDir5105
     # ---- end #5105 block ----
+
+    # #5595: a PreToolUse command hook that times out lets the call through unchecked, so every one must carry a
+    # timeout of at least 60 s (measured worst case on a saturated machine: about 4.5 s per hook, six in parallel).
+    $minimumTimeout5595 = 60
+    $settings5595 = Get-Content -LiteralPath (Join-Path $repo '.claude\settings.json') -Raw | ConvertFrom-Json
+    $weak5595 = [System.Collections.Generic.List[string]]::new()
+    $checked5595 = 0
+    foreach ($group5595 in @($settings5595.hooks.PreToolUse)) {
+        foreach ($hook5595 in @($group5595.hooks | Where-Object { $_.type -eq 'command' })) {
+            $checked5595++
+            $timeout5595 = $hook5595.timeout
+            if (($timeout5595 -isnot [int] -and $timeout5595 -isnot [long]) -or $timeout5595 -lt $minimumTimeout5595) {
+                $weak5595.Add("$($group5595.matcher): $($hook5595.command) timeout=$(if ($null -eq $timeout5595) { 'missing' } else { $timeout5595 })")
+            }
+        }
+    }
+    Write-CaseResult ($checked5595 -gt 0 -and $weak5595.Count -eq 0) "every PreToolUse command hook of settings.json has timeout >= $minimumTimeout5595 s (#5595, $checked5595 hooks)" ($weak5595 -join '; ')
 
     # #5477: the control board tools have self-tests that no workflow runs; this is the only place that does.
     foreach ($boardSelfTest in @(
