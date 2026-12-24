@@ -3,6 +3,8 @@ using Encina.Compliance.AIAct.Abstractions;
 using Encina.Compliance.AIAct.Attributes;
 using Encina.Compliance.AIAct.Model;
 using LanguageExt;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Shouldly;
@@ -199,6 +201,79 @@ public class DefaultAIActComplianceValidatorTests
 
         // Assert
         result.IsLeft.ShouldBeTrue();
+    }
+
+    // -- Human oversight lookup failure (#5408) --
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ValidateAsync_OversightLookupFails_ShouldReturnTheEnforcerError(bool classifiedRequiresOversight)
+    {
+        // Arrange
+        var lookupError = SetupFailingOversightLookup(classifiedRequiresOversight);
+
+        // Act
+        var result = await _sut.ValidateAsync(new SampleHighRiskWithIdRequest(), (string?)null);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).ShouldBe(lookupError);
+    }
+
+    [Theory]
+    [InlineData(AIActEnforcementMode.Block)]
+    [InlineData(AIActEnforcementMode.Warn)]
+    public async Task Pipeline_OversightLookupFails_ForSystemNotRequiringOversight_ShouldNotCallTheHandler(
+        AIActEnforcementMode mode)
+    {
+        // Arrange
+        SetupFailingOversightLookup(classifiedRequiresOversight: false);
+        var behavior = new AIActCompliancePipelineBehavior<SampleHighRiskWithIdRequest, Unit>(
+            _sut,
+            Options.Create(new AIActOptions { EnforcementMode = mode }),
+            new NullLogger<AIActCompliancePipelineBehavior<SampleHighRiskWithIdRequest, Unit>>());
+        var handlerCalls = 0;
+
+        // Act
+        var result = await behavior.Handle(
+            new SampleHighRiskWithIdRequest(),
+            RequestContext.CreateForTest(),
+            () =>
+            {
+                handlerCalls++;
+                return ValueTask.FromResult<Either<EncinaError, Unit>>(Unit.Default);
+            },
+            CancellationToken.None);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(AIActErrors.ValidatorErrorCode);
+        handlerCalls.ShouldBe(0);
+    }
+
+    private EncinaError SetupFailingOversightLookup(bool classifiedRequiresOversight)
+    {
+        _registry.IsRegistered("cv-screener").Returns(true);
+        var lookupError = EncinaError.New("Oversight lookup failed");
+        var classified = new AIActComplianceResult
+        {
+            SystemId = "cv-screener",
+            RiskLevel = AIRiskLevel.LimitedRisk,
+            IsProhibited = false,
+            RequiresHumanOversight = classifiedRequiresOversight,
+            RequiresTransparency = false,
+            EvaluatedAtUtc = _timeProvider.GetUtcNow()
+        };
+
+#pragma warning disable CA2012 // NSubstitute internally manages ValueTask lifecycle
+        _classifier.EvaluateComplianceAsync("cv-screener", Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(Right<EncinaError, AIActComplianceResult>(classified)));
+        _oversightEnforcer.RequiresHumanReviewAsync(Arg.Any<object>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult<Either<EncinaError, bool>>(lookupError));
+#pragma warning restore CA2012
+
+        return lookupError;
     }
 
     // -- Attribute-based system ID resolution --
