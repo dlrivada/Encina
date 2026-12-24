@@ -341,7 +341,7 @@ jobs:
             FINAL_FILTER="$CLASS_FILTER"
           else
             # Intersection: limit to methods matching dispatch filter within the class.
-            FINAL_FILTER="${CLASS_FILTER%\*}.${DISPATCH_FILTER#\*}"
+            FINAL_FILTER="${CLASS_FILTER%\*}*${DISPATCH_FILTER#\*}"
           fi
           echo "Using --filter: $FINAL_FILTER"
 
@@ -354,7 +354,25 @@ jobs:
             --artifacts "$ARTIFACTS_DIR" \
             --exporters json csv html github \
             --job "$JOB_TYPE" \
-            --filter "$FINAL_FILTER"
+            --filter "$FINAL_FILTER" \
+            --buildTimeout 300
+
+      - name: Check that the benchmark run produced results
+        if: steps.filter.outputs.skip != 'true'
+        env:
+          DISPATCH_FILTER: ${{ github.event.inputs.benchmark_filter || '*' }}
+        run: |
+          # BenchmarkDotNet exits 0 when its generated project fails to build or a benchmark
+          # throws, and still writes a report whose Statistics are null (#1761). Fail the job
+          # for such a report. A missing report fails the job unless the dispatch filter
+          # narrowed the run: a narrowed filter may match nothing in this class and still
+          # match in another.
+          REQUIRE=""
+          if [ "$DISPATCH_FILTER" = "*" ] || [ -z "$DISPATCH_FILTER" ]; then REQUIRE="--require-report"; fi
+          dotnet run .github/scripts/perf-check-results.cs -- \
+            --input "${{ github.workspace }}/artifacts/performance/${{ matrix.project.name }}" \
+            --label "${{ matrix.project.name }}.${{ matrix.project.class }}" \
+            $REQUIRE
 
       - name: Upload benchmark results
         if: always() && steps.filter.outputs.skip != 'true'
