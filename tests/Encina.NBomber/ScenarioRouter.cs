@@ -108,7 +108,7 @@ internal static class ScenarioRouter
 
     /// <summary>
     /// Gets the exit code of a finished run from the request counts of each scenario. The error-rate threshold
-    /// is not checked here: the threshold steps of the workflow own it (<c>.github/ci/*.json</c>).
+    /// is not checked here: no workflow step reads <c>maxErrorRate</c> of <c>.github/ci/*.json</c> today.
     /// </summary>
     /// <param name="scenarios">The successful and failed request counts of every scenario that ran.</param>
     /// <returns>

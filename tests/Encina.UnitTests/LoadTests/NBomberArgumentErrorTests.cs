@@ -67,6 +67,35 @@ public sealed class NBomberArgumentErrorTests
     }
 
     [Fact]
+    public void UnknownOption_WithEqualsForm_NeverEchoesTheValue()
+    {
+        var options = NbomberOptions.Parse(["--connection-string=Password=s3cret"]);
+
+        options.ArgumentErrors.Count.ShouldBe(1);
+        options.ArgumentErrors[0].ShouldContain("--connection-string");
+        options.ArgumentErrors[0].ShouldNotContain("s3cret");
+    }
+
+    [Fact]
+    public void OptionFollowedByAnotherOption_IsMissingItsValue()
+    {
+        var options = NbomberOptions.Parse(["--scenario", "--duration", "00:00:05"]);
+
+        options.ArgumentErrors.Count.ShouldBe(1);
+        options.ArgumentErrors[0].ShouldContain("--scenario");
+        options.ArgumentErrors[0].ShouldContain("missing its value");
+    }
+
+    [Fact]
+    public void TrailingOptionFollowedByAnotherOption_IsMissingItsValue()
+    {
+        var options = NbomberOptions.Parse(["--output", "--provider"]);
+
+        options.ArgumentErrors.Count.ShouldBe(2);
+        options.ArgumentErrors.ShouldAllBe(error => error.Contains("missing its value", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void FeatureOption_StaysAccepted_BecauseTheWorkflowStillPassesItWithTheDatabaseScenarios()
     {
         var options = NbomberOptions.Parse(["--scenario", "db-uow", "--provider", "ado-mysql", "--feature", "UnitOfWork"]);

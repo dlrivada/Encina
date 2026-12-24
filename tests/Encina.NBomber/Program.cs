@@ -158,7 +158,7 @@ var runExitCode = ScenarioRouter.ExitCodeForRunStats(requestCounts);
 if (runExitCode != 0)
 {
     // A scenario with no successful request measured nothing, so the run is not green (counts only).
-    // The error-rate threshold is not checked here: the workflow's threshold steps own it.
+    // The error-rate threshold is not checked here: no step reads maxErrorRate of .github/ci/*.json today.
     var scenarioStats = nodeStats.ScenarioStats;
     foreach (var stats in scenarioStats.Where(s => s.Ok.Request.Count <= 0))
     {
@@ -558,7 +558,7 @@ internal sealed class NbomberOptions
                     options.ArgumentErrors.Add(KnownFlags.Contains(current)
                         ? $"Option '{current}' is missing its value."
                         : current.StartsWith("--", StringComparison.Ordinal)
-                            ? $"Unknown option '{current}'."
+                            ? $"Unknown option '{OptionName(current)}'."
                             : $"Unexpected argument at position {index + 1} (not an option name or the value of one).");
                     break;
             }
@@ -900,11 +900,19 @@ internal sealed class NbomberOptions
         }
     }
 
+    /// <summary>Cuts an <c>--name=value</c> token at the first '=' so only the name is ever reported.</summary>
+    private static string OptionName(string token)
+    {
+        var equals = token.IndexOf('=', StringComparison.Ordinal);
+        return equals < 0 ? token : token[..equals];
+    }
+
     private static bool TryReadValue(string[] args, ref int index, out string value)
     {
         value = string.Empty;
-        if (index + 1 >= args.Length)
+        if (index + 1 >= args.Length || KnownFlags.Contains(args[index + 1]))
         {
+            // The next token is another option, so this one has no value.
             return false;
         }
 
