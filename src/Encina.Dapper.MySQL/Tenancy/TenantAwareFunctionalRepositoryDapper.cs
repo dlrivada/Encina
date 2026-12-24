@@ -1,5 +1,6 @@
 using System.Data;
 using Dapper;
+using Encina.Dapper.MySQL.Repository;
 using Encina.Dapper.MySQL.TypeHandlers;
 using Encina.DomainModeling;
 using Encina.DomainModeling.Concurrency;
@@ -29,7 +30,7 @@ namespace Encina.Dapper.MySQL.Tenancy;
 /// <list type="bullet">
 /// <item>Uses backticks for identifiers: `ColumnName`</item>
 /// <item>Uses LIMIT 1 instead of TOP 1</item>
-/// <item>Duplicate key detection: "Duplicate entry" or MySQL error code 1062</item>
+/// <item>Duplicate key detection: MySQL error code 1062 (<c>MySqlException.ErrorCode</c>), never the message text</item>
 /// </list>
 /// </para>
 /// </remarks>
@@ -496,7 +497,8 @@ public sealed class TenantAwareFunctionalRepositoryDapper<TEntity, TId> : IFunct
             await _connection.ExecuteAsync(_insertSql, parameters);
             return Right<EncinaError, TEntity>(entity);
         }
-        catch (Exception ex) when (IsDuplicateKeyException(ex))
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) when (MySqlUniqueViolation.IsUniqueViolation(ex))
         {
             var id = _mapping.GetId(entity);
             return Left<EncinaError, TEntity>(RepositoryErrors.AlreadyExists<TEntity, TId>(id));
@@ -695,7 +697,8 @@ public sealed class TenantAwareFunctionalRepositoryDapper<TEntity, TId> : IFunct
             await _connection.ExecuteAsync(_insertSql, parameterList);
             return Right<EncinaError, IReadOnlyList<TEntity>>(entityList);
         }
-        catch (Exception ex) when (IsDuplicateKeyException(ex))
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) when (MySqlUniqueViolation.IsUniqueViolation(ex))
         {
             return Left<EncinaError, IReadOnlyList<TEntity>>(
                 RepositoryErrors.AlreadyExists<TEntity>("One or more entities already exist"));
@@ -1005,18 +1008,6 @@ public sealed class TenantAwareFunctionalRepositoryDapper<TEntity, TId> : IFunct
         }
 
         return id;
-    }
-
-    private static bool IsDuplicateKeyException(Exception ex)
-    {
-        var message = ex.Message;
-        // MySQL duplicate key error messages
-        // Error code 1062: Duplicate entry
-        return message.Contains("Duplicate entry", StringComparison.OrdinalIgnoreCase)
-            || message.Contains("1062", StringComparison.OrdinalIgnoreCase)
-            || message.Contains("duplicate key", StringComparison.OrdinalIgnoreCase)
-            || message.Contains("PRIMARY KEY constraint", StringComparison.OrdinalIgnoreCase)
-            || message.Contains("UNIQUE KEY constraint", StringComparison.OrdinalIgnoreCase);
     }
 
     #endregion
