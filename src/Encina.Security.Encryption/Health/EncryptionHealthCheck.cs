@@ -37,6 +37,9 @@ public sealed class EncryptionHealthCheck : IHealthCheck
 
     private const string TestPlaintext = "encina-health-probe";
 
+    // A fixed probe tenant, so the probe never reports unhealthy because a tenant is required.
+    private const string ProbeTenantId = "encina-health-probe";
+
     private readonly IServiceProvider _serviceProvider;
 
     /// <summary>
@@ -98,7 +101,8 @@ public sealed class EncryptionHealthCheck : IHealthCheck
             // 4. Roundtrip encrypt/decrypt probe
             var encryptionContext = new EncryptionContext
             {
-                Purpose = "health-check"
+                Purpose = "health-check",
+                TenantId = ProbeTenantId
             };
 
             var encryptResult = await fieldEncryptor.EncryptStringAsync(

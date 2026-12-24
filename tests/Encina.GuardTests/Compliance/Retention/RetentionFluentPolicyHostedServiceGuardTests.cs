@@ -1,4 +1,9 @@
 using Encina.Compliance.Retention;
+using Encina.Compliance.Retention.Abstractions;
+using Encina.Compliance.Retention.Model;
+using Encina.Compliance.Retention.ReadModels;
+using LanguageExt;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Encina.GuardTests.Compliance.Retention;
 
@@ -41,6 +46,36 @@ public sealed class RetentionFluentPolicyHostedServiceGuardTests
             _descriptor, _scopeFactory, _logger);
 
         await sut.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartAsync_CancelledToken_ThrowsOperationCanceled()
+    {
+        var policyService = Substitute.For<IRetentionPolicyService>();
+#pragma warning disable CA2012 // NSubstitute mock setup for ValueTask-returning method
+        policyService.GetPolicyByCategoryAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(Prelude.Left<EncinaError, RetentionPolicyReadModel>(
+                RetentionErrors.NoPolicyForCategory("category"))));
+        policyService.CreatePolicyAsync(
+                Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<bool>(),
+                Arg.Any<RetentionPolicyType>(),
+                Arg.Any<string?>(), Arg.Any<string?>(),
+                Arg.Any<string?>(), Arg.Any<string?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(Prelude.Left<EncinaError, Guid>(
+                RetentionErrors.StoreError("Create", "Cancelled"))));
+#pragma warning restore CA2012
+
+        var services = new ServiceCollection();
+        services.AddSingleton(policyService);
+        await using var provider = services.BuildServiceProvider();
+        var descriptor = new RetentionFluentPolicyDescriptor(
+            [new RetentionPolicyDescriptor("category", TimeSpan.FromDays(30), true, null, null)]);
+        var sut = new RetentionFluentPolicyHostedService(
+            descriptor, provider.GetRequiredService<IServiceScopeFactory>(), _logger);
+
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => sut.StartAsync(new CancellationToken(canceled: true)));
     }
 
     [Fact]

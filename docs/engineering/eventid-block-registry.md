@@ -445,6 +445,7 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | Cdc 11800-11899 | 11854-11891 | #2393, #634, #635, #636 |
 | Kafka | 40056-40075 | #587 |
 | Security 50600-50649 | 50605-50607 | #204 |
+| Security 50600-50649 | 50608 | #5418 |
 | Tenancy | 10605-10610 | #711 |
 | SecurityAuditRead | 50150-50155 | #1194 |
 | AspNetCore 200-249 | 226-229 | #454 |
@@ -494,6 +495,7 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | --- | --- | --- |
 | Core | 10077-10083 | #2382 |
 | Core | 10084-10085 | #132 |
+| Core | 10091 | #4928 |
 | Messaging | 11727-11729 (reserved if planned) | #176 |
 
 ### Plan claims inside existing ranges and blocks (2026-11-27)

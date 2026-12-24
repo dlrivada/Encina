@@ -27,6 +27,7 @@ public static class ServiceCollectionExtensions
     /// This method registers the following services:
     /// <list type="bullet">
     /// <item><see cref="RetentionOptions"/> — Configured via the provided action, validated at first access</item>
+    /// <item><see cref="IRequestContextAccessor"/> → <see cref="RequestContextAccessor"/> (Singleton, using TryAdd), the source of the ambient tenant</item>
     /// <item><see cref="IRetentionPolicyService"/> → <see cref="DefaultRetentionPolicyService"/> (Scoped, using TryAdd)</item>
     /// <item><see cref="IRetentionRecordService"/> → <see cref="DefaultRetentionRecordService"/> (Scoped, using TryAdd)</item>
     /// <item><see cref="ILegalHoldService"/> → <see cref="DefaultLegalHoldService"/> (Scoped, using TryAdd)</item>
@@ -82,6 +83,9 @@ public static class ServiceCollectionExtensions
 
         // Ensure TimeProvider is available (generic host registers it, but standalone DI may not)
         services.TryAddSingleton(TimeProvider.System);
+
+        // The source of the ambient tenant of the request
+        services.TryAddSingleton<IRequestContextAccessor, RequestContextAccessor>();
 
         // Register CQRS service implementations (TryAdd allows override by custom implementations)
         services.TryAddScoped<IRetentionPolicyService, DefaultRetentionPolicyService>();

@@ -49,47 +49,77 @@ internal sealed class RetentionFluentPolicyHostedService : IHostedService
 
         foreach (var descriptor in _descriptor.Policies)
         {
-            try
+            if (await SeedPolicyAsync(policyService, descriptor, cancellationToken).ConfigureAwait(false))
             {
-                // Check if a policy already exists for this category
-                var existingResult = await policyService
-                    .GetPolicyByCategoryAsync(descriptor.DataCategory, cancellationToken)
-                    .ConfigureAwait(false);
-
-                // If the query succeeded (Right), a policy exists; if it returned a not-found error, we can create
-                var policyExists = existingResult.IsRight;
-
-                if (policyExists)
-                {
-                    _logger.RetentionPolicyAlreadyExists(descriptor.DataCategory);
-                    continue;
-                }
-
-                // Create the policy via the event-sourced service
-                var createResult = await policyService
-                    .CreatePolicyAsync(
-                        dataCategory: descriptor.DataCategory,
-                        retentionPeriod: descriptor.RetentionPeriod,
-                        autoDelete: descriptor.AutoDelete,
-                        policyType: RetentionPolicyType.TimeBased,
-                        reason: descriptor.Reason ?? "Configured via AddPolicy() fluent API",
-                        legalBasis: descriptor.LegalBasis,
-                        cancellationToken: cancellationToken)
-                    .ConfigureAwait(false);
-
-                createResult.Match(
-                    Right: _ => policiesCreated++,
-                    Left: error => _logger.RetentionAutoRegistrationPolicyFailed(
-                        descriptor.DataCategory,
-                        error.GetCode().IfNone("encina.unknown")));
-            }
-            catch (Exception ex)
-            {
-                _logger.RetentionAutoRegistrationPolicyFailed(descriptor.DataCategory, ex.ForLogging());
+                policiesCreated++;
             }
         }
 
         _logger.RetentionAutoRegistrationCompleted(policiesCreated, 0);
+    }
+
+    /// <summary>Creates the policy of one fluent declaration when its category has none.</summary>
+    /// <returns><see langword="true"/> when a policy was created.</returns>
+    private async Task<bool> SeedPolicyAsync(
+        IRetentionPolicyService policyService,
+        RetentionPolicyDescriptor descriptor,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            // Check if a policy already exists for this category
+            var existingResult = await policyService
+                .GetPolicyByCategoryAsync(descriptor.DataCategory, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (existingResult.IsRight)
+            {
+                _logger.RetentionPolicyAlreadyExists(descriptor.DataCategory);
+                return false;
+            }
+
+            // Only the "no policy for this category" answer allows creating one; after any other
+            // error it is unknown whether a policy exists, so nothing is created.
+            var lookupCode = existingResult.Match(
+                Right: _ => string.Empty,
+                Left: error => error.GetCode().IfNone("encina.unknown"));
+
+            if (lookupCode != RetentionErrors.NoPolicyForCategoryCode)
+            {
+                // The read model store reports a cancelled query as an error.
+                cancellationToken.ThrowIfCancellationRequested();
+                _logger.RetentionAutoRegistrationPolicyFailed(descriptor.DataCategory, lookupCode);
+                return false;
+            }
+
+            // Create the policy via the event-sourced service
+            var createResult = await policyService
+                .CreatePolicyAsync(
+                    dataCategory: descriptor.DataCategory,
+                    retentionPeriod: descriptor.RetentionPeriod,
+                    autoDelete: descriptor.AutoDelete,
+                    policyType: RetentionPolicyType.TimeBased,
+                    reason: descriptor.Reason ?? "Configured via AddPolicy() fluent API",
+                    legalBasis: descriptor.LegalBasis,
+                    cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+
+            createResult.IfLeft(error =>
+            {
+                // The aggregate store reports a cancelled save as an error: it is the stop, not a failure.
+                cancellationToken.ThrowIfCancellationRequested();
+                _logger.RetentionAutoRegistrationPolicyFailed(
+                    descriptor.DataCategory,
+                    error.GetCode().IfNone("encina.unknown"));
+            });
+
+            return createResult.IsRight;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _logger.RetentionAutoRegistrationPolicyFailed(descriptor.DataCategory, ex.ForLogging());
+            return false;
+        }
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

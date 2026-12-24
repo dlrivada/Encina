@@ -2,29 +2,26 @@ namespace Encina.NBomber.Scenarios.Database;
 
 /// <summary>
 /// Registry that maps provider names to their factory implementations.
-/// Supports all 13 Encina database providers.
+/// Supports the 10 Encina database providers of the matrix.
 /// </summary>
 public static class DatabaseProviderRegistry
 {
     /// <summary>
-    /// All supported provider names.
+    /// All supported provider names (the 10 providers of the matrix; SQLite is outside it, ADR-024).
     /// </summary>
     public static readonly IReadOnlyList<string> AllProviders = new[]
     {
-        // ADO.NET providers (4)
-        "ado-sqlite",
+        // ADO.NET providers (3)
         "ado-sqlserver",
         "ado-postgresql",
         "ado-mysql",
 
-        // Dapper providers (4)
-        "dapper-sqlite",
+        // Dapper providers (3)
         "dapper-sqlserver",
         "dapper-postgresql",
         "dapper-mysql",
 
-        // EF Core providers (4)
-        "efcore-sqlite",
+        // EF Core providers (3)
         "efcore-sqlserver",
         "efcore-postgresql",
         "efcore-mysql",
@@ -83,16 +80,6 @@ public static class DatabaseProviderRegistry
         }
 
         return factory();
-    }
-
-    /// <summary>
-    /// Validates that all provider names in the list are recognized.
-    /// </summary>
-    /// <param name="providerNames">List of provider names to validate.</param>
-    /// <returns>True if all providers are valid; otherwise, false.</returns>
-    public static bool ValidateProviders(IEnumerable<string> providerNames)
-    {
-        return providerNames.All(name => _factories.ContainsKey(name));
     }
 
     /// <summary>

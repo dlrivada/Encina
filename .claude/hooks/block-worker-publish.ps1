@@ -154,7 +154,7 @@ try {
     $allowedGitSubcommands = @(
         'add', 'am', 'apply', 'archive', 'bisect', 'blame', 'branch', 'cat-file', 'check-ignore', 'checkout', 'cherry-pick',
         'clean', 'clone', 'commit', 'config', 'describe', 'diff', 'fetch', 'for-each-ref', 'format-patch', 'grep', 'init', 'log',
-        'ls-files', 'ls-remote', 'ls-tree', 'merge', 'merge-base', 'mv', 'notes', 'pull', 'rebase', 'reflog',
+        'ls-files', 'ls-remote', 'ls-tree', 'merge', 'merge-base', 'merge-tree', 'mv', 'notes', 'pull', 'rebase', 'reflog',
         'remote', 'reset', 'restore', 'rev-list', 'rev-parse', 'revert', 'rm', 'shortlog', 'show', 'show-ref',
         'sparse-checkout', 'stash', 'status', 'submodule', 'switch', 'tag', 'version', 'worktree'
     )

@@ -23,6 +23,11 @@ namespace Encina;
 /// stream request type in each container. A step registered only in a copy of that collection, or natively in a
 /// third-party container, is not seen and does not refuse the stream; register request steps in the same collection.
 /// </para>
+/// <para>
+/// A host also runs the check when it starts and fails to start when a registered stream request handler would be
+/// refused. An open generic stream handler has no request type to read this attribute from, so only
+/// <see cref="EncinaConfiguration.AllowUngatedStreams"/> exempts it at startup.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>
