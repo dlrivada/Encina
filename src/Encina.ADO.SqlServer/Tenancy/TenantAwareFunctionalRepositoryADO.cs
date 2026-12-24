@@ -557,105 +557,13 @@ public sealed class TenantAwareFunctionalRepositoryADO<TEntity, TId> : IFunction
 
             await EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
 
-            var (tenantFilter, tenantId) = GetTenantFilter();
+            var tenant = GetTenantFilter();
             var id = _mapping.GetId(entity);
-            int rowsAffected;
 
             // Handle versioned entities for optimistic concurrency
-            if (entity is IVersionedEntity versionedEntity)
-            {
-                var originalVersion = versionedEntity.Version;
-                versionedEntity.Version = originalVersion + 1;
-
-                var versionedSql = BuildVersionedUpdateSql();
-
-                // Build UPDATE with tenant filter and version check
-                if (!string.IsNullOrEmpty(tenantFilter) && _mapping.IsTenantEntity)
-                {
-                    versionedSql = $"{versionedSql} AND {tenantFilter}";
-                }
-
-                using var command = _connection.CreateCommand();
-                command.CommandText = versionedSql;
-                AddEntityParameters(command, entity, forInsert: false);
-                AddParameter(command, "@Id", id);
-                AddParameter(command, "@OriginalVersion", originalVersion);
-
-                if (!string.IsNullOrEmpty(tenantId))
-                {
-                    AddParameter(command, "@TenantId", tenantId);
-                }
-
-                rowsAffected = await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false);
-
-                if (rowsAffected == 0)
-                {
-                    // Check if entity exists to distinguish NotFound from ConcurrencyConflict
-                    var existsSql = !string.IsNullOrEmpty(tenantFilter) && _mapping.IsTenantEntity
-                        ? $"SELECT CASE WHEN EXISTS (SELECT 1 FROM {_mapping.TableName} WHERE [{_mapping.IdColumnName}] = @Id AND {tenantFilter}) THEN 1 ELSE 0 END"
-                        : $"SELECT CASE WHEN EXISTS (SELECT 1 FROM {_mapping.TableName} WHERE [{_mapping.IdColumnName}] = @Id) THEN 1 ELSE 0 END";
-
-                    using var existsCommand = _connection.CreateCommand();
-                    existsCommand.CommandText = existsSql;
-                    AddParameter(existsCommand, "@Id", id);
-
-                    if (!string.IsNullOrEmpty(tenantId))
-                    {
-                        AddParameter(existsCommand, "@TenantId", tenantId);
-                    }
-
-                    var exists = Convert.ToInt32(await ExecuteScalarAsync(existsCommand, cancellationToken).ConfigureAwait(false), CultureInfo.InvariantCulture);
-
-                    if (exists == 1)
-                    {
-                        // Entity exists but version mismatch - concurrency conflict
-                        return Left<EncinaError, TEntity>(
-                            RepositoryErrors.ConcurrencyConflict<TEntity>(
-                                new ConcurrencyConflictInfo<TEntity>(entity, entity, default)));
-                    }
-
-                    return Left<EncinaError, TEntity>(RepositoryErrors.NotFound<TEntity, TId>(id));
-                }
-
-                return Right<EncinaError, TEntity>(entity);
-            }
-
-            // Non-versioned entity - use standard update
-            if (!string.IsNullOrEmpty(tenantFilter) && _mapping.IsTenantEntity)
-            {
-                var sql = $"{_updateSql} AND {tenantFilter}";
-
-                using var command = _connection.CreateCommand();
-                command.CommandText = sql;
-                AddEntityParameters(command, entity, forInsert: false);
-                AddParameter(command, "@Id", id);
-                AddParameter(command, "@TenantId", tenantId!);
-
-                rowsAffected = await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false);
-
-                if (rowsAffected == 0)
-                {
-                    return Left<EncinaError, TEntity>(RepositoryErrors.NotFound<TEntity, TId>(id));
-                }
-
-                return Right<EncinaError, TEntity>(entity);
-            }
-            else
-            {
-                using var command = _connection.CreateCommand();
-                command.CommandText = _updateSql;
-                AddEntityParameters(command, entity, forInsert: false);
-                AddParameter(command, "@Id", id);
-
-                rowsAffected = await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false);
-
-                if (rowsAffected == 0)
-                {
-                    return Left<EncinaError, TEntity>(RepositoryErrors.NotFound<TEntity, TId>(id));
-                }
-
-                return Right<EncinaError, TEntity>(entity);
-            }
+            return entity is IVersionedEntity versionedEntity
+                ? await UpdateVersionedAsync(entity, versionedEntity, id, tenant, cancellationToken).ConfigureAwait(false)
+                : await UpdateNonVersionedAsync(entity, id, tenant, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -782,100 +690,25 @@ public sealed class TenantAwareFunctionalRepositoryADO<TEntity, TId> : IFunction
         if (entityList.Count == 0)
             return Right<EncinaError, Unit>(Unit.Default);
 
-        // Validate all entities first
-        foreach (var entity in entityList)
+        // Validate all entities first, then populate audit fields
+        var preparation = PrepareRangeUpdate(entityList);
+        if (preparation.IsLeft)
         {
-            var validationResult = ValidateTenantOwnership(entity);
-            if (validationResult.IsLeft)
-            {
-                return validationResult;
-            }
+            return preparation;
         }
 
         // Check if we're dealing with versioned entities
         var hasVersionedEntities = entityList[0] is IVersioned;
 
-        // Populate audit fields before persistence
-        foreach (var entity in entityList)
-        {
-            AuditFieldPopulator.PopulateForUpdate(entity, _requestContext?.UserId, _timeProvider);
-        }
-
         try
         {
             await EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
 
-            var (tenantFilter, tenantId) = GetTenantFilter();
+            var tenant = GetTenantFilter();
 
-            if (hasVersionedEntities)
-            {
-                // Handle versioned entities with optimistic concurrency
-                var versionedSql = BuildVersionedUpdateSql();
-                if (!string.IsNullOrEmpty(tenantFilter) && _mapping.IsTenantEntity)
-                {
-                    versionedSql = $"{versionedSql} AND {tenantFilter}";
-                }
-
-                var totalUpdated = 0;
-
-                foreach (var entity in entityList)
-                {
-                    if (entity is IVersionedEntity versionedEntity)
-                    {
-                        var originalVersion = versionedEntity.Version;
-                        versionedEntity.Version = originalVersion + 1;
-
-                        using var command = _connection.CreateCommand();
-                        command.CommandText = versionedSql;
-                        AddEntityParameters(command, entity, forInsert: false);
-                        AddParameter(command, "@Id", _mapping.GetId(entity));
-                        AddParameter(command, "@OriginalVersion", originalVersion);
-
-                        if (!string.IsNullOrEmpty(tenantId))
-                        {
-                            AddParameter(command, "@TenantId", tenantId);
-                        }
-
-                        var rowsAffected = await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false);
-                        totalUpdated += rowsAffected;
-                    }
-                }
-
-                // Check for concurrency conflicts
-                if (totalUpdated < entityList.Count)
-                {
-                    var conflictCount = entityList.Count - totalUpdated;
-                    return Left<EncinaError, Unit>(
-                        RepositoryErrors.ConcurrencyConflict<TEntity>(
-                            new InvalidOperationException($"{conflictCount} entities had version conflicts")));
-                }
-
-                return Right<EncinaError, Unit>(Unit.Default);
-            }
-
-            // Non-versioned entities - use standard update
-            foreach (var entity in entityList)
-            {
-                using var command = _connection.CreateCommand();
-
-                if (!string.IsNullOrEmpty(tenantFilter) && _mapping.IsTenantEntity)
-                {
-                    command.CommandText = $"{_updateSql} AND {tenantFilter}";
-                    AddEntityParameters(command, entity, forInsert: false);
-                    AddParameter(command, "@Id", _mapping.GetId(entity));
-                    AddParameter(command, "@TenantId", tenantId!);
-                }
-                else
-                {
-                    command.CommandText = _updateSql;
-                    AddEntityParameters(command, entity, forInsert: false);
-                    AddParameter(command, "@Id", _mapping.GetId(entity));
-                }
-
-                await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false);
-            }
-
-            return Right<EncinaError, Unit>(Unit.Default);
+            return hasVersionedEntities
+                ? await UpdateVersionedRangeAsync(entityList, tenant, cancellationToken).ConfigureAwait(false)
+                : await UpdateNonVersionedRangeAsync(entityList, tenant, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -1085,6 +918,170 @@ public sealed class TenantAwareFunctionalRepositoryADO<TEntity, TId> : IFunction
         var setClauses = string.Join(", ", updatableProperties.Select(kvp => $"[{kvp.Value}] = @{kvp.Key}"));
 
         return $"UPDATE {_mapping.TableName} SET {setClauses} WHERE [{_mapping.IdColumnName}] = @Id";
+    }
+
+    // Runs the versioned update of one entity. Its Version advances only when the row was updated; on every other
+    // path (conflict, not found, exception, cancellation) the caller's object keeps the version it had (#5659).
+    private async Task<Either<EncinaError, TEntity>> UpdateVersionedAsync(
+        TEntity entity,
+        IVersionedEntity versionedEntity,
+        TId id,
+        (string filter, string? tenantId) tenant,
+        CancellationToken cancellationToken)
+    {
+        var (tenantFilter, tenantId) = tenant;
+
+        using var command = _connection.CreateCommand();
+        command.CommandText = WithTenantFilter(BuildVersionedUpdateSql(), tenantFilter);
+        AddVersionedEntityParameters(command, entity, versionedEntity);
+        AddParameter(command, "@Id", id);
+        AddTenantParameter(command, tenantId);
+
+        if (await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false) != 0)
+        {
+            versionedEntity.Version++;
+            return Right<EncinaError, TEntity>(entity);
+        }
+
+        // Check if entity exists to distinguish NotFound from ConcurrencyConflict
+        var whereClause = WithTenantFilter($"[{_mapping.IdColumnName}] = @Id", tenantFilter);
+        using var existsCommand = _connection.CreateCommand();
+        existsCommand.CommandText = $"SELECT CASE WHEN EXISTS (SELECT 1 FROM {_mapping.TableName} WHERE {whereClause}) THEN 1 ELSE 0 END";
+        AddParameter(existsCommand, "@Id", id);
+        AddTenantParameter(existsCommand, tenantId);
+
+        var exists = Convert.ToInt32(await ExecuteScalarAsync(existsCommand, cancellationToken).ConfigureAwait(false), CultureInfo.InvariantCulture);
+
+        // Entity exists but version mismatch - concurrency conflict
+        return Left<EncinaError, TEntity>(exists == 1
+            ? RepositoryErrors.ConcurrencyConflict<TEntity>(new ConcurrencyConflictInfo<TEntity>(entity, entity, default))
+            : RepositoryErrors.NotFound<TEntity, TId>(id));
+    }
+
+    // One statement per entity: each entity advances only if its own statement affected a row (#5659).
+    private async Task<Either<EncinaError, Unit>> UpdateVersionedRangeAsync(
+        List<TEntity> entityList,
+        (string filter, string? tenantId) tenant,
+        CancellationToken cancellationToken)
+    {
+        var (tenantFilter, tenantId) = tenant;
+        var versionedSql = WithTenantFilter(BuildVersionedUpdateSql(), tenantFilter);
+        var applied = 0;
+
+        foreach (var entity in entityList)
+        {
+            if (entity is IVersionedEntity versionedEntity)
+            {
+                using var command = _connection.CreateCommand();
+                command.CommandText = versionedSql;
+                AddVersionedEntityParameters(command, entity, versionedEntity);
+                AddParameter(command, "@Id", _mapping.GetId(entity));
+                AddTenantParameter(command, tenantId);
+
+                if (await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false) > 0)
+                {
+                    versionedEntity.Version++;
+                    applied++;
+                }
+            }
+        }
+
+        // Check for concurrency conflicts: count the entities applied, so one statement that reports several rows
+        // cannot hide another that was rejected.
+        if (applied < entityList.Count)
+        {
+            var conflictCount = entityList.Count - applied;
+            return Left<EncinaError, Unit>(
+                RepositoryErrors.ConcurrencyConflict<TEntity>(
+                    new InvalidOperationException($"{conflictCount} entities had version conflicts")));
+        }
+
+        return Right<EncinaError, Unit>(Unit.Default);
+    }
+
+    private Either<EncinaError, Unit> PrepareRangeUpdate(List<TEntity> entityList)
+    {
+        foreach (var entity in entityList)
+        {
+            var validationResult = ValidateTenantOwnership(entity);
+            if (validationResult.IsLeft)
+            {
+                return validationResult;
+            }
+        }
+
+        foreach (var entity in entityList)
+        {
+            AuditFieldPopulator.PopulateForUpdate(entity, _requestContext?.UserId, _timeProvider);
+        }
+
+        return Right<EncinaError, Unit>(Unit.Default);
+    }
+
+    private async Task<Either<EncinaError, TEntity>> UpdateNonVersionedAsync(
+        TEntity entity,
+        TId id,
+        (string filter, string? tenantId) tenant,
+        CancellationToken cancellationToken)
+    {
+        using var command = _connection.CreateCommand();
+        PrepareNonVersionedUpdate(command, entity, id, tenant);
+
+        return await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false) == 0
+            ? Left<EncinaError, TEntity>(RepositoryErrors.NotFound<TEntity, TId>(id))
+            : Right<EncinaError, TEntity>(entity);
+    }
+
+    private async Task<Either<EncinaError, Unit>> UpdateNonVersionedRangeAsync(
+        List<TEntity> entityList,
+        (string filter, string? tenantId) tenant,
+        CancellationToken cancellationToken)
+    {
+        foreach (var entity in entityList)
+        {
+            using var command = _connection.CreateCommand();
+            PrepareNonVersionedUpdate(command, entity, _mapping.GetId(entity), tenant);
+
+            await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false);
+        }
+
+        return Right<EncinaError, Unit>(Unit.Default);
+    }
+
+    private void PrepareNonVersionedUpdate(IDbCommand command, TEntity entity, TId id, (string filter, string? tenantId) tenant)
+    {
+        command.CommandText = WithTenantFilter(_updateSql, tenant.filter);
+        AddEntityParameters(command, entity, forInsert: false);
+        AddParameter(command, "@Id", id);
+        AddTenantParameter(command, tenant.tenantId);
+    }
+
+    private string WithTenantFilter(string sql, string? tenantFilter) =>
+        !string.IsNullOrEmpty(tenantFilter) && _mapping.IsTenantEntity ? $"{sql} AND {tenantFilter}" : sql;
+
+    private static void AddTenantParameter(IDbCommand command, string? tenantId)
+    {
+        if (!string.IsNullOrEmpty(tenantId))
+        {
+            AddParameter(command, "@TenantId", tenantId);
+        }
+    }
+
+    // The new version travels only in the parameters: the object is back to its own version before the command runs.
+    private void AddVersionedEntityParameters(IDbCommand command, TEntity entity, IVersionedEntity versionedEntity)
+    {
+        var originalVersion = versionedEntity.Version;
+        try
+        {
+            versionedEntity.Version = originalVersion + 1;
+            AddEntityParameters(command, entity, forInsert: false);
+        }
+        finally
+        {
+            versionedEntity.Version = originalVersion;
+        }
+
+        AddParameter(command, "@OriginalVersion", originalVersion);
     }
 
     private string BuildVersionedUpdateSql()

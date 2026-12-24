@@ -78,6 +78,27 @@ public sealed class TenantAwareFunctionalRepositoryADOGuardTests
         ex.ParamName.ShouldBe("options");
     }
 
+    [Fact]
+    public async Task UpdateAsync_NullEntity_ThrowsArgumentNullException()
+    {
+        var repository = CreateRepository();
+
+        var ex = await Should.ThrowAsync<ArgumentNullException>(() => repository.UpdateAsync(null!));
+        ex.ParamName.ShouldBe("entity");
+    }
+
+    [Fact]
+    public async Task UpdateRangeAsync_NullEntities_ThrowsArgumentNullException()
+    {
+        var repository = CreateRepository();
+
+        var ex = await Should.ThrowAsync<ArgumentNullException>(() => repository.UpdateRangeAsync(null!));
+        ex.ParamName.ShouldBe("entities");
+    }
+
+    private static TenantAwareFunctionalRepositoryADO<TenantGuardTestOrder, Guid> CreateRepository() =>
+        new(Substitute.For<IDbConnection>(), CreateMockMapping(), Substitute.For<ITenantProvider>(), new ADOTenancyOptions());
+
     private static ITenantEntityMapping<TenantGuardTestOrder, Guid> CreateMockMapping()
     {
         var mapping = Substitute.For<ITenantEntityMapping<TenantGuardTestOrder, Guid>>();
