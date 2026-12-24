@@ -72,7 +72,9 @@ public sealed class HttpAttestationProviderTests
         ContentHash = "hash",
         Signature = "sig",
         ProviderName = "Http",
-        AttestedAtUtc = DateTimeOffset.UnixEpoch
+        AttestedAtUtc = DateTimeOffset.UnixEpoch,
+        ProofMetadata = System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(
+            new Dictionary<string, string> { ["transport"] = "http" })
     };
 
     private static string AttestResponse(Guid id, string signature = "ext-sig", string extra = "") =>
@@ -111,19 +113,20 @@ public sealed class HttpAttestationProviderTests
     }
 
     [Fact]
-    public async Task AttestAsync_SendsContentHashAndRecordIdentityToConfiguredEndpoint()
+    public async Task AttestAsync_SendsReceiptDigestAndRecordIdentityToConfiguredEndpoint()
     {
         var handler = Respond(HttpStatusCode.OK, AttestResponse(Guid.NewGuid()));
         var sut = Create(handler);
         var record = Record();
 
-        await sut.AttestAsync(record);
+        var receipt = Right(await sut.AttestAsync(record));
 
         var (request, body) = handler.Calls.Single();
         request.Method.ShouldBe(HttpMethod.Post);
         request.RequestUri.ShouldBe(AttestUrl);
         body.ShouldContain(record.RecordId.ToString());
-        body.ShouldContain(AttestationHasher.ComputeContentHash(record));
+        body.ShouldContain($"\"content_hash\":\"{ReceiptDigest.Compute(receipt)}\"");
+        body.ShouldNotContain(AttestationHasher.ComputeContentHash(record));
         body.ShouldNotContain(record.SerializedContent, Case.Sensitive);
     }
 
@@ -607,6 +610,222 @@ public sealed class HttpAttestationProviderTests
 
         var error = result.Match(_ => throw new InvalidOperationException(), l => l);
         error.Message.ShouldContain("timed out");
+    }
+
+    #endregion
+
+    #region Receipt binding (#5241)
+
+    /// <summary>
+    /// A remote that stores the four fields it is sent and accepts a verification only when
+    /// all four match. It never sees the other receipt fields.
+    /// </summary>
+    private static StubHandler FourFieldRemote(bool returnProofMetadataOnVerify = true)
+    {
+        const string Signature = "ext-sig";
+        const string Metadata = ",\"proof_metadata\":{\"log_index\":42,\"ledger\":\"main\"}";
+        // One entry per attestation id: a repeated record_id is a new attestation and overwrites nothing.
+        var attestations = new Dictionary<string, (string RecordId, string ContentHash)>();
+
+        return new StubHandler(async (request, ct) =>
+        {
+            using var body = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+            var root = body.RootElement;
+            string Field(string name) => root.GetProperty(name).GetString()!;
+
+            if (request.RequestUri == AttestUrl)
+            {
+                var id = Guid.NewGuid();
+                attestations.Add(id.ToString(), (Field("record_id"), Field("content_hash")));
+                return Json(HttpStatusCode.OK, AttestResponse(id, Signature, Metadata));
+            }
+
+            var isValid = attestations.TryGetValue(Field("attestation_id"), out var stored)
+                && Field("audit_record_id") == stored.RecordId
+                && Field("content_hash") == stored.ContentHash
+                && Field("signature") == Signature;
+            var returned = returnProofMetadataOnVerify ? Metadata : "";
+            return Json(HttpStatusCode.OK, $"{{\"is_valid\":{(isValid ? "true" : "false")}{returned}}}");
+        });
+    }
+
+    private static AttestationReceipt Alter(AttestationReceipt receipt, string field) => field switch
+    {
+        "AuditRecordId" => receipt with { AuditRecordId = Guid.NewGuid() },
+        "ContentHash" => receipt with { ContentHash = receipt.ContentHash + "0" },
+        "AttestedAtUtc" => receipt with { AttestedAtUtc = receipt.AttestedAtUtc.AddDays(-30) },
+        "AttestedAtUtcByOneMillisecond" => receipt with { AttestedAtUtc = receipt.AttestedAtUtc.AddMilliseconds(1) },
+        "CorrelationId" => receipt with { CorrelationId = "another-operation" },
+        "CorrelationIdRemoved" => receipt with { CorrelationId = null },
+        "ProviderName" => receipt with { ProviderName = "HashChain" },
+        "ExpiresAtUtc" => receipt with { ExpiresAtUtc = receipt.AttestedAtUtc.AddYears(10) },
+        "ProofMetadata" => receipt with { ProofMetadata = Metadata(receipt, "log_index", "43") },
+        "ProofMetadataAdded" => receipt with { ProofMetadata = Metadata(receipt, "extra", "x") },
+        "ProofMetadataRemoved" => receipt with { ProofMetadata = null },
+        "RemoteEntriesStripped" => receipt with
+        {
+            ProofMetadata = System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(
+                new Dictionary<string, string> { ["transport"] = "http" })
+        },
+        "TransportChanged" => receipt with { ProofMetadata = Metadata(receipt, "transport", "file") },
+        _ => throw new ArgumentOutOfRangeException(nameof(field), field, "Unknown field")
+    };
+
+    private static System.Collections.Frozen.FrozenDictionary<string, string> Metadata(
+        AttestationReceipt receipt, string key, string value)
+    {
+        var copy = new Dictionary<string, string>(receipt.ProofMetadata!) { [key] = value };
+        return System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(copy);
+    }
+
+    [Theory]
+    [InlineData("AuditRecordId")]
+    [InlineData("ContentHash")]
+    [InlineData("AttestedAtUtc")]
+    [InlineData("AttestedAtUtcByOneMillisecond")]
+    [InlineData("CorrelationId")]
+    [InlineData("CorrelationIdRemoved")]
+    [InlineData("ProviderName")]
+    [InlineData("ExpiresAtUtc")]
+    [InlineData("ProofMetadata")]
+    [InlineData("ProofMetadataAdded")]
+    [InlineData("ProofMetadataRemoved")]
+    [InlineData("RemoteEntriesStripped")]
+    [InlineData("TransportChanged")]
+    public async Task VerifyAsync_AlteredReceiptField_IsNotValidAndGivesAReason(string field)
+    {
+        var sut = Create(FourFieldRemote());
+        var receipt = Right(await sut.AttestAsync(Record()));
+
+        var verification = Right(await sut.VerifyAsync(Alter(receipt, field)));
+
+        verification.IsValid.ShouldBeFalse();
+        verification.FailureReason.ShouldNotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public async Task VerifyAsync_UnchangedReceipt_IsValid()
+    {
+        var sut = Create(FourFieldRemote());
+        var receipt = Right(await sut.AttestAsync(Record()));
+
+        var verification = Right(await sut.VerifyAsync(receipt));
+
+        verification.IsValid.ShouldBeTrue();
+        verification.FailureReason.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task VerifyAsync_TwoAttestationsOfTheSameRecord_AreBothValidIndependently()
+    {
+        var sut = Create(FourFieldRemote());
+        var record = Record();
+
+        var first = Right(await sut.AttestAsync(record));
+        _time.Advance(TimeSpan.FromSeconds(1));
+        var second = Right(await sut.AttestAsync(record));
+
+        second.AttestationId.ShouldNotBe(first.AttestationId);
+        ReceiptDigest.Compute(second).ShouldNotBe(ReceiptDigest.Compute(first));
+        Right(await sut.VerifyAsync(first)).IsValid.ShouldBeTrue();
+        Right(await sut.VerifyAsync(second)).IsValid.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task AttestAsync_TruncatesTheAttestationTimeToMilliseconds()
+    {
+        _time.Advance(TimeSpan.FromTicks(12_345));
+        var sut = Create(FourFieldRemote());
+
+        var receipt = Right(await sut.AttestAsync(Record()));
+
+        (receipt.AttestedAtUtc.Ticks % TimeSpan.TicksPerMillisecond).ShouldBe(0);
+        Right(await sut.VerifyAsync(receipt)).IsValid.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task VerifyAsync_ReceiptRoundTrippedThroughJson_IsValid()
+    {
+        _time.Advance(TimeSpan.FromTicks(12_345));
+        var sut = Create(FourFieldRemote());
+        var receipt = Right(await sut.AttestAsync(Record()));
+
+        var json = System.Text.Json.JsonSerializer.Serialize(receipt);
+        var stored = System.Text.Json.JsonSerializer.Deserialize<AttestationReceipt>(json)!;
+
+        var verification = Right(await sut.VerifyAsync(stored));
+
+        verification.IsValid.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("{\"is_valid\":true,\"proof_metadata\":{\"a\":\"\\ud800\"}}")]
+    [InlineData("{\"is_valid\":true,\"proof_metadata\":{\"\\ud800\":\"a\"}}")]
+    [InlineData("{\"is_valid\":false,\"failure_reason\":\"\\ud800\"}")]
+    public async Task VerifyAsync_UndecodableStringInResponse_ReturnsProviderUnavailable(string json)
+    {
+        var sut = Create(Respond(HttpStatusCode.OK, json));
+
+        var result = await sut.VerifyAsync(Receipt());
+
+        LeftCode(result).ShouldBe(AttestationErrors.ProviderUnavailableCode);
+    }
+
+    [Theory]
+    [InlineData(",\"proof_metadata\":{\"a\":\"\\ud800\"}")]
+    [InlineData(",\"proof_metadata\":{\"\\ud800\":\"a\"}")]
+    public async Task AttestAsync_UndecodableProofMetadata_ReturnsProviderUnavailable(string extra)
+    {
+        var sut = Create(Respond(HttpStatusCode.OK, AttestResponse(Guid.NewGuid(), extra: extra)));
+
+        var result = await sut.AttestAsync(Record());
+
+        LeftCode(result).ShouldBe(AttestationErrors.ProviderUnavailableCode);
+    }
+
+    [Fact]
+    public async Task VerifyAsync_ProofMetadataNotAnObject_ReturnsProviderUnavailable()
+    {
+        var sut = Create(Respond(HttpStatusCode.OK, "{\"is_valid\":true,\"proof_metadata\":\"nope\"}"));
+        var receipt = Receipt();
+
+        var result = await sut.VerifyAsync(receipt with { ProofMetadata = Metadata(receipt, "log_index", "1") });
+
+        LeftCode(result).ShouldBe(AttestationErrors.ProviderUnavailableCode);
+    }
+
+    [Theory]
+    [InlineData("{\"is_valid\":true,\"proof_metadata\":null}")]
+    [InlineData("{\"is_valid\":true,\"proof_metadata\":{\"transport\":\"http\"}}")]
+    public async Task VerifyAsync_RemoteEntriesNotReturned_IsNotValid(string json)
+    {
+        var sut = Create(Respond(HttpStatusCode.OK, json));
+        var receipt = Receipt();
+
+        var verification = Right(await sut.VerifyAsync(
+            receipt with { ProofMetadata = Metadata(receipt, "log_index", "1") }));
+
+        verification.IsValid.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task VerifyAsync_RemoteReturnsMetadataTheReceiptLacks_IsNotValid()
+    {
+        var sut = Create(Respond(HttpStatusCode.OK, "{\"is_valid\":true,\"proof_metadata\":{\"log_index\":1}}"));
+
+        Right(await sut.VerifyAsync(Receipt())).IsValid.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task VerifyAsync_RemoteDoesNotReturnProofMetadata_IsNotValid()
+    {
+        var sut = Create(FourFieldRemote(returnProofMetadataOnVerify: false));
+        var receipt = Right(await sut.AttestAsync(Record()));
+
+        var verification = Right(await sut.VerifyAsync(receipt));
+
+        verification.IsValid.ShouldBeFalse();
+        verification.FailureReason.ShouldNotBeNull().ShouldContain("proof_metadata");
     }
 
     #endregion
