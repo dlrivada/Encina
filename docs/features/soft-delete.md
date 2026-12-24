@@ -41,6 +41,7 @@ builder.Services.AddEncinaEntityFrameworkCore<AppDbContext>(config =>
 > - This works when `AppDbContext` is registered with `AddDbContext`, `AddDbContextPool` or `AddDbContextFactory`, in any registration order. A context you build with `new` and your own options is not covered.
 > - If your `AddDbContext` registered before `AddEncinaEntityFrameworkCore` already attaches `SoftDeleteInterceptor`, Encina does not attach it a second time. If your own `AddDbContext` configuration runs after `AddEncinaEntityFrameworkCore` and attaches the same interceptor instance, EF Core runs it twice.
 > - Contexts that Encina builds itself in the tenant, sharding and reference-table factories (`TenantDbContextFactory`, `ShardedDbContextFactory`, `ShardedReadWriteDbContextFactory`, `ReferenceTableStoreFactoryEF`) start from empty options and do not get `SoftDeleteInterceptor`. Tracked by [#5714](https://github.com/dlrivada/Encina/issues/5714).
+> - With `UseSoftDelete` enabled, the host fails at start (hosted service `InterceptorWiringStartupCheck`) naming `UseSoftDelete` when `SoftDeleteInterceptor` is not in the resolved options of the context type given to `AddEncinaEntityFrameworkCore`. If you register the context as `AddDbContext<TService, TImplementation>`, pass the implementation type. The check runs only in a host that runs hosted services.
 
 ### Entity Implementation
 
@@ -147,6 +148,8 @@ await context.SaveChangesAsync();
 
 // Result: IsDeleted = true, DeletedAtUtc = now, DeletedBy = currentUser
 ```
+
+Removing a stub entity (`context.Orders.Remove(new Order { Id = id })`) writes only `IsDeleted`, `DeletedAtUtc` and `DeletedBy`; the other columns keep their stored values instead of being overwritten with the stub's defaults.
 
 ### Manual Soft Delete (via Domain Method)
 
