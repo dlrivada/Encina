@@ -44,7 +44,7 @@ internal static class PIIPropertyScanner
     /// </summary>
     private static PropertyMaskingMetadata[] DiscoverProperties(Type type)
     {
-        var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        var properties = GetSerializedMembers(type);
         var piiProperties = new List<PropertyMaskingMetadata>();
 
         // Check for class-level PII attribute
@@ -64,6 +64,39 @@ internal static class PIIPropertyScanner
         }
 
         return [.. piiProperties];
+    }
+
+    /// <summary>
+    /// Returns the public instance properties of <paramref name="type"/> plus the base-class properties
+    /// that a member of the same name hides with <c>new</c>: the serializer writes both (they can have
+    /// different JSON names), so both must be masked. An override is the same member as its base
+    /// declaration and is not added twice.
+    /// </summary>
+    private static List<PropertyInfo> GetSerializedMembers(Type type)
+    {
+        var members = new List<PropertyInfo>(type.GetProperties(BindingFlags.Public | BindingFlags.Instance));
+        var overridden = new HashSet<MethodInfo>(
+            members.Select(p => p.GetMethod?.GetBaseDefinition()).OfType<MethodInfo>());
+
+        for (var baseType = type.BaseType; baseType is not null; baseType = baseType.BaseType)
+        {
+            AddHiddenMembers(baseType, members, overridden);
+        }
+
+        return members;
+    }
+
+    private static void AddHiddenMembers(Type baseType, List<PropertyInfo> members, HashSet<MethodInfo> overridden)
+    {
+        foreach (var hidden in baseType.GetProperties(
+            BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+        {
+            var getter = hidden.GetMethod?.GetBaseDefinition();
+            if (getter is not null && overridden.Add(getter))
+            {
+                members.Add(hidden);
+            }
+        }
     }
 
     private static PropertyMaskingMetadata? ResolveProperty(
