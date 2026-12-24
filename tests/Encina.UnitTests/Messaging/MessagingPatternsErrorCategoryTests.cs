@@ -64,6 +64,19 @@ public sealed class MessagingPatternsErrorCategoryTests
     }
 
     [Fact]
+    public async Task ContentRouter_ConditionThrows_IsInternal()
+    {
+        var definition = ContentRouterBuilder.Create<TestMessage, string>()
+            .When(_ => throw new InvalidOperationException("boom")).RouteTo(_ => "a")
+            .Build();
+
+        var result = await NewRouter(new ContentRouterOptions()).RouteAsync(definition, new TestMessage("A"));
+
+        CodeOf(result).ShouldBe(ContentRouterErrorCodes.ConditionEvaluationFailed);
+        CategoryOf(result).ShouldBe(ErrorCategory.Internal);
+    }
+
+    [Fact]
     public async Task ContentRouter_RouteHandlerThrows_IsInternal()
     {
         var definition = ContentRouterBuilder.Create<TestMessage, string>()

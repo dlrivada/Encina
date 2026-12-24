@@ -100,6 +100,58 @@ public sealed class ValidationInvariantProperties : PropertyTestBase
         return result.Errors.Length == (quantity is >= 1 and <= 100 ? 0 : 4);
     }
 
+    public abstract class TestMeasured([Range(1, 100)] int size, [Required] string? unmatched)
+    {
+        public int Size { get; } = size;
+
+        protected string? Note { get; } = unmatched;
+    }
+
+    public sealed class TestRemeasured(int inherited, int own) : TestMeasured(inherited, null)
+    {
+        public new int Size { get; } = own;
+    }
+
+    public sealed record TestMeasuredCommand(TestRemeasured Value) : ICommand<string>;
+
+    // The base rule holds for the base value and for the value that hides it, each on its own.
+    // The rule on the parameter without a property is not applied.
+    [Property(MaxTest = 50)]
+    public bool HiddenBaseProperty_IsRejectedOncePerInvalidValue(int inherited, int own)
+    {
+        var command = new TestMeasuredCommand(new TestRemeasured(inherited, own));
+        var expected = new[] { inherited, own }.Count(size => size is < 1 or > 100);
+
+        return ValidateSync(CreateProvider(), command, CreateContext()).Errors.Length == expected;
+    }
+
+    public sealed record TestMiscastCommand([property: MinLength(3)] int Size) : ICommand<string>;
+
+    // A rule made for another type rejects the request for every value, without throwing.
+    [Property(MaxTest = 50)]
+    public bool RuleThatCannotBeEvaluated_RejectsEveryValue(int size)
+    {
+        var result = ValidateSync(CreateProvider(), new TestMiscastCommand(size), CreateContext());
+
+        return result.Errors.Length == 1 && result.Errors[0].PropertyName == "Size";
+    }
+
+    public abstract class TestCasedBase([Required] string? value)
+    {
+        public string? Value { get; } = value;
+    }
+
+    public sealed class TestCasedCommand(string? inherited, string own) : TestCasedBase(inherited), ICommand<string>
+    {
+        public string value { get; } = own;
+    }
+
+    // Names that differ only in case leave the base property without its rule, so the request
+    // is rejected whatever the two values are.
+    [Property(MaxTest = 50)]
+    public bool NamesThatDifferOnlyInCase_AreRejectedForEveryValue(string? inherited, string own) =>
+        !ValidateSync(CreateProvider(), new TestCasedCommand(inherited, own), CreateContext()).IsValid;
+
     #region Setup
 
     private static IValidationProvider CreateProvider()
