@@ -11,6 +11,8 @@ using Encina.Tenancy;
 using LanguageExt;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Shouldly;
@@ -264,6 +266,68 @@ public sealed class ServiceCollectionExtensionsTests
         provider.GetRequiredService<IRequestContextAccessor>().ShouldBeOfType<RequestContextAccessor>();
         result.IsLeft.ShouldBe(marker || tenantProvider);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AddEncinaRetention_OptedOutUnderTenancy_LogsTheOptOutOnceAndRunsTheHandler(
+        bool replacePolicyService)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging(builder => builder.AddFakeLogging());
+        services.AddSingleton(Substitute.For<ICacheProvider>());
+        services.AddSingleton(Substitute.For<IAggregateRepository<RetentionPolicyAggregate>>());
+        services.AddSingleton(Substitute.For<IAggregateRepository<RetentionRecordAggregate>>());
+        services.AddSingleton(Substitute.For<IAggregateRepository<LegalHoldAggregate>>());
+        services.AddSingleton(Substitute.For<IReadModelRepository<RetentionPolicyReadModel>>());
+        services.AddSingleton(Substitute.For<IReadModelRepository<RetentionRecordReadModel>>());
+        services.AddSingleton(Substitute.For<IReadModelRepository<LegalHoldReadModel>>());
+        services.AddSingleton<MultiTenancyMarker>();
+        if (replacePolicyService)
+        {
+            services.AddSingleton(Substitute.For<IRetentionPolicyService>());
+        }
+
+        services.AddEncinaRetention(options =>
+        {
+            options.EnableAutomaticEnforcement = false;
+            options.AutoRegisterFromAttributes = false;
+            options.RequireTenantContext = false;
+        });
+
+        using var provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        var handlerCalls = 0;
+        for (var request = 0; request < 2; request++)
+        {
+            using var scope = provider.CreateScope();
+            var sut = scope.ServiceProvider
+                .GetServices<IPipelineBehavior<OptOutCommand, OptOutResponse>>()
+                .Single();
+
+            await sut.Handle(
+                new OptOutCommand(),
+                Substitute.For<IRequestContext>(),
+                () =>
+                {
+                    handlerCalls++;
+                    return new ValueTask<Either<EncinaError, OptOutResponse>>(
+                        Prelude.Right<EncinaError, OptOutResponse>(new OptOutResponse()));
+                },
+                CancellationToken.None);
+        }
+
+        handlerCalls.ShouldBe(2);
+        provider.GetFakeLogCollector().GetSnapshot().Count(r => r.Id.Id == 8599).ShouldBe(1);
+    }
+
+    [RetentionPeriod(Days = 30, DataCategory = "opt-out-category")]
+    private sealed record OptOutResponse
+    {
+        public string Id { get; init; } = "entity-1";
+    }
+
+    private sealed record OptOutCommand : IRequest<OptOutResponse>;
 
     [Fact]
     public void AddEncinaRetention_RegistersPipelineBehavior()

@@ -203,6 +203,22 @@ public sealed class RetentionValidationPipelineBehaviorTenantTests
         ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(TenantRequiredCode);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    public async Task Handle_BlankTenant_TracksTheRecordWithANullTenant(string? tenantId)
+    {
+        var sut = CreateSut(RetentionEnforcementMode.Block, signal: null);
+
+        var result = await HandleAsync(sut, tenantId);
+
+        result.IsRight.ShouldBeTrue();
+        await _recordService.Received(1).TrackEntityAsync(
+            "entity-1", "test-category", Guid.Empty, TimeSpan.FromDays(365), null,
+            Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
     private ValueTask<Either<EncinaError, TrackedResponse>> Handler()
     {
         _handlerCalls++;

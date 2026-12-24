@@ -3,6 +3,7 @@ using Encina.Compliance.Retention;
 using Encina.Compliance.Retention.Abstractions;
 using Encina.Compliance.Retention.Model;
 using Encina.Compliance.Retention.ReadModels;
+using Encina.Tenancy;
 using LanguageExt;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -476,6 +477,94 @@ public sealed class RetentionAutoRegistrationHostedServiceTests
             Arg.Any<string?>(),
             Arg.Any<string?>(),
             Arg.Any<CancellationToken>());
+    }
+
+    #endregion
+
+    #region StartAsync - Multi-Tenancy
+
+    [Theory]
+    [InlineData(true, false, null)]
+    [InlineData(false, true, null)]
+    [InlineData(false, false, true)]
+    public async Task StartAsync_UnderTenantScoping_SeedsNothingAndLogsOneWarningWithTheCount(
+        bool marker, bool tenantProvider, bool? requireTenantContext)
+    {
+        var logger = new FakeLogger<RetentionAutoRegistrationHostedService>();
+        await using var provider = CreateTenancyProvider(logger, marker, tenantProvider, requireTenantContext);
+        var sut = ActivatorUtilities.CreateInstance<RetentionAutoRegistrationHostedService>(provider);
+
+        await sut.StartAsync(CancellationToken.None);
+
+        _policyService.ReceivedCalls().ShouldBeEmpty();
+        var record = logger.Collector.GetSnapshot().ShouldHaveSingleItem();
+        record.Id.Id.ShouldBe(8556);
+        record.Level.ShouldBe(LogLevel.Warning);
+        record.Message.ShouldContain("PolicyCount=2");
+        record.Message.ShouldContain(nameof(RetentionAutoRegistrationHostedService));
+        record.Message.ShouldContain(nameof(IRetentionPolicyService));
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, null)]
+    public async Task StartAsync_OptedOutOrWithoutTenancy_SeedsEveryPolicy(
+        bool marker, bool tenantProvider, bool? requireTenantContext)
+    {
+        _policyService.GetPolicyByCategoryAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, RetentionPolicyReadModel>(RetentionErrors.NoPolicyForCategory("any")));
+        _policyService.CreatePolicyAsync(
+                Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<bool>(),
+                Arg.Any<RetentionPolicyType>(),
+                Arg.Any<string?>(), Arg.Any<string?>(),
+                Arg.Any<string?>(), Arg.Any<string?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Guid>(Guid.NewGuid()));
+        var logger = new FakeLogger<RetentionAutoRegistrationHostedService>();
+        await using var provider = CreateTenancyProvider(logger, marker, tenantProvider, requireTenantContext);
+        var sut = ActivatorUtilities.CreateInstance<RetentionAutoRegistrationHostedService>(provider);
+
+        await sut.StartAsync(CancellationToken.None);
+
+        await _policyService.Received(2).CreatePolicyAsync(
+            Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<bool>(),
+            Arg.Any<RetentionPolicyType>(),
+            Arg.Any<string?>(), Arg.Any<string?>(),
+            Arg.Any<string?>(), Arg.Any<string?>(),
+            Arg.Any<CancellationToken>());
+        logger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 8556);
+    }
+
+    private ServiceProvider CreateTenancyProvider(
+        FakeLogger<RetentionAutoRegistrationHostedService> logger,
+        bool marker,
+        bool tenantProvider,
+        bool? requireTenantContext)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(_policyService);
+        services.AddSingleton<ILogger<RetentionAutoRegistrationHostedService>>(logger);
+        services.AddSingleton(Options.Create(new RetentionOptions
+        {
+            AutoRegisterFromAttributes = false,
+            RequireTenantContext = requireTenantContext
+        }));
+        services.AddSingleton(new RetentionAutoRegistrationDescriptor([]));
+        services.AddSingleton(new RetentionFluentPolicyDescriptor([
+            new RetentionPolicyDescriptor("tenant-cat-1", TimeSpan.FromDays(30), true, "R1", null),
+            new RetentionPolicyDescriptor("tenant-cat-2", TimeSpan.FromDays(60), true, "R2", null)
+        ]));
+        if (marker)
+        {
+            services.AddSingleton<MultiTenancyMarker>();
+        }
+
+        if (tenantProvider)
+        {
+            services.AddScoped(_ => Substitute.For<ITenantProvider>());
+        }
+
+        return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 
     #endregion
