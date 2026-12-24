@@ -63,6 +63,14 @@ namespace Encina.Compliance.DataSubjectRights;
 /// instead. Requests that only carry <see cref="ProcessesPersonalDataAttribute"/> or
 /// <see cref="ProcessingActivityAttribute"/> skip the check when the subject is missing.
 /// </para>
+/// <para>
+/// <b>Failed lookup:</b> When the restriction lookup returns an error or throws (the store is
+/// unavailable), the restriction status is unknown. In <see cref="DSREnforcementMode.Block"/> mode the
+/// request is denied: a missing tenant keeps <see cref="DSRErrors.TenantRequiredCode"/>, every other
+/// failure is denied with <see cref="DSRErrors.StoreErrorCode"/>. In <see cref="DSREnforcementMode.Warn"/>
+/// mode the failure is logged by error code (an exception through <c>ForLogging()</c>) and the request
+/// proceeds. Cancellation requested by the caller is not a failure and propagates.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>
@@ -165,8 +173,7 @@ public sealed class ProcessingRestrictionPipelineBehavior<TRequest, TResponse> :
         }
 
         // Step 5: Check for active restriction
-        var restrictionResult = await _dsrService
-            .HasActiveRestrictionAsync(subjectId, cancellationToken)
+        var restrictionResult = await LookupRestrictionAsync(subjectId, cancellationToken)
             .ConfigureAwait(false);
 
         return await restrictionResult.MatchAsync(
@@ -197,27 +204,55 @@ public sealed class ProcessingRestrictionPipelineBehavior<TRequest, TResponse> :
             {
                 var errorCode = error.GetCode().IfNone("encina.unknown");
 
-                // A missing tenant means the restriction status of this tenant's subject is
-                // unknown: the gate fails closed in Block mode instead of reading it as "no
-                // restriction" (AGENTS.md compliance gates; #1963).
-                var tenantMissing = errorCode == DSRErrors.TenantRequiredCode;
-                if (tenantMissing && _options.RestrictionEnforcementMode == DSREnforcementMode.Block)
+                // A failed lookup means the restriction status of the subject is unknown. In Block
+                // mode the gate fails closed (AGENTS.md compliance gates; #1963, #2387): a missing
+                // tenant keeps its own code, every other failure is denied with the stable
+                // dsr.store_error code. The data subject's own identifier is never logged (#1429).
+                if (_options.RestrictionEnforcementMode == DSREnforcementMode.Block)
                 {
+                    var tenantMissing = errorCode == DSRErrors.TenantRequiredCode;
                     _logger.RestrictionBlocked(requestTypeName);
                     DataSubjectRightsDiagnostics.RecordBlocked(activity);
                     DataSubjectRightsDiagnostics.RestrictionChecksTotal.Add(1,
-                        new KeyValuePair<string, object?>(DataSubjectRightsDiagnostics.TagOutcome, "blocked_missing_tenant"));
-                    return Left<EncinaError, TResponse>(error);
+                        new KeyValuePair<string, object?>(
+                            DataSubjectRightsDiagnostics.TagOutcome,
+                            tenantMissing ? "blocked_missing_tenant" : "blocked_lookup_failed"));
+                    return Left<EncinaError, TResponse>(tenantMissing
+                        ? error
+                        : DSRErrors.StoreError("HasActiveRestriction", $"restriction lookup failed ({errorCode})"));
                 }
 
-                // Store error — log and proceed (fail-open to avoid blocking all requests). The
-                // data subject's own identifier is never logged (#1429, following #1314).
+                // Warn mode: documented behavior, the request proceeds with the failure logged by code.
                 _logger.RestrictionCheckStoreError(requestTypeName, errorCode);
                 DataSubjectRightsDiagnostics.RecordFailed(activity, ActivityStatusDescriptions.ForError(error));
                 DataSubjectRightsDiagnostics.RestrictionChecksTotal.Add(1,
                     new KeyValuePair<string, object?>(DataSubjectRightsDiagnostics.TagOutcome, "error"));
                 return await nextStep().ConfigureAwait(false);
             }).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs the restriction lookup; an exception thrown by the store (other than cancellation by the
+    /// caller) is turned into a <c>Left</c> carrying <see cref="DSRErrors.StoreErrorCode"/>, so the
+    /// gate treats it like any other failed lookup. The exception goes to the logger through
+    /// <c>ForLogging()</c> (type and stack trace, never its message).
+    /// </summary>
+    private async ValueTask<Either<EncinaError, bool>> LookupRestrictionAsync(
+        string subjectId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _dsrService
+                .HasActiveRestrictionAsync(subjectId, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _logger.DSRServiceError("HasActiveRestriction", ex.GetType().Name, ex.ForLogging());
+            return Left<EncinaError, bool>(
+                DSRErrors.StoreError("HasActiveRestriction", $"restriction lookup threw {ex.GetType().Name}"));
+        }
     }
 
     /// <summary>

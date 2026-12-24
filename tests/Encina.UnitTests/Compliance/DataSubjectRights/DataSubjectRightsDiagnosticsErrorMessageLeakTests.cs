@@ -232,13 +232,35 @@ public sealed class DataSubjectRightsDiagnosticsErrorMessageLeakTests
     private sealed record RestrictedCommand(string SubjectIdValue) : IRequest<Unit>;
 
     [Fact]
-    public async Task Handle_StoreError_NeverTagsErrorMessage()
+    public async Task Handle_StoreError_BlockMode_DeniesWithoutTheErrorMessage()
     {
         var dsrService = Substitute.For<IDSRService>();
         dsrService.HasActiveRestrictionAsync(SubjectId, Arg.Any<CancellationToken>())
             .Returns(Left<EncinaError, bool>(EncinaErrors.Create("dsr.restriction.store_error", SentinelMessage)));
 
         var options = Options.Create(new DataSubjectRightsOptions { RestrictionEnforcementMode = DSREnforcementMode.Block });
+        var behavior = new ProcessingRestrictionPipelineBehavior<RestrictedCommand, Unit>(
+            dsrService, Substitute.For<IDataSubjectIdExtractor>(), options,
+            NullLogger<ProcessingRestrictionPipelineBehavior<RestrictedCommand, Unit>>.Instance);
+        using var capture = CreateCapture();
+
+        var command = new RestrictedCommand(SubjectId);
+        var result = await DiagnosticsCapture.CaptureAsync(() => behavior.Handle(
+            command, Substitute.For<IRequestContext>(),
+            () => ValueTask.FromResult(Right<EncinaError, Unit>(unit)), CancellationToken.None).AsTask());
+
+        result.IsLeft.ShouldBeTrue();
+        capture.AssertNoSentinel();
+    }
+
+    [Fact]
+    public async Task Handle_StoreError_WarnMode_NeverTagsErrorMessage()
+    {
+        var dsrService = Substitute.For<IDSRService>();
+        dsrService.HasActiveRestrictionAsync(SubjectId, Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, bool>(EncinaErrors.Create("dsr.restriction.store_error", SentinelMessage)));
+
+        var options = Options.Create(new DataSubjectRightsOptions { RestrictionEnforcementMode = DSREnforcementMode.Warn });
         var behavior = new ProcessingRestrictionPipelineBehavior<RestrictedCommand, Unit>(
             dsrService, Substitute.For<IDataSubjectIdExtractor>(), options,
             NullLogger<ProcessingRestrictionPipelineBehavior<RestrictedCommand, Unit>>.Instance);
