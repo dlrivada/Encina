@@ -222,7 +222,7 @@ public class EvaluatorTests
             var resource = new TestResource { OwnerId = "user-1" };
 
             // Act
-            var result = await _evaluator.IsOwnerAsync(context, resource, "OwnerId");
+            var result = await _evaluator.IsOwnerAsync(context, resource.OwnerId);
 
             // Assert
             result.ShouldBeTrue();
@@ -236,21 +236,20 @@ public class EvaluatorTests
             var resource = new TestResource { OwnerId = "user-2" };
 
             // Act
-            var result = await _evaluator.IsOwnerAsync(context, resource, "OwnerId");
+            var result = await _evaluator.IsOwnerAsync(context, resource.OwnerId);
 
             // Assert
             result.ShouldBeFalse();
         }
 
         [Fact]
-        public async Task IsOwner_NonExistentProperty_ShouldReturnFalse()
+        public async Task IsOwner_NullOwner_ShouldReturnFalse()
         {
             // Arrange
             var context = CreateContext("user-1");
-            var resource = new TestResource { OwnerId = "user-1" };
 
             // Act
-            var result = await _evaluator.IsOwnerAsync(context, resource, "NonExistent");
+            var result = await _evaluator.IsOwnerAsync(context, null);
 
             // Assert
             result.ShouldBeFalse();
@@ -264,7 +263,7 @@ public class EvaluatorTests
             var resource = new TestResource { OwnerId = null! };
 
             // Act
-            var result = await _evaluator.IsOwnerAsync(context, resource, "OwnerId");
+            var result = await _evaluator.IsOwnerAsync(context, resource.OwnerId);
 
             // Assert
             result.ShouldBeFalse();
@@ -279,7 +278,7 @@ public class EvaluatorTests
             var resource = new TestResource { OwnerId = "user-1" };
 
             // Act
-            var result = await _evaluator.IsOwnerAsync(context, resource, "OwnerId");
+            var result = await _evaluator.IsOwnerAsync(context, resource.OwnerId);
 
             // Assert
             result.ShouldBeFalse();
@@ -294,7 +293,7 @@ public class EvaluatorTests
             var resource = new GuidOwnerResource { OwnerId = guid };
 
             // Act
-            var result = await _evaluator.IsOwnerAsync(context, resource, "OwnerId");
+            var result = await _evaluator.IsOwnerAsync(context, resource.OwnerId.ToString());
 
             // Assert
             result.ShouldBeTrue();
@@ -308,27 +307,43 @@ public class EvaluatorTests
             var resource = new TestResource { OwnerId = "user-1" };
 
             // Act
-            var result = await _evaluator.IsOwnerAsync(context, resource, "OwnerId");
+            var result = await _evaluator.IsOwnerAsync(context, resource.OwnerId);
 
             // Assert — Ordinal comparison is case-sensitive
             result.ShouldBeFalse();
         }
 
         [Fact]
-        public async Task IsOwner_SamePropertyCalledTwice_ShouldUseCachedReflection()
+        public async Task IsOwner_CalledTwice_ShouldGiveTheSameResult()
         {
-            // Arrange — call twice for same type+property to exercise cache
+            // Arrange
             var context = CreateContext("user-1");
             var resource1 = new TestResource { OwnerId = "user-1" };
             var resource2 = new TestResource { OwnerId = "user-1" };
 
             // Act
-            var result1 = await _evaluator.IsOwnerAsync(context, resource1, "OwnerId");
-            var result2 = await _evaluator.IsOwnerAsync(context, resource2, "OwnerId");
+            var result1 = await _evaluator.IsOwnerAsync(context, resource1.OwnerId);
+            var result2 = await _evaluator.IsOwnerAsync(context, resource2.OwnerId);
 
-            // Assert — both should succeed using cached PropertyInfo
+            // Assert
             result1.ShouldBeTrue();
             result2.ShouldBeTrue();
+        }
+
+        [Theory]
+        [InlineData("", "")]
+        [InlineData("  ", "  ")]
+        [InlineData("user-1", "")]
+        [InlineData("user-1", "   ")]
+        [InlineData("", "user-1")]
+        [InlineData("   ", "user-1")]
+        public async Task IsOwner_EmptyOrWhitespaceOwnerOrUser_ShouldReturnFalse(string userId, string ownerId)
+        {
+            var context = CreateContext(userId);
+
+            var result = await _evaluator.IsOwnerAsync(context, ownerId);
+
+            result.ShouldBeFalse();
         }
 
         // -- Guard clauses --
@@ -336,35 +351,8 @@ public class EvaluatorTests
         [Fact]
         public async Task IsOwner_NullContext_ShouldThrow()
         {
-            var resource = new TestResource();
-            Func<Task> act = async () => await _evaluator.IsOwnerAsync<TestResource>(null!, resource, "OwnerId");
+            Func<Task> act = async () => await _evaluator.IsOwnerAsync(null!, "user-1");
             (await Should.ThrowAsync<ArgumentNullException>(act)).ParamName.ShouldBe("context");
-        }
-
-        [Fact]
-        public async Task IsOwner_NullResource_ShouldThrow()
-        {
-            var context = CreateContext("user-1");
-            Func<Task> act = async () => await _evaluator.IsOwnerAsync<TestResource>(context, null!, "OwnerId");
-            (await Should.ThrowAsync<ArgumentNullException>(act)).ParamName.ShouldBe("resource");
-        }
-
-        [Fact]
-        public async Task IsOwner_NullPropertyName_ShouldThrow()
-        {
-            var context = CreateContext("user-1");
-            var resource = new TestResource();
-            Func<Task> act = async () => await _evaluator.IsOwnerAsync(context, resource, null!);
-            (await Should.ThrowAsync<ArgumentException>(act)).ParamName.ShouldBe("propertyName");
-        }
-
-        [Fact]
-        public async Task IsOwner_EmptyPropertyName_ShouldThrow()
-        {
-            var context = CreateContext("user-1");
-            var resource = new TestResource();
-            Func<Task> act = async () => await _evaluator.IsOwnerAsync(context, resource, "");
-            (await Should.ThrowAsync<ArgumentException>(act)).ParamName.ShouldBe("propertyName");
         }
 
         private static ISecurityContext CreateContext(string userId)
