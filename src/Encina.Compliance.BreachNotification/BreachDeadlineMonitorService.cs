@@ -274,6 +274,9 @@ internal sealed class BreachDeadlineMonitorService : BackgroundService
         TimeProvider timeProvider,
         CancellationToken stoppingToken)
     {
+        ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+
         using var timer = new CancellationTokenSource(bound, timeProvider);
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(timer.Token, stoppingToken);
 
