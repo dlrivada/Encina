@@ -14,7 +14,8 @@ namespace Encina.Audit.Marten.Crypto;
 /// <para>
 /// <b>Security:</b> Key material must never be logged, serialized to disk, or exposed
 /// in error messages or diagnostics. <see cref="ToString"/> omits it, and System.Text.Json writes every
-/// property except the key material (it cannot be ignored with <c>[JsonIgnore]</c> because the property is
+/// property, including the derived <see cref="KeyId"/> (not a secret: it comes from <see cref="Period"/> and
+/// <see cref="Version"/>), except the key material (it cannot be ignored with <c>[JsonIgnore]</c> because the property is
 /// <c>required</c>, so the type has a converter, #3853). The type is never read back from JSON: the
 /// persisted document is <c>TemporalKeyDocument</c>, not this type.
 /// </para>
@@ -71,9 +72,9 @@ public sealed record TemporalKeyInfo
 
 /// <summary>Writes a <see cref="TemporalKeyInfo"/> without its key material and refuses to read one.</summary>
 /// <remarks>
-/// The property names, the enum as a string and the date format are fixed on purpose: the shape never changes
-/// with <see cref="JsonSerializerOptions"/>, so no naming policy, no converter list and no option can make this
-/// type write its key material.
+/// The property names, the enum as a string and the date format are fixed on purpose: the shape does not change
+/// with naming policies or other options. If the application registers its own converter for this type, it
+/// replaces this one and must not write <see cref="TemporalKeyInfo.KeyMaterial"/>.
 /// </remarks>
 internal sealed class TemporalKeyInfoJsonConverter : JsonConverter<TemporalKeyInfo>
 {
@@ -85,6 +86,7 @@ internal sealed class TemporalKeyInfoJsonConverter : JsonConverter<TemporalKeyIn
         writer.WriteStartObject();
         writer.WriteString("Period", value.Period);
         writer.WriteNumber("Version", value.Version);
+        writer.WriteString("KeyId", value.KeyId);
         writer.WriteString("Status", value.Status.ToString());
         writer.WriteString("CreatedAtUtc", value.CreatedAtUtc);
         if (value.DestroyedAtUtc is { } destroyed)
