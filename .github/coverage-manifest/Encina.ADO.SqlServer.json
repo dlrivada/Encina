@@ -788,14 +788,14 @@
       "reason": "ADO.NET repository — needs real database",
       "targets": {
         "unit": 36,
-        "guard": 0,
+        "guard": 10,
         "contract": 0,
         "integration": 41
       },
       "justifications": {
         "unit": "Unit tests cover the single and batch update paths, including the Version left on the caller's object (measured 37.35%); the other operations are covered by the integration tests.",
-        "guard": "The class is internal and its assembly grants no InternalsVisibleTo to Encina.GuardTests, so guard tests cannot reach it.",
-        "contract": "Contract tests cannot construct this internal type and execute none of its lines.",
+        "guard": "Guard tests reach the type through UnitOfWorkADO.Repository and cover its update and update-range argument checks (measured 10.81%).",
+        "contract": "No contract test executes this type.",
         "integration": "Integration tests on a real SQL Server database cover commit, rollback and versioned updates inside a transaction (measured 42.01%); the rest is read and specification paths."
       }
     }
