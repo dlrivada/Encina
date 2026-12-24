@@ -80,7 +80,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 95,
+        "guard": 15
+      },
+      "justifications": {
+        "unit": "The monitoring cycle, per-breach publishing, the publish time bound, failure logging and cancellation are all driven through a real Host with a fake clock, so nearly every line is reachable (measured 99.1%).",
+        "guard": "Guard tests reach the constructor null checks and the argument check and completed-publish path of the internal WaitWithinBoundAsync; the monitoring cycle runs inside the hosted loop and is covered by the unit flag."
+      }
     },
     "BreachDetectionPipelineBehavior.cs": {
       "defaultTests": [

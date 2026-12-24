@@ -461,7 +461,8 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | AuditMartenSubjectErasure (new, inside the 7200-7249 es-integrity-crypto block) | range 7200-7224, ids 7200-7207 used | #2903 |
 | SecurityAuditRead 50150-50155 | only 50150-50151 used | #1194 |
 | (new range) ComplianceNIS2Governance 7470-7499 | #827 (NIS2 sibling of #822); the #827 plan registers the range and uses ids from 7470 up | assigned 2026-11-13 |
-| DPIA | 8792-8794 #813, 8897-8899 #1243, 8849 free | |
+| DPIA | 8897-8899 already used by DPIALogMessages, so the #1243 plan reservation is stale; 8848-8849 free | |
+| ComplianceBreachNotification 8700-8799 | 8792-8793 and 8797 used by #4301 (PR #5353), 8794-8796 used by #5414 (PR #5508), 8798-8799 free | the reservations of the #813 plan (8792-8794) and the #1964 plan (8795-8799) are stale, tracked in #5511 |
 | LawfulBasis | 8387-8390 #815 | |
 | MessagingScheduling 11100-11199 | 11126-11189 (#1222, #146, #150, #133, #147) | |
 | FeatureFlags (new, #604) | 7300-7349: #604 owns the range; #300 7306-7309, #345 7310-7315, #451 7330-7339, #607 ServiceDiscovery 7340-7349 | |

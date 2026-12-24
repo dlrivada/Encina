@@ -277,6 +277,20 @@ internal static partial class BreachNotificationLogMessages
         Message = "Breach deadline monitor cycle cancelled due to service shutdown")]
     internal static partial void DeadlineMonitorCycleCancelled(this ILogger logger);
 
+    /// <summary>Publishing a deadline warning returned an error; only the error code is logged.</summary>
+    [LoggerMessage(
+        EventId = 8748,
+        Level = LogLevel.Warning,
+        Message = "Failed to publish the deadline warning for breach '{BreachId}': {ErrorCode}")]
+    internal static partial void DeadlineWarningPublishFailed(this ILogger logger, string breachId, string errorCode);
+
+    /// <summary>Publishing a deadline warning threw; the exception is passed through ForLogging().</summary>
+    [LoggerMessage(
+        EventId = 8749,
+        Level = LogLevel.Warning,
+        Message = "Failed to publish the deadline warning for breach '{BreachId}'")]
+    internal static partial void DeadlineWarningPublishThrew(this ILogger logger, Exception exception, string breachId);
+
     // ========================================================================
     // Health check log messages (8750-8759)
     // ========================================================================
@@ -408,6 +422,20 @@ internal static partial class BreachNotificationLogMessages
         Message = "Breach service operation completed. Operation={Operation}, BreachId={BreachId}")]
     internal static partial void BreachServiceOperationCompleted(this ILogger logger, string operation, string? breachId);
 
+    /// <summary>Deadline warnings could not be published because no <c>IEncina</c> is registered (deadline monitoring, block 8740-8749 is full).</summary>
+    [LoggerMessage(
+        EventId = 8792,
+        Level = LogLevel.Warning,
+        Message = "Deadline warnings were not published: no IEncina is registered but PublishNotifications is enabled. Breaches with a pending warning: {BreachCount}")]
+    internal static partial void DeadlineWarningsSkippedNoEncina(this ILogger logger, int breachCount);
+
+    /// <summary>Publishing a deadline warning did not finish within its time bound and was abandoned (deadline monitoring).</summary>
+    [LoggerMessage(
+        EventId = 8793,
+        Level = LogLevel.Warning,
+        Message = "Publishing the deadline warning for breach '{BreachId}' timed out after {TimeoutSeconds}s and was abandoned; the next cycle publishes it again")]
+    internal static partial void DeadlineWarningPublishTimedOut(this ILogger logger, string breachId, int timeoutSeconds);
+
     /// <summary>A caller passed a tenant that contradicts the tenant of the request context.</summary>
     [LoggerMessage(
         EventId = 8794,
@@ -428,4 +456,11 @@ internal static partial class BreachNotificationLogMessages
         Level = LogLevel.Warning,
         Message = "Breach notification tenant context requirement explicitly disabled (RequireTenantContext=false) while Encina.Tenancy is registered. A breach recorded without a tenant is no longer reported.")]
     internal static partial void BreachTenantEnforcementOptedOut(this ILogger logger);
+
+    /// <summary>A cancellation callback of the application threw when an abandoned deadline warning was cancelled.</summary>
+    [LoggerMessage(
+        EventId = 8797,
+        Level = LogLevel.Warning,
+        Message = "Cancelling an abandoned deadline warning publish for breach '{BreachId}' failed in a cancellation callback")]
+    internal static partial void DeadlineWarningCancellationFailed(this ILogger logger, Exception exception, string breachId);
 }

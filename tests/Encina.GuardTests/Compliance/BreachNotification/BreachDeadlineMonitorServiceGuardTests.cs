@@ -1,5 +1,7 @@
 using Encina.Compliance.BreachNotification;
 
+using LanguageExt;
+
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -7,10 +9,12 @@ using Microsoft.Extensions.Options;
 
 using NSubstitute;
 
+using static LanguageExt.Prelude;
+
 namespace Encina.GuardTests.Compliance.BreachNotification;
 
 /// <summary>
-/// Guard tests for <see cref="BreachDeadlineMonitorService"/> constructor null parameter handling.
+/// Guard tests for the <see cref="BreachDeadlineMonitorService"/> constructor and bounded publish wait.
 /// </summary>
 public sealed class BreachDeadlineMonitorServiceGuardTests
 {
@@ -57,6 +61,42 @@ public sealed class BreachDeadlineMonitorServiceGuardTests
             _scopeFactory, _options, _timeProvider, null!);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
+    }
+
+    #endregion
+
+    #region WaitWithinBoundAsync Guards
+
+    [Fact]
+    public async Task WaitWithinBoundAsync_NullCall_ThrowsArgumentNullException()
+    {
+        var act = () => BreachDeadlineMonitorService.WaitWithinBoundAsync(
+            null!, TimeSpan.FromSeconds(1), _timeProvider, CancellationToken.None);
+
+        (await Should.ThrowAsync<ArgumentNullException>(act)).ParamName.ShouldBe("call");
+    }
+
+    [Fact]
+    public async Task WaitWithinBoundAsync_NullTimeProvider_ThrowsArgumentNullException()
+    {
+        var call = Task.FromResult(Right<EncinaError, Unit>(Unit.Default));
+
+        var act = () => BreachDeadlineMonitorService.WaitWithinBoundAsync(
+            call, TimeSpan.FromSeconds(1), null!, CancellationToken.None);
+
+        (await Should.ThrowAsync<ArgumentNullException>(act)).ParamName.ShouldBe("timeProvider");
+    }
+
+    [Fact]
+    public async Task WaitWithinBoundAsync_CompletedCall_IsNotTimedOutAndHasNoErrorCode()
+    {
+        var call = Task.FromResult(Right<EncinaError, Unit>(Unit.Default));
+
+        var publish = await BreachDeadlineMonitorService.WaitWithinBoundAsync(
+            call, TimeSpan.FromMinutes(1), _timeProvider, CancellationToken.None);
+
+        publish.TimedOut.ShouldBeFalse();
+        publish.ErrorCode.ShouldBeNull();
     }
 
     #endregion
