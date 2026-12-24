@@ -24,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: 'Benchmarks run ID to use (leave empty for latest successful)'
+        description: 'Benchmarks run ID to use (leave empty for the latest run whose aggregate job succeeded)'
         required: false
   workflow_run:
     workflows: ["Benchmarks"]
@@ -118,14 +118,46 @@ jobs:
         id: resolve
         if: steps.guard.outputs.skip != 'true'
         run: |
+          set -euo pipefail
           RID="${INPUT_RUN_ID:-$EVENT_RUN_ID}"
           if [ -z "$RID" ]; then
-            RID=$(gh run list --workflow "Benchmarks" --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
-            echo "Auto-resolved latest successful Benchmarks run: $RID"
+            # The run is chosen by its aggregate job, not by its conclusion: a run whose
+            # matrix jobs failed or were cancelled still publishes when its aggregate job
+            # succeeded (#2510). Scan the last 20 completed runs, newest first.
+            RUNS=$(gh run list --repo "$REPO" --workflow "Benchmarks" --branch main --status completed --limit 20 \
+              --json databaseId,conclusion,createdAt --jq '.[] | [.databaseId, (.conclusion // "unknown"), .createdAt] | @tsv')
+            CHOSEN=""
+            while IFS=$'\t' read -r CANDIDATE CONCLUSION CREATED; do
+              [ -n "$CANDIDATE" ] || continue
+              AGGREGATE=$(gh api --paginate "repos/$REPO/actions/runs/$CANDIDATE/jobs?per_page=100&filter=latest" \
+                --jq '.jobs[] | select(.name == env.AGGREGATE_JOB) | (.conclusion // "unknown")')
+              if [ "$AGGREGATE" = "success" ]; then
+                CHOSEN="$CANDIDATE"
+                break
+              fi
+              echo "Skipping Benchmarks run $CANDIDATE (conclusion $CONCLUSION): '$AGGREGATE_JOB' is '${AGGREGATE:-missing}'"
+            done <<< "$RUNS"
+            if [ -z "$CHOSEN" ]; then
+              echo "::error title=No publishable Benchmarks run::None of the last 20 completed Benchmarks runs on main has a '$AGGREGATE_JOB' job that succeeded; nothing was published"
+              exit 1
+            fi
+            RID="$CHOSEN"
+            echo "Auto-resolved Benchmarks run $RID: conclusion $CONCLUSION, created $CREATED"
+            if [ "$CONCLUSION" != "success" ]; then
+              echo "::warning title=Partial benchmarks run::Benchmarks run $RID concluded $CONCLUSION but '$AGGREGATE_JOB' succeeded; the snapshot is partial"
+            fi
           fi
+          case "$RID" in
+            ''|*[!0-9]*)
+              echo "::error title=Invalid run ID::Benchmarks run ID '$RID' is not digits only"
+              exit 1
+              ;;
+          esac
           echo "run_id=$RID" >> "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          AGGREGATE_JOB: Aggregate all benchmark results
           INPUT_RUN_ID: ${{ inputs.run_id }}
           EVENT_RUN_ID: ${{ github.event.workflow_run.id }}
 
