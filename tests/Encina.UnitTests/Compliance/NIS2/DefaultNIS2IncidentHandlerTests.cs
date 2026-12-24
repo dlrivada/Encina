@@ -273,6 +273,27 @@ public class DefaultNIS2IncidentHandlerTests
             Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData("tenant-a")]
+    [InlineData("")]
+    [InlineData(null)]
+    public async Task ReportIncidentAsync_PassesTheIncidentTenantToTheBreachUnchanged(string? tenantId)
+    {
+        // Arrange — the breach service resolves an omitted tenant, so the handler passes it as it is
+        var breachService = BreachServiceReturning(_ => new ValueTask<Either<EncinaError, Guid>>(
+            Right<EncinaError, Guid>(Guid.NewGuid())));
+        var sut = CreateSut(serviceProvider: ProviderWith(breachService));
+
+        // Act
+        await sut.ReportIncidentAsync(CreateIncident() with { TenantId = tenantId });
+
+        // Assert
+        await breachService.Received(1).RecordBreachAsync(
+            Arg.Any<string>(), Arg.Any<BreachSeverity>(), Arg.Any<string>(),
+            Arg.Any<int>(), Arg.Any<string>(), Arg.Any<string?>(),
+            Arg.Is<string?>(t => t == tenantId), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task ReportIncidentAsync_RecordBreachReturnsLeft_ShouldReturnThatLeft()
     {
