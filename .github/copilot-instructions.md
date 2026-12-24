@@ -4,7 +4,7 @@
 
 ## Project Overview
 
-Encina is a **.NET 10 / C# 14** toolkit for building resilient applications using **Railway Oriented Programming (ROP)**. All operations return `Either<EncinaError, T>` - no exceptions for business logic. This is a **pre-1.0** project: breaking changes are acceptable and preferred over compatibility hacks.
+Encina is a **.NET 11 / C# 15** toolkit for building resilient applications using **Railway Oriented Programming (ROP)**. All operations return `Either<EncinaError, T>` - no exceptions for business logic. This is a **pre-1.0** project: breaking changes are acceptable and preferred over compatibility hacks.
 
 ## Architecture
 
@@ -196,11 +196,11 @@ BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args, config);
 - Always materialize `IQueryable<T>` with `.ToList()` in benchmark methods
 - Verify filtering before full execution: `dotnet run -c Release -- --list flat --filter "*MyBenchmark*"`
 
-## .NET 10 / C# 14 Notes
+## .NET 11 / C# 15 Notes
 
-Key C# 14 features: extension members (properties, operators, static), field keyword, null-conditional assignment, partial constructors/events, file-based apps (`dotnet run *.cs`).
+The target framework, `LangVersion` and SDK come from `Directory.Build.props` and `global.json`. Key C# 15 features: union types, closed hierarchies, collection expression arguments, extension indexers, labeled `break`/`continue`; and from C# 14: extension members (properties, operators, static), field keyword, null-conditional assignment, partial constructors/events, file-based apps (`dotnet run *.cs`).
 
-Key .NET 10 breaking changes: SLNX format default, transitive package auditing, OpenAPI 3.1 schema changes, `WebHostBuilder`/`IWebHost` obsolete, Ubuntu default container images.
+Key breaking changes: from .NET 10, SLNX format default, transitive package auditing, OpenAPI 3.1 schema changes, `WebHostBuilder`/`IWebHost` obsolete, Ubuntu default container images; from .NET 11, `IHost.RunAsync`/`StopAsync` throw when a `BackgroundService` fails, DI scope disposal aggregates exceptions, empty strings in chained configuration override earlier providers, framework-provided `Microsoft.Extensions.*` references fail restore with NU1510, `Microsoft.OpenApi` 3.x.
 
 ## Git Workflow
 
