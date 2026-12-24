@@ -6,7 +6,7 @@ parent: "Features"
 
 # Query Caching (EF Core Second-Level Cache)
 
-Encina provides a transparent EF Core query caching interceptor that acts as a second-level cache. It intercepts database queries at the `DbCommand` level, serves cached results when available, and automatically invalidates cached entries when entities are modified via `SaveChanges`.
+Encina provides a transparent EF Core query caching interceptor that acts as a second-level cache. It intercepts database queries at the `DbCommand` level, serves cached results when available, and automatically invalidates cached entries when entities are modified via `SaveChanges`. Only queries that EF Core reports as LINQ queries are cached: `SaveChanges`, `ExecuteUpdate`, `ExecuteDelete`, `ExecuteSqlRaw`, migrations and raw SQL (`FromSql`, `FromSqlRaw`, `SqlQuery`) that runs as written always reach the database, with nothing looked up or stored. Raw SQL with a LINQ operator or a global query filter composed over it counts as a LINQ query and is cached.
 
 ## Overview
 
@@ -121,6 +121,8 @@ ReaderExecuting (sync/async)
     +-- Is caching enabled?
     |   No --> Pass through to database
     |
+    +-- Not a LINQ query? --> Pass through to database
+    |
     +-- Is entity type excluded?
     |   Yes --> Pass through to database
     |
@@ -211,7 +213,7 @@ Encina supports two complementary caching strategies:
 | **Granularity** | Per-query | Per-handler |
 | **Invalidation** | Automatic on `SaveChanges` | Manual or tag-based |
 | **Transparency** | Fully transparent to application code | Requires `[Cache]` attribute |
-| **Scope** | All EF Core queries | Only decorated handlers |
+| **Scope** | EF Core LINQ queries | Only decorated handlers |
 | **Best for** | Reducing database load | Caching business logic results |
 
 Both can be used simultaneously. Handler-level caching prevents the handler from executing at all, while query caching prevents individual SQL queries from hitting the database.
