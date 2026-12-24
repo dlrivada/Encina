@@ -22,12 +22,15 @@ public sealed class MartenWritePathBehaviourIntegrationTests : IAsyncLifetime
     private readonly MartenFixture _fixture;
     private readonly string _schema = $"write_path_{Guid.NewGuid():N}"[..40];
 
+    private DocumentStore? _store;
+
     public MartenWritePathBehaviourIntegrationTests(MartenFixture fixture)
     {
         _fixture = fixture;
     }
 
-    private IDocumentStore Store => _fixture.Store!;
+    /// <summary>A store with Marten's default configuration, in this class's own schema.</summary>
+    private DocumentStore Store => _store ??= CreateStore(static _ => { });
 
     public ValueTask InitializeAsync()
     {
@@ -41,6 +44,8 @@ public sealed class MartenWritePathBehaviourIntegrationTests : IAsyncLifetime
         {
             return;
         }
+
+        _store?.Dispose();
 
         await using var connection = new NpgsqlConnection(_fixture.ConnectionString);
         await connection.OpenAsync();
@@ -75,9 +80,17 @@ public sealed class MartenWritePathBehaviourIntegrationTests : IAsyncLifetime
         {
             session.Events.Append(streamId, 3, new WritePathNoteAdded("third"));
             session.Store(refused);
-            // The failing operation: the document is already there.
+            // The failing operation is a document one: the document is already there.
             session.Insert(existing);
             await Should.ThrowAsync<DocumentAlreadyExistsException>(() => session.SaveChangesAsync(ct));
+        }
+
+        await using (var session = Store.LightweightSession())
+        {
+            session.Store(refused);
+            // The failing operation is the event append: the stream is already at version 2.
+            session.Events.Append(streamId, 2, new WritePathNoteAdded("stale"));
+            await Should.ThrowAsync<EventStreamUnexpectedMaxEventIdException>(() => session.SaveChangesAsync(ct));
         }
 
         await using var query = Store.QuerySession();
@@ -119,11 +132,11 @@ public sealed class MartenWritePathBehaviourIntegrationTests : IAsyncLifetime
         for (var attempt = 0; attempt < ParallelAttempts; attempt++)
         {
             var id = await StartStreamAsync(Store, ct);
-            var gate = new Rendezvous(2);
+            var rendezvous = new Rendezvous(2);
 
             var outcomes = await Task.WhenAll(
-                AppendAfterRendezvousAsync(id, gate, ct),
-                AppendAfterRendezvousAsync(id, gate, ct));
+                AppendAfterRendezvousAsync(id, rendezvous, ct),
+                AppendAfterRendezvousAsync(id, rendezvous, ct));
 
             outcomes.Count(e => e is null).ShouldBe(1, $"attempt {attempt}");
             outcomes.Single(e => e is not null)
@@ -196,7 +209,7 @@ public sealed class MartenWritePathBehaviourIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ForTenantSession_ConjoinedEventsAndSingleTenantDocument_SeparatesAllButThatDocument()
+    public async Task TenantSessions_ConjoinedEventsAndSingleTenantDocument_SeparateAllButThatDocument()
     {
         var ct = TestContext.Current.CancellationToken;
         var streamId = Guid.NewGuid();
@@ -230,7 +243,7 @@ public sealed class MartenWritePathBehaviourIntegrationTests : IAsyncLifetime
     private static DateTimeOffset TruncateToMicroseconds(DateTimeOffset value) =>
         value.AddTicks(-(value.Ticks % TimeSpan.TicksPerMicrosecond));
 
-    private static async Task<Guid> StartStreamAsync(IDocumentStore store, CancellationToken ct)
+    private static async Task<Guid> StartStreamAsync(DocumentStore store, CancellationToken ct)
     {
         var streamId = Guid.NewGuid();
         await using var session = store.LightweightSession();
@@ -246,11 +259,11 @@ public sealed class MartenWritePathBehaviourIntegrationTests : IAsyncLifetime
         await session.SaveChangesAsync(ct);
     }
 
-    private async Task<Exception?> AppendAfterRendezvousAsync(Guid streamId, Rendezvous gate, CancellationToken ct)
+    private async Task<Exception?> AppendAfterRendezvousAsync(Guid streamId, Rendezvous rendezvous, CancellationToken ct)
     {
         await using var session = Store.LightweightSession();
         session.Events.Append(streamId, 2, new WritePathNoteAdded("parallel"));
-        session.Listeners.Add(new BeforeSaveListener(gate.ArriveAsync));
+        session.Listeners.Add(new BeforeSaveListener(rendezvous.ArriveAsync));
         return await Record.ExceptionAsync(() => session.SaveChangesAsync(ct));
     }
 

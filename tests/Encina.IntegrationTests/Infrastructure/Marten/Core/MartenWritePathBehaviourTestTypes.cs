@@ -22,8 +22,8 @@ public sealed class WritePathTenantNote
 }
 
 /// <summary>
-/// Runs an action when a session starts <c>SaveChangesAsync</c>, before any database call, so a test can order
-/// the writes of two sessions.
+/// Runs an action in <c>BeforeSaveChangesAsync</c>, before the session's <c>SaveChangesAsync</c> commits, so a
+/// test can order the writes of two sessions.
 /// </summary>
 internal sealed class BeforeSaveListener(Func<CancellationToken, Task> beforeSave) : DocumentSessionListenerBase
 {
