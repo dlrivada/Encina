@@ -2,6 +2,7 @@
 
 using Encina.Compliance.BreachNotification;
 using Encina.Compliance.BreachNotification.Abstractions;
+using Encina.Compliance.BreachNotification.Detection;
 using Encina.Compliance.BreachNotification.Model;
 
 using LanguageExt;
@@ -24,6 +25,38 @@ namespace Encina.ContractTests.Compliance.BreachNotification;
 public class BreachDetectionPipelineBehaviorContractTests
 {
     private sealed record PlainCommand(string Data) : IRequest<Unit>;
+
+    [BreachMonitored(EventType = SecurityEventType.UnauthorizedAccess)]
+    private sealed record MonitoredCommand(string Data) : IRequest<Unit>;
+
+    [Fact]
+    public async Task Contract_BlockMode_FailedRuleWithoutBreach_ReturnsDetectionRulesFailed()
+    {
+        var rule = Substitute.For<IBreachDetectionRule>();
+        rule.Name.Returns("FailingRule");
+        rule.EvaluateAsync(Arg.Any<SecurityEvent>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult<Either<EncinaError, Option<PotentialBreach>>>(
+                EncinaErrors.Create(code: "rule.error", message: "Rule evaluation failed")));
+
+        var behavior = new BreachDetectionPipelineBehavior<MonitoredCommand, Unit>(
+            new DefaultBreachDetector([rule], NullLogger<DefaultBreachDetector>.Instance),
+            Substitute.For<IBreachNotificationService>(),
+            Options.Create(new BreachNotificationOptions
+            {
+                EnforcementMode = BreachDetectionEnforcementMode.Block
+            }),
+            TimeProvider.System,
+            NullLogger<BreachDetectionPipelineBehavior<MonitoredCommand, Unit>>.Instance);
+
+        var result = await behavior.Handle(
+            new MonitoredCommand("test"),
+            Substitute.For<IRequestContext>(),
+            () => ValueTask.FromResult<Either<EncinaError, Unit>>(Unit.Default),
+            CancellationToken.None);
+
+        ((EncinaError)result).GetCode().IfNone(string.Empty)
+            .ShouldBe(BreachNotificationErrors.DetectionRulesFailedCode);
+    }
 
     [Fact]
     public async Task Contract_DisabledMode_ShouldSkipDetectionAndCallNext()
