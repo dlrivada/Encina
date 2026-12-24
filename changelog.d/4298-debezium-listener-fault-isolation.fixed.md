@@ -2,3 +2,4 @@
 - The Debezium HTTP listener start retry now works: each attempt uses a new listener, because a failed start disposes the previous one.
 - `DebeziumCdcOptions.ListenerRetryDelay` is now validated: it must be between 1 millisecond and int.MaxValue milliseconds.
 - Stopping the Debezium HTTP listener no longer answers 200 to a request it aborted or left in its queue on Linux and macOS, where the managed `HttpListener` writes the default status on abort and on close; those requests now get 503, so Debezium resends the event instead of counting it as delivered.
+- Stopping the Debezium HTTP listener no longer waits for a client that went silent in the middle of a request body, and the start retry delay now doubles up to 5 minutes instead of overflowing for a large `MaxListenerRetries`.
