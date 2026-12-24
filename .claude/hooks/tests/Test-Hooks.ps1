@@ -19,6 +19,7 @@ $gate = Join-Path $hooks 'require-specialists.ps1'
 $orchestrator = Join-Path $hooks 'guard-orchestrator-writes.ps1'
 $auditGuard = Join-Path $hooks 'audit-stage-guard.ps1'
 $noBg = Join-Path $hooks 'no-background-specialists.ps1'
+$maxCpu = Join-Path $hooks 'require-maxcpucount.ps1'
 
 $work = Join-Path ([IO.Path]::GetTempPath()) "encina-hook-tests-$PID"
 $sub = Join-Path $work 'sub dir'
@@ -2211,6 +2212,125 @@ exit 1
         $json = if ($command -eq 'not json') { 'not json' } else { @{ tool_name = $tool; cwd = $work; tool_input = @{ command = $command } } | ConvertTo-Json -Compress }
         Invoke-HookCase $prohibited $json $expected $label
     }
+
+    # #5721: require-maxcpucount denies a compiling dotnet build/test/publish/pack/run without -maxcpucount:N, N 1..4.
+    # tool, command, expected, label, message fragment (denials only)
+    $maxCpuCases = @(
+        # Denied: no flag, a wrong number, no number.
+        @('PowerShell', 'dotnet build', 2, 'build without the flag', 'maxcpucount'),
+        @('PowerShell', 'dotnet build Encina.slnx --configuration Release', 2, 'build of a solution without the flag', '-maxcpucount:2'),
+        @('PowerShell', 'dotnet test tests\X.UnitTests --filter "FullyQualifiedName~Foo.cs"', 2, 'test without the flag, a .cs inside a --filter value', 'dotnet test'),
+        @('PowerShell', 'dotnet publish src\X -c Release', 2, 'publish without the flag', 'dotnet publish'),
+        @('PowerShell', 'dotnet pack src\X', 2, 'pack without the flag', 'dotnet pack'),
+        @('PowerShell', 'dotnet run --project src\X', 2, 'run of a project without the flag', 'dotnet run'),
+        @('PowerShell', 'dotnet run', 2, 'run without arguments is a project run', 'dotnet run'),
+        @('PowerShell', 'dotnet.exe build', 2, 'dotnet.exe', 'dotnet build'),
+        @('PowerShell', 'dotnet build -maxcpucount:8', 2, 'N 8 is above 4', 'N from 1 to 4'),
+        @('PowerShell', 'dotnet build -maxcpucount:0', 2, 'N 0', '-maxcpucount:0'),
+        @('PowerShell', 'dotnet build -m:0', 2, '-m:0', '-m:0'),
+        @('PowerShell', 'dotnet build -m:5', 2, '-m:5', 'dotnet build'),
+        @('PowerShell', 'dotnet build -maxcpucount', 2, 'bare -maxcpucount means all cores', 'dotnet build'),
+        @('PowerShell', 'dotnet build -m', 2, 'bare -m means all cores', 'dotnet build'),
+        @('PowerShell', 'dotnet build -m 2', 2, 'the space form is a second project for MSBuild (MSB1008)', 'MSB1008'),
+        @('PowerShell', 'dotnet test -maxcpucount 2', 2, 'the long space form', 'MSB1008'),
+        @('PowerShell', 'dotnet build -m 2', 2, 'the corrected command of the space form has no stray 2', 'Run: dotnet build -maxcpucount:2 \.'),
+        @('PowerShell', 'dotnet build -m:99999999999', 2, 'a huge N is denied, not a hook failure that allows', 'N from 1 to 4'),
+        @('PowerShell', 'dotnet build -m:2 -m:8', 2, 'a wrong last switch beats an earlier valid one', '-m:8'),
+        @('PowerShell', 'dotnet build -maxcpucount:2 -m', 2, 'a bare -m after a valid switch', 'dotnet build'),
+        @('PowerShell', 'dotnet publish -r win-x64 --self-contained -maxcpucount:2', 0, 'a flag after the --self-contained switch', ''),
+        @('PowerShell', 'dotnet build -maxcpucount:abc', 2, 'a non-numeric N', 'dotnet build'),
+        @('PowerShell', 'dotnet test -- -m:2', 2, 'a flag after -- belongs to the test host', 'dotnet test'),
+        @('PowerShell', 'dotnet run --project src\X -- -m:2', 2, 'a flag after -- belongs to the program', 'dotnet run'),
+        @('PowerShell', 'dotnet test -- --no-build', 2, '--no-build after -- belongs to the test host', 'dotnet test'),
+        @('PowerShell', 'dotnet run -c Release', 2, 'a value option is not a file-based app', 'dotnet run'),
+        # Denied inside chains and bodies, PowerShell syntax.
+        @('PowerShell', 'Set-Location x; dotnet build', 2, 'after ;', 'dotnet build'),
+        @('PowerShell', 'git status && dotnet test', 2, 'after &&', 'dotnet test'),
+        @('PowerShell', 'dotnet build -m:2 && dotnet test', 2, 'the second statement of a chain lacks the flag', 'dotnet test'),
+        @('PowerShell', 'dotnet build -m:2; dotnet pack', 2, 'the second statement after ; lacks the flag', 'dotnet pack'),
+        @('PowerShell', 'dotnet build 2>&1 | Select-Object -Last 5', 2, 'before a pipe', 'dotnet build'),
+        @('PowerShell', 'foreach ($p in $projects) { dotnet build $p }', 2, 'in a foreach body', 'dotnet build'),
+        @('PowerShell', 'if ($ok) { dotnet test } else { dotnet build -m:2 }', 2, 'in an if body', 'dotnet test'),
+        @('PowerShell', '$projects | ForEach-Object { dotnet publish $_ }', 2, 'in a ForEach-Object block', 'dotnet publish'),
+        @('PowerShell', '& dotnet build', 2, 'call operator', 'dotnet build'),
+        @('PowerShell', 'pwsh -NoProfile -Command "dotnet build"', 2, 'inside a pwsh -Command wrapper', 'dotnet build'),
+        @('PowerShell', 'dotnet build --no-restore', 2, 'only --no-restore', 'dotnet build'),
+        # Denied, Bash syntax.
+        @('Bash', 'dotnet build', 2, 'Bash: build without the flag', 'dotnet build'),
+        @('Bash', 'cd src && dotnet test --no-restore', 2, 'Bash: after &&', 'dotnet test'),
+        @('Bash', 'dotnet build -maxcpucount:8 || true', 2, 'Bash: N 8 before ||', 'N from 1 to 4'),
+        @('Bash', 'echo a; dotnet pack', 2, 'Bash: after ;', 'dotnet pack'),
+        @('Bash', 'dotnet test | tee out.txt', 2, 'Bash: before a pipe', 'dotnet test'),
+        @('Bash', "bash -c 'dotnet build'", 2, 'Bash: inside bash -c', 'dotnet build'),
+        @('Bash', 'dotnet run --project src/X', 2, 'Bash: run of a project', 'dotnet run'),
+        # Allowed: the flag with N 1..4, in every spelling.
+        @('PowerShell', 'dotnet build -maxcpucount:1', 0, 'N 1', ''),
+        @('PowerShell', 'dotnet build -maxcpucount:4', 0, 'N 4', ''),
+        @('PowerShell', 'dotnet build Encina.slnx -m:2', 0, '-m:2', ''),
+        @('PowerShell', 'dotnet build /maxcpucount:2', 0, '/maxcpucount:2', ''),
+        @('PowerShell', 'dotnet build /m:3', 0, '/m:3', ''),
+        @('PowerShell', 'dotnet build --maxcpucount:2', 0, '--maxcpucount:2', ''),
+        @('PowerShell', 'dotnet build -maxcpucount=2', 2, '-maxcpucount=2 is an unknown switch for MSBuild (MSB1001): only the colon form counts', 'maxcpucount:N'),
+        @('PowerShell', 'dotnet build -m=2', 2, '-m=2 is an unknown switch for MSBuild (MSB1001)', 'maxcpucount:N'),
+        @('Bash', 'NAME=1 dotnet build', 2, 'Bash: a NAME=value prefix does not hide the program', 'dotnet build'),
+        @('Bash', 'NAME=1 dotnet build -m:2', 0, 'Bash: a NAME=value prefix with the flag', ''),
+        @('Bash', 'echo $(dotnet build)', 2, 'Bash: a command substitution is a statement of its own', 'dotnet build'),
+        @('Bash', 'echo $(dotnet build -m:2)', 0, 'Bash: a command substitution with the flag', ''),
+        @('PowerShell', 'dotnet build -m:04', 0, 'a leading zero is still N 4', ''),
+        @('PowerShell', 'dotnet build -M:2', 0, 'the switch letter is case-insensitive', ''),
+        @('PowerShell', 'dotnet build -MAXCPUCOUNT:2', 0, 'the switch name is case-insensitive', ''),
+        @('PowerShell', 'dotnet test tests\X -c Release --no-restore -maxcpucount:2', 0, 'test with the flag after other options', ''),
+        @('PowerShell', 'dotnet test -m:2 -- RunConfiguration.X=1', 0, 'flag before --', ''),
+        @('PowerShell', 'dotnet run --project src\X -m:2 -- --args', 0, 'run of a project with the flag', ''),
+        @('PowerShell', 'dotnet publish src\X -c Release -maxcpucount:2', 0, 'publish with the flag', ''),
+        @('PowerShell', 'dotnet pack src\X -m:1', 0, 'pack with the flag', ''),
+        @('PowerShell', 'dotnet build -m:$n', 0, 'a variable N cannot be read and is accepted', ''),
+        @('PowerShell', 'dotnet build -maxcpucount:2; dotnet test -m:2', 0, 'a chain where every statement has the flag', ''),
+        @('PowerShell', 'foreach ($p in $projects) { dotnet build $p -m:2 }', 0, 'a foreach body with the flag', ''),
+        @('Bash', 'dotnet build -maxcpucount:2 && dotnet test -m:2', 0, 'Bash chain with the flag', ''),
+        @('Bash', 'dotnet test --no-build', 0, 'Bash: --no-build', ''),
+        # Allowed: nothing is compiled.
+        @('PowerShell', 'dotnet test --no-build', 0, 'test with --no-build', ''),
+        @('PowerShell', 'dotnet test tests\X --no-build --filter "Name~a"', 0, 'test with --no-build and a filter', ''),
+        @('PowerShell', 'dotnet run --no-build --project src\X', 0, 'run with --no-build', ''),
+        @('PowerShell', 'dotnet publish --no-build', 0, 'publish with --no-build', ''),
+        @('PowerShell', 'dotnet pack --no-build', 0, 'pack with --no-build', ''),
+        @('PowerShell', 'dotnet build --help', 0, 'build --help', ''),
+        @('PowerShell', 'dotnet test -h', 0, 'test -h', ''),
+        # Allowed: file-based apps.
+        @('PowerShell', 'dotnet run --file x.cs', 0, 'run --file', ''),
+        @('PowerShell', 'dotnet run --file .github/scripts/changelog-fragments.cs -- --check', 0, 'run --file with arguments', ''),
+        @('PowerShell', 'dotnet run x.cs', 0, 'run x.cs', ''),
+        @('PowerShell', 'dotnet run tools\ai\local-ai-ask.cs -- --task t', 0, 'run x.cs with arguments', ''),
+        @('PowerShell', 'dotnet build x.cs', 0, 'file-based app build', ''),
+        @('PowerShell', 'dotnet run -c Release x.cs', 0, 'run x.cs after a value option', ''),
+        @('Bash', 'dotnet run --file x.cs', 0, 'Bash: run --file', ''),
+        @('Bash', 'dotnet run x.cs', 0, 'Bash: run x.cs', ''),
+        # Allowed: other dotnet verbs and other programs.
+        @('PowerShell', 'dotnet --version', 0, '--version', ''),
+        @('PowerShell', 'dotnet --info', 0, '--info', ''),
+        @('PowerShell', 'dotnet format Encina.slnx --verify-no-changes', 0, 'format rejects the flag', ''),
+        @('PowerShell', 'dotnet new classlib', 0, 'new', ''),
+        @('PowerShell', 'dotnet restore Encina.slnx', 0, 'restore', ''),
+        @('PowerShell', 'dotnet tool restore', 0, 'tool', ''),
+        @('PowerShell', 'dotnet nuget locals all --clear', 0, 'nuget', ''),
+        @('PowerShell', 'dotnet msbuild small.proj -getProperty:X', 0, 'dotnet msbuild is out of scope', ''),
+        @('PowerShell', 'dotnet clean', 0, 'clean', ''),
+        @('PowerShell', 'dotnet', 0, 'bare dotnet', ''),
+        @('PowerShell', 'git commit -m "dotnet build without flag"', 0, 'the words in a string', ''),
+        @('PowerShell', "Select-String -Pattern 'dotnet build' -Path x.md", 0, 'the words as a pattern', ''),
+        @('PowerShell', 'Write-Output "dotnet test"', 0, 'the words in Write-Output', ''),
+        @('PowerShell', '# dotnet build', 0, 'a comment', ''),
+        @('PowerShell', 'gh pr comment 5 --body-file b.md', 0, 'another program', ''),
+        @('PowerShell', '', 0, 'empty command', ''),
+        @('Bash', 'echo dotnet build', 0, 'Bash: words as arguments', '')
+    )
+    foreach ($case in $maxCpuCases) {
+        $tool, $command, $expected, $label, $fragment = $case
+        $json = @{ tool_name = $tool; cwd = $work; tool_input = @{ command = $command } } | ConvertTo-Json -Compress
+        Invoke-HookCase $maxCpu $json $expected "#5721 $label" '' '' 0 $fragment
+    }
+    Invoke-HookCase $maxCpu 'not json' 0 '#5721 malformed payload'
 
     $env:CLAUDE_PROJECT_DIR = $main
     foreach ($case in $ownershipCases) {
