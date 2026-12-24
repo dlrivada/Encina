@@ -112,7 +112,7 @@ For a subject that has no key and was never forgotten, `DeleteSubjectKeysAsync` 
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `UsePostgreSqlKeyStore` | `bool` | `false` | Use PostgreSQL-backed key storage (required for production) |
+| `UsePostgreSqlKeyStore` | `bool` | `false` | Use PostgreSQL-backed key storage (required outside Development: the in-memory key store fails host startup there) |
 | `AnonymizedPlaceholder` | `string` | `"[REDACTED]"` | Placeholder for forgotten subjects' PII |
 | `KeyRotationDays` | `int` | `90` | Recommended key rotation interval (informational) |
 | `ValidateOnStartup` | `bool` | `true` | Validate `[CryptoShredded]` types and the wiring at startup; `false` is a logged opt-out (EventId 8462) |
@@ -124,9 +124,10 @@ For a subject that has no key and was never forgotten, `DeleteSubjectKeysAsync` 
 
 | Provider | Scope | Persistence | Use Case |
 |----------|-------|-------------|----------|
-| `InMemorySubjectKeyProvider` | Singleton | Process lifetime (every key is lost on restart and older data then fails to read; warning 8484) | Testing, development |
+| `InMemorySubjectKeyProvider` | Singleton | Process lifetime (every key is lost on restart and older data then fails to read; warning 8484 in Development; outside Development, or when `IHostEnvironment` is not registered, host startup fails with `CryptoShreddingConfigurationException`, problem `InMemoryKeyStoreOutsideDevelopment`, critical event 8471, even with `ValidateOnStartup = false`; there is no switch to allow it) | Testing, Development only |
 | `PostgreSqlSubjectKeyProvider` | Scoped | Marten document store | Production |
 
+- The `InMemorySubjectKeyProvider` check runs when the host starts, so a bare `BuildServiceProvider()` does not run it, and an in-memory store wrapped in a decorator or adapter is not detected.
 - `PostgreSqlSubjectKeyProvider` serializes key creation, rotation and erasure of one subject with `pg_advisory_xact_lock` (keyed by the Marten tenant and the subject id) inside the transaction that checks the forgotten marker and writes, so concurrent first writers receive the one stored key and no key is created after an erasure commits.
 - Each operation opens its own Marten session and never flushes the caller's.
 - A repeated `DeleteSubjectKeysAsync` for an already forgotten subject returns `crypto.subject_forgotten`; for a subject that has no key and was never forgotten it returns `crypto.subject_has_no_keys` and writes no forgotten marker.
