@@ -58,12 +58,16 @@ public sealed class ModuleSchemaOptions
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Read by the permission script generators (<see cref="IModulePermissionScriptGenerator"/>): their
-    /// scripts grant this user full permissions on <see cref="SchemaName"/> and SELECT-only on shared schemas.
+    /// Required when using <see cref="ModuleIsolationStrategy.SchemaWithPermissions"/>
+    /// or <see cref="ModuleIsolationStrategy.ConnectionPerModule"/>.
     /// </para>
     /// <para>
-    /// If null, the scripts create no user and no grants for the module. The connection used at run time
-    /// is not affected either way.
+    /// This user will be granted full permissions on <see cref="SchemaName"/>
+    /// and SELECT-only on shared schemas.
+    /// </para>
+    /// <para>
+    /// If null, the module uses the default connection credentials (suitable for
+    /// <see cref="ModuleIsolationStrategy.DevelopmentValidationOnly"/>).
     /// </para>
     /// </remarks>
     public string? DatabaseUser { get; init; }
