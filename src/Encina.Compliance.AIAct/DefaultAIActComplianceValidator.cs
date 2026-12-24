@@ -31,6 +31,10 @@ namespace Encina.Compliance.AIAct;
 /// attribute), the validator returns a minimal-risk compliance result with no violations.
 /// </para>
 /// <para>
+/// A <c>Left</c> from the classifier or from <see cref="IHumanOversightEnforcer"/> is returned as the
+/// result of the validation: a compliance question that cannot be answered is not answered with "no".
+/// </para>
+/// <para>
 /// When a system ID is resolved but is not registered in <see cref="IAISystemRegistry"/>, the system
 /// cannot be classified and is treated as high risk: the result carries
 /// <see cref="AIRiskLevel.HighRisk"/>, requires human oversight and transparency, is not marked
@@ -93,26 +97,26 @@ public sealed class DefaultAIActComplianceValidator : IAIActComplianceValidator
         var complianceResult = await _classifier.EvaluateComplianceAsync(resolvedSystemId, cancellationToken);
 
         return await complianceResult.MatchAsync(
-            RightAsync: async compliance =>
-            {
-                var violations = compliance.Violations.ToList();
-
-                var oversightResult = await _oversightEnforcer.RequiresHumanReviewAsync(request, cancellationToken);
-                var requiresOversight = compliance.RequiresHumanOversight ||
-                    oversightResult.Match(Right: r => r, Left: _ => false);
-
-                var requestType = typeof(TRequest);
-                var transparencyAttr = requestType.GetCustomAttribute<AITransparencyAttribute>();
-                var requiresTransparency = compliance.RequiresTransparency || transparencyAttr is not null;
-
-                return Right<EncinaError, AIActComplianceResult>(compliance with
-                {
-                    RequiresHumanOversight = requiresOversight,
-                    RequiresTransparency = requiresTransparency,
-                    Violations = violations.AsReadOnly()
-                });
-            },
+            RightAsync: compliance => ApplyRequestObligationsAsync(request, compliance, cancellationToken),
             Left: error => error);
+    }
+
+    // Fails closed (#5408): an oversight lookup that cannot be answered is returned to the caller,
+    // whatever the classification says.
+    private async Task<Either<EncinaError, AIActComplianceResult>> ApplyRequestObligationsAsync<TRequest>(
+        TRequest request,
+        AIActComplianceResult compliance,
+        CancellationToken cancellationToken)
+    {
+        var oversightResult = await _oversightEnforcer.RequiresHumanReviewAsync(request, cancellationToken);
+        var transparencyAttr = typeof(TRequest).GetCustomAttribute<AITransparencyAttribute>();
+
+        return oversightResult.Map(reviewRequired => compliance with
+        {
+            RequiresHumanOversight = compliance.RequiresHumanOversight || reviewRequired,
+            RequiresTransparency = compliance.RequiresTransparency || transparencyAttr is not null,
+            Violations = compliance.Violations.ToList().AsReadOnly()
+        });
     }
 
     private AIActComplianceResult NoSystemResult<TRequest>() => new()
