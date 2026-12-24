@@ -161,30 +161,13 @@ public class ModuleIsolationDapperIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public void ModuleAwareConnectionFactory_CreatesRegularConnection_WhenStrategyIsNotDevValidation()
+    public void ModuleAwareConnectionFactory_CannotBeConfiguredToSkipValidation()
     {
-
-        // Arrange - SchemaWithPermissions strategy doesn't wrap connections (DB handles validation)
-        var noValidationOptions = new ModuleIsolationOptions
+        // A strategy that would leave connections unwrapped is refused by the options themselves
+        Should.Throw<InvalidOperationException>(() => new ModuleIsolationOptions
         {
             Strategy = ModuleIsolationStrategy.SchemaWithPermissions
-        };
-        noValidationOptions.AddModuleSchema("Orders", "orders");
-
-        var noValidationRegistry = new ModuleSchemaRegistry(noValidationOptions);
-        _moduleContext.SetCurrentModule("Orders");
-
-        var factory = new ModuleAwareConnectionFactory(
-            () => (_fixture.CreateConnection() as NpgsqlConnection)!,
-            _moduleContext,
-            noValidationRegistry,
-            noValidationOptions);
-
-        // Act
-        var connection = factory.CreateConnection();
-
-        // Assert - should be the original connection, not wrapped
-        connection.ShouldBeOfType<NpgsqlConnection>();
+        });
     }
 
     #endregion

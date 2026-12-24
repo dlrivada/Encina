@@ -80,6 +80,27 @@ public sealed record NIS2Incident
     public required string InitialAssessment { get; init; }
 
     /// <summary>
+    /// Tenant the incident belongs to, or <c>null</c> when the request context decides it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The incident handler passes this value to the breach record that it forwards to
+    /// <c>Encina.Compliance.BreachNotification</c>. When it is set, the breach is recorded under it.
+    /// When it is <c>null</c> or empty, the breach takes the tenant of the request context, and it
+    /// has no tenant when the context has none either.
+    /// </para>
+    /// <para>
+    /// A value that contradicts the tenant of the request context is refused with
+    /// <c>breach.tenant_mismatch</c>, and no breach is recorded. The comparison is exact and
+    /// case-sensitive, and the value is not trimmed or validated. With no tenant in the request
+    /// context it is stored as given, so set it only from trusted server-side data, never bound
+    /// from the request. <see cref="Create"/> does not take it: set it with a <c>with</c>
+    /// expression.
+    /// </para>
+    /// </remarks>
+    public string? TenantId { get; init; }
+
+    /// <summary>
     /// Timestamp when the early warning was submitted to the CSIRT or competent authority (UTC).
     /// </summary>
     /// <remarks>

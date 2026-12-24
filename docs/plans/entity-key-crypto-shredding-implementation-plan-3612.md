@@ -525,13 +525,15 @@ A restore brings back destroyed keys and removes their tombstones.
 | **B) A separate append-only destruction ledger outside the key database** | Independent of audit retention | Another store to provide and back up |
 | **C) Document the risk only** | No code | Erased data silently becomes readable after a restore |
 
-### Chosen Option: **A - reconcile from the audit trail** (recommended, pending the maintainer)
+### Chosen Option: **B - a separate append-only erasure ledger outside the key database** (decided by the maintainer, 2026-12-24, on #5534 and #1191)
 
 ### Rationale
 
-A wins while audit retention exceeds key-backup retention. B wins when it does not. C only for deployments that never restore the key database. Re-applying a destruction restores a state that was already approved.
+B does not depend on how long the audit trail is kept. The ledger holds only the identity of each destroyed key (purpose, tenant, key id, time), never data. After a restore the application compares it with the stored keys and destroys again those that must not exist. Re-applying a destruction restores a state that was already approved.
 
-- Class: Dilemma
+The ledger is shared with the subject keys of `Encina.Marten.GDPR` (#1191) and is tracked in #5809 (sub-issue of #3612). Where it is stored and when reconciliation runs are still open there (#5809, choice 5).
+
+- Class: Dilemma (decided)
 
 </details>
 
@@ -559,7 +561,7 @@ A wins where the controller must show which erasure happened. B wins where the t
 
 ## Implementation Phases
 
-Written for the recommended options. One pull request per numbered PR, each building and testing alone, at most 15 files and 1,500 lines. A different answer to D1, D3, D4, D8, D21 or D24 changes the file lists: re-plan.
+Written for the recommended options. One pull request per numbered PR, each building and testing alone, at most 15 files and 1,500 lines. A different answer to D1, D3, D4, D8 or D21 changes the file lists: re-plan. D24 was decided as B on 2026-12-24, so re-check the Phase 4 file list against #5809.
 
 Core contract (assumes D1 C, D4 A, D6 A):
 
@@ -594,7 +596,7 @@ public interface IKeyShredGuard
 
 Gate rule: for each of the three concerns at least one guard is registered and every guard of that concern returns `Allow`. Anything else, a `Left` included, refuses before any destruction.
 
-`WrappedKey` is the type of #1250 (its pull request 1).
+`WrappedKey` is the type of #1250 (its pull request 1). Its wrap and unwrap calls pass the bound `KeyWrapContext` (purpose, tenant, key id) of the #1250 plan, decided on 2026-12-24.
 
 Error codes (ADR-062, category set where the error is created):
 
@@ -629,7 +631,7 @@ The issue asks for the store contract on the 10 providers. The contract flag run
 <summary><strong>Prompt for AI Agents — Phase 1</strong></summary>
 
 ```text
-CONTEXT: Issue #3612. Dilemmas D1-D13, D18 and D20-D25 must be answered first; #1250 pull request 1 (IKeyWrapper, WrappedKey) must be on main.
+CONTEXT: Issue #3612. Dilemmas D1-D13, D18, D20-D23 and D25 must be answered first (D24 is decided: B); #1250 pull request 1 (IKeyWrapper, WrappedKey) must be on main.
 TASK: Execute the Phase 1 "Tasks" list with the contract shown above.
 KEY RULES: Either everywhere; separate scope fields, never a joined string; TimeProvider; guard tests in Encina.GuardTests; CRAP <= 10.
 REFERENCE FILES: docs/plans/column-encryption-implementation-plan-1250.md, src/Encina.Marten.GDPR/Abstractions/ISubjectKeyProvider.cs
@@ -695,7 +697,7 @@ REFERENCE FILES: src/Encina.Security.Encryption/Algorithms/AesGcmFieldEncryptor.
 1. `ServiceCollectionExtensions.cs`: `AddEncinaEntityKeys(Action<EntityKeyOptions>?)`; `EntityKeyOptions.cs` (`AllowInMemoryStore`, D20; false by default, logged when used).
 2. `EntityKeyStoreRegistration.cs`: public `IsInMemoryDefault` and `RemoveInMemoryDefault`, as `OperationAuditStoreRegistration`, so a provider replaces the in-memory default in any order and never the application's own store.
 3. `EntityKeyStartupValidator.cs` (choice 15): also fails when no `IKeyWrapper` is registered, or no `IOperationAuditStore` (D10). `Health/EntityKeyStoreHealthCheck.cs` (a `FindAsync` of a reserved probe scope).
-4. `IEntityKeyService.cs`, `EntityKeyService.cs`: audit as D10 with the entry content of D25; `ReconcileDestructionsAsync(DateTimeOffset since)` (D24) reads the destruction entries and destroys again, idempotently. Reference `Encina.Security.Audit`. `EntityKeyLog.cs`: 53210 in-memory opt-out, 53211 destruction re-applied.
+4. `IEntityKeyService.cs`, `EntityKeyService.cs`: audit as D10 with the entry content of D25; `ReconcileDestructionsAsync(DateTimeOffset since)` (D24) reads the erasure ledger of #5809, not the audit entries, and destroys again, idempotently. The ledger's storage location and the reconciliation trigger are open in #5809 (choice 5). Reference `Encina.Security.Audit`. `EntityKeyLog.cs`: 53210 in-memory opt-out, 53211 destruction re-applied.
 5. `PublicAPI.Unshipped.txt`, manifest.
 6. Tests: DI test with `ValidateOnBuild` and `ValidateScopes` (both registration orders with a stand-in database store; missing wrapper and missing audit store fail), `EntityKeyStartupAndHealthTests.cs`, `EntityKeyAuditAndReconciliationTests.cs` (audit failure refuses destruction; a restored key is destroyed again), guard additions.
 
@@ -934,7 +936,7 @@ Log and diagnostics files are source-generated or reached through the service te
 ```text
 PROJECT CONTEXT: Encina, .NET 10 / C# 14, pre-1.0, Either<EncinaError,T>, 10 database providers, rules in AGENTS.md.
 IMPLEMENTATION OVERVIEW: contracts and in-memory store; key service with the destruction gate and telemetry; protector; DI, startup, health, audit and reconciliation; ADO.NET, Dapper, EF Core, MongoDB stores; legal-hold guard; documentation.
-KEY PATTERNS: Dilemmas D1-D13, D18 and D20-D25 pending the maintainer; keys only wrapped; tombstones; fail closed on tenant mismatch and on any of hold, floor or blocking without an Allow; no key cache; EventIds 53200-53249; shared [Collection] fixtures; guard tests in Encina.GuardTests.
+KEY PATTERNS: Dilemmas D1-D13, D18, D20-D23 and D25 pending the maintainer; D24 decided (erasure ledger, #5809); keys only wrapped; tombstones; fail closed on tenant mismatch and on any of hold, floor or blocking without an Allow; no key cache; EventIds 53200-53249; shared [Collection] fixtures; guard tests in Encina.GuardTests.
 REFERENCE FILES: docs/plans/column-encryption-implementation-plan-1250.md, src/Encina.Marten.GDPR, src/Encina.Compliance.Retention
 ```
 
@@ -978,6 +980,6 @@ REFERENCE FILES: docs/plans/column-encryption-implementation-plan-1250.md, src/E
 
 ## Next Steps
 
-1. The maintainer answers D1-D13, D18 and D20-D25 when work starts; record them in `## Maintainer Decisions`.
+1. The maintainer answers D1-D13, D18, D20-D23 and D25 when work starts (D24 is decided); record them in `## Maintainer Decisions`.
 2. Update the issue where this plan differs from it: no shared transaction with the retention record (cross-cutting row 8), no entity id in logs unless D18 B (row 3), contract coverage of the 10 providers through integration scenarios.
 3. Open sub-issues per pull request after #1250's first pull requests merge.

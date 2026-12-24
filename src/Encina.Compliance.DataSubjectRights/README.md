@@ -255,12 +255,14 @@ Encina only records `Excessive`; the controller judges repetition from the reque
 
 ## Multi-tenancy
 
-`DefaultDSRService` reads the ambient tenant from `IRequestContextAccessor.RequestContext.TenantId` and scopes every operation to it (#1963; background in [SPEC-002](../../docs/specifications/SPEC-002-eu-regulatory-readiness.md) DEC-006 and DEC-009):
+`DefaultDSRService` reads the ambient tenant from `IRequestContextAccessor.RequestContext.TenantId` and scopes the request-store and restriction operations below to it (#1963; background in [SPEC-002](../../docs/specifications/SPEC-002-eu-regulatory-readiness.md) DEC-006 and DEC-009):
 
 - The queries `GetRequestsBySubjectAsync`, `GetPendingRequestsAsync`, `GetOverdueRequestsAsync` and `HasActiveRestrictionAsync` filter `DSRRequestReadModel.TenantId` by the ambient tenant.
 - `GetRequestAsync` and the lifecycle commands (`VerifyIdentityAsync`, `StartProcessingAsync`, `CompleteRequestAsync`, `DenyRequestAsync`, `ExtendDeadlineAsync`, `ExpireRequestAsync`) treat another tenant's request as not found (`dsr.request_not_found`) and never change it.
-- `SubmitRequestAsync` records the request under the ambient tenant when `tenantId` is `null`, and refuses a `tenantId` that contradicts it with `dsr.tenant_required`. `HandleRestrictionAsync` records the restriction under the ambient tenant.
+- `SubmitRequestAsync` records the request under the ambient tenant when `tenantId` is `null`, and refuses a `tenantId` that contradicts it with `dsr.tenant_required`. `HandleRestrictionAsync` and `HandleObjectionAsync` record the request under the ambient tenant.
 - Cache keys are tenant-scoped: `dsr:tenant:{tenantId|-}:request:{id}` and `dsr:tenant:{tenantId|-}:restriction:{subjectId}` (`-` when there is no tenant).
+
+`HandleAccessAsync`, `HandleErasureAsync` and `HandlePortabilityAsync` are not scoped by the service: they neither check the ambient tenant nor pass it to the locator, the erasure executor or the portability exporter.
 
 `DataSubjectRightsOptions.RequireTenantContext` (`bool?`, default `null`) decides what happens when the ambient tenant is missing:
 
@@ -288,6 +290,10 @@ Two components follow the same rule:
 | `dsr.erasure_failed` | The erasure executor itself failed (Article 17) |
 | `dsr.erasure_incomplete` | The erasure ran and at least one field could not be erased (`DSRErrors.ErasureIncompleteCode`). Details: `fieldsErased`, `fieldsRetained`, `fieldsFailed`, `retentionReasons` |
 | `dsr.erasure_strategy_not_configured` | Per-field error of the default strategy (`DSRErrors.ErasureStrategyNotConfiguredCode`), seen in the logs; the caller gets `dsr.erasure_incomplete`. Register your own `IDataErasureStrategy` |
+| `dsr.location_subject_mismatch` | Per-field erasure error: the location belongs to another subject, or names none (`DSRErrors.LocationSubjectMismatchCode`); the caller gets `dsr.erasure_incomplete` |
+| `dsr.location_origin_unknown` | Per-field erasure error: `PersonalDataLocation.Origin` is not a defined value (`DSRErrors.LocationOriginUnknownCode`); the caller gets `dsr.erasure_incomplete` |
+| `dsr.location_origin_not_event_store` | Crypto-shredding was asked to erase a location that is not from the event store, so no key was destroyed (`DSRErrors.LocationOriginNotEventStoreCode`) |
+| `dsr.location_not_crypto_shredded` | The `EntityType` of an event-store location neither declares a `[CryptoShredded]` property nor reaches one through its properties and their declared types, including `[JsonDerivedType]`, so no key was destroyed (`DSRErrors.LocationNotCryptoShreddedCode`); it counts in `FieldsFailed` and the caller gets `dsr.erasure_incomplete` |
 | `dsr.export_failed` | Data export operation failed (Article 20) |
 | `dsr.format_not_supported` | Requested export format has no registered writer |
 | `dsr.exemption_applies` | An Article 17(3) exemption prevents the operation |
@@ -321,6 +327,8 @@ services.AddEncinaDataSubjectRights(options =>
     options.AutoRegisterFromAttributes = false;
 });
 ```
+
+A custom `IPersonalDataLocator` must set `SubjectId` and `Origin` (`PersonalDataOrigin.EventStore` or `PersonalDataOrigin.ApplicationStore`) on every `PersonalDataLocation` it returns. It reads `SubjectId` from the stored record, in its canonical string form, and never copies it from the `subjectId` parameter; the executor compares it ordinally, and it is personal data that is never logged. Use `EventStore` only for `[CryptoShredded]` fields; a type that mixes encrypted and plain fields still passes the crypto-shredding check. Erasure does not erase a location of another subject or of an undefined origin; it counts it in `FieldsFailed`. See [what a locator must set](../../docs/features/data-subject-rights.md#what-a-locator-must-set).
 
 ## Testing
 

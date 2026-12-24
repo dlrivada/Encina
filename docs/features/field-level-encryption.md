@@ -6,7 +6,7 @@ parent: "Features"
 
 # Field-Level Encryption in Encina
 
-Encina.Security.Encryption provides automatic, attribute-based field-level encryption and decryption at the CQRS pipeline level, using AES-256-GCM with key rotation and multi-tenant isolation.
+Encina.Security.Encryption provides automatic, attribute-based field-level encryption and decryption at the CQRS pipeline level, using AES-256-GCM with key rotation and a separate derived key per tenant and purpose.
 
 ## Table of Contents
 
@@ -180,17 +180,19 @@ public sealed record PaymentCommand(
     [property: Encrypt(Purpose = "Payment.CardNumber", KeyId = "pci-key-v2")]
     string CardNumber,
 
-    [property: Encrypt(Purpose = "Payment.CVV", FailOnError = false)]
+    [property: Encrypt(Purpose = "Payment.CVV")]
     string CVV
 ) : ICommand;
 ```
 
 | Property | Type | Default | Description |
 |----------|------|---------|-------------|
-| `Purpose` | `string?` | `null` | Purpose string for key derivation (recommended: `"Entity.Property"`) |
+| `Purpose` | `string?` | `null` | Purpose string for key derivation (recommended: `"Entity.Property"`). `"Encina.Messaging.Payload.v1"` is reserved for message payloads and is rejected with `encryption.reserved_purpose` |
 | `KeyId` | `string?` | `null` | Explicit key version (default: current active key) |
 | `Algorithm` | `EncryptionAlgorithm` | `Aes256Gcm` | Encryption algorithm (inherited from base) |
-| `FailOnError` | `bool` | `true` | Whether errors propagate or are silently logged (inherited from base) |
+| `FailOnError` | `bool` | `true` | Whether errors propagate or are only logged as a warning (inherited from base) |
+
+> **Warning**: `FailOnError = false` is an explicit opt-out. When the encryption of that property fails (including `encryption.tenant_required`), the value stays in **plaintext** and only a warning is logged. Keep the default `true` for sensitive fields.
 
 ### `[EncryptedResponse]` — Response Encryption
 
@@ -300,7 +302,7 @@ await orchestrator.EncryptAsync(newCommand, context);
 
 ## Multi-Tenancy
 
-The `EncryptionContext.TenantId` is automatically populated from `IRequestContext.TenantId`, enabling per-tenant key isolation:
+The `EncryptionContext.TenantId` is automatically populated from `IRequestContext.TenantId`:
 
 ```csharp
 // The orchestrator automatically builds context with tenant info
@@ -308,23 +310,35 @@ The `EncryptionContext.TenantId` is automatically populated from `IRequestContex
 //   new EncryptionContext { TenantId = requestContext.TenantId, ... }
 ```
 
-For tenant-specific keys, implement `IKeyProvider` with tenant-aware key lookup:
+Encina keeps one key in the `IKeyProvider` and derives from it one AES-256 key per tenant and purpose with HKDF-SHA256. The derivation input is the version label `Encina.Security.Encryption.FieldKey.v1`, the tenant and the `EncryptionContext.Purpose`, each length-prefixed; the tenant and the purpose also carry a presence byte. As a result:
+
+- A value encrypted for one tenant cannot be decrypted under another tenant or purpose; the decryption returns the generic `encryption.invalid_ciphertext` error.
+- A `null` or blank tenant derives the same key as no tenant, and a `null` purpose derives a different key from an empty one.
+- `EncryptionContext.AssociatedData` is unchanged: it is still passed to AES-GCM as the caller supplies it.
+
+Encina does not look up separate keys per tenant in the key provider; the `ITenantKeyResolver` and `UseTenantKeys` of `Encina.Messaging.Encryption` remain without effect (tracked by #2410).
+
+`EncryptionOptions.RequireTenant` is a `bool?` whose default `null` means auto-detect:
+
+| `RequireTenant` | Behavior without a tenant |
+|-----------------|---------------------------|
+| `null` (default) | Fails closed when `MultiTenancyMarker` is registered (`AddEncinaTenancy` does it; an application that resolves tenants itself registers it with `services.AddSingleton<MultiTenancyMarker>()`); allowed when it is not registered |
+| `true` | Always fails closed |
+| `false` | Explicit opt-out: allowed even in a multi-tenant application; the encryptor logs a warning once, when it is first created (a lazy singleton, so on first resolution) |
 
 ```csharp
-public sealed class TenantAwareKeyProvider : IKeyProvider
-{
-    public async ValueTask<Either<EncinaError, byte[]>> GetKeyAsync(
-        string keyId, CancellationToken ct = default)
-    {
-        // keyId format: "tenant-A:key-v1"
-        var parts = keyId.Split(':');
-        var tenantId = parts[0];
-        var keyVersion = parts[1];
-
-        return await _kmsClient.GetKeyAsync(tenantId, keyVersion, ct);
-    }
-}
+services.AddEncinaEncryption(options => options.RequireTenant = true);
 ```
+
+When a tenant is required, a missing, empty or blank tenant makes encryption and decryption return `Left` with the code `encryption.tenant_required` (`EncryptionErrors.TenantRequired`) before any key is read. The key is derived per tenant and purpose whatever the flag says.
+
+> **Warning**: a property marked `[Encrypt(FailOnError = false)]` is an explicit opt-out of this denial too. When its encryption fails, including with `encryption.tenant_required`, the value stays in plaintext and only a warning is logged. Keep `FailOnError` at its default `true` for sensitive fields (see [`[Encrypt]`](#encrypt--field-level-encryption) in the Attributes Reference).
+
+The purpose `Encina.Messaging.Payload.v1` is reserved: [message payload encryption](message-encryption.md) derives every payload key with it, so a message payload and an `[Encrypt]` field never share a key. The encryptor rejects that purpose on a field with `encryption.reserved_purpose` (`EncryptionErrors.ReservedPurpose`).
+
+The field and message health checks probe with a fixed probe tenant, so they stay healthy while a tenant is required.
+
+> **Pre-1.0 breaking change**: values encrypted before the per-tenant and per-purpose derivation cannot be decrypted, because they were encrypted with the provider key directly.
 
 ---
 
@@ -410,6 +424,8 @@ All operations return `Either<EncinaError, T>` following Railway Oriented Progra
 | `encryption.key_not_found` | Key ID not found in provider | `keyId` |
 | `encryption.encryption_failed` | The AES-GCM primitive throws while encrypting | `keyId`, `stage` |
 | `encryption.invalid_ciphertext` | Serialized value cannot be parsed, or decryption fails for any reason tied to the stored value or the key (wrong-sized nonce or tag, tag that fails verification, tampered ciphertext, mismatched associated data, wrong key). Always the same generic error, so it is not a decryption oracle | `propertyName` (never the key id) |
+| `encryption.tenant_required` | A tenant is required (`RequireTenant` is `true`, or `null` with `MultiTenancyMarker` registered) and the context has no tenant | `stage` |
+| `encryption.reserved_purpose` | A field uses the reserved purpose `Encina.Messaging.Payload.v1` | |
 | `encryption.algorithm_not_supported` | Unknown encryption algorithm | `algorithm` |
 | `encryption.key_rotation_failed` | Key rotation operation fails | (exception details) |
 
@@ -439,6 +455,11 @@ services.AddEncinaEncryption(options =>
 
     // Whether decryption errors propagate or are logged (default: true)
     options.FailOnDecryptionError = true;
+
+    // Deny encryption and decryption without a tenant
+    // (default: null = auto-detect, required when MultiTenancyMarker is registered;
+    // true = always required; false = explicit opt-out)
+    options.RequireTenant = null;
 
     // Register ASP.NET Core health check (default: false)
     options.AddHealthCheck = true;

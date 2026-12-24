@@ -1,0 +1,1 @@
+- `ContentRouter` with `AllowMultipleMatches` and `EvaluateInParallel` now returns `RouteResults` in priority order and reports the error of the first failing route in priority order, whatever order the handlers finish in. Every matched handler still runs, even after one fails (#3810).

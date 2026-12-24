@@ -1,6 +1,7 @@
 #pragma warning disable CA2012 // Use ValueTasks correctly
 
 using BenchmarkDotNet.Attributes;
+using Encina.Benchmarks.Infrastructure;
 using Encina.Compliance.ProcessorAgreements;
 using Encina.Compliance.ProcessorAgreements.Abstractions;
 using Encina.Compliance.ProcessorAgreements.Model;
@@ -55,6 +56,19 @@ public class ProcessorAgreementPipelineBenchmarks
         _warnProvider = BuildProvider(ProcessorAgreementEnforcementMode.Warn, hasValidDPA: false);
         _disabledProvider = BuildProvider(ProcessorAgreementEnforcementMode.Disabled, hasValidDPA: false);
         _noAttributeProvider = BuildProvider(ProcessorAgreementEnforcementMode.Block, hasValidDPA: true, useNoAttributeCommand: true);
+
+        AssertExpectedBranch();
+    }
+
+    // Runs every scenario once outside the measured loop: each body throws when its request lands on the wrong
+    // branch (a Left where Right is expected, a Right where the denial is the measured outcome).
+    private void AssertExpectedBranch()
+    {
+        Pipeline_BlockMode_ValidDPA().GetAwaiter().GetResult();
+        Pipeline_BlockMode_Blocked().GetAwaiter().GetResult();
+        Pipeline_WarnMode().GetAwaiter().GetResult();
+        Pipeline_DisabledMode().GetAwaiter().GetResult();
+        Pipeline_NoAttribute().GetAwaiter().GetResult();
     }
 
     [GlobalCleanup]
@@ -72,8 +86,7 @@ public class ProcessorAgreementPipelineBenchmarks
     {
         using var scope = _blockValidProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
-        var result = await encina.Send(new PipelineBenchCommand(Guid.NewGuid().ToString()));
-        return result.Match(Right: v => v, Left: _ => -1);
+        return BenchmarkResult.Unwrap(await encina.Send(new PipelineBenchCommand(Guid.NewGuid().ToString())));
     }
 
     [Benchmark(Description = "Pipeline — Block mode (no DPA, blocked)")]
@@ -81,8 +94,9 @@ public class ProcessorAgreementPipelineBenchmarks
     {
         using var scope = _blockInvalidProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
-        var result = await encina.Send(new PipelineBenchCommand(Guid.NewGuid().ToString()));
-        return result.Match(Right: v => v, Left: _ => -1);
+        return BenchmarkResult.ExpectDenied(
+            await encina.Send(new PipelineBenchCommand(Guid.NewGuid().ToString())),
+            ProcessorAgreementErrors.DPAMissingCode);
     }
 
     [Benchmark(Description = "Pipeline — Warn mode (logs, proceeds)")]
@@ -90,8 +104,7 @@ public class ProcessorAgreementPipelineBenchmarks
     {
         using var scope = _warnProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
-        var result = await encina.Send(new PipelineBenchCommand(Guid.NewGuid().ToString()));
-        return result.Match(Right: v => v, Left: _ => -1);
+        return BenchmarkResult.Unwrap(await encina.Send(new PipelineBenchCommand(Guid.NewGuid().ToString())));
     }
 
     [Benchmark(Description = "Pipeline — Disabled mode (skip all)")]
@@ -99,8 +112,7 @@ public class ProcessorAgreementPipelineBenchmarks
     {
         using var scope = _disabledProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
-        var result = await encina.Send(new PipelineBenchCommand(Guid.NewGuid().ToString()));
-        return result.Match(Right: v => v, Left: _ => -1);
+        return BenchmarkResult.Unwrap(await encina.Send(new PipelineBenchCommand(Guid.NewGuid().ToString())));
     }
 
     [Benchmark(Description = "Pipeline — No attribute (cache lookup only)")]
@@ -108,8 +120,7 @@ public class ProcessorAgreementPipelineBenchmarks
     {
         using var scope = _noAttributeProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
-        var result = await encina.Send(new NoPipelineBenchCommand("test"));
-        return result.Match(Right: v => v, Left: _ => -1);
+        return BenchmarkResult.Unwrap(await encina.Send(new NoPipelineBenchCommand("test")));
     }
 
     // ────────────────────────────────────────────────────────────

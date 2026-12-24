@@ -58,6 +58,9 @@ internal sealed class CryptoShreddingStartupValidationHostedService : IHostedLif
     /// </summary>
     public Task StartingAsync(CancellationToken cancellationToken)
     {
+        // Before the ValidateOnStartup exit: the opt-out of the scan never opts out of the key store rule (ADR-050).
+        CheckKeyStore();
+
         if (!_options.ValidateOnStartup)
         {
             _logger.StartupValidationSkipped();
@@ -103,7 +106,6 @@ internal sealed class CryptoShreddingStartupValidationHostedService : IHostedLif
         using var scope = _services.CreateScope();
         CheckErasureStrategy(scope.ServiceProvider);
         CheckLocator(scope.ServiceProvider);
-        WarnInMemoryKeyStore(scope.ServiceProvider);
     }
 
     private void CheckErasureStrategy(IServiceProvider scoped)
@@ -165,12 +167,25 @@ internal sealed class CryptoShreddingStartupValidationHostedService : IHostedLif
         }
     }
 
-    private void WarnInMemoryKeyStore(IServiceProvider scoped)
+    // The in-memory store loses every key on restart, so outside Development (or with no known environment) the
+    // host does not start. Fail closed, no switch (ADR-050, #1191).
+    private void CheckKeyStore()
     {
-        if (scoped.GetService<ISubjectKeyProvider>() is InMemorySubjectKeyProvider)
+        using var scope = _services.CreateScope();
+        if (scope.ServiceProvider.GetService<ISubjectKeyProvider>() is not InMemorySubjectKeyProvider)
+        {
+            return;
+        }
+
+        if (_services.GetService<IHostEnvironment>() is { } environment && environment.IsDevelopment())
         {
             _logger.InMemoryKeyStoreInUse();
+            return;
         }
+
+        throw Infrastructure(
+            CryptoShreddingConfigurationProblem.InMemoryKeyStoreOutsideDevelopment,
+            typeof(InMemorySubjectKeyProvider));
     }
 
     private CryptoShreddingConfigurationException Infrastructure(CryptoShreddingConfigurationProblem problem, Type component) =>
