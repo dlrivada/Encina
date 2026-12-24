@@ -164,6 +164,19 @@ public sealed class ReadModelEventApplierTests
     }
 
     [Fact]
+    public async Task ApplyAsync_TrackingQueuedRows_CreatorAfterAQueuedDeleteCreatesTheRowAgain()
+    {
+        StoredRowIs(new Counter.CounterReadModel { Id = _streamId });
+        var sut = CreateSut(trackQueuedRows: true);
+
+        await ApplyAsync(sut, new Counter.CounterRemoved());
+        var queued = await ApplyAsync(sut, new Counter.CounterCreated("again"));
+
+        queued.ShouldBeTrue();
+        _session.Received(1).Store(Arg.Is<Counter.CounterReadModel[]>(rows => rows[0].Name == "again"));
+    }
+
+    [Fact]
     public async Task ApplyAsync_NotTracking_LoadsTheRowForEveryEvent()
     {
         StoredRowIs(null);
