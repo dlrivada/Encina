@@ -392,6 +392,8 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
             return null;
         }
 
+        EnsureObjectContract(type, properties, logContextOnly);
+
         var applied = new List<(PropertyMaskingMetadata Property, string MaskedValue)>();
         foreach (var prop in properties)
         {
@@ -406,6 +408,32 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
         var fieldsRedacted = MaskSensitiveFieldsInNode(jsonObj);
 
         return new MaskedNode(node!, obj, type, properties, logContextOnly, applied, redactedMembers, fieldsRedacted);
+    }
+
+    /// <summary>
+    /// Fails closed when a type that has decorated members applying to the context is not serialized
+    /// through the object contract of the serializer (for example a type with its own
+    /// <c>JsonConverter</c>): its members cannot be located in the JSON, and the copy may not be an
+    /// instance of the type (declared as <c>object</c>), so nothing could verify the result.
+    /// </summary>
+    private void EnsureObjectContract(Type type, PropertyMaskingMetadata[] properties, bool logContextOnly)
+    {
+        if (GetJsonKeys(type).IsObjectContract)
+        {
+            return;
+        }
+
+        var applicable = properties
+            .Where(p => AppliesToContext(p, logContextOnly))
+            .Select(p => p.Property.Name)
+            .ToArray();
+
+        if (applicable.Length > 0)
+        {
+            throw new InvalidOperationException(
+                $"Type '{type.Name}' is not serialized through the object contract, so its decorated "
+                + $"members ({string.Join(", ", applicable)}) cannot be located and masked.");
+        }
     }
 
     /// <summary>
@@ -598,6 +626,15 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
             return false;
         }
 
+        // A node that is not a JSON value (a converter writing an object or an array) cannot be masked here,
+        // whatever type the copy is deserialized as.
+        if (jsonObj[propertyName] is not (null or JsonValue))
+        {
+            throw new InvalidOperationException(
+                $"PII property '{prop.Property.Name}' of type '{type.Name}' is marked "
+                + $"[{DescribeAttribute(prop)}] but is serialized as a JSON {jsonObj[propertyName]!.GetValueKind()}, not a value, so it cannot be masked.");
+        }
+
         var originalValue = ReadStringValue(jsonObj, propertyName);
         if (string.IsNullOrEmpty(originalValue))
         {
@@ -652,7 +689,7 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
     /// and fails closed otherwise, whatever the member values (null included).
     /// </summary>
     /// <remarks>
-    /// Interim guard (#3332) until #1834 masks non-object roots. The message names the type, the root
+    /// Interim guard (#3332) until #5670 masks non-object roots. The message names the type, the root
     /// kind and the member names, never a value.
     /// </remarks>
     private static bool TryGetObjectRoot(
@@ -712,7 +749,8 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
         var byKey = new Dictionary<string, PropertyInfo>(StringComparer.Ordinal);
 
         var typeInfo = _jsonOptions.GetTypeInfo(type);
-        if (typeInfo.Kind == JsonTypeInfoKind.Object)
+        var isObject = typeInfo.Kind == JsonTypeInfoKind.Object;
+        if (isObject)
         {
             foreach (var info in typeInfo.Properties)
             {
@@ -724,13 +762,14 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
             }
         }
 
-        return new JsonKeys(byMember, byKey);
+        return new JsonKeys(byMember, byKey, isObject);
     }
 
     /// <summary>The JSON keys the serializer uses for the properties of one type.</summary>
     private sealed record JsonKeys(
         Dictionary<(Type Declaring, int Token), string> ByMember,
-        Dictionary<string, PropertyInfo> ByKey);
+        Dictionary<string, PropertyInfo> ByKey,
+        bool IsObjectContract);
 
     private void LogStrategyApplied(PropertyMaskingMetadata prop) =>
         PIILogMessages.StrategyApplied(
