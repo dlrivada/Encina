@@ -795,6 +795,10 @@ $reviewerFixtures = [ordered]@{
     'guid-loose.ps1'          = "Set-Content -Path ([guid]::NewGuid().ToString()) -Value 'y'`n"
     # Round 5: the script redirects the temp folder from its own argument, and writes under GetTempPath.
     'env-assign-temp.ps1'     = "`$env:TEMP = `$args[0]`nSet-Content (Join-Path ([IO.Path]::GetTempPath()) 'a.cs') 1`n"
+    # Round 6: environment changes the text patterns do not see (a list assignment, a foreach variable, [ref]).
+    'env-list-assign.ps1'     = "`$env:TMP, `$y = '$main\src', 1`nSet-Content (Join-Path ([IO.Path]::GetTempPath()) 'a.cs') 1`n"
+    'env-foreach-var.ps1'     = "foreach (`$env:TMP in '$main\src') { }`nSet-Content (Join-Path ([IO.Path]::GetTempPath()) 'a.cs') 1`n"
+    'env-ref.ps1'             = "`$r = [ref]`$env:TMP`n`$r.Value = '$main\src'`nSet-Content (Join-Path ([IO.Path]::GetTempPath()) 'a.cs') 1`n"
     'env-read.ps1'            ="# src/ and tests/ are only named here`nSet-Content -Path (Join-Path `$env:TEMP 'a.txt') -Value 'x'`n"
 }
 $reviewerFixturePath = @{}
@@ -1667,6 +1671,13 @@ $orchestratorCases = @(
     foreach ($fileSpelling in '/f:', '/file:', '-file:') {
         , @('PowerShell', @{ command = "pwsh -NoProfile $fileSpelling$($ps1ScriptPath.SrcLiteral)" }, $work, $null, 2, "main session (#5518): pwsh $fileSpelling<script> writing src/: the inline script is found and denied")
     }
+    # Round 6: F1 the AST sees the environment changes the text patterns miss; F2 the last -wd wins (pwsh does).
+    foreach ($envScript in 'env-list-assign.ps1', 'env-foreach-var.ps1', 'env-ref.ps1') {
+        , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath[$envScript])'" }, $work, $null, 2, "main session (#5518): $envScript changes `$env:TMP, then writes under GetTempPath: denied")
+    }
+    , @('PowerShell', @{ command = "pwsh -NoProfile -wd '$work' -wd '$main\src' -File '$($ps1ScriptPath.WorkingDirectoryRel)'" }, $work, $null, 2, 'main session (#5518): two -wd, the last one (src) wins: the relative target is denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -wd '$work' -wo '$main\src' -File '$($ps1ScriptPath.WorkingDirectoryRel)'" }, $work, $null, 2, 'main session (#5518): -wd then -wo, the last one (src) wins: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -wd '$main\src' -wd '$work' -File '$($ps1ScriptPath.WorkingDirectoryRel)'" }, "$main\src", $null, 0, 'main session (#5518): two -wd, the last one (outside the checkout) wins: allowed')
     # Round 5, thread 2: a script that sets $env:TEMP itself is not resolved under GetTempPath, so the path the command
     # hands it (here under src/) is judged by the command.
     , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['env-assign-temp.ps1'])' '$main\src'" }, $work, $null, 2, 'main session (#5518): a script that assigns $env:TEMP from its argument and writes under GetTempPath, handed a src/ path: denied')

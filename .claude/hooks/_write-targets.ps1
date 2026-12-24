@@ -149,7 +149,10 @@ function Get-LaunchArguments($Tokens, $FileToken) {
     return $result
 }
 
-function Get-NamedArgument($Tokens, [int]$From, [string[]]$Names) {
+function Get-NamedArgument($Tokens, [int]$From, [string[]]$Names, [switch]$Last) {
+    # -Last: the last match wins, as pwsh takes the last -WorkingDirectory it is given (#5518); the value of a match is not
+    # read as an option.
+    $lastValue = $null
     for ($i = $From; $i -lt $Tokens.Count; $i++) {
         $t = $Tokens[$i]
         # pwsh accepts `/wd` for `-wd`; a `/` token only matches a name that is spelled with `/` (#5518).
@@ -162,13 +165,19 @@ function Get-NamedArgument($Tokens, [int]$From, [string[]]$Names) {
         if ($colon -gt 0) { $inline = New-CommandToken $value.Substring($colon + 1) $t.Quoted $t.Dynamic $t.Subexpression $t.Bash; $name = $name.Substring(0, $colon) }
         foreach ($n in $Names) {
             if ($name -eq $n -or ($name.Length -ge 5 -and $n.StartsWith($name))) {
-                if ($null -ne $inline) { return $inline }
-                if ($i + 1 -lt $Tokens.Count) { return $Tokens[$i + 1] }
-                return $null
+                if (-not $Last) {
+                    if ($null -ne $inline) { return $inline }
+                    if ($i + 1 -lt $Tokens.Count) { return $Tokens[$i + 1] }
+                    return $null
+                }
+                if ($null -ne $inline) { $lastValue = $inline }
+                elseif ($i + 1 -lt $Tokens.Count) { $lastValue = $Tokens[$i + 1]; $i++ }
+                else { $lastValue = $null }
+                break
             }
         }
     }
-    return $null
+    return $lastValue
 }
 
 function Test-NamedArgument($Tokens, [int]$From, [string[]]$Names) {
@@ -707,6 +716,14 @@ function Test-ScriptWritesAreSafe {
         if ($null -eq $root -or $parseErrors.Count -gt 0) { return [pscustomobject]@{ Verdict = 'Unknown'; Detail = 'the script does not parse' } }
         $nodes = @($root.FindAll({ param($a) $true }, $true))
         $commands = @($nodes | Where-Object { $_.GetType().Name -eq 'CommandAst' })
+        # The environment is also changed by an assignment whose target list holds `$env:X` (`$env:TMP, $y = ...`), by a
+        # foreach variable `foreach ($env:TMP in ...)` and by `[ref]$env:X`, none of which the text patterns above see (#5518).
+        $holdsEnvVariable = { param($Ast) @($Ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.VariableExpressionAst] -and ([string]$x.VariablePath.UserPath) -match '^(?i)env:' }, $true)).Count -gt 0 }
+        foreach ($n in $nodes) {
+            if ($n -is [System.Management.Automation.Language.AssignmentStatementAst] -and (& $holdsEnvVariable $n.Left)) { $envChanged = $true; break }
+            if ($n -is [System.Management.Automation.Language.ForEachStatementAst] -and (& $holdsEnvVariable $n.Variable)) { $envChanged = $true; break }
+            if ($n -is [System.Management.Automation.Language.ConvertExpressionAst] -and ([string]$n.Type.TypeName.FullName) -ieq 'ref' -and (& $holdsEnvVariable $n.Child)) { $envChanged = $true; break }
+        }
         $functions = @{}
         foreach ($f in @($nodes | Where-Object { $_.GetType().Name -eq 'FunctionDefinitionAst' })) { $functions[$f.Name.ToLowerInvariant()] = $f }
 
@@ -1517,7 +1534,7 @@ function Get-ShellWrites {
                 $scriptBase = if ($baseUnsure) { $null } else { $current }
                 # Only the host options before the script file count: what follows is handed to the script.
                 $hostTokens = @($tokens | Select-Object -First $fileAtIndex)
-                $wdToken = Get-NamedArgument $hostTokens ($k + 1) @(foreach ($lead in '-', '/') { "${lead}wd"; foreach ($n in 2..16) { $lead + 'workingdirectory'.Substring(0, $n) } })
+                $wdToken = Get-NamedArgument $hostTokens ($k + 1) @(foreach ($lead in '-', '/') { "${lead}wd"; foreach ($n in 2..16) { $lead + 'workingdirectory'.Substring(0, $n) } }) -Last
                 if ($null -ne $wdToken) {
                     # A working directory moves the base only when it is an existing directory: pwsh fails the change otherwise
                     # and runs where it was, so the relative targets are still judged against the original base. A value the
