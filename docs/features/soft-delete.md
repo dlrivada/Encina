@@ -301,6 +301,12 @@ services.AddEncinaEntityFrameworkCore<AppDbContext>(config =>
 });
 ```
 
+**Notes**
+
+- When an entity that implements `ISoftDeletableEntity` is soft-deleted, its owned types (the same aggregate, nested owned types included) are not deleted: they stay as stored, with their columns kept, not erased, and only the owner carries the deleted flag.
+- Entities of other types that EF Core cascades to (for example a child table with a required foreign key and cascade delete) are not converted. A dependent that does not implement `ISoftDeletableEntity` is physically deleted while the parent row stays. Delete or detach such dependents yourself, or use a delete behavior that does not cascade. Whether to convert or reject them is tracked in a follow-up issue.
+- The host start check proves that a `SoftDeleteInterceptor` is attached to the context, not which options it carries. An interceptor you attach yourself (for example one resolved from the container, which has the options of the first `AddEncinaEntityFrameworkCore` registration) keeps its own options. Let Encina attach it.
+
 ## Provider Support
 
 | Provider | Soft Delete | Notes |
