@@ -9,13 +9,22 @@ namespace Encina.SignalR;
 /// <para>
 /// <see cref="EncinaHub"/> runs only the types registered here with
 /// <see cref="AllowRequest{TRequest}(bool)"/> and <see cref="AllowNotification{TNotification}(bool)"/>;
-/// with no registration every client call is denied. A client names a type by its exact,
+/// with no registration every <see cref="EncinaHub.SendCommand"/>, <see cref="EncinaHub.SendQuery"/>
+/// and <see cref="EncinaHub.PublishNotification"/> call is denied. A client names a type by its exact,
 /// case-sensitive <see cref="Type.FullName"/>.
 /// </para>
 /// <para>
 /// A <see cref="BroadcastToSignalRAttribute"/> notification with no targets reaches every connected
 /// client only when its type is registered with <see cref="AllowBroadcastToAll{TNotification}"/>;
 /// otherwise the broadcast is refused.
+/// </para>
+/// <para>
+/// These options define no authorization policy, and a hub is open by default: connecting to it,
+/// and calling the methods the application adds to it, pass no Encina check. To require a policy on
+/// the whole hub, use the standard ASP.NET Core mechanisms and name the policy:
+/// <c>[Authorize(Policy = "RequireAdmin")]</c> on the class derived from <see cref="EncinaHub"/>, or
+/// <c>app.MapHub&lt;AppHub&gt;("/hub").RequireAuthorization("RequireAdmin")</c>. Without a name the
+/// default policy applies, which usually admits any authenticated user.
 /// </para>
 /// <para>
 /// The registrations are frozen the first time a hub, the broadcaster or the startup check reads
@@ -38,16 +47,6 @@ public sealed class SignalROptions
     /// automatically sent to connected SignalR clients after being published.
     /// </remarks>
     public bool EnableNotificationBroadcast { get; set; } = true;
-
-    /// <summary>
-    /// Gets or sets an authorization policy name. This property is not read by any code.
-    /// </summary>
-    /// <remarks>
-    /// Setting it has no effect: hub calls are gated by the allow-list and by the authentication
-    /// requirement of <see cref="AllowRequest{TRequest}(bool)"/> and
-    /// <see cref="AllowNotification{TNotification}(bool)"/>. It is tracked for removal in #3366.
-    /// </remarks>
-    public string? AuthorizationPolicy { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether to include detailed error information

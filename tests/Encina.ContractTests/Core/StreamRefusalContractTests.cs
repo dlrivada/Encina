@@ -85,4 +85,97 @@ public sealed class StreamRefusalContractTests
 
         results.Select(r => r.Match(Right: v => v, Left: _ => -1)).ShouldBe([1, 2]);
     }
+
+    private static async Task StartAsync(Type stepType)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddEncina();
+        services.AddScoped<IStreamRequestHandler<ContractExport, int>, ContractExportHandler>();
+        services.AddScoped(typeof(IPipelineBehavior<,>), stepType);
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        foreach (var hosted in provider.GetServices<Microsoft.Extensions.Hosting.IHostedService>())
+        {
+            await hosted.StartAsync(TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task Startup_WithAnUngatedStep_FailsNamingTheStep()
+    {
+        var failure = await Should.ThrowAsync<InvalidOperationException>(() => StartAsync(typeof(ContractGate<,>)));
+
+        failure.Message.ShouldContain("ContractGate");
+    }
+
+    // Stands for an open generic stream handler; the check reads registrations only
+    private sealed class ContractOpenHandler<TRequest, TItem>;
+
+    private static async Task StartOpenAsync(Type stepType, bool allowAll, Type? counterpart = null)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddEncina(configuration => configuration.AllowUngatedStreams = allowAll);
+        services.AddScoped(typeof(IStreamRequestHandler<,>), typeof(ContractOpenHandler<,>));
+        services.AddScoped(typeof(IPipelineBehavior<,>), stepType);
+        if (counterpart is not null) services.AddScoped(typeof(IStreamPipelineBehavior<,>), counterpart);
+
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        foreach (var hosted in provider.GetServices<Microsoft.Extensions.Hosting.IHostedService>())
+        {
+            await hosted.StartAsync(TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task Startup_WithAnOpenGenericHandlerAndAnUngatedStep_Fails()
+    {
+        var failure = await Should.ThrowAsync<InvalidOperationException>(() => StartOpenAsync(typeof(ContractGate<,>), allowAll: false));
+
+        failure.Message.ShouldContain("open generic stream handlers");
+    }
+
+    [Fact]
+    public async Task Startup_WithAnOpenGenericHandlerAndTheGlobalSwitch_Succeeds()
+        => await StartOpenAsync(typeof(ContractGate<,>), allowAll: true);
+
+    [Fact]
+    public async Task Startup_WithAnOpenGenericHandlerAndAnOpenCounterpart_Succeeds()
+        => await StartOpenAsync(typeof(ContractGate<,>), allowAll: false, typeof(ContractGateStream<,>));
+    [Fact]
+    public async Task Startup_WithANeutralStep_Succeeds()
+        => await StartAsync(typeof(ContractObserver<,>));
+
+    [StreamCounterpart(typeof(ContractGate<,>))]
+    private sealed class ContractGateStream<TRequest, TItem> : IStreamPipelineBehavior<TRequest, TItem>
+        where TRequest : IStreamRequest<TItem>
+    {
+        public IAsyncEnumerable<Either<EncinaError, TItem>> Handle(
+            TRequest request,
+            IRequestContext context,
+            StreamHandlerCallback<TItem> nextStep,
+            CancellationToken cancellationToken) => nextStep();
+    }
+
+    [Fact]
+    public async Task Stream_WithAStepThatHasAStreamCounterpart_YieldsTheHandlerItems()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddEncina();
+        services.AddScoped<IStreamRequestHandler<ContractExport, int>, ContractExportHandler>();
+        services.AddScoped(typeof(IPipelineBehavior<,>), typeof(ContractGate<,>));
+        services.AddScoped(typeof(IStreamPipelineBehavior<,>), typeof(ContractGateStream<,>));
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        await using var scope = provider.CreateAsyncScope();
+        var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
+
+        var items = new List<int>();
+        await foreach (var result in encina.Stream(new ContractExport(), TestContext.Current.CancellationToken))
+        {
+            items.Add(result.Match(Right: v => v, Left: _ => -1));
+        }
+
+        items.ShouldBe([1, 2]);
+    }
 }

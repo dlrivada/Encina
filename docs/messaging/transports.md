@@ -8,7 +8,7 @@ parent: "Messaging"
 
 This guide explains the messaging transport options available in Encina and helps you choose the right one for your use case.
 
-> **Publish-only today.** The RabbitMQ, Kafka, NATS, Azure Service Bus and Amazon SQS packages only send messages (RabbitMQ and NATS also expose `RequestAsync`): they have no inbound consume and no dead letter. Redis.PubSub and MQTT also have `SubscribeAsync`, and InMemory has `Subscribe`; no transport package has dead-letter handling. The sections about queues, offsets and replay describe the brokers, not what Encina does with them. Tracking issue: [#1609](https://github.com/dlrivada/Encina/issues/1609).
+> **Publish-only today.** The RabbitMQ, Kafka, NATS, Azure Service Bus and Amazon SQS packages only send messages (NATS also exposes a working `RequestAsync`; RabbitMQ's `RequestAsync` returns a not-implemented error, so there is no request/reply yet): they have no inbound consume and no dead letter. Redis.PubSub and MQTT also have `SubscribeAsync`, and InMemory has `Subscribe`; no transport package has dead-letter handling. The sections about queues, offsets and replay describe the brokers, not what Encina does with them. Tracking issue: [#1609](https://github.com/dlrivada/Encina/issues/1609).
 
 ## Table of Contents
 
@@ -213,7 +213,7 @@ The Model, Ordering, Persistence, Replay and Consumer Model columns describe the
 
 | Transport | Model | Ordering | Persistence | Replay | Consumer Model | Encina today (publish / subscribe / dead letter) | Use Case |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **RabbitMQ** | Broker | Per-queue FIFO | Until consumed | No | Push | publish, request / no / no | Task distribution |
+| **RabbitMQ** | Broker | Per-queue FIFO | Until consumed | No | Push | publish / no / no | Task distribution |
 | **Kafka** | Stream | Per-partition | Time/size | Yes | Pull | publish / no / no | Event streaming |
 | **NATS Core** | Pub/Sub | Subject-based | No | No | Push | publish, request / no / no | Real-time |
 | **NATS JetStream** | Stream | Per-stream | Yes | Yes | Pull/Push | publish with acknowledgment / no / no | Event streaming |
@@ -241,7 +241,7 @@ Every publisher is registered as a scoped service (the InMemory bus is a singlet
 - You publish to a named exchange with a routing key
 - You are comfortable with AMQP concepts
 
-**Encina today:** `IRabbitMQMessagePublisher` has `PublishAsync` (exchange and routing key), `SendToQueueAsync` (default exchange, queue name as routing key) and `RequestAsync`. The package does not declare exchanges or queues, so create them in the broker first. It has no consume and no dead-letter handling.
+**Encina today:** `IRabbitMQMessagePublisher` has `PublishAsync` (exchange and routing key) and `SendToQueueAsync` (default exchange, queue name as routing key). `RequestAsync` exists on the interface but always returns the `RABBITMQ_RPC_NOT_IMPLEMENTED` error: there is no request/reply yet. The package does not declare exchanges or queues, so create them in the broker first. It has no consume and no dead-letter handling.
 
 ```csharp
 services.AddEncinaRabbitMQ(options =>
@@ -288,6 +288,41 @@ result.Match(
         "Delivered to partition {Partition} at offset {Offset}", delivery.Partition, delivery.Offset),
     Left: error => logger.LogWarning("Publish failed: {Code}", error.GetCode().IfNone("Encina.unknown")));
 ```
+
+`Acks` accepts `all` (default), `none` or `leader`, ignoring case. `AddEncinaKafka` throws `ArgumentException` for any other value, and for `none` or `leader` while `EnableIdempotence` is `true` (the default). With `none` or `leader`, fewer acknowledgements mean messages can be lost when a broker fails.
+
+#### TLS and SASL
+
+To connect with `SASL_SSL`, set the security options and read the secrets from configuration, not from source code. `SecurityProtocol` and `SaslMechanism` are the `Confluent.Kafka` enums.
+
+```csharp
+using Confluent.Kafka;
+using Encina.Kafka;
+
+builder.Services.AddEncinaKafka(options =>
+{
+    options.BootstrapServers = "kafka.example.com:9093";
+    options.SecurityProtocol = SecurityProtocol.SaslSsl;
+    options.SaslMechanism = SaslMechanism.ScramSha512;
+    options.SaslUsername = builder.Configuration["Kafka:SaslUsername"];
+    options.SaslPassword = builder.Configuration["Kafka:SaslPassword"];
+    options.SslCaLocation = builder.Configuration["Kafka:SslCaLocation"]; // path to the CA that signed the broker certificate
+});
+```
+
+- The security options are `SecurityProtocol`, `SaslMechanism`, `SaslUsername`, `SaslPassword`, `SslCaLocation`, `SslCertificateLocation`, `SslKeyLocation` and `SslKeyPassword`. All are nullable. `null` leaves the Kafka client default, and the default security protocol is plaintext.
+- `SaslPassword` and `SslKeyPassword` are excluded from `System.Text.Json` serialization, and `ToString()` omits secrets.
+- `AddEncinaKafka` throws `ArgumentException` when `SaslMechanism` is `SaslMechanism.OAuthBearer`.
+- The producer is built from the values set in the `AddEncinaKafka` delegate. Settings applied through `services.Configure` or `PostConfigure`, before or after that call, do not reach it, and a second `AddEncinaKafka` call keeps the producer of the first registration, so the producer ignores the second configuration, including its TLS settings ([#5619](https://github.com/dlrivada/Encina/issues/5619)).
+
+Encina does not reject these combinations at registration:
+
+| Settings | What happens |
+| --- | --- |
+| SASL credentials, no `SecurityProtocol` | The connection is plaintext and the credentials are not used. |
+| `SecurityProtocol.SaslPlaintext` with `SaslMechanism.Plain` | The password travels unencrypted. |
+| `SecurityProtocol.SaslSsl` or `SaslPlaintext`, no `SaslMechanism` | The client falls back to GSSAPI and does not use the user name and password. |
+| `SecurityProtocol.Ssl` with SASL credentials | The connection uses TLS with no SASL authentication, and the credentials are not used. |
 
 ---
 

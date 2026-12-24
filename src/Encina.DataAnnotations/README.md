@@ -263,18 +263,20 @@ The centralized `Encina.Validation.ValidationPipelineBehavior<TRequest, TRespons
 
 ### What Is Validated
 
-- **The whole graph**: nested objects, collection elements and dictionary values are validated, and `IValidatableObject` runs on nested objects too. Only public readable instance properties are followed; indexers are skipped. Complex dictionary keys are not validated, only values (LanguageExt `Map` and `HashMap` are the exception, see **Tuples**).
-- **Wrapped values**: a `KeyValuePair` or `DictionaryEntry` (its value), a LanguageExt `Option`, `Either` or `Validation` (both `Validation<TFail, TSuccess>` and `Validation<MonoidFail, TFail, TSuccess>`; the value it holds) and a `Lazy<T>` that was already created are validated through their content and add no path segment. A `Lazy<T>` not yet created is not evaluated. `Task<T>` results are not read.
+- **The whole graph**: nested objects, collection elements and dictionary values are validated, and `IValidatableObject` runs on nested objects too. Public readable instance properties of the type and of its base types are validated, including a property hidden by a `new` property of the same name (its own rules run and its value is validated); indexers are skipped. Complex dictionary keys are not validated, only values (LanguageExt `Map` and `HashMap` are the exception, see **Tuples**).
+- **Wrapped values**: a `KeyValuePair` or `DictionaryEntry` (its value), a LanguageExt `Option`, `Either` or `Validation` (both `Validation<TFail, TSuccess>` and `Validation<MonoidFail, TFail, TSuccess>`; the value it holds) and a `Lazy<T>` that was already created are validated through their content and add no path segment. A `Lazy<T>` not yet created is not evaluated. `Task<T>` results are not read, and neither are the contents of LanguageExt `OptionAsync` and `EitherAsync`.
 - **Memory blocks**: `Memory<T>` and `ReadOnlyMemory<T>` are validated element by element, unless the elements are simple values.
 - **Collections of simple values**: a collection whose element type cannot carry rules (strings, enums, primitives and other .NET value types except tuples, key/value pairs, memory blocks and value types that are themselves collections, as in `byte[]`) is not enumerated.
 - **Tuples**: the items of a `Tuple` or `ValueTuple` are validated like collection elements, with the item position in the member path (`Value[1].Quantity`). LanguageExt `Map` and `HashMap` enumerate their entries as tuples, so a value has a path such as `Value[0][1].Quantity`.
 - **LanguageExt and Newtonsoft collections**: below the request, a collection such as `Seq<T>` is validated through its elements only; its own properties are not inspected.
 - **`IValidatableObject` order**: `Validate` runs only when the object's property, type and constructor-parameter rules all pass.
-- **Positional records**: attributes on constructor parameters apply to the property of the same name. They are also read from the public and protected constructors of base types (for example `abstract record Person([Required] string Email)`):
+- **Positional records**: attributes on constructor parameters apply to the property of the same name. They are read from the instance constructors of the type and of its base types, whatever their visibility (for example `abstract record Person([Required] string Email)`). A rule on a constructor parameter applies to every property of that name between the type that declares the constructor and the validated type, whatever the property type; when the declaring type does not declare such a property itself, the one it inherits is included. It is not applied only when no public readable property has that name.
 
   ```csharp
   public record CreateUser([Required][EmailAddress] string Email) : ICommand<UserId>;
   ```
+
+  When a base type has a property that matches a parameter of its constructor only ignoring case, while another property matches it exactly further down (base `Value`, derived `value`, parameter `value` with a validation attribute), validation fails with an error instead of leaving the base property without the rule. The intermediate-type case is not detected: when `Value` is on an intermediate type, `value` on the leaf type and neither on the type that declares the rule, the rule applies only to the exact match. A rule that cannot be evaluated on a value (for example one made for another type) is reported as a validation error for any property or type rule. An exception thrown by `IValidatableObject.Validate` still propagates.
 
 - **Error member paths**: nested failures are reported as `Lines[1].Quantity`. A dictionary value is identified by its position (`Map[0].Quantity`), not by its key.
 - **Reference cycles**: an object reached twice is validated once.

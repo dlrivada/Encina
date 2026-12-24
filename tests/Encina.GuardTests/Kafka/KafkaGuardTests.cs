@@ -154,6 +154,33 @@ public sealed class KafkaGuardTests
             ((IServiceCollection)null!).AddEncinaKafka(_ => { }));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("bogus")]
+    public void AddEncinaKafka_UnrecognizedAcks_Throws(string? acks)
+    {
+        Should.Throw<ArgumentException>(() =>
+            new ServiceCollection().AddEncinaKafka(o => o.Acks = acks!));
+    }
+
+    [Theory]
+    [InlineData("none")]
+    [InlineData("leader")]
+    public void AddEncinaKafka_IdempotenceWithWeakerAcks_Throws(string acks)
+    {
+        Should.Throw<ArgumentException>(() =>
+            new ServiceCollection().AddEncinaKafka(o => o.Acks = acks));
+    }
+
+    [Fact]
+    public void AddEncinaKafka_OAuthBearerMechanism_Throws()
+    {
+        Should.Throw<ArgumentException>(() =>
+            new ServiceCollection().AddEncinaKafka(o => o.SaslMechanism = SaslMechanism.OAuthBearer));
+    }
+
     [Fact]
     public void AddEncinaKafka_ValidServices_RegistersExpectedServices()
     {
@@ -197,6 +224,47 @@ public sealed class KafkaGuardTests
         options.Acks.ShouldBe("all");
         options.EnableIdempotence.ShouldBeTrue();
         options.MessageTimeoutMs.ShouldBe(30000);
+    }
+
+    [Fact]
+    public void EncinaKafkaOptions_NullSecuritySettings_AreAccepted()
+    {
+        var options = new EncinaKafkaOptions
+        {
+            SecurityProtocol = null,
+            SaslMechanism = null,
+            SaslUsername = null,
+            SaslPassword = null,
+            SslCaLocation = null,
+            SslCertificateLocation = null,
+            SslKeyLocation = null,
+            SslKeyPassword = null
+        };
+
+        var services = new ServiceCollection();
+        services.AddEncinaKafka(o =>
+        {
+            o.SecurityProtocol = options.SecurityProtocol;
+            o.SaslMechanism = options.SaslMechanism;
+            o.SaslUsername = options.SaslUsername;
+            o.SaslPassword = options.SaslPassword;
+            o.SslCaLocation = options.SslCaLocation;
+            o.SslCertificateLocation = options.SslCertificateLocation;
+            o.SslKeyLocation = options.SslKeyLocation;
+            o.SslKeyPassword = options.SslKeyPassword;
+        });
+        using var provider = services.BuildServiceProvider();
+        var registered = provider.GetRequiredService<IOptions<EncinaKafkaOptions>>().Value;
+
+        registered.SecurityProtocol.ShouldBeNull();
+        registered.SaslMechanism.ShouldBeNull();
+        registered.SaslUsername.ShouldBeNull();
+        registered.SaslPassword.ShouldBeNull();
+        registered.SslCaLocation.ShouldBeNull();
+        registered.SslCertificateLocation.ShouldBeNull();
+        registered.SslKeyLocation.ShouldBeNull();
+        registered.SslKeyPassword.ShouldBeNull();
+        options.ToString().ShouldContain(nameof(EncinaKafkaOptions.BootstrapServers));
     }
 
     // ─── KafkaDeliveryResult record ───

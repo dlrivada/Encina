@@ -1,11 +1,16 @@
+using Encina.Compliance.BreachNotification.Abstractions;
+using Encina.Compliance.BreachNotification.Model;
 using Encina.Compliance.NIS2;
 using Encina.Compliance.NIS2.Abstractions;
 using Encina.Compliance.NIS2.Model;
+using LanguageExt;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using NSubstitute;
 using Shouldly;
+using static LanguageExt.Prelude;
 
 namespace Encina.GuardTests.Compliance.NIS2;
 
@@ -91,6 +96,219 @@ public sealed class NIS2OptionsAddSupplierGuardTests
         });
 
         result.ShouldBeSameAs(options);
+    }
+}
+
+#endregion
+
+#region NIS2BreachForwardingStartupCheck
+
+/// <summary>
+/// Guard clause tests for <c>NIS2BreachForwardingStartupCheck</c>.
+/// </summary>
+public sealed class NIS2BreachForwardingStartupCheckGuardTests
+{
+    [Fact]
+    public void Constructor_NullScopeFactory_ThrowsArgumentNullException()
+    {
+        var act = () => new NIS2BreachForwardingStartupCheck(
+            null!, NullLogger<NIS2BreachForwardingStartupCheck>.Instance);
+
+        Should.Throw<ArgumentNullException>(act)
+            .ParamName.ShouldBe("scopeFactory");
+    }
+
+    [Fact]
+    public void Constructor_NullLogger_ThrowsArgumentNullException()
+    {
+        using var provider = new ServiceCollection().BuildServiceProvider();
+
+        var act = () => new NIS2BreachForwardingStartupCheck(
+            provider.GetRequiredService<IServiceScopeFactory>(), null!);
+
+        Should.Throw<ArgumentNullException>(act)
+            .ParamName.ShouldBe("logger");
+    }
+
+    [Fact]
+    public void ResolveBreachService_NullServiceProvider_ThrowsArgumentNullException()
+    {
+        var act = () => NIS2BreachForwardingStartupCheck.ResolveBreachService(null!);
+
+        Should.Throw<ArgumentNullException>(act)
+            .ParamName.ShouldBe("serviceProvider");
+    }
+
+    [Fact]
+    public async Task StartAsync_WithoutBreachNotification_ThrowsInvalidOperationException()
+    {
+        using var provider = new ServiceCollection().BuildServiceProvider();
+        var check = new NIS2BreachForwardingStartupCheck(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<NIS2BreachForwardingStartupCheck>.Instance);
+
+        await Should.ThrowAsync<InvalidOperationException>(
+            () => check.StartAsync(CancellationToken.None));
+    }
+}
+
+#endregion
+
+#region NIS2 incident handler with valid arguments
+
+/// <summary>
+/// Valid-argument tests for the incident handler and the startup check: every argument check lets a
+/// well-formed call through.
+/// </summary>
+public sealed class NIS2IncidentHandlerValidArgumentGuardTests
+{
+    private static ServiceProvider BuildProvider()
+    {
+        var breachService = Substitute.For<IBreachNotificationService>();
+#pragma warning disable CA2012 // Use ValueTasks correctly (NSubstitute configures the call)
+        breachService.RecordBreachAsync(
+                Arg.Any<string>(), Arg.Any<BreachSeverity>(), Arg.Any<string>(),
+                Arg.Any<int>(), Arg.Any<string>(), Arg.Any<string?>(),
+                Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Either<EncinaError, Guid>>(
+                Right<EncinaError, Guid>(Guid.NewGuid())));
+#pragma warning restore CA2012
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddScoped(_ => breachService);
+        services.AddEncinaNIS2(o =>
+        {
+            o.EnforceEncryption = false;
+            o.CompetentAuthority = "csirt@test.eu";
+        });
+        return services.BuildServiceProvider();
+    }
+
+    private static NIS2Incident CreateIncident() => NIS2Incident.Create(
+        "Guard incident",
+        NIS2IncidentSeverity.High,
+        DateTimeOffset.UtcNow,
+        isSignificant: true,
+        ["service-a"],
+        "Assessment");
+
+    [Fact]
+    public async Task HandlerMethods_ValidArguments_Succeed()
+    {
+        using var provider = BuildProvider();
+        using var scope = provider.CreateScope();
+        var handler = scope.ServiceProvider.GetRequiredService<INIS2IncidentHandler>();
+        var incident = CreateIncident();
+
+        var reported = await handler.ReportIncidentAsync(incident);
+        var within = await handler.IsWithinNotificationDeadlineAsync(incident, NIS2NotificationPhase.EarlyWarning);
+        var next = await handler.GetNextDeadlineAsync(incident);
+
+        reported.IsRight.ShouldBeTrue(reported.Match(_ => string.Empty, error => error.Message));
+        within.IsRight.ShouldBeTrue();
+        next.IsRight.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task StartupCheck_WithBreachNotification_StartsAndStops()
+    {
+        using var provider = BuildProvider();
+        var check = new NIS2BreachForwardingStartupCheck(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<NIS2BreachForwardingStartupCheck>.Instance);
+
+        await Should.NotThrowAsync(async () =>
+        {
+            await check.StartAsync(CancellationToken.None);
+            await check.StopAsync(CancellationToken.None);
+        });
+    }
+}
+
+#endregion
+
+#region NIS2ResilienceHelper
+
+/// <summary>
+/// Guard clause tests for both <c>NIS2ResilienceHelper.ExecuteAsync</c> overloads.
+/// </summary>
+public sealed class NIS2ResilienceHelperGuardTests
+{
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
+
+    [Fact]
+    public async Task ExecuteAsyncWithResult_NullServiceProvider_ThrowsArgumentNullException()
+    {
+        var exception = await Should.ThrowAsync<ArgumentNullException>(async () =>
+            await NIS2ResilienceHelper.ExecuteAsync(
+                null!, _ => ValueTask.FromResult(1), 0, Timeout, CancellationToken.None));
+
+        exception.ParamName.ShouldBe("serviceProvider");
+    }
+
+    [Fact]
+    public async Task ExecuteAsyncWithResult_NullOperation_ThrowsArgumentNullException()
+    {
+        using var provider = new ServiceCollection().BuildServiceProvider();
+
+        var exception = await Should.ThrowAsync<ArgumentNullException>(async () =>
+            await NIS2ResilienceHelper.ExecuteAsync<int>(
+                provider, null!, 0, Timeout, CancellationToken.None));
+
+        exception.ParamName.ShouldBe("operation");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_NullServiceProvider_ThrowsArgumentNullException()
+    {
+        var exception = await Should.ThrowAsync<ArgumentNullException>(async () =>
+            await NIS2ResilienceHelper.ExecuteAsync(
+                null!, _ => ValueTask.CompletedTask, Timeout, CancellationToken.None));
+
+        exception.ParamName.ShouldBe("serviceProvider");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_NullOperation_ThrowsArgumentNullException()
+    {
+        using var provider = new ServiceCollection().BuildServiceProvider();
+
+        var exception = await Should.ThrowAsync<ArgumentNullException>(async () =>
+            await NIS2ResilienceHelper.ExecuteAsync(
+                provider, null!, Timeout, CancellationToken.None));
+
+        exception.ParamName.ShouldBe("operation");
+    }
+
+    [Fact]
+    public async Task ExecuteAsyncWithResult_ValidArguments_ReturnsTheOperationResult()
+    {
+        using var provider = new ServiceCollection().BuildServiceProvider();
+
+        var result = await NIS2ResilienceHelper.ExecuteAsync(
+            provider, _ => ValueTask.FromResult(1), 0, Timeout, CancellationToken.None);
+
+        result.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ValidArguments_RunsTheOperation()
+    {
+        using var provider = new ServiceCollection().BuildServiceProvider();
+        var ran = false;
+
+        await NIS2ResilienceHelper.ExecuteAsync(
+            provider,
+            _ =>
+            {
+                ran = true;
+                return ValueTask.CompletedTask;
+            },
+            Timeout,
+            CancellationToken.None);
+
+        ran.ShouldBeTrue();
     }
 }
 

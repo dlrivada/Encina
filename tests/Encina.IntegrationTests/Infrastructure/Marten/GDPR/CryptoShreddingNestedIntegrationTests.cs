@@ -4,6 +4,8 @@ using Encina.Marten.GDPR;
 
 using JasperFx;
 
+using LanguageExt;
+
 using Marten;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -121,6 +123,92 @@ public sealed class CryptoShreddingNestedIntegrationTests : IAsyncLifetime
         read.Notes[0].Text.ShouldBe("[REDACTED]");
         read.ByTopic["topic"].Text.ShouldBe("[REDACTED]");
         read.Therapist!.Email.ShouldBe("therapist@example.com");
+    }
+
+    // The origin decides, not the entity type: the same locations, reported by an application store, go to the
+    // application's strategy (here the default one, which erases nothing), so no key is destroyed (#5405).
+    [Fact]
+    public async Task ApplicationStoreLocationsOfACryptoShreddedType_KeepTheKeysAndTheEventsReadable()
+    {
+        var subject = $"patient-{Guid.NewGuid():N}";
+        var streamId = Guid.NewGuid();
+        await AppendAsync(streamId, NestedVisit(subject, therapist: null));
+
+        await using (var scope = _provider.CreateAsyncScope())
+        {
+            var marten = scope.ServiceProvider.GetRequiredService<IPersonalDataLocator>();
+            var locator = new RewritingLocator(marten, subject, l => l with { Origin = PersonalDataOrigin.ApplicationStore });
+
+            var erased = await EraseAsync(scope.ServiceProvider, locator, subject);
+
+            erased.FieldsErased.ShouldBe(0);
+            erased.FieldsFailed.ShouldBe(3);
+        }
+
+        await AssertKeysIntactAsync(subject);
+        (await FetchAsync(streamId)).Contact!.Email.ShouldBe("contact@example.com");
+    }
+
+    // A locator that returns another subject's data must not get that subject's keys destroyed (#5405).
+    [Fact]
+    public async Task LocationOfAnotherSubject_IsRefusedAndDestroysNoKey()
+    {
+        var subject = $"patient-{Guid.NewGuid():N}";
+        var therapist = $"therapist-{Guid.NewGuid():N}";
+        var streamId = Guid.NewGuid();
+        await AppendAsync(streamId, NestedVisit(subject, therapist));
+
+        await using (var scope = _provider.CreateAsyncScope())
+        {
+            var marten = scope.ServiceProvider.GetRequiredService<IPersonalDataLocator>();
+            var locator = new RewritingLocator(marten, therapist, l => l);
+
+            var erased = await EraseAsync(scope.ServiceProvider, locator, subject);
+
+            erased.FieldsErased.ShouldBe(0);
+            erased.FieldsFailed.ShouldBe(1);
+        }
+
+        await AssertKeysIntactAsync(subject);
+        await AssertKeysIntactAsync(therapist);
+        var read = await FetchAsync(streamId);
+        read.Contact!.Email.ShouldBe("contact@example.com");
+        read.Therapist!.Email.ShouldBe("therapist@example.com");
+    }
+
+    private static async Task<ErasureResult> EraseAsync(IServiceProvider services, IPersonalDataLocator locator, string subject)
+    {
+        var executor = new DefaultDataErasureExecutor(
+            locator, services.GetRequiredService<IDataErasureStrategy>(), NullLogger<DefaultDataErasureExecutor>.Instance);
+
+        var erased = await executor.EraseAsync(subject, new ErasureScope { Reason = ErasureReason.ConsentWithdrawn });
+
+        return erased.Match(
+            Right: r => r,
+            Left: e => throw new InvalidOperationException(e.GetCode().IfNone("encina.unknown")));
+    }
+
+    private async Task AssertKeysIntactAsync(string subject)
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        var keys = scope.ServiceProvider.GetRequiredService<global::Encina.Marten.GDPR.Abstractions.ISubjectKeyProvider>();
+        var forgotten = await keys.IsSubjectForgottenAsync(subject);
+        forgotten.IsRight.ShouldBeTrue();
+        forgotten.IfRight(f => f.ShouldBeFalse($"the keys of {subject} must be intact"));
+    }
+
+    // Asks the Marten locator for one subject, whatever subject the erasure asked for, and rewrites each location.
+    private sealed class RewritingLocator(
+        IPersonalDataLocator inner,
+        string askedFor,
+        Func<PersonalDataLocation, PersonalDataLocation> rewrite) : IPersonalDataLocator
+    {
+        public async ValueTask<Either<EncinaError, IReadOnlyList<PersonalDataLocation>>> LocateAllDataAsync(
+            string subjectId, CancellationToken cancellationToken = default)
+        {
+            var located = await inner.LocateAllDataAsync(askedFor, cancellationToken);
+            return located.Map(locations => (IReadOnlyList<PersonalDataLocation>)locations.Select(rewrite).ToList());
+        }
     }
 
     [Fact]

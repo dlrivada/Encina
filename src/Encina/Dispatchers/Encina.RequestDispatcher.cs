@@ -50,61 +50,27 @@ public sealed partial class Encina
             // and isolation from other concurrent requests
             using var scope = Encina._scopeFactory.CreateScope();
             var serviceProvider = scope.ServiceProvider;
-            var metrics = serviceProvider.GetService<IEncinaMetrics>();
-
-            var requestType = request.GetType();
-            var requestKind = GetRequestKind(requestType); // Determine if Command, Query, or generic Request
-            var stopwatch = Stopwatch.StartNew();
-            using var activity = EncinaDiagnostics.SendStarted(requestType, typeof(TResponse), requestKind);
+            var send = SendMeasurement.Start(serviceProvider, request.GetType());
+            using var activity = EncinaDiagnostics.SendStarted(send.RequestType, typeof(TResponse), send.RequestKind);
 
             // --- HANDLER RESOLUTION PHASE ---
-            // Get or create a cached dispatcher wrapper that knows how to invoke the handler
-            // This avoids repeated reflection on every request - wrappers are generated once per request/response type pair
-            // Optimization: TryGetValue first avoids delegate allocation on cache hits (hot path)
-            var cacheKey = (requestType, typeof(TResponse));
-            if (!RequestHandlerCache.TryGetValue(cacheKey, out var dispatcher))
-            {
-                dispatcher = RequestHandlerCache.GetOrAdd(
-                    cacheKey,
-                    static key => CreateRequestHandlerWrapper(key.Request, key.Response));
-            }
+            var dispatcher = GetHandlerWrapper(send.RequestType, typeof(TResponse));
 
             // Resolve the actual handler instance from DI
             // May return null if no handler is registered
             var handler = dispatcher.ResolveHandler(serviceProvider);
 
             // --- VALIDATION PHASE ---
-            // Validate that a handler was resolved from DI
-            // Early return with error if no handler is registered for this request type
-            if (!EncinaRequestGuards.TryValidateHandler<TResponse>(handler, requestType, typeof(TResponse), out var handlerError))
+            if (!TryValidateResolvedHandler<TResponse>(Encina, handler, dispatcher.HandlerServiceType, send, activity, out var rejection))
             {
-                Log.HandlerMissing(Encina._logger, requestType.Name, typeof(TResponse).Name);
-                stopwatch.Stop();
-                metrics?.TrackFailure(requestKind, requestType.Name, stopwatch.Elapsed, EncinaErrorCodes.RequestHandlerMissing);
-                var error = handlerError.Match(Left: err => err, Right: _ => EncinaErrors.Unknown);
-                EncinaDiagnostics.SendCompleted(activity, isSuccess: false, errorCode: error.GetEncinaCode());
-                return handlerError;
-            }
-
-            // Validate that the resolved handler is of the expected type
-            // This guards against DI misconfiguration where the wrong service is registered
-            if (!EncinaRequestGuards.TryValidateHandlerType<TResponse>(handler!, dispatcher.HandlerServiceType, requestType, out var typeError))
-            {
-                Log.HandlerMissing(Encina._logger, requestType.Name, typeof(TResponse).Name);
-                stopwatch.Stop();
-                metrics?.TrackFailure(requestKind, requestType.Name, stopwatch.Elapsed, EncinaErrorCodes.RequestHandlerTypeMismatch);
-                var error = typeError.Match(Left: err => err, Right: _ => EncinaErrors.Unknown);
-                EncinaDiagnostics.SendCompleted(activity, isSuccess: false, errorCode: error.GetEncinaCode());
-                return typeError;
+                return rejection;
             }
 
             try
             {
                 // --- EXECUTION PHASE ---
                 // Handler is valid - proceed with pipeline execution
-                Log.ProcessingRequest(Encina._logger, requestType.Name, handler!.GetType().Name);
-                activity?.SetTag(ActivityTagNames.Handler, handler.GetType().FullName);
-                activity?.SetTag(ActivityTagNames.HandlerCount, 1);
+                TagProcessing(Encina, send.RequestType, handler!, activity);
 
                 // Invoke the handler through the full pipeline:
                 // 1. Pipeline behaviors (in order of registration)
@@ -112,57 +78,152 @@ public sealed partial class Encina
                 // 3. The actual request handler
                 // 4. Post-processors (in order of registration)
                 // The dispatcher.Handle method delegates to RequestHandlerWrapper which uses PipelineBuilder
-                var outcomeObject = await dispatcher.Handle(Encina, request, handler, context, serviceProvider, cancellationToken).ConfigureAwait(false);
+                var outcomeObject = await dispatcher.Handle(Encina, request, handler!, context, serviceProvider, cancellationToken).ConfigureAwait(false);
                 var outcome = (Either<EncinaError, TResponse>)outcomeObject;
 
-                Encina.LogSendOutcome(requestType, handler.GetType(), outcome);
-
-                stopwatch.Stop();
-
-                // --- OBSERVABILITY PHASE ---
-                // Track metrics based on success or failure
-                (var IsSuccess, var Error) = ExtractOutcome(outcome);
-                var reason = Error?.GetEncinaCode() ?? string.Empty;
-                if (IsSuccess)
-                {
-                    metrics?.TrackSuccess(requestKind, requestType.Name, stopwatch.Elapsed);
-                }
-                else
-                {
-                    metrics?.TrackFailure(requestKind, requestType.Name, stopwatch.Elapsed, reason);
-                }
-
-                // Complete the diagnostic activity with appropriate error information
-                var outcomeError = outcome.IsRight
-                    ? null
-                    : outcome.Match(_ => (EncinaError?)null, err => err);
-
-                EncinaDiagnostics.SendCompleted(
-                    activity,
-                    outcome.IsRight,
-                    errorCode: outcomeError?.GetEncinaCode());
+                CompleteSend(Encina, send, handler!.GetType(), activity, outcome);
                 return outcome;
             }
             catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
             {
-                // --- CANCELLATION HANDLING ---
-                // Cancellation is expected cooperative behavior, not an error
-                var message = $"The {requestType.Name} request was cancelled.";
-                var metadata = new Dictionary<string, object?>
-                {
-                    ["request"] = requestType.FullName,
-                    ["handler"] = handler!.GetType().FullName,
-                    ["stage"] = "request"
-                };
-                Log.RequestCancelledDuringSend(Encina._logger, requestType.Name);
-                stopwatch.Stop();
-                metrics?.TrackFailure(requestKind, requestType.Name, stopwatch.Elapsed, EncinaErrorCodes.RequestCancelled);
-                EncinaDiagnostics.SendCompleted(activity, isSuccess: false, errorCode: EncinaErrorCodes.RequestCancelled);
-                return Left<EncinaError, TResponse>(EncinaErrors.Create(EncinaErrorCodes.RequestCancelled, message, ex, metadata)); // NOSONAR S6966: LanguageExt Left is a pure function
+                return CancelSend<TResponse>(Encina, send, handler!.GetType(), activity, ex);
             }
             // Pure ROP: Any other exception (e.g., NullReferenceException, InvalidOperationException)
             // indicates a bug in a handler, behavior, or processor and will propagate to crash the process (fail-fast).
             // Well-written handlers/behaviors/processors return Either<EncinaError, T> for all expected errors.
+        }
+
+        /// <summary>
+        /// The metrics sink, request identity and stopwatch of one send. A struct, so measuring a send
+        /// allocates only the stopwatch.
+        /// </summary>
+        private readonly struct SendMeasurement
+        {
+            private SendMeasurement(IEncinaMetrics? metrics, Type requestType, string requestKind, Stopwatch stopwatch)
+            {
+                Metrics = metrics;
+                RequestType = requestType;
+                RequestKind = requestKind;
+                Stopwatch = stopwatch;
+            }
+
+            public IEncinaMetrics? Metrics { get; }
+
+            public Type RequestType { get; }
+
+            public string RequestKind { get; }
+
+            public Stopwatch Stopwatch { get; }
+
+            public static SendMeasurement Start(IServiceProvider serviceProvider, Type requestType)
+            {
+                var metrics = serviceProvider.GetService<IEncinaMetrics>();
+                var requestKind = GetRequestKind(requestType); // Determine if Command, Query, or generic Request
+                return new SendMeasurement(metrics, requestType, requestKind, Stopwatch.StartNew());
+            }
+
+            public void Succeed()
+            {
+                Stopwatch.Stop();
+                Metrics?.TrackSuccess(RequestKind, RequestType.Name, Stopwatch.Elapsed);
+            }
+
+            public void Fail(string reason)
+            {
+                Stopwatch.Stop();
+                Metrics?.TrackFailure(RequestKind, RequestType.Name, Stopwatch.Elapsed, reason);
+            }
+        }
+
+        // Get or create a cached dispatcher wrapper that knows how to invoke the handler.
+        // This avoids repeated reflection on every request - wrappers are generated once per request/response type pair.
+        // Optimization: TryGetValue first avoids delegate allocation on cache hits (hot path)
+        private static RequestHandlerBase GetHandlerWrapper(Type requestType, Type responseType)
+        {
+            var cacheKey = (requestType, responseType);
+            if (!RequestHandlerCache.TryGetValue(cacheKey, out var dispatcher))
+            {
+                dispatcher = RequestHandlerCache.GetOrAdd(
+                    cacheKey,
+                    static key => CreateRequestHandlerWrapper(key.Request, key.Response));
+            }
+
+            return dispatcher;
+        }
+
+        // A handler must be registered, and it must be of the expected type: the second check guards
+        // against DI misconfiguration where the wrong service is registered.
+        private static bool TryValidateResolvedHandler<TResponse>(Encina Encina, object? handler, Type handlerServiceType, in SendMeasurement send, Activity? activity, out Either<EncinaError, TResponse> rejection)
+        {
+            if (!EncinaRequestGuards.TryValidateHandler<TResponse>(handler, send.RequestType, typeof(TResponse), out rejection))
+            {
+                RejectSend(Encina, send, activity, rejection, EncinaErrorCodes.RequestHandlerMissing);
+                return false;
+            }
+
+            if (!EncinaRequestGuards.TryValidateHandlerType<TResponse>(handler!, handlerServiceType, send.RequestType, out rejection))
+            {
+                RejectSend(Encina, send, activity, rejection, EncinaErrorCodes.RequestHandlerTypeMismatch);
+                return false;
+            }
+
+            return true;
+        }
+
+        private static void RejectSend<TResponse>(Encina Encina, in SendMeasurement send, Activity? activity, Either<EncinaError, TResponse> rejection, string reason)
+        {
+            Log.HandlerMissing(Encina._logger, send.RequestType.Name, typeof(TResponse).Name);
+            send.Fail(reason);
+            var error = rejection.Match(Left: err => err, Right: _ => EncinaErrors.Unknown);
+            EncinaDiagnostics.SendCompleted(activity, isSuccess: false, errorCode: error.GetEncinaCode());
+        }
+
+        private static void TagProcessing(Encina Encina, Type requestType, object handler, Activity? activity)
+        {
+            var handlerType = handler.GetType();
+            Log.ProcessingRequest(Encina._logger, requestType.Name, handlerType.Name);
+            activity?.SetTag(ActivityTagNames.Handler, handlerType.FullName);
+            activity?.SetTag(ActivityTagNames.HandlerCount, 1);
+        }
+
+        // --- OBSERVABILITY PHASE ---
+        // Log the outcome, track metrics and complete the diagnostic activity.
+        private static void CompleteSend<TResponse>(Encina Encina, in SendMeasurement send, Type handlerType, Activity? activity, Either<EncinaError, TResponse> outcome)
+        {
+            Encina.LogSendOutcome(send.RequestType, handlerType, outcome);
+
+            (var isSuccess, var error) = ExtractOutcome(outcome);
+            var errorCode = error?.GetEncinaCode();
+            TrackOutcome(send, isSuccess, errorCode);
+            EncinaDiagnostics.SendCompleted(activity, isSuccess, errorCode: errorCode);
+        }
+
+        private static void TrackOutcome(in SendMeasurement send, bool isSuccess, string? errorCode)
+        {
+            if (isSuccess)
+            {
+                send.Succeed();
+                return;
+            }
+
+            send.Fail(errorCode ?? string.Empty);
+        }
+
+        // --- CANCELLATION HANDLING ---
+        // Cancellation is expected cooperative behavior, not an error
+        private static Either<EncinaError, TResponse> CancelSend<TResponse>(Encina Encina, in SendMeasurement send, Type handlerType, Activity? activity, OperationCanceledException exception)
+        {
+            var message = $"The {send.RequestType.Name} request was cancelled.";
+            var metadata = new Dictionary<string, object?>
+            {
+                ["request"] = send.RequestType.FullName,
+                ["handler"] = handlerType.FullName,
+                ["stage"] = "request"
+            };
+            Log.RequestCancelledDuringSend(Encina._logger, send.RequestType.Name);
+            send.Fail(EncinaErrorCodes.RequestCancelled);
+            EncinaDiagnostics.SendCompleted(activity, isSuccess: false, errorCode: EncinaErrorCodes.RequestCancelled);
+            return Left<EncinaError, TResponse>(EncinaErrors.Create(EncinaErrorCodes.RequestCancelled, ErrorCategory.Cancelled, message, exception, metadata)); // NOSONAR S6966: LanguageExt Left is a pure function
         }
 
         /// <summary>

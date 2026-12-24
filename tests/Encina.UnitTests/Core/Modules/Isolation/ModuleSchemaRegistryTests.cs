@@ -489,6 +489,84 @@ public class ModuleSchemaRegistryTests
 
     #endregion
 
+    #region ValidateSqlAccess - quoted and commented identifiers (#5513)
+
+    [Theory]
+    [InlineData("SELECT * FROM `billing`.`invoices`", "billing")]
+    [InlineData("SELECT * FROM `billing`.invoices", "billing")]
+    [InlineData("SELECT * FROM billing.`invoices`", "billing")]
+    [InlineData("SELECT * FROM `bil``ling`.t", "bil`ling")]
+    [InlineData("SELECT * FROM billing . invoices", "billing")]
+    [InlineData("SELECT * FROM billing/**/.invoices", "billing")]
+    [InlineData("SELECT * FROM billing/* x */ . invoices", "billing")]
+    [InlineData("SELECT * FROM billing./* x */invoices", "billing")]
+    [InlineData("SELECT * FROM [bil]]ling].t", "bil]ling")]
+    [InlineData("SELECT * FROM \"bil\"\"ling\".t", "bil\"ling")]
+    [InlineData("SELECT * FROM 2billing.invoices", "2billing")]
+    [InlineData("DELETE FROM `billing`.`invoices` WHERE Id = 1", "billing")]
+    [InlineData("UPDATE `billing`.`invoices` SET Paid = 1", "billing")]
+    [InlineData("SELECT * FROM orders.Orders JOIN `billing`.`invoices` ON 1 = 1", "billing")]
+    [InlineData("INSERT INTO `billing`.`invoices` (Id) VALUES (1)", "billing")]
+    [InlineData("MERGE INTO `billing`.`invoices` USING orders.Orders ON 1 = 1", "billing")]
+    [InlineData("SELECT * FROM billing -- x\n.invoices", "billing")]
+    [InlineData("SELECT * FROM billing # x\n.invoices", "billing")]
+    [InlineData("SELECT * FROM billing.-- x\ninvoices", "billing")]
+    [InlineData("SELECT * FROM billing.# x\r\ninvoices", "billing")]
+    [InlineData("SELECT * FROM`billing`.`x`", "billing")]
+    [InlineData("SELECT * FROM/* c */billing.x", "billing")]
+    [InlineData("SELECT * FROM/* c */[billing].[x]", "billing")]
+    [InlineData("DELETE FROM`billing`.`x`", "billing")]
+    [InlineData("SELECT * /* ` */ FROM orders.a, billing.invoices WHERE f = '`.csv'", "billing")]
+    public void ValidateSqlAccess_QuotedOrSeparatedForm_ShouldReportTheSchema(string sql, string schema)
+    {
+        // Arrange
+        var options = new ModuleIsolationOptions();
+        options.AddModuleSchema(new ModuleSchemaOptions { ModuleName = "Orders", SchemaName = "orders" });
+        var registry = new ModuleSchemaRegistry(options);
+
+        // Act
+        var result = registry.ValidateSqlAccess("Orders", sql);
+
+        // Assert
+        result.IsValid.ShouldBeFalse();
+        result.UnauthorizedSchemas.ShouldContain(schema);
+    }
+
+    [Theory]
+    [InlineData("SELECT [o].[Id] FROM [orders].[Orders] AS [o]")]
+    [InlineData("SELECT o.\"Id\" FROM orders.\"Orders\" AS o")]
+    [InlineData("SELECT `o`.`Id` FROM `orders`.`Orders` AS `o`")]
+    public void ValidateSqlAccess_QuotedAliasColumn_ShouldReturnSuccess(string sql)
+    {
+        // Arrange
+        var options = new ModuleIsolationOptions();
+        options.AddModuleSchema(new ModuleSchemaOptions { ModuleName = "Orders", SchemaName = "orders" });
+        var registry = new ModuleSchemaRegistry(options);
+
+        // Act
+        var result = registry.ValidateSqlAccess("Orders", sql);
+
+        // Assert
+        result.IsValid.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void ValidateSqlAccess_SeparatorMatchReachingTheNextKeyword_ShouldStillReportTheSchema()
+    {
+        // Arrange
+        var options = new ModuleIsolationOptions();
+        options.AddModuleSchema(new ModuleSchemaOptions { ModuleName = "Orders", SchemaName = "orders" });
+        var registry = new ModuleSchemaRegistry(options);
+
+        // Act
+        var result = registry.ValidateSqlAccess("Orders", "-- pulled from cache.\nFROM 2billing.invoices");
+
+        // Assert
+        result.UnauthorizedSchemas.ShouldContain("2billing");
+    }
+
+    #endregion
+
     #region Extraction timeout
 
     [Fact]

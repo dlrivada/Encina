@@ -34,7 +34,9 @@ namespace Encina.Compliance.DataSubjectRights;
 ///     {
 ///         // Scan all registered entities for [PersonalData] properties
 ///         // Query each entity's store for the subject's records
-///         // Return a flat list of all personal data locations
+///         // Return a flat list of all personal data locations. Read SubjectId from each stored record,
+///         // in its canonical string form, never from the subjectId parameter (the executor compares it
+///         // ordinally), and set Origin = PersonalDataOrigin.ApplicationStore on each one.
 ///     }
 /// }
 /// </code>

@@ -130,11 +130,14 @@ public sealed class QuartzGuardTests
 
     // ─── ServiceCollectionExtensions guards ───
 
+    // configureOptions runs before the first call that would reject a null collection with the same
+    // ArgumentNullException("services"), so it throws a different exception when the member's own check is missing.
     [Fact]
     public void AddEncinaQuartz_NullServices_Throws()
     {
         var ex = Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddEncinaQuartz());
+            ((IServiceCollection)null!).AddEncinaQuartz(
+                configureOptions: _ => throw new InvalidOperationException("Reached with a null service collection.")));
         ex.ParamName.ShouldBe("services");
     }
 

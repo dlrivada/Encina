@@ -168,6 +168,7 @@ public sealed class DSRTenantLifecycleIntegrationTests : IAsyncLifetime
     {
         await using var provider = BuildServiceProvider();
         using var scope = provider.CreateScope();
+        var subjectId = $"subject-{Guid.NewGuid():N}";
         var locator = Substitute.For<IPersonalDataLocator>();
         locator.LocateAllDataAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(_ => ValueTask.FromResult(
@@ -177,6 +178,8 @@ public sealed class DSRTenantLifecycleIntegrationTests : IAsyncLifetime
                     {
                         EntityType = typeof(object),
                         EntityId = "entity-1",
+                        SubjectId = subjectId,
+                        Origin = PersonalDataOrigin.ApplicationStore,
                         FieldName = "Email",
                         Category = PersonalDataCategory.Contact,
                         IsErasable = true,
@@ -192,7 +195,7 @@ public sealed class DSRTenantLifecycleIntegrationTests : IAsyncLifetime
         var service = CreateService(scope, "tenant-a", multiTenant: true, executor);
 
         var result = await service.HandleErasureAsync(
-            new ErasureRequest($"subject-{Guid.NewGuid():N}", ErasureReason.ConsentWithdrawn, null));
+            new ErasureRequest(subjectId, ErasureReason.ConsentWithdrawn, null));
 
         result.ShouldBeErrorWithCode(DSRErrors.ErasureIncompleteCode);
     }

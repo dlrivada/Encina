@@ -90,7 +90,17 @@ internal static partial class SqlTableExtractor
     /// The ordering is significant: the first table is considered the "primary" entity type
     /// for cache key generation purposes.
     /// </para>
+    /// <para>
+    /// A regex timeout is not caught here: the tables found before it are an incomplete list. The cache
+    /// key takes its primary entity type from the list, so a list that misses it yields a key that writes
+    /// to that entity do not invalidate, and the excluded-entity-type check would not see the missing
+    /// types. The caller decides what to do without the list (<see cref="QueryCacheInterceptor"/> runs
+    /// the query uncached).
+    /// </para>
     /// </remarks>
+    /// <exception cref="RegexMatchTimeoutException">
+    /// The statement could not be parsed within the regex timeout.
+    /// </exception>
     internal static IReadOnlyList<string> ExtractTableNames(string? sql)
     {
         if (string.IsNullOrWhiteSpace(sql))
@@ -101,20 +111,11 @@ internal static partial class SqlTableExtractor
         var tables = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        try
-        {
-            // Extract FROM clause tables first (these are the primary entities)
-            ExtractTablesFromMatches(FromClauseRegex().Matches(sql), tables, seen);
+        // Extract FROM clause tables first (these are the primary entities)
+        ExtractTablesFromMatches(FromClauseRegex().Matches(sql), tables, seen);
 
-            // Extract JOIN clause tables (secondary entities)
-            ExtractTablesFromMatches(JoinClauseRegex().Matches(sql), tables, seen);
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            // If regex times out on complex SQL, return what we have.
-            // Cache key generation should be resilient - missing a table means
-            // slightly broader invalidation, which is safe.
-        }
+        // Extract JOIN clause tables (secondary entities)
+        ExtractTablesFromMatches(JoinClauseRegex().Matches(sql), tables, seen);
 
         return tables;
     }

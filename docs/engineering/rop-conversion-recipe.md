@@ -92,7 +92,7 @@ The synchronous set is minimal and closed (D11): `Match`, `Map`, `Bind`, `MapErr
 
 ### 2.4 `EitherHelpers.TryAsync`
 
-`EitherHelpers.TryAsync` (`src/Encina/Results/EitherHelpers.cs`) is reimplemented over `Result<T>` and keeps its behavior (D17): `OperationCanceledException` and guard-clause exceptions are re-thrown, and every other exception becomes `EncinaErrors.FromException(...)`. The helper keeps its owning class and its return type follows D14 and D15. It does not move to a static `Result` class, because D6 rules out the `Result` factory class in v1 (section 3). That is derived from D6, not decided separately; renaming the owning class, whose name still says `Either`, is for the carrier-types slice (R02a) to settle.
+`EitherHelpers.TryAsync` (`src/Encina/Results/EitherHelpers.cs`) is reimplemented over `Result<T>` and keeps its behavior (D17): a null `operation` throws `ArgumentNullException`, an `OperationCanceledException` propagates, and every other exception raised inside the operation, guard-clause exceptions included, becomes a `Left` through `EncinaErrors.FromException(...)` ([#5564](https://github.com/dlrivada/Encina/issues/5564)). The helper keeps its owning class and its return type follows D14 and D15. It does not move to a static `Result` class, because D6 rules out the `Result` factory class in v1 (section 3). That is derived from D6, not decided separately; renaming the owning class, whose name still says `Either`, is for the carrier-types slice (R02a) to settle.
 
 ### 2.5 Other member accesses
 

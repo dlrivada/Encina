@@ -41,10 +41,10 @@
         "property": 80
       },
       "justifications": {
-        "unit": "Unit tests run the real AesGcmFieldEncryptor string and byte round trips with the 12-byte nonce, 16-byte tag and 32-byte key checks, and a failing nonce source that proves the CryptographicException catch of EncryptCoreAsync returns encryption.encryption_failed with the key id and without the exception message, measured at 100 percent.",
+        "unit": "Unit tests run the real AesGcmFieldEncryptor string and byte round trips with the 12-byte nonce, 16-byte tag and 32-byte key checks, and a failing nonce source that proves the CryptographicException catch of EncryptWithKey returns encryption.encryption_failed with the key id and without the exception message, measured at 100 percent.",
         "guard": "Guard tests assert ArgumentNullException with the parameter name on every public method of the real AesGcmFieldEncryptor, fail-closed results for missing, wrong-length and unsupported keys, and that a failing AES-GCM primitive returns a Left instead of throwing, measured at 100 percent.",
-        "contract": "Contract tests run the real AesGcmFieldEncryptor through IFieldEncryptor for round trips, tampered ciphertext, tag and associated data (InvalidCiphertext), missing keys and unsupported algorithms, leaving uncovered only the CryptographicException catch of EncryptCoreAsync, which no real input reaches and the unit and guard tests prove.",
-        "property": "Property tests run the real AesGcmFieldEncryptor with FsCheck payloads for round-trip identity, 12-byte nonces, 16-byte tags, distinct ciphertext for equal plaintext and failure on tampering, leaving uncovered the fixed-input error branches and the CryptographicException catch of EncryptCoreAsync, which no generated input reaches."
+        "contract": "Contract tests run the real AesGcmFieldEncryptor through IFieldEncryptor for round trips, tampered ciphertext, tag and associated data (InvalidCiphertext), missing keys and unsupported algorithms, leaving uncovered only the CryptographicException catch of EncryptWithKey, which no real input reaches and the unit and guard tests prove.",
+        "property": "Property tests run the real AesGcmFieldEncryptor with FsCheck payloads for round-trip identity, 12-byte nonces, 16-byte tags, distinct ciphertext for equal plaintext and failure on tampering, leaving uncovered the fixed-input error branches and the CryptographicException catch of EncryptWithKey, which no generated input reaches."
       }
     },
     "Attributes/DecryptOnReceiveAttribute.cs": {
@@ -61,7 +61,17 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 100,
+        "contract": 100
+      },
+      "justifications": {
+        "unit": "Unit tests read the real EncryptAttribute properties through the orchestrator and property cache, measured at 100 percent with no uncovered lines.",
+        "guard": "Guard tests construct the real attribute through the property cache and the encryptor paths, measured at 100 percent with no uncovered lines.",
+        "contract": "Contract tests pin the real attribute defaults and AttributeUsage, measured at 100 percent with no uncovered lines."
+      }
     },
     "Attributes/EncryptedResponseAttribute.cs": {
       "defaultTests": [
@@ -143,7 +153,19 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 100,
+        "contract": 100,
+        "property": 100
+      },
+      "justifications": {
+        "unit": "Unit tests build the real record with tenant, purpose and the message payload marker and run it through the encryptor, measured at 100 percent.",
+        "guard": "Guard tests build the real record for the encryptor fail-closed paths, measured at 100 percent.",
+        "contract": "Contract tests pin the record shape and run it through the real encryptor, measured at 100 percent.",
+        "property": "Property tests generate real contexts for the encryptor round trips, measured at 100 percent."
+      }
     },
     "EncryptionErrors.cs": {
       "defaultTests": [
@@ -158,8 +180,8 @@
       },
       "justifications": {
         "unit": "Unit tests call each real EncryptionErrors factory and assert its error code and message, measured at 100 percent with no uncovered lines.",
-        "guard": "Guard tests reach the factories only incidentally through the fail-closed paths of the real encryptor, key provider and orchestrator, including EncryptionFailed through a failing AES-GCM primitive, since the factories take no arguments to check, so this file has no rejection assertions and about 19 percent of its lines are left uncovered.",
-        "contract": "Contract tests pin the five error codes, their shared prefix and the metadata each factory carries, measured at 100 percent with no uncovered lines."
+        "guard": "Guard tests reach the factories only incidentally through the fail-closed paths of the real encryptor, key provider and orchestrator, including EncryptionFailed through a failing AES-GCM primitive, since the factories take no arguments to check, so this file has no rejection assertions and about 14 percent of its lines are left uncovered.",
+        "contract": "Contract tests pin the seven error codes, their shared prefix and the metadata each factory carries, measured at 100 percent with no uncovered lines."
       }
     },
     "EncryptionOptions.cs": {
@@ -167,7 +189,17 @@
         "unit"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO with defaults and validation"
+      "reason": "Configuration POCO with defaults and validation",
+      "targets": {
+        "unit": 100,
+        "guard": 80,
+        "contract": 100
+      },
+      "justifications": {
+        "unit": "Unit tests set and read every real option, including the nullable RequireTenant, measured at 100 percent.",
+        "guard": "Guard tests read the options through the real encryptor and health check constructors, leaving one initializer line uncovered, measured at about 83 percent.",
+        "contract": "Contract tests pin every option default, measured at 100 percent."
+      }
     },
     "EncryptionOrchestrator.cs": {
       "defaultTests": [

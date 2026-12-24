@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace Encina.Marten.GDPR;
 
 /// <summary>
@@ -11,9 +14,13 @@ namespace Encina.Marten.GDPR;
 /// encrypted it, even when the key is rotated concurrently (#1646).
 /// </para>
 /// <para>
-/// The key material is secret: never log or serialize it. <see cref="ToString"/> omits it.
+/// The key material is secret: never log or serialize it. <see cref="ToString"/> omits it, and System.Text.Json
+/// writes the version only (the key material cannot be ignored with <c>[JsonIgnore]</c> because the property is
+/// <c>required</c>, so the type has a converter that writes the version alone, #3854). The type is never read
+/// back from JSON.
 /// </para>
 /// </remarks>
+[JsonConverter(typeof(SubjectEncryptionKeyJsonConverter))]
 public sealed record SubjectEncryptionKey
 {
     /// <summary>
@@ -31,4 +38,18 @@ public sealed record SubjectEncryptionKey
     /// </summary>
     /// <returns>A description of the key that omits the key material.</returns>
     public override string ToString() => $"SubjectEncryptionKey {{ Version = {Version} }}";
+}
+
+/// <summary>Writes a <see cref="SubjectEncryptionKey"/> as its version only and refuses to read one.</summary>
+internal sealed class SubjectEncryptionKeyJsonConverter : JsonConverter<SubjectEncryptionKey>
+{
+    public override SubjectEncryptionKey Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        throw new NotSupportedException("A SubjectEncryptionKey is never read from JSON: its key material is never serialized.");
+
+    public override void Write(Utf8JsonWriter writer, SubjectEncryptionKey value, JsonSerializerOptions options)
+    {
+        writer.WriteStartObject();
+        writer.WriteNumber("Version", value.Version);
+        writer.WriteEndObject();
+    }
 }

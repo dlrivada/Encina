@@ -62,6 +62,16 @@ public sealed class RoutingSlipContext<TData>
     public IReadOnlyList<RoutingSlipActivityEntry<TData>> ActivityLog => _activityLog;
 
     /// <summary>
+    /// Gets the number of steps added to the itinerary through this context.
+    /// </summary>
+    internal int StepsAddedCount { get; private set; }
+
+    /// <summary>
+    /// Gets the number of steps removed or cleared from the itinerary through this context.
+    /// </summary>
+    internal int StepsRemovedCount { get; private set; }
+
+    /// <summary>
     /// Adds a step to the end of the itinerary.
     /// </summary>
     /// <param name="step">The step to add.</param>
@@ -69,6 +79,7 @@ public sealed class RoutingSlipContext<TData>
     {
         ArgumentNullException.ThrowIfNull(step);
         _remainingSteps.Add(step);
+        StepsAddedCount++;
     }
 
     /// <summary>
@@ -79,6 +90,7 @@ public sealed class RoutingSlipContext<TData>
     {
         ArgumentNullException.ThrowIfNull(step);
         _remainingSteps.Insert(0, step);
+        StepsAddedCount++;
     }
 
     /// <summary>
@@ -92,6 +104,7 @@ public sealed class RoutingSlipContext<TData>
         ArgumentOutOfRangeException.ThrowIfNegative(index);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(index, _remainingSteps.Count);
         _remainingSteps.Insert(index, step);
+        StepsAddedCount++;
     }
 
     /// <summary>
@@ -107,6 +120,7 @@ public sealed class RoutingSlipContext<TData>
         }
 
         _remainingSteps.RemoveAt(index);
+        StepsRemovedCount++;
         return true;
     }
 
@@ -118,6 +132,7 @@ public sealed class RoutingSlipContext<TData>
     /// </remarks>
     public void ClearRemainingSteps()
     {
+        StepsRemovedCount += _remainingSteps.Count;
         _remainingSteps.Clear();
     }
 

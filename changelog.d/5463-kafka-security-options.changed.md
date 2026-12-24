@@ -1,0 +1,2 @@
+- `AddEncinaKafka` now throws `ArgumentException` for an `Acks` value other than `all`, `none` or `leader` (case-insensitive), and for `none` or `leader` while `EnableIdempotence` is on; an unrecognized value used to fall back to `all`. (#5463, #5591)
+- `AddEncinaKafka` now throws `ArgumentException` for `SaslMechanism.OAuthBearer`, and `SaslUsername` is excluded from `System.Text.Json` serialization. (#5463)

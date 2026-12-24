@@ -12,7 +12,17 @@
     "Diagnostics/MySqlCdcLog.cs": {
       "defaultTests": [],
       "defaultRule": "*Log.cs",
-      "reason": "Source-generated [LoggerMessage] delegates, no logic"
+      "reason": "Source-generated [LoggerMessage] delegates, no logic",
+      "targets": {
+        "unit": 0,
+        "guard": 0,
+        "integration": 0
+      },
+      "justifications": {
+        "unit": "The file holds only [LoggerMessage] partial declarations; their bodies are generated code that the coverage report excludes, so the file has no coverable line (the unit tests assert events 12000 to 12002).",
+        "guard": "The file holds only [LoggerMessage] partial declarations with no coverable line in the coverage report.",
+        "integration": "The file holds only [LoggerMessage] partial declarations with no coverable line in the coverage report."
+      }
     },
     "Health/MySqlCdcHealthCheck.cs": {
       "defaultTests": [
@@ -53,16 +63,16 @@
         "integration"
       ],
       "defaultRule": "*CdcConnector.cs",
-      "reason": "CDC connector: GetCurrentPositionAsync is unit tested through the IMySqlBinlogStatusClient seam; position reads and the insert streaming path run on real MySQL 8.4 and 9.x in the integration tests (#3052); update/delete mapping and reconnect branches are left to #2839.",
+      "reason": "CDC connector: GetCurrentPositionAsync is unit tested through the IMySqlBinlogStatusClient seam and the binary log event mapping with events built in memory; position reads and the insert streaming path run on real MySQL 8.4 and 9.x in the integration tests (#3052); reconnect branches are left to #2839.",
       "targets": {
-        "unit": 19,
+        "unit": 94,
         "guard": 10,
-        "integration": 63
+        "integration": 68
       },
       "justifications": {
-        "unit": "GetCurrentPositionAsync and the constructor run through a hand-written fake of IMySqlBinlogStatusClient (row, empty result, throwing, cancelled), measured 19.51%; StreamChangesAsync and the event mapping need a live binlog.",
-        "guard": "Guard tests execute the four constructor ThrowIfNull lines (measured 10.98%).",
-        "integration": "Integration tests on real MySQL 8.4 and 9.x run GetCurrentPositionAsync and the streaming path of an insert (measured 63.4%); update and delete mapping, table-map eviction and reconnect branches are left to the larger sibling #2839."
+        "unit": "The constructor, GetCurrentPositionAsync through a hand-written fake, the refusal without a transport choice, the start of a stream against a local greeting without TLS and the mapping of each binary log event type run without a server (measured 94.44%); the replication read loop needs a live binlog.",
+        "guard": "Guard tests execute the four constructor ThrowIfNull lines (measured 13.49%).",
+        "integration": "Integration tests on real MySQL 8.4 and 9.x run the position read and the insert streaming path with both transport choices (measured 68.48%); update and delete mapping and reconnect branches are left to #2839."
       }
     },
     "MySqlCdcOptions.cs": {
@@ -70,14 +80,34 @@
         "unit"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO with defaults — no guard clauses"
+      "reason": "Configuration POCO and the replication transport enum; no guard clauses",
+      "targets": {
+        "unit": 100,
+        "guard": 91,
+        "integration": 91
+      },
+      "justifications": {
+        "unit": "Unit tests set every property and call ToString and JSON serialization (measured 100%).",
+        "guard": "Guard tests build options for the connector cases and validate them through the options validator (measured 91.67%); there are no guard clauses and only ToString is not called.",
+        "integration": "Integration tests set the options they stream with (measured 91.67%); only ToString is not called."
+      }
     },
     "MySqlCdcOptionsValidator.cs": {
       "defaultTests": [
         "unit"
       ],
       "defaultRule": "*Validator.cs",
-      "reason": "Internal IValidateOptions validator; guard and property invariants are covered on the core EndpointValidator (#852)"
+      "reason": "Internal IValidateOptions validator; guard and property invariants are covered on the core EndpointValidator (#852)",
+      "targets": {
+        "unit": 100,
+        "guard": 69,
+        "integration": 6
+      },
+      "justifications": {
+        "unit": "Unit tests run every endpoint and transport-choice branch, the warnings and the mode mapping (measured 100%).",
+        "guard": "Guard tests build the internal validator through reflection with a null logger, validate valid options, pass null options and reject a blank connection string and a missing transport choice (measured 71.74%); the endpoint rejection branches are unit tested.",
+        "integration": "The connector calls the mode mapping in every integration stream (measured 6.58%); the validation branches are unit tested."
+      }
     },
     "MySqlCdcPosition.cs": {
       "defaultTests": [

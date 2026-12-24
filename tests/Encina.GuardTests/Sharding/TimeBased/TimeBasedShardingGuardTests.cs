@@ -280,7 +280,9 @@ public sealed class TimeBasedShardingGuardTests
         var topology = new ShardTopology(Array.Empty<ShardInfo>());
         var router = new TimeBasedShardRouter(topology, Array.Empty<ShardTierInfo>(), ShardPeriod.Monthly);
 
-        Should.Throw<ArgumentNullException>(() => router.GetShardConnectionString(null!));
+        // The ParamName tells the member's own check ("shardId") from the dictionary lookup that follows ("key").
+        var ex = Should.Throw<ArgumentNullException>(() => router.GetShardConnectionString(null!));
+        ex.ParamName.ShouldBe("shardId");
     }
 
     #endregion

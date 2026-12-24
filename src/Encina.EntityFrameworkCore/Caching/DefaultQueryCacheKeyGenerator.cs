@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 
 using Encina.Caching;
 
@@ -61,6 +62,10 @@ public sealed class DefaultQueryCacheKeyGenerator : IQueryCacheKeyGenerator
     }
 
     /// <inheritdoc />
+    /// <exception cref="RegexMatchTimeoutException">
+    /// The tables of the statement could not be extracted within the regex timeout. No key is built from
+    /// a partial table list.
+    /// </exception>
     public QueryCacheKey Generate(DbCommand command, DbContext context)
     {
         ArgumentNullException.ThrowIfNull(command);
@@ -76,6 +81,10 @@ public sealed class DefaultQueryCacheKeyGenerator : IQueryCacheKeyGenerator
     }
 
     /// <inheritdoc />
+    /// <exception cref="RegexMatchTimeoutException">
+    /// The tables of the statement could not be extracted within the regex timeout. No key is built from
+    /// a partial table list.
+    /// </exception>
     public QueryCacheKey Generate(DbCommand command, DbContext context, IRequestContext requestContext)
     {
         ArgumentNullException.ThrowIfNull(command);

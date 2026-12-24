@@ -296,7 +296,15 @@
         "guard"
       ],
       "defaultRule": "*HostedService.cs",
-      "reason": "Hosted service — StartAsync/StopAsync testable with mocks"
+      "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
+      "targets": {
+        "unit": 95,
+        "guard": 16
+      },
+      "justifications": {
+        "unit": "Unit tests drive attribute discovery, the fluent merge and every lookup and create outcome through a substituted policy service (measured 97.44%).",
+        "guard": "Guard tests reach the constructor, StopAsync and the nothing-to-register paths; discovery and seeding are private and StartAsync takes only a cancellation token (measured 16.24%)."
+      }
     },
     "RetentionEnforcementMode.cs": {
       "defaultTests": [
@@ -351,7 +359,15 @@
         "guard"
       ],
       "defaultRule": "*HostedService.cs",
-      "reason": "Hosted service — StartAsync/StopAsync testable with mocks"
+      "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
+      "targets": {
+        "unit": 95,
+        "guard": 70
+      },
+      "justifications": {
+        "unit": "Unit tests drive creation, the existing-policy skip, every lookup failure, cancellation and create failures through a substituted policy service (measured 98%).",
+        "guard": "Guard tests reach the constructor, StopAsync, the empty-policy path and the cancelled-token path through the lookup and the create; the remaining lines are the success and failure outcomes, which the unit tests own (measured 72.73%)."
+      }
     },
     "RetentionMartenExtensions.cs": {
       "defaultTests": [

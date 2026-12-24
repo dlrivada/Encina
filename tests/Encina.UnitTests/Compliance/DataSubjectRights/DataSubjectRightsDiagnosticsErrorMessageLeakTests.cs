@@ -193,6 +193,8 @@ public sealed class DataSubjectRightsDiagnosticsErrorMessageLeakTests
         {
             EntityType = typeof(object),
             EntityId = SubjectId,
+            SubjectId = SubjectId,
+            Origin = PersonalDataOrigin.ApplicationStore,
             FieldName = "Email",
             Category = PersonalDataCategory.Contact,
             IsErasable = true,

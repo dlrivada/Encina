@@ -1,0 +1,1 @@
+- Routing slip compensations never run under the caller's cancellation token, so a run cancelled on the step-failure path still undoes the completed steps (#3306).
