@@ -1,0 +1,20 @@
+
+=== Retention Compliance Load Tests ===
+Workers: 50, Operations/worker: 10,000
+
+  [Policy Service — Concurrent Policy Creation] ...  500,000 concurrent policy creations, 0 failures
+ PASS (1576ms)
+  [Record Service — Concurrent Entity Tracking] ...  500,000 concurrent entity trackings, 0 failures
+ PASS (1016ms)
+  [Record Service — Concurrent Expiration Processing] ...  500,000 concurrent expirations, 0 failures
+ PASS (577ms)
+  [Legal Hold — Concurrent Place and Lift] ...  500,000 legal hold operations: 250,000 placed, 250,000 lifted, 0 errors
+ PASS (771ms)
+  [Mixed Retention Scenarios — Concurrent] ...  500,000 mixed operations: CreatePolicy=100,000, MarkDeleted=100,000, MarkExpired=100,000, PlaceHold=100,000, TrackEntity=100,000
+ PASS (743ms)
+  [Record Lifecycle — Full Cycle Under Load] ...  166,650 complete lifecycle cycles (track→expire→delete), 0 failures
+ PASS (629ms)
+  [Latency Distribution — P50/P95/P99] ...  500,000 operations — mean: 12.6µs, P50: 0.9µs, P95: 2.1µs, P99: 9.6µs, min: 0.4µs, max: 94535.0µs
+ PASS (933ms)
+
+=== All retention load tests completed ===
