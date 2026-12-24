@@ -72,7 +72,7 @@ public sealed class TenantResolutionMiddlewareEfCoreRegistrationTests
             {
                 RequestServices = scope.ServiceProvider,
                 User = new ClaimsPrincipal(new ClaimsIdentity(
-                    [new Claim(ClaimTenantResolver.DefaultClaimType, tenantId)], "test"))
+                    [new Claim("tenant_id", tenantId)], "test"))
             };
             context.Response.Body = new MemoryStream();
             await pipeline(context);
