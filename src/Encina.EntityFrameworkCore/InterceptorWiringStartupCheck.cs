@@ -28,6 +28,11 @@ internal sealed record InterceptorWiringExpectations<TDbContext>(bool Auditing, 
 /// so <typeparamref name="TDbContext"/> would never receive it), and <c>AuditingOptions.LogChangesToStore</c> is
 /// rejected until the audit log write of #2477 lands.
 /// </summary>
+/// <remarks>
+/// The check proves that an interceptor of the type is attached, not which options it carries: an interceptor the
+/// application attaches itself (for example one resolved from the container, which has the options of the first
+/// registration) keeps its own options. This is documented in the feature pages.
+/// </remarks>
 /// <typeparam name="TDbContext">The context type the interceptors are attached to.</typeparam>
 internal sealed class InterceptorWiringStartupCheck<TDbContext>(
     IServiceProvider services,
