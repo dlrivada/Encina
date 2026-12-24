@@ -130,6 +130,49 @@ public sealed class TenantDbContextFactoryGuardTests
     }
 
     [Fact]
+    public async Task UnknownTenantIdAndTenantNotRequired_ReturnsTenantNotFoundAndNeverInvokesTheDelegate()
+    {
+        // Arrange
+        var tenantProvider = Substitute.For<ITenantProvider>();
+        tenantProvider.GetCurrentTenantId().Returns("unknown-tenant");
+        var invocations = 0;
+        var factory = new TenantDbContextFactory<TestTenantDbContext>(
+            Substitute.For<IServiceProvider>(),
+            tenantProvider,
+            Substitute.For<ITenantStore>(),
+            Options.Create(new TenancyOptions
+            {
+                DefaultConnectionString = "Server=test;Database=default;",
+                RequireTenant = false
+            }),
+            (builder, _, _) =>
+            {
+                invocations++;
+                return builder;
+            });
+
+        // Act
+        var results = new[]
+        {
+            (await factory.CreateDbContextAsync()).Map(_ => true),
+            (await factory.CreateDbContextForTenantAsync("unknown-tenant")).Map(_ => true),
+            (await factory.GetConnectionStringAsync()).Map(_ => true)
+        };
+        var ex = Should.Throw<InvalidOperationException>(() =>
+            factory.ConfigureOptions(new DbContextOptionsBuilder<TestTenantDbContext>()));
+
+        // Assert
+        foreach (var result in results)
+        {
+            result.IsLeft.ShouldBeTrue();
+            result.IfLeft(error => error.GetCode().IfNone(string.Empty).ShouldBe(TenancyErrors.TenantNotFoundCode));
+        }
+
+        ex.Message.ShouldContain(TenancyErrors.TenantNotFoundCode);
+        invocations.ShouldBe(0);
+    }
+
+    [Fact]
     public void ConfigureOptions_NoTenantIdAndTenantRequired_ThrowsInvalidOperationException()
     {
         // Arrange

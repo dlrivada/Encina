@@ -33,7 +33,14 @@ namespace Encina.EntityFrameworkCore.Tenancy;
 /// </remarks>
 /// <example>
 /// <code>
-/// // The factory is registered (scoped) when UseTenancy is enabled
+/// // The tenant connection string is applied only by an options delegate: register one,
+/// // and the factory (registered when UseTenancy is enabled) receives it
+/// services.AddSingleton&lt;Func&lt;DbContextOptionsBuilder&lt;AppDbContext&gt;, IServiceProvider, TenantInfo?,
+///     DbContextOptionsBuilder&lt;AppDbContext&gt;&gt;&gt;((builder, sp, tenant) =>
+///     builder.UseNpgsql(tenant is { HasDedicatedDatabase: true } &amp;&amp; !string.IsNullOrWhiteSpace(tenant.ConnectionString)
+///         ? tenant.ConnectionString
+///         : sp.GetRequiredService&lt;IOptions&lt;TenancyOptions&gt;&gt;().Value.DefaultConnectionString));
+///
 /// var factory = scope.ServiceProvider.GetRequiredService&lt;TenantDbContextFactory&lt;AppDbContext&gt;&gt;();
 /// var result = await factory.CreateDbContextAsync(cancellationToken);
 ///

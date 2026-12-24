@@ -448,6 +448,63 @@ public sealed class TenantDbContextFactoryTests
         Should.Throw<TimeoutException>(() => factory.ConfigureOptions(new DbContextOptionsBuilder<TestDbContext>()));
     }
 
+    [Fact]
+    [Trait("Scenario", "FailClosed")]
+    public async Task CreateDbContextAsync_UnknownTenantAndTenantNotRequired_ReturnsTenantNotFoundAndSkipsTheDelegate()
+    {
+        SetCurrentTenant(UnknownTenantId, stored: null);
+        var calls = new List<TenantInfo?>();
+        var factory = CreateFactory(requireTenant: false, Recording(calls));
+
+        var result = await factory.CreateDbContextAsync();
+
+        ShouldBeTenancyError(result.ShouldBeLeft(), TenancyErrors.TenantNotFoundCode);
+        calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Scenario", "FailClosed")]
+    public async Task CreateDbContextForTenantAsync_UnknownTenantAndTenantNotRequired_ReturnsTenantNotFoundAndSkipsTheDelegate()
+    {
+        SetCurrentTenant(UnknownTenantId, stored: null);
+        var calls = new List<TenantInfo?>();
+        var factory = CreateFactory(requireTenant: false, Recording(calls));
+
+        var result = await factory.CreateDbContextForTenantAsync(UnknownTenantId);
+
+        ShouldBeTenancyError(result.ShouldBeLeft(), TenancyErrors.TenantNotFoundCode);
+        calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Scenario", "FailClosed")]
+    public async Task GetConnectionStringAsync_UnknownTenantAndTenantNotRequired_ReturnsTenantNotFound()
+    {
+        SetCurrentTenant(UnknownTenantId, stored: null);
+        var calls = new List<TenantInfo?>();
+        var factory = CreateFactory(requireTenant: false, Recording(calls));
+
+        var result = await factory.GetConnectionStringAsync();
+
+        ShouldBeTenancyError(result.ShouldBeLeft(), TenancyErrors.TenantNotFoundCode);
+        calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Scenario", "FailClosed")]
+    public void ConfigureOptions_UnknownTenantAndTenantNotRequired_ThrowsTenantNotFoundAndSkipsTheDelegate()
+    {
+        SetCurrentTenant(UnknownTenantId, stored: null);
+        var calls = new List<TenantInfo?>();
+        var factory = CreateFactory(requireTenant: false, Recording(calls));
+
+        var exception = Should.Throw<InvalidOperationException>(
+            () => factory.ConfigureOptions(new DbContextOptionsBuilder<TestDbContext>()));
+
+        exception.Message.ShouldContain(TenancyErrors.TenantNotFoundCode);
+        calls.ShouldBeEmpty();
+    }
+
     private void SetCurrentTenant(string? tenantId, TenantInfo? stored)
     {
         _tenantProvider.GetCurrentTenantId().Returns(tenantId);
