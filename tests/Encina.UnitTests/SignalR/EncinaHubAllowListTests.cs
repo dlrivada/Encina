@@ -140,7 +140,7 @@ public sealed class EncinaHubAllowListTests
 
         var records = logger.Collector.GetSnapshot();
         records.Count.ShouldBe(3);
-        records.ShouldAllBe(record => record.Level == LogLevel.Debug && record.Id.Id == 4608);
+        records.ShouldAllBe(record => record.Level == LogLevel.Debug && record.Id.Id == 40508);
         records.ShouldAllBe(record => record.Message.Length < 256);
         records.ShouldAllBe(record => record.GetStructuredStateValue("TypeName") == new string('A', 64));
     }
@@ -241,7 +241,7 @@ public sealed class EncinaHubAllowListTests
         encina.ReceivedCalls().ShouldBeEmpty();
         anonymousEncina.ReceivedCalls().ShouldBeEmpty();
         logger.Collector.GetSnapshot().Select(record => (record.Id.Id, record.Level)).Distinct()
-            .ShouldHaveSingleItem().ShouldBe((4608, LogLevel.Debug));
+            .ShouldHaveSingleItem().ShouldBe((40508, LogLevel.Debug));
     }
 
     [Fact]
@@ -315,7 +315,7 @@ public sealed class EncinaHubAllowListTests
         await check.StoppedAsync(CancellationToken.None);
 
         var records = logger.Collector.GetSnapshot();
-        records.ShouldAllBe(record => record.Id.Id == 4612 && record.Level == LogLevel.Information);
+        records.ShouldAllBe(record => record.Id.Id == 40512 && record.Level == LogLevel.Information);
         records.Select(record => record.GetStructuredStateValue("TypeName")).Order(StringComparer.Ordinal).ShouldBe(
             new[] { typeof(AllowedNotification).FullName, typeof(AllowedQuery).FullName }.Order(StringComparer.Ordinal));
     }
@@ -329,7 +329,7 @@ public sealed class EncinaHubAllowListTests
 
         await check.StartedAsync(CancellationToken.None);
 
-        logger.Collector.LatestRecord.Id.Id.ShouldBe(4613);
+        logger.Collector.LatestRecord.Id.Id.ShouldBe(40513);
         logger.Collector.LatestRecord.Level.ShouldBe(LogLevel.Warning);
     }
 

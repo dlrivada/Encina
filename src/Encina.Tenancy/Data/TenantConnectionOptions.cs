@@ -27,9 +27,12 @@ public sealed class TenantConnectionOptions
     /// <list type="bullet">
     /// <item><see cref="TenantIsolationStrategy.SharedSchema"/> tenants</item>
     /// <item><see cref="TenantIsolationStrategy.SchemaPerTenant"/> tenants</item>
-    /// <item>Tenants without a dedicated <see cref="TenantInfo.ConnectionString"/></item>
     /// <item>Operations without tenant context (when allowed)</item>
     /// </list>
+    /// <see cref="TenantConnectionFactoryBase{TConnection}"/> never uses it for a
+    /// <see cref="TenantIsolationStrategy.DatabasePerTenant"/> tenant: without its own
+    /// <see cref="TenantInfo.ConnectionString"/> resolution fails with
+    /// <see cref="TenancyErrors.TenantDatabaseNotConfigured"/>.
     /// </para>
     /// </remarks>
     [JsonIgnore]

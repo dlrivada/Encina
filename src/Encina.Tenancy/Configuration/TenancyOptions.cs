@@ -73,16 +73,18 @@ public sealed class TenancyOptions
     /// WARNING: Contains sensitive credential data. Never log or serialize.
     /// </para>
     /// <para>
-    /// This connection string is used when:
-    /// <list type="bullet">
-    /// <item>Tenant uses <see cref="TenantIsolationStrategy.SharedSchema"/></item>
-    /// <item>Tenant uses <see cref="TenantIsolationStrategy.SchemaPerTenant"/></item>
-    /// <item>Tenant's <see cref="TenantInfo.ConnectionString"/> is null or empty</item>
-    /// </list>
+    /// <see cref="TenantConnectionFactoryBase{TConnection}"/>, configured from this value by
+    /// <c>AddEncinaTenancy</c>, uses it for <see cref="TenantIsolationStrategy.SharedSchema"/> and
+    /// <see cref="TenantIsolationStrategy.SchemaPerTenant"/> tenants. It does not use it for a
+    /// <see cref="TenantIsolationStrategy.DatabasePerTenant"/> tenant: that tenant needs its own connection string
+    /// in <see cref="TenantInfo"/>, and when it is null, empty or whitespace resolution fails with
+    /// <see cref="TenancyErrors.TenantDatabaseNotConfigured"/>.
     /// </para>
     /// <para>
-    /// For <see cref="TenantIsolationStrategy.DatabasePerTenant"/>, each tenant
-    /// should have its own connection string in <see cref="TenantInfo"/>.
+    /// That rule describes the base class only. None of the included providers derives from it today: the
+    /// factories in the <c>Encina.ADO.*</c>, <c>Encina.Dapper.*</c> and <c>Encina.EntityFrameworkCore</c> packages
+    /// still use this value for a <c>DatabasePerTenant</c> tenant without a connection string. They are the pending
+    /// later parts of issue #3686.
     /// </para>
     /// </remarks>
     [JsonIgnore]

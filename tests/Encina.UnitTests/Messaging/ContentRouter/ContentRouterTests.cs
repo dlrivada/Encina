@@ -296,29 +296,129 @@ public sealed class ContentRouterTests
             () => throw new InvalidOperationException("Expected error code"));
     }
 
-    [Fact]
-    public async Task RouteAsync_WhenConditionThrowsException_SkipsRoute()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RouteAsync_WhenConditionThrows_WithLaterMatchingRoute_FailsAndRunsNoHandler(bool allowMultipleMatches)
     {
         // Arrange
-        var options = new ContentRouterOptions { ThrowOnNoMatch = false };
-        var router = CreateRouter(options);
+        var handlersRun = 0;
+        var laterEvaluations = 0;
+        var router = CreateRouter(new ContentRouterOptions { AllowMultipleMatches = allowMultipleMatches, ThrowOnNoMatch = false });
         var definition = CreateDefinition<TestMessage, string>(
             routes:
             [
-                CreateRouteWithConditionException<TestMessage, string>("Route1", new InvalidOperationException("Condition failed")),
-                CreateRoute<TestMessage, string>("Route2", _ => true, _ => "Result 2")
+                CreateRoute<TestMessage, string>("Earlier", _ => allowMultipleMatches, _ => $"{++handlersRun}"),
+                CreateRouteWithConditionException<TestMessage, string>("Broken", new InvalidOperationException("secret value")),
+                CreateRoute<TestMessage, string>("Later", _ => ++laterEvaluations > 0, _ => $"{++handlersRun}")
             ]);
 
-        var message = new TestMessage("A", 1);
-
         // Act
-        var result = await router.RouteAsync(definition, message);
+        var result = await router.RouteAsync(definition, new TestMessage("A", 1));
 
         // Assert
-        result.IsRight.ShouldBeTrue();
-        var routerResult = result.RightAsEnumerable().First();
-        routerResult.RouteResults.Count.ShouldBe(1);
-        routerResult.RouteResults[0].RouteName.ShouldBe("Route2");
+        ShouldBeConditionFailure(result, "Broken", nameof(InvalidOperationException));
+        handlersRun.ShouldBe(0);
+        laterEvaluations.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task RouteAsync_WhenConditionThrows_WithDefaultRoute_FailsAndRunsNoHandler()
+    {
+        // Arrange
+        var handlersRun = 0;
+        var router = CreateRouter();
+        var definition = CreateDefinition<TestMessage, string>(
+            routes:
+            [
+                CreateRouteWithConditionException<TestMessage, string>("Broken", new InvalidOperationException("secret value"))
+            ],
+            defaultRoute: CreateRoute<TestMessage, string>("Default", _ => true, _ => $"{++handlersRun}"));
+
+        // Act
+        var result = await router.RouteAsync(definition, new TestMessage("A", 1));
+
+        // Assert
+        ShouldBeConditionFailure(result, "Broken", nameof(InvalidOperationException));
+        handlersRun.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task RouteAsync_WhenConditionThrows_WithNoOtherRoute_Fails()
+    {
+        // Arrange
+        var router = CreateRouter(new ContentRouterOptions { ThrowOnNoMatch = false });
+        var definition = CreateDefinition<TestMessage, string>(
+            routes:
+            [
+                CreateRouteWithConditionException<TestMessage, string>("Broken", new InvalidOperationException("secret value"))
+            ]);
+
+        // Act
+        var result = await router.RouteAsync(definition, new TestMessage("A", 1));
+
+        // Assert
+        ShouldBeConditionFailure(result, "Broken", nameof(InvalidOperationException));
+    }
+
+    [Fact]
+    public async Task RouteAsync_WhenConditionIsCancelledByTheCallersToken_ReturnsCancelled()
+    {
+        // Arrange
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        var router = CreateRouter();
+        var definition = CreateDefinition<TestMessage, string>(
+            routes:
+            [
+                CreateRouteWithConditionException<TestMessage, string>("Broken", new OperationCanceledException(cts.Token))
+            ]);
+
+        // Act
+        var result = await router.RouteAsync(definition, new TestMessage("A", 1), cts.Token);
+
+        // Assert
+        var error = result.LeftAsEnumerable().First();
+        error.GetCode().IfNone(string.Empty).ShouldBe(ContentRouterErrorCodes.RouterCancelled);
+        error.GetCategory().ShouldBe(ErrorCategory.Cancelled);
+    }
+
+    [Fact]
+    public async Task RouteAsync_WhenConditionThrowsAnotherExceptionWithACancelledToken_IsAConditionFailure()
+    {
+        // Arrange
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        var router = CreateRouter();
+        var definition = CreateDefinition<TestMessage, string>(
+            routes:
+            [
+                CreateRouteWithConditionException<TestMessage, string>("Broken", new InvalidOperationException("secret value"))
+            ]);
+
+        // Act
+        var result = await router.RouteAsync(definition, new TestMessage("A", 1), cts.Token);
+
+        // Assert
+        ShouldBeConditionFailure(result, "Broken", nameof(InvalidOperationException));
+    }
+
+    [Fact]
+    public async Task RouteAsync_WhenConditionThrowsCancellationWithoutACancelledToken_IsAConditionFailure()
+    {
+        // Arrange
+        var router = CreateRouter();
+        var definition = CreateDefinition<TestMessage, string>(
+            routes:
+            [
+                CreateRouteWithConditionException<TestMessage, string>("Broken", new OperationCanceledException())
+            ]);
+
+        // Act
+        var result = await router.RouteAsync(definition, new TestMessage("A", 1), CancellationToken.None);
+
+        // Assert
+        ShouldBeConditionFailure(result, "Broken", nameof(OperationCanceledException));
     }
 
     [Fact]
@@ -457,6 +557,21 @@ public sealed class ContentRouterTests
     #endregion
 
     #region Helper Methods
+
+    private static void ShouldBeConditionFailure(
+        Either<EncinaError, ContentRouterResult<string>> result,
+        string routeName,
+        string exceptionType)
+    {
+        result.IsLeft.ShouldBeTrue();
+        var error = result.LeftAsEnumerable().First();
+        error.GetCode().IfNone(string.Empty).ShouldBe(ContentRouterErrorCodes.ConditionEvaluationFailed);
+        error.GetCategory().ShouldBe(ErrorCategory.Internal);
+        error.GetDetails()["routeName"].ShouldBe(routeName);
+        error.GetDetails()["exceptionType"].ShouldBe(exceptionType);
+        error.Message.ShouldNotContain("secret value");
+        error.GetCause().IsNone.ShouldBeTrue();
+    }
 
     private static global::Encina.Messaging.ContentRouter.ContentRouter CreateRouter(ContentRouterOptions? options = null)
     {

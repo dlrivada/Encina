@@ -68,6 +68,21 @@ public class ResidencyPolicyTenantIsolationPropertyTests
 #pragma warning restore CA1859
 
     [Property(MaxTest = 50)]
+    public bool StartupSeeding_CreatesOnlyWhenTheLookupSaysPolicyNotFound(NonEmptyString code)
+    {
+        var policyService = Substitute.For<IResidencyPolicyService>();
+        policyService.GetPolicyByCategoryAsync("data", Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, ResidencyPolicyReadModel>(EncinaErrors.Create(code.Get, "no")));
+        policyService.CreatePolicyAsync(default!, default!, default, default!)
+            .ReturnsForAnyArgs(Right<EncinaError, Guid>(Guid.NewGuid()));
+
+        var created = DataResidencyAutoRegistrationHostedService.SeedPolicyAsync(
+            policyService, "data", [], false, [], NullLogger.Instance, CancellationToken.None).Result;
+
+        return created == (code.Get == DataResidencyErrors.PolicyNotFoundCode);
+    }
+
+    [Property(MaxTest = 50)]
     public bool PolicyOfTenantX_NeverDecidesTenantY(NonEmptyString tenant, NonEmptyString category)
     {
         var tenantX = $"x-{tenant.Get}";
