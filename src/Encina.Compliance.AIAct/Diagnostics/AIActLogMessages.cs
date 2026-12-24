@@ -89,18 +89,18 @@ internal static class AIActLogMessages
         LoggerMessage.Define<string, string, string>(
             LogLevel.Warning,
             new EventId(9506, nameof(ViolationsBlocked)),
-            "AI Act compliance violations detected (Block mode). RequestType={RequestType}, SystemId={SystemId}, Violations={Violations}");
+            "AI Act compliance violations blocked. RequestType={RequestType}, SystemId={SystemId}, Violations={Violations}");
 
     internal static void ViolationsBlocked(this ILogger logger, string requestType, string systemId, string violations)
         => ViolationsBlockedDef(logger, requestType, systemId, violations, null);
 
-    // -- 9507: Violations warned (Warn mode) --
+    // -- 9507: Violations not enforced (Warn mode, or the human oversight opt-out) --
 
     private static readonly Action<ILogger, string, string, string, Exception?> ViolationsWarnedDef =
         LoggerMessage.Define<string, string, string>(
             LogLevel.Warning,
             new EventId(9507, nameof(ViolationsWarned)),
-            "AI Act compliance violations detected (Warn mode, proceeding). RequestType={RequestType}, SystemId={SystemId}, Violations={Violations}");
+            "AI Act compliance violations not enforced (Warn mode or explicit opt-out), proceeding. RequestType={RequestType}, SystemId={SystemId}, Violations={Violations}");
 
     internal static void ViolationsWarned(this ILogger logger, string requestType, string systemId, string violations)
         => ViolationsWarnedDef(logger, requestType, systemId, violations, null);

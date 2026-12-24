@@ -1,5 +1,6 @@
 using System.Reflection;
 
+using Encina.Compliance.AIAct.Abstractions;
 using Encina.Compliance.AIAct.Model;
 
 namespace Encina.Compliance.AIAct;
@@ -38,6 +39,23 @@ public sealed class AIActOptions
     /// Default is <see cref="AIActEnforcementMode.Block"/>.
     /// </remarks>
     public AIActEnforcementMode EnforcementMode { get; set; } = AIActEnforcementMode.Block;
+
+    /// <summary>
+    /// Gets or sets whether a request that requires human oversight (Art. 14) runs without any human approval.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The explicit opt-out of the oversight gate. Default is <c>false</c>: in
+    /// <see cref="AIActEnforcementMode.Block"/> such a request runs only when a registered
+    /// <see cref="IHumanOversightGate"/> approves it. When <c>true</c> the gate is not called and every
+    /// request the option lets through is logged at Warning with the code
+    /// <see cref="AIActErrors.HumanOversightRequiredCode"/>.
+    /// </para>
+    /// <para>
+    /// The other compliance checks are not affected.
+    /// </para>
+    /// </remarks>
+    public bool AllowExecutionWithoutHumanOversight { get; set; }
 
     /// <summary>
     /// Gets or sets whether to automatically register AI systems from

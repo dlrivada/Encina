@@ -37,6 +37,12 @@ public static class AIActErrors
     /// <summary>Error code when human oversight is required but not provided (Art. 14).</summary>
     public const string HumanOversightRequiredCode = "aiact.human_oversight_required";
 
+    /// <summary>
+    /// Error code when a request requires human oversight (Art. 14) and no <see cref="Abstractions.IHumanOversightGate"/>
+    /// is registered to approve it. Category <see cref="ErrorCategory.Forbidden"/>.
+    /// </summary>
+    public const string HumanOversightNotConfiguredCode = "aiact.human_oversight_not_configured";
+
     /// <summary>Error code when transparency obligations are not met (Art. 13, Art. 50).</summary>
     public const string TransparencyRequiredCode = "aiact.transparency_required";
 
@@ -129,6 +135,28 @@ public static class AIActErrors
             category: ErrorCategory.Internal, // pending decision (#3733 D30): no caller yet
             message: $"Request '{requestType.Name}' requires human oversight for AI system '{systemId}' "
                 + "under Art. 14. A human decision must be recorded before processing can proceed.",
+            details: new Dictionary<string, object?>
+            {
+                [MetadataKeyRequestType] = requestType.FullName,
+                [MetadataKeySystemId] = systemId,
+                [MetadataKeyStage] = MetadataStageCompliance,
+                ["requirement"] = "article_14_human_oversight"
+            });
+
+    /// <summary>
+    /// Creates the error that refuses a request requiring human oversight when the application has
+    /// registered no <see cref="Abstractions.IHumanOversightGate"/>.
+    /// </summary>
+    /// <param name="requestType">The request type requiring human oversight.</param>
+    /// <param name="systemId">The identifier of the AI system.</param>
+    /// <returns>A <see cref="ErrorCategory.Forbidden"/> error with code <see cref="HumanOversightNotConfiguredCode"/>.</returns>
+    public static EncinaError HumanOversightNotConfigured(Type requestType, string systemId) =>
+        EncinaErrors.Create(
+            code: HumanOversightNotConfiguredCode,
+            category: ErrorCategory.Forbidden,
+            message: $"Request '{requestType.Name}' requires human oversight for AI system '{systemId}' under Art. 14, "
+                + "and no IHumanOversightGate is registered to approve it. Register one, or set "
+                + "AIActOptions.AllowExecutionWithoutHumanOversight to run it without oversight.",
             details: new Dictionary<string, object?>
             {
                 [MetadataKeyRequestType] = requestType.FullName,

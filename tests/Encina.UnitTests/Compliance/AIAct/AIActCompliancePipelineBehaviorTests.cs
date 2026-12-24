@@ -86,6 +86,26 @@ public class AIActCompliancePipelineBehaviorTests
         result.IsLeft.ShouldBeTrue();
     }
 
+    // -- Human oversight gate, Art. 14 (#4685) --
+
+    [Fact]
+    public async Task Handle_OversightRequired_NoMechanism_BlockMode_ShouldRefuseAndNotCallHandler()
+    {
+        // Arrange
+        SetupValidator(requiresOversight: true);
+        var behavior = CreateHighRiskBehavior();
+        var handlerCalls = 0;
+
+        // Act
+        var result = await behavior.Handle(
+            new SampleHighRiskRequest(), RequestContext.CreateForTest(), CountingNext(() => handlerCalls++), CancellationToken.None);
+
+        // Assert
+        handlerCalls.ShouldBe(0);
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe("aiact.human_oversight_not_configured");
+    }
+
     // -- Violations in Block mode --
 
     [Fact]
@@ -295,15 +315,17 @@ public class AIActCompliancePipelineBehaviorTests
     private void SetupValidator(
         bool prohibited = false,
         IReadOnlyList<string>? violations = null,
-        AIRiskLevel riskLevel = AIRiskLevel.HighRisk)
+        AIRiskLevel riskLevel = AIRiskLevel.HighRisk,
+        bool requiresOversight = false,
+        bool requiresTransparency = false)
     {
         var complianceResult = new AIActComplianceResult
         {
             SystemId = "test-system",
             RiskLevel = riskLevel,
             IsProhibited = prohibited,
-            RequiresHumanOversight = false,
-            RequiresTransparency = false,
+            RequiresHumanOversight = requiresOversight,
+            RequiresTransparency = requiresTransparency,
             Violations = violations ?? [],
             EvaluatedAtUtc = DateTimeOffset.UtcNow
         };
