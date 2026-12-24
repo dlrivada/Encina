@@ -65,7 +65,14 @@ public sealed class ContentRouterOptions
     /// Gets or sets whether to evaluate routes in parallel when multiple matches are allowed.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Only applies when <see cref="AllowMultipleMatches"/> is true.
+    /// </para>
+    /// <para>
+    /// Every matched handler runs, even after one has failed (unless the caller cancels), unlike sequential
+    /// execution, which stops at the first error. Results are returned in priority order, and the reported
+    /// error is the first failure in priority order.
+    /// </para>
     /// </remarks>
     /// <value>Default: false</value>
     public bool EvaluateInParallel { get; set; }
@@ -73,6 +80,19 @@ public sealed class ContentRouterOptions
     /// <summary>
     /// Gets or sets the maximum degree of parallelism when evaluating routes in parallel.
     /// </summary>
+    /// <remarks>
+    /// -1 sets no explicit limit (<c>Parallel.ForEachAsync</c> then uses the processor count).
+    /// </remarks>
     /// <value>Default: Environment.ProcessorCount</value>
-    public int MaxDegreeOfParallelism { get; set; } = Environment.ProcessorCount;
+    /// <exception cref="ArgumentOutOfRangeException">The value is 0 or less than -1.</exception>
+    public int MaxDegreeOfParallelism
+    {
+        get;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, -1, nameof(MaxDegreeOfParallelism));
+            ArgumentOutOfRangeException.ThrowIfZero(value, nameof(MaxDegreeOfParallelism));
+            field = value;
+        }
+    } = Environment.ProcessorCount;
 }
