@@ -18,6 +18,11 @@ using static LanguageExt.Prelude;
 var options = NbomberOptions.Parse(Environment.GetCommandLineArgs().Skip(1).ToArray());
 options.Normalize();
 
+if (options.ArgumentErrors.Count > 0)
+{
+    return ScenarioRouter.ReportArgumentErrors(options.ArgumentErrors, Console.Error);
+}
+
 if (!ScenarioRouter.TryResolve(options.Scenario, out var scenarioFamily))
 {
     return ScenarioRouter.ReportUnknown(options.Scenario, Console.Error);
@@ -352,6 +357,14 @@ internal sealed class NbomberOptions
         PropertyNameCaseInsensitive = true
     };
 
+    private static readonly System.Collections.Generic.HashSet<string> KnownFlags = new(StringComparer.Ordinal)
+    {
+        "--profile", "--scenario", "--duration", "--warmup", "--send-rate", "--publish-rate",
+        "--reporting-interval", "--output", "--provider", "--feature", "--messaging-feature",
+        "--caching-feature", "--caching-provider", "--locking-feature", "--locking-provider",
+        "--broker-feature", "--broker-provider", "--idgen-feature"
+    };
+
     public string Scenario { get; set; } = NbomberScenarios.SendBurst;
 
     public TimeSpan Duration { get; set; } = TimeSpan.FromMinutes(1);
@@ -526,6 +539,17 @@ internal sealed class NbomberOptions
                     break;
                 case "--idgen-feature" when TryReadValue(args, ref index, out var idGenFeature):
                     overrides[current] = idGenFeature;
+                    break;
+                case "--feature" when TryReadValue(args, ref index, out _):
+                    // Redundant with the db-* scenario name; still passed by load-tests.yml, so accepted and ignored.
+                    break;
+                default:
+                    // Names only, never the argument itself: a stray value may be a secret.
+                    options.ArgumentErrors.Add(KnownFlags.Contains(current)
+                        ? $"Option '{current}' is missing its value."
+                        : current.StartsWith("--", StringComparison.Ordinal)
+                            ? $"Unknown option '{current}'."
+                            : $"Unexpected argument at position {index + 1} (not an option name or the value of one).");
                     break;
             }
         }
