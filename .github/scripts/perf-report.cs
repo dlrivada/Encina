@@ -1288,7 +1288,7 @@ static List<LoadScenario> CollectLoadScenarios(List<string> csvFiles, string inp
                     : (string.IsNullOrEmpty(testName)
                         ? rawScenario
                         : (lines.Length == 2 || string.IsNullOrEmpty(rawScenario) ? testName : $"{testName}/{rawScenario}"));
-                var scenarioName = !string.IsNullOrEmpty(provider) && provider != "harness"
+                var scenarioName = !string.IsNullOrEmpty(provider) && provider is not ("harness" or "messaging")
                     ? $"{baseName} ({provider})"
                     : baseName;
 
@@ -1378,7 +1378,12 @@ static string InferProviderFromPath(string filePath, string inputDir)
     foreach (var prefix in prefixes)
     {
         if (firstSegment.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            return firstSegment[prefix.Length..].TrimEnd('-');
+        {
+            // "messaging-load-metrics" has no provider suffix: the in-process messaging harness is its own provider,
+            // so a partial run can still carry its scenarios forward (an empty provider is discarded).
+            var suffix = firstSegment[prefix.Length..].TrimEnd('-');
+            return suffix.Length > 0 ? suffix : "messaging";
+        }
     }
 
     // The console harness artifact is downloaded as load-metrics/ and, by older publish
