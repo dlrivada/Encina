@@ -155,13 +155,21 @@ public sealed class SoftDeleteInterceptor : SaveChangesInterceptor
         var pending = new Queue<EntityEntry>(softDeletedOwners);
         while (ownedDeleted.Count > 0 && pending.TryDequeue(out var owner))
         {
-            foreach (var dependent in OwnedValuesOf(owner))
+            RestoreDependentsOf(owner, ownedDeleted, pending);
+        }
+    }
+
+    private static void RestoreDependentsOf(
+        EntityEntry owner,
+        Dictionary<object, EntityEntry> ownedDeleted,
+        Queue<EntityEntry> pending)
+    {
+        foreach (var dependent in OwnedValuesOf(owner))
+        {
+            if (ownedDeleted.Remove(dependent, out var entry))
             {
-                if (ownedDeleted.Remove(dependent, out var entry))
-                {
-                    entry.State = EntityState.Unchanged;
-                    pending.Enqueue(entry);
-                }
+                entry.State = EntityState.Unchanged;
+                pending.Enqueue(entry);
             }
         }
     }
