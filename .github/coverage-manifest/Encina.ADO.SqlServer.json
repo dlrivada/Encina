@@ -324,7 +324,19 @@
         "integration"
       ],
       "defaultRule": "*RepositoryADO.cs",
-      "reason": "ADO.NET repository — needs real database"
+      "reason": "ADO.NET repository — needs real database",
+      "targets": {
+        "unit": 75,
+        "guard": 9,
+        "contract": 0,
+        "integration": 55
+      },
+      "justifications": {
+        "unit": "Unit tests with a mocked connection cover the read, add, delete and update paths, including every versioned update outcome and the Version the caller's object is left with (measured 78.36%); the rest is error handling and the non-native fallbacks of the async helpers.",
+        "guard": "Guard tests cover the constructor, update and update-range argument checks (measured 9.79%).",
+        "contract": "Contract tests only inspect this type by reflection, so they execute none of its lines.",
+        "integration": "Integration tests on a real SQL Server database cover the CRUD, specification and versioned-update paths (measured 57.63%); the rest is error branches and paging variants."
+      }
     },
     "Repository/IEntityMapping.cs": {
       "defaultTests": [],
@@ -693,7 +705,19 @@
         "integration"
       ],
       "defaultRule": "*RepositoryADO.cs",
-      "reason": "ADO.NET repository — needs real database"
+      "reason": "ADO.NET repository — needs real database",
+      "targets": {
+        "unit": 32,
+        "guard": 7,
+        "contract": 0,
+        "integration": 52
+      },
+      "justifications": {
+        "unit": "Unit tests cover the single and batch update paths, including tenant filtering and the Version left on the caller's object (measured 33.1%); the other operations are covered by the integration tests.",
+        "guard": "Guard tests cover the constructor, update and update-range argument checks (measured 7.43%).",
+        "contract": "No contract test executes this type.",
+        "integration": "Integration tests on a real SQL Server database cover tenant isolation, CRUD and the versioned update paths (measured 53.45%); the rest is error branches and specification variants."
+      }
     },
     "Tenancy/TenantAwareSpecificationSqlBuilder.cs": {
       "defaultTests": [
@@ -761,7 +785,19 @@
         "integration"
       ],
       "defaultRule": "*RepositoryADO.cs",
-      "reason": "ADO.NET repository — needs real database"
+      "reason": "ADO.NET repository — needs real database",
+      "targets": {
+        "unit": 36,
+        "guard": 0,
+        "contract": 0,
+        "integration": 41
+      },
+      "justifications": {
+        "unit": "Unit tests cover the single and batch update paths, including the Version left on the caller's object (measured 37.35%); the other operations are covered by the integration tests.",
+        "guard": "The class is internal and its assembly grants no InternalsVisibleTo to Encina.GuardTests, so guard tests cannot reach it.",
+        "contract": "Contract tests cannot construct this internal type and execute none of its lines.",
+        "integration": "Integration tests on a real SQL Server database cover commit, rollback and versioned updates inside a transaction (measured 42.01%); the rest is read and specification paths."
+      }
     }
   }
 }
