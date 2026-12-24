@@ -49,7 +49,7 @@ Encina.Compliance.AIAct provides attribute-based EU AI Act compliance enforcemen
 | **`IAIActClassifier`** | Risk classification, prohibited practice detection, and compliance evaluation |
 | **`IAISystemRegistry`** | Central registry for AI system registrations with reclassification history |
 | **`IAIActComplianceValidator`** | Generic validation across request types with attribute-based system ID resolution |
-| **`IHumanOversightEnforcer`** | Human decision recording and approval tracking |
+| **`IHumanOversightEnforcer`** | Review-requirement check and human decision recording |
 | **`IDataQualityValidator`** | Training data quality assessment with bias detection (Art. 10) |
 | **`IAIActDocumentation`** | Technical documentation generation and updates (Art. 11) |
 | **`AIActOptions`** | Configuration for enforcement mode, auto-registration, health check |
@@ -175,10 +175,9 @@ await enforcer.RecordHumanDecisionAsync(new HumanDecisionRecord
     Decision = "approved",
     Rationale = "Risk assessment within acceptable parameters"
 });
-
-// Check if approval exists
-var result = await enforcer.HasHumanApprovalAsync(decisionId);
 ```
+
+A gate must not base its decision on `IHumanOversightEnforcer.HasHumanApprovalAsync`. The default enforcer returns `true` when a decision with that ID exists, without reading its outcome, so a rejected decision also returns `true`. The method takes only a decision ID, so it does not bind the decision to a system or a request.
 
 ---
 
@@ -186,19 +185,32 @@ var result = await enforcer.HasHumanApprovalAsync(decisionId);
 
 A request requires human oversight when its type carries `[RequireHumanOversight]` or its compliance result asks for it. In Block mode, such a request runs only when the registered `IHumanOversightGate` returns `Right`. No gate is registered by default, so the request is refused with `aiact.human_oversight_not_configured` (category Internal). A `Left` from your gate is returned to the caller unchanged. A system registered as high risk requires oversight, so `[HighRiskAI]` alone (auto-registered as high risk) also needs the gate.
 
+Known limitation until [#5408](https://github.com/dlrivada/Encina/issues/5408) is fixed: the default `IAIActComplianceValidator` asks `IHumanOversightEnforcer.RequiresHumanReviewAsync` whether a request needs review. If a custom enforcer returns `Left` there, the validator treats the answer as "no" and logs nothing. The request is then not held for oversight when its system is not high risk and its type has no `[RequireHumanOversight]`.
+
 This example approves only `ApproveLoanCommand` and refuses every other request type; your gate must handle each request that needs oversight, such as the Quick Start's `ScreenCandidateCommand`.
+
+`HumanOversightGateContext` carries no tenant or user, so the gate takes them from `IRequestContextAccessor.RequestContext` and refuses when either is missing. The person who sends the request must not be its approver. The library does not check this: the gate enforces it, here by passing the requester's ID to the approvals store, which must ignore approvals given by that user. For a service or background job the ID is `service:<name>`, so excluding it does not exclude a person who started the work. The example assumes a multi-tenant application: without a tenant it refuses every request.
 
 ```csharp
 // ILoanApprovals is an application interface, not part of Encina
-public sealed class MyOversightGate(ILoanApprovals approvals) : IHumanOversightGate
+public sealed class MyOversightGate(
+    ILoanApprovals approvals,
+    IRequestContextAccessor contextAccessor) : IHumanOversightGate
 {
     public async ValueTask<Either<EncinaError, Unit>> EnsureApprovedAsync(
         HumanOversightGateContext context,
         CancellationToken cancellationToken)
     {
-        // Approve only this request, and spend the approval once
-        if (context.Request is ApproveLoanCommand command
-            && await approvals.TryConsumeAsync(command.ApplicationId, command.Amount, cancellationToken))
+        var caller = contextAccessor.RequestContext;
+
+        // Refuse without a tenant or a user. Otherwise spend one approval of this tenant,
+        // application and amount that someone other than the requester gave.
+        if (caller?.TenantId is { Length: > 0 } tenantId
+            && caller.UserId is { Length: > 0 } requesterId
+            && context.Request is ApproveLoanCommand command
+            && await approvals.TryConsumeAsync(
+                tenantId, command.ApplicationId, command.Amount,
+                excludedApproverId: requesterId, cancellationToken))
         {
             return Unit.Default;
         }
@@ -213,7 +225,7 @@ public sealed class MyOversightGate(ILoanApprovals approvals) : IHumanOversightG
 services.AddScoped<IHumanOversightGate, MyOversightGate>();
 ```
 
-`HumanOversightGateContext` carries `Request`, `SystemId`, `RequestTypeName`, `CorrelationId` and `Reason`. Binding an approval to the request, and making it single use, are the gate's responsibility. The review workflow is planned in [#839](https://github.com/dlrivada/Encina/issues/839).
+`HumanOversightGateContext` carries `Request`, `SystemId`, `RequestTypeName`, `CorrelationId` and `Reason`. Binding an approval to the request, and making it single use, are the gate's responsibility. A later pipeline step or the handler can still fail after a single-use approval has been consumed, so decide whether a retry needs a new approval. The review workflow is planned in [#839](https://github.com/dlrivada/Encina/issues/839).
 
 Warn mode lets such a request run without calling the gate and logs it at Warning with the code `aiact.human_oversight_required`. Disabled mode checks nothing.
 

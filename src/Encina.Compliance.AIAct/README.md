@@ -67,11 +67,13 @@ Declares that a request needs human oversight before it is executed (Art. 14).
 public sealed record ApproveLoanCommand(string ApplicationId, decimal Amount) : ICommand<LoanDecision>;
 ```
 
-In Block mode such a request runs only when the registered `IHumanOversightGate` returns `Right`. No gate is registered by default, so it is refused with `aiact.human_oversight_not_configured`; a gate's `Left` is returned unchanged. Register yours with `services.AddScoped<IHumanOversightGate, MyOversightGate>()`. It receives a `HumanOversightGateContext` (`Request`, `SystemId`, `RequestTypeName`, `CorrelationId`, `Reason`) and is responsible for binding an approval to the request and for single use. Recording a decision with `IHumanOversightEnforcer` does not by itself let a request through. The review workflow is planned in [#839](https://github.com/dlrivada/Encina/issues/839). See the [gate example](../../docs/features/aiact-compliance.md#human-oversight).
+In Block mode such a request runs only when the registered `IHumanOversightGate` returns `Right`. No gate is registered by default, so it is refused with `aiact.human_oversight_not_configured`; a gate's `Left` is returned unchanged. Register yours with `services.AddScoped<IHumanOversightGate, MyOversightGate>()`. It receives a `HumanOversightGateContext` (`Request`, `SystemId`, `RequestTypeName`, `CorrelationId`, `Reason`) and is responsible for binding an approval to the request (with the tenant and user from `IRequestContextAccessor`), for refusing the requester as approver, and for single use. Recording a decision with `IHumanOversightEnforcer` does not by itself let a request through. The review workflow is planned in [#839](https://github.com/dlrivada/Encina/issues/839). See the [gate example](../../docs/features/aiact-compliance.md#human-oversight).
 
 Warn mode lets such a request run without calling the gate and logs `aiact.human_oversight_required` at Warning; Disabled checks nothing.
 
 A system registered as high risk requires oversight, so `[HighRiskAI]` alone (auto-registered as high risk) also needs the gate. `[RequireHumanOversight]` alone is enough: in Block mode, a request type that carries it is held for oversight, with or without `[HighRiskAI]` or a `SystemId`. If you set a `SystemId`, register that system in `IAISystemRegistry` (auto-registration reads only `[HighRiskAI]`): with the default validator, an unregistered system is a violation, refused in Block mode before the gate is asked.
+
+Known limitation until [#5408](https://github.com/dlrivada/Encina/issues/5408) is fixed: if a custom `IHumanOversightEnforcer` returns `Left` from `RequiresHumanReviewAsync`, the default validator treats the answer as "no" and logs nothing. The request is then not held for oversight when its system is not high risk and its type has no `[RequireHumanOversight]`.
 
 ### `[AITransparency]`
 
