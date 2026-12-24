@@ -1076,6 +1076,154 @@
       "source": "#4614",
       "pending": null,
       "note": "An untracked script of the old refresh shape, launched with an output folder under src, stays denied."
+    },
+    {
+      "id": "m-5721-build-noflag-deny",
+      "messageContains": ["-maxcpucount:N", "31 MSBuild nodes", "dotnet build"],
+      "hook": "require-maxcpucount.ps1",
+      "tool": "PowerShell",
+      "command": "dotnet build Encina.slnx --configuration Release",
+      "expect": "deny",
+      "source": "#5721",
+      "pending": null,
+      "note": "A solution build without an explicit -maxcpucount:N is denied: the CLI ignores the limit of Directory.Build.rsp."
+    },
+    {
+      "id": "m-5721-test-noflag-bash-deny",
+      "messageContains": ["dotnet test", "-maxcpucount:2"],
+      "hook": "require-maxcpucount.ps1",
+      "tool": "Bash",
+      "command": "cd tests/Encina.UnitTests && dotnet test --no-restore",
+      "expect": "deny",
+      "source": "#5721",
+      "pending": null,
+      "note": "The Bash tool is covered: a test run after && without the flag is denied and the message shows the corrected command."
+    },
+    {
+      "id": "m-5721-chain-second-statement-deny",
+      "messageContains": ["dotnet pack"],
+      "hook": "require-maxcpucount.ps1",
+      "tool": "PowerShell",
+      "command": "dotnet build -m:2; dotnet pack src\\X",
+      "expect": "deny",
+      "source": "#5721",
+      "pending": null,
+      "note": "Every statement of a chain is judged: the flag of the first one does not cover the second."
+    },
+    {
+      "id": "m-5721-n8-deny",
+      "messageContains": ["N from 1 to 4", "-maxcpucount:8"],
+      "hook": "require-maxcpucount.ps1",
+      "tool": "PowerShell",
+      "command": "dotnet build -maxcpucount:8",
+      "expect": "deny",
+      "source": "#5721",
+      "pending": null,
+      "note": "A node count above 4 is denied."
+    },
+    {
+      "id": "m-5721-n0-deny",
+      "messageContains": ["-maxcpucount:0"],
+      "hook": "require-maxcpucount.ps1",
+      "tool": "PowerShell",
+      "command": "dotnet build -maxcpucount:0",
+      "expect": "deny",
+      "source": "#5721",
+      "pending": null,
+      "note": "Zero is not a valid node count and is denied."
+    },
+    {
+      "id": "m-5721-space-form-deny",
+      "messageContains": ["MSB1008"],
+      "hook": "require-maxcpucount.ps1",
+      "tool": "PowerShell",
+      "command": "dotnet build -m 2",
+      "expect": "deny",
+      "source": "#5721",
+      "pending": null,
+      "note": "The space form is read by MSBuild as a second project (MSB1008, measured), so it is denied with the colon form as the fix."
+    },
+    {
+      "id": "m-5721-run-project-deny",
+      "messageContains": ["dotnet run"],
+      "hook": "require-maxcpucount.ps1",
+      "tool": "PowerShell",
+      "command": "dotnet run --project src\\X -- -m:2",
+      "expect": "deny",
+      "source": "#5721",
+      "pending": null,
+      "note": "A run of a project compiles; a -m:2 after the standalone -- belongs to the program and does not count."
+    },
+    {
+      "id": "m-5721-foreach-body-deny",
+      "messageContains": ["dotnet build"],
+      "hook": "require-maxcpucount.ps1",
+      "tool": "PowerShell",
+      "command": "foreach ($p in $projects) { dotnet build $p }",
+      "expect": "deny",
+      "source": "#5721",
+      "pending": null,
+      "note": "The body of a foreach is analysed as statements of its own."
+    },
+    {
+      "id": "m-5721-flag-allow",
+      "hook": "require-maxcpucount.ps1",
+      "tool": "PowerShell",
+      "command": "dotnet test tests\\Encina.UnitTests -c Release -maxcpucount:4",
+      "expect": "allow",
+      "source": "#5721",
+      "pending": null,
+      "note": "N 4 is the upper end of the allowed range."
+    },
+    {
+      "id": "m-5721-short-flag-allow",
+      "hook": "require-maxcpucount.ps1",
+      "tool": "Bash",
+      "command": "dotnet publish src/X -m:2 && dotnet pack src/X /maxcpucount:1",
+      "expect": "allow",
+      "source": "#5721",
+      "pending": null,
+      "note": "-m:N and /maxcpucount:N are accepted in a Bash chain."
+    },
+    {
+      "id": "m-5721-no-build-allow",
+      "hook": "require-maxcpucount.ps1",
+      "tool": "PowerShell",
+      "command": "dotnet test tests\\Encina.UnitTests --no-build --filter \"Name~Foo\"",
+      "expect": "allow",
+      "source": "#5721",
+      "pending": null,
+      "note": "A test run with --no-build compiles nothing and needs no flag."
+    },
+    {
+      "id": "m-5721-file-based-allow",
+      "hook": "require-maxcpucount.ps1",
+      "tool": "PowerShell",
+      "command": "dotnet run --file .github/scripts/changelog-fragments.cs -- --check; dotnet run tools/ai/local-ai-ask.cs -- --task t",
+      "expect": "allow",
+      "source": "#5721",
+      "pending": null,
+      "note": "File-based apps (--file x.cs and x.cs) are never denied: the file-based build rejects the flag."
+    },
+    {
+      "id": "m-5721-other-verbs-allow",
+      "hook": "require-maxcpucount.ps1",
+      "tool": "PowerShell",
+      "command": "dotnet --version; dotnet format Encina.slnx --verify-no-changes; dotnet new classlib; dotnet restore Encina.slnx; dotnet tool restore; dotnet nuget locals all --clear",
+      "expect": "allow",
+      "source": "#5721",
+      "pending": null,
+      "note": "Verbs that do not compile, or that reject the flag, are out of scope."
+    },
+    {
+      "id": "m-5721-words-in-text-allow",
+      "hook": "require-maxcpucount.ps1",
+      "tool": "PowerShell",
+      "command": "git commit -m \"dotnet build without the flag is denied\"",
+      "expect": "allow",
+      "source": "#5721",
+      "pending": null,
+      "note": "The words in a string argument are not a dotnet call."
     }
   ]
 }
