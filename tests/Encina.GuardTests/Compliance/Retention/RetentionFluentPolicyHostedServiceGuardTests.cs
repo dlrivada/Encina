@@ -1,4 +1,5 @@
 using Encina.Compliance.Retention;
+using Encina.Compliance.Retention.Abstractions;
 
 namespace Encina.GuardTests.Compliance.Retention;
 
@@ -41,6 +42,51 @@ public sealed class RetentionFluentPolicyHostedServiceGuardTests
             _descriptor, _scopeFactory, _logger);
 
         await sut.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartAsync_NullOptionsUnderTenancy_SeedsNothing()
+    {
+        var policyService = Substitute.For<IRetentionPolicyService>();
+        await using var provider = CreateTenancyProvider(policyService);
+        var sut = new RetentionFluentPolicyHostedService(
+            CreateDescriptorWithOnePolicy(),
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            _logger,
+            options: null);
+
+        await sut.StartAsync(CancellationToken.None);
+
+        policyService.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AttributeSeeding_UnderTenancy_SeedsNothing()
+    {
+        var policyService = Substitute.For<IRetentionPolicyService>();
+        await using var provider = CreateTenancyProvider(policyService);
+        var sut = new RetentionAutoRegistrationHostedService(
+            new RetentionAutoRegistrationDescriptor([]),
+            Options.Create(new RetentionOptions { AutoRegisterFromAttributes = false }),
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<RetentionAutoRegistrationHostedService>.Instance,
+            CreateDescriptorWithOnePolicy());
+
+        await sut.StartAsync(CancellationToken.None);
+
+        policyService.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    private static RetentionFluentPolicyDescriptor CreateDescriptorWithOnePolicy() => new([
+        new RetentionPolicyDescriptor("guard-category", TimeSpan.FromDays(30), true, "Reason", null)
+    ]);
+
+    private static ServiceProvider CreateTenancyProvider(IRetentionPolicyService policyService)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(policyService);
+        services.AddSingleton<MultiTenancyMarker>();
+        return services.BuildServiceProvider();
     }
 
     [Fact]

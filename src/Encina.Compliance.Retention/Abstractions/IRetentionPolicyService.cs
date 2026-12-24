@@ -150,13 +150,21 @@ public interface IRetentionPolicyService
     /// <param name="dataCategory">The data category to resolve the retention period for.</param>
     /// <param name="cancellationToken">Optional cancellation token.</param>
     /// <returns>
-    /// Either an error or the resolved retention period. If no explicit policy exists and a
-    /// <see cref="RetentionOptions.DefaultRetentionPeriod"/> is configured, that value is returned.
-    /// If neither exists, an error is returned.
+    /// Either an error or the resolved retention period. If no explicit policy exists, multi-tenancy is not
+    /// in use and a <see cref="RetentionOptions.DefaultRetentionPeriod"/> is configured, that value is
+    /// returned. Otherwise the error is <see cref="RetentionErrors.NoPolicyForCategoryCode"/>.
     /// </returns>
     /// <remarks>
+    /// <para>
     /// Per GDPR Article 5(1)(e), controllers should establish explicit retention periods for all
     /// categories of personal data. A missing policy indicates a gap in compliance coverage.
+    /// </para>
+    /// <para>
+    /// The configured default period applies only when multi-tenancy is not in use (it is not registered and
+    /// <see cref="RetentionOptions.RequireTenantContext"/> is not <c>true</c>); with multi-tenancy in use a
+    /// tenant without its own policy for the category gets
+    /// <see cref="RetentionErrors.NoPolicyForCategoryCode"/>.
+    /// </para>
     /// </remarks>
     ValueTask<Either<EncinaError, TimeSpan>> GetRetentionPeriodAsync(
         string dataCategory,

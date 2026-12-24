@@ -4,12 +4,14 @@ using System.Runtime.CompilerServices;
 using Encina.Compliance.Retention.Diagnostics;
 using Encina.Tenancy;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Encina.Compliance.Retention.Services;
 
 /// <summary>
-/// Resolves the tenant a retention policy operation runs under.
+/// The tenant rules of retention, shared by the policy service, the pipeline behavior and the startup
+/// seeding services.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -26,7 +28,8 @@ namespace Encina.Compliance.Retention.Services;
 /// <para>
 /// <see cref="RetentionOptions.RequireTenantContext"/> decides whether a missing tenant is refused:
 /// its default (<c>null</c>) refuses when multi-tenancy is registered; an explicit <c>false</c> in a
-/// multi-tenant application is an opt-out logged at construction.
+/// multi-tenant application is an opt-out logged once per options instance, by whichever component
+/// first evaluates the scope.
 /// </para>
 /// </remarks>
 internal sealed class RetentionTenantScope
@@ -61,12 +64,43 @@ internal sealed class RetentionTenantScope
         _isActive = isMultiTenantApplication || options.RequireTenantContext == true;
         _isTenantContextRequired = IsTenantContextRequired(options, isMultiTenantApplication);
 
-        // Once per options instance, which is one per application container, not once per scope.
+        LogOptOutOnce(options, isMultiTenantApplication, logger);
+    }
+
+    /// <summary>
+    /// Logs the explicit opt-out of a multi-tenant application, once per options instance (one per
+    /// application container), whichever component calls first.
+    /// </summary>
+    /// <param name="options">The module options.</param>
+    /// <param name="isMultiTenantApplication">Whether multi-tenancy is registered.</param>
+    /// <param name="logger">The logger of the calling component.</param>
+    public static void LogOptOutOnce(RetentionOptions options, bool isMultiTenantApplication, ILogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(logger);
+
         if (options.RequireTenantContext == false && isMultiTenantApplication
             && LoggedOptOuts.TryAdd(options, options))
         {
             logger.RetentionTenantEnforcementOptedOut();
         }
+    }
+
+    /// <summary>
+    /// Whether startup seeding must create nothing: a tenant is required (see the type remarks) and there
+    /// is no tenant at startup.
+    /// </summary>
+    /// <param name="options">The module options.</param>
+    /// <param name="services">The services of the seeding scope, used to detect multi-tenancy.</param>
+    /// <returns><c>true</c> when seeding must be skipped.</returns>
+    public static bool SkipsSeeding(RetentionOptions options, IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(services);
+
+        return IsTenantContextRequired(
+            options,
+            services.GetService<MultiTenancyMarker>() is not null || services.GetService<ITenantProvider>() is not null);
     }
 
     /// <summary>
@@ -145,7 +179,8 @@ internal sealed class RetentionTenantScope
 
     private string? AmbientTenantId => Normalize(_requestContextAccessor.RequestContext?.TenantId);
 
-    private static string? Normalize(string? tenantId) =>
+    /// <summary>The one "no tenant" rule: <c>null</c>, empty and whitespace become <c>null</c>.</summary>
+    internal static string? Normalize(string? tenantId) =>
         string.IsNullOrWhiteSpace(tenantId) ? null : tenantId;
 
     private static bool IsTenantContextRequired(RetentionOptions options, bool isMultiTenantApplication) =>

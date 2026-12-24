@@ -168,6 +168,9 @@ public sealed class RetentionValidationPipelineBehavior<TRequest, TResponse> : I
         using var activity = RetentionDiagnostics.StartPipelineExecution(requestTypeName, responseTypeName);
         var startTimestamp = Stopwatch.GetTimestamp();
 
+        // Logged here too: the application may have replaced the policy service, which also logs it.
+        RetentionTenantScope.LogOptOutOnce(_options, _isMultiTenantApplication, _logger);
+
         // A tracked request without a required tenant is refused before the handler stores anything.
         if (RetentionTenantScope.RefusesMissingTenant(_options, _isMultiTenantApplication, TenantOf(context)))
         {
@@ -341,7 +344,7 @@ public sealed class RetentionValidationPipelineBehavior<TRequest, TResponse> : I
                 dataCategory,
                 Guid.Empty,
                 retentionPeriod,
-                tenantId: context?.TenantId,
+                tenantId: RetentionTenantScope.Normalize(context?.TenantId),
                 moduleId: context?.GetModuleName(),
                 cancellationToken: cancellationToken)
             .ConfigureAwait(false);

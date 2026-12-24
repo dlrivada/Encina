@@ -1,6 +1,7 @@
 using Encina.Compliance.Retention.Abstractions;
 using Encina.Compliance.Retention.Diagnostics;
 using Encina.Compliance.Retention.Model;
+using Encina.Compliance.Retention.Services;
 using Encina.Diagnostics;
 
 using LanguageExt;
@@ -8,6 +9,7 @@ using LanguageExt;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Encina.Compliance.Retention;
 
@@ -19,21 +21,31 @@ namespace Encina.Compliance.Retention;
 /// <see cref="RetentionOptions.AddPolicy"/> and auto-registration from attributes is disabled.
 /// When auto-registration is enabled, the <see cref="RetentionAutoRegistrationHostedService"/>
 /// handles both attribute-discovered and fluent-configured policies.
+/// <para>
+/// When a tenant is required (multi-tenancy is in use and <see cref="RetentionOptions.RequireTenantContext"/>
+/// is not <c>false</c>) nothing is looked up or created, because there is no tenant at startup; one warning
+/// reports how many policies to create per tenant.
+/// </para>
 /// </remarks>
 internal sealed class RetentionFluentPolicyHostedService : IHostedService
 {
     private readonly RetentionFluentPolicyDescriptor _descriptor;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<RetentionFluentPolicyHostedService> _logger;
+    private readonly RetentionOptions _options;
 
     public RetentionFluentPolicyHostedService(
         RetentionFluentPolicyDescriptor descriptor,
         IServiceScopeFactory scopeFactory,
-        ILogger<RetentionFluentPolicyHostedService> logger)
+        ILogger<RetentionFluentPolicyHostedService> logger,
+        IOptions<RetentionOptions>? options = null)
     {
         _descriptor = descriptor;
         _scopeFactory = scopeFactory;
         _logger = logger;
+
+        // Without options the defaults apply, which require a tenant under multi-tenancy.
+        _options = options?.Value ?? new RetentionOptions();
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -44,6 +56,14 @@ internal sealed class RetentionFluentPolicyHostedService : IHostedService
         }
 
         await using var scope = _scopeFactory.CreateAsyncScope();
+
+        if (RetentionTenantScope.SkipsSeeding(_options, scope.ServiceProvider))
+        {
+            _logger.RetentionSeedingSkippedUnderTenancy(
+                nameof(RetentionFluentPolicyHostedService), _descriptor.Policies.Count);
+            return;
+        }
+
         var policyService = scope.ServiceProvider.GetRequiredService<IRetentionPolicyService>();
         var policiesCreated = 0;
 

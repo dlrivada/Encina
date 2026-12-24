@@ -483,14 +483,14 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Tenant scoping rules of the policy service",
+      "reason": "Tenant scoping rules shared by the policy service, the pipeline behavior and the startup seeding services",
       "targets": {
         "unit": 100,
         "guard": 36
       },
       "justifications": {
-        "unit": "Unit tests drive every scoping, refusal and opt-out path through the policy service (measured 100%).",
-        "guard": "Guard tests reach the constructor argument checks and the argument checks of RefusesMissingTenant (measured 36.54%)."
+        "unit": "Unit tests drive every scoping, refusal, opt-out and seeding-skip path through the policy service, the pipeline behavior and the hosted services (measured 100%).",
+        "guard": "Guard tests reach the argument checks of the constructor, RefusesMissingTenant, LogOptOutOnce and SkipsSeeding (measured 36.54%)."
       }
     }
   }

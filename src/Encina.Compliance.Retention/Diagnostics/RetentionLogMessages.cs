@@ -19,7 +19,7 @@ namespace Encina.Compliance.Retention.Diagnostics;
 /// <item><term>8530-8537</term><description>Health check</description></item>
 /// <item><term>8538</term><description>Pipeline tenant refusal</description></item>
 /// <item><term>8540-8549</term><description>Legal hold management</description></item>
-/// <item><term>8550-8559</term><description>Retention policy</description></item>
+/// <item><term>8550-8559</term><description>Retention policy (8556: startup seeding skipped under multi-tenancy)</description></item>
 /// <item><term>8560-8569</term><description>Audit trail</description></item>
 /// <item><term>8570-8585</term><description>Event-sourced services</description></item>
 /// <item><term>8586-8587</term><description>Enforcement lifecycle outcomes</description></item>
@@ -367,6 +367,15 @@ internal static partial class RetentionLogMessages
         Level = LogLevel.Debug,
         Message = "Retention record status recalculated after hold release. RecordId={RecordId}, NewStatus={NewStatus}")]
     internal static partial void RetentionRecordStatusRecalculated(this ILogger logger, string recordId, string newStatus);
+
+    /// <summary>
+    /// Startup seeding of retention policies was skipped because a tenant is required and none exists at startup.
+    /// </summary>
+    [LoggerMessage(
+        EventId = 8556,
+        Level = LogLevel.Warning,
+        Message = "Retention policy seeding skipped: a tenant is required and there is none at startup. Source={Source}, PolicyCount={PolicyCount}. Create them per tenant through IRetentionPolicyService under each tenant's context.")]
+    internal static partial void RetentionSeedingSkippedUnderTenancy(this ILogger logger, string source, int policyCount);
 
     /// <summary>Erasure of one data category of an entity failed during enforcement; the record is retried next cycle.</summary>
     [LoggerMessage(

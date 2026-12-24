@@ -3,6 +3,7 @@ using System.Reflection;
 using Encina.Compliance.Retention.Abstractions;
 using Encina.Compliance.Retention.Diagnostics;
 using Encina.Compliance.Retention.Model;
+using Encina.Compliance.Retention.Services;
 using Encina.Diagnostics;
 
 using LanguageExt;
@@ -29,6 +30,11 @@ namespace Encina.Compliance.Retention;
 /// Per GDPR Article 5(1)(e), controllers should establish explicit retention periods
 /// for all categories of personal data. This auto-registration ensures that attribute-based
 /// retention declarations are reflected in the event-sourced policy aggregates.
+/// </para>
+/// <para>
+/// When a tenant is required (multi-tenancy is in use and <see cref="RetentionOptions.RequireTenantContext"/>
+/// is not <c>false</c>) nothing is looked up or created, because there is no tenant at startup; one warning
+/// reports how many policies to create per tenant.
 /// </para>
 /// </remarks>
 internal sealed class RetentionAutoRegistrationHostedService : IHostedService
@@ -68,29 +74,19 @@ internal sealed class RetentionAutoRegistrationHostedService : IHostedService
             ? DiscoverRetentionPolicies(_descriptor.Assemblies)
             : [];
 
-        // Merge fluent-configured policies
         if (hasFluentWork)
         {
-            foreach (var fluentPolicy in _fluentDescriptor!.Policies)
-            {
-                var existing = discoveredPolicies.Find(p =>
-                    string.Equals(p.DataCategory, fluentPolicy.DataCategory, StringComparison.OrdinalIgnoreCase));
-
-                if (existing is null)
-                {
-                    discoveredPolicies.Add(new DiscoveredRetentionPolicy(
-                        fluentPolicy.DataCategory,
-                        fluentPolicy.RetentionPeriod,
-                        fluentPolicy.AutoDelete,
-                        fluentPolicy.Reason ?? fluentPolicy.LegalBasis ?? "Configured via AddPolicy() fluent API",
-                        "FluentConfiguration"));
-                }
-            }
+            MergeFluentPolicies(discoveredPolicies, _fluentDescriptor!.Policies);
         }
 
         if (discoveredPolicies.Count == 0)
         {
             _logger.RetentionAutoRegistrationCompleted(0, _descriptor.Assemblies.Count);
+            return;
+        }
+
+        if (await SkipSeedingUnderTenancyAsync(discoveredPolicies.Count).ConfigureAwait(false))
+        {
             return;
         }
 
@@ -101,6 +97,45 @@ internal sealed class RetentionAutoRegistrationHostedService : IHostedService
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>Adds the fluent policies whose category no attribute declares.</summary>
+    private static void MergeFluentPolicies(
+        List<DiscoveredRetentionPolicy> discoveredPolicies,
+        IReadOnlyList<RetentionPolicyDescriptor> fluentPolicies)
+    {
+        foreach (var fluentPolicy in fluentPolicies)
+        {
+            var existing = discoveredPolicies.Find(p =>
+                string.Equals(p.DataCategory, fluentPolicy.DataCategory, StringComparison.OrdinalIgnoreCase));
+
+            if (existing is null)
+            {
+                discoveredPolicies.Add(new DiscoveredRetentionPolicy(
+                    fluentPolicy.DataCategory,
+                    fluentPolicy.RetentionPeriod,
+                    fluentPolicy.AutoDelete,
+                    fluentPolicy.Reason ?? fluentPolicy.LegalBasis ?? "Configured via AddPolicy() fluent API",
+                    "FluentConfiguration"));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Logs one warning and returns <c>true</c> when a tenant is required, because there is none at startup
+    /// (see <see cref="RetentionTenantScope.SkipsSeeding"/>).
+    /// </summary>
+    private async Task<bool> SkipSeedingUnderTenancyAsync(int policyCount)
+    {
+        await using var scope = _scopeFactory.CreateAsyncScope();
+
+        if (!RetentionTenantScope.SkipsSeeding(_options, scope.ServiceProvider))
+        {
+            return false;
+        }
+
+        _logger.RetentionSeedingSkippedUnderTenancy(nameof(RetentionAutoRegistrationHostedService), policyCount);
+        return true;
+    }
 
     /// <summary>
     /// Scans assemblies for types and properties decorated with <see cref="RetentionPeriodAttribute"/>

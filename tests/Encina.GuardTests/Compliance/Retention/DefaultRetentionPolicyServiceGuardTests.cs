@@ -174,5 +174,37 @@ public sealed class DefaultRetentionPolicyServiceGuardTests
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
     }
 
+    [Fact]
+    public void LogOptOutOnce_NullOptions_ThrowsArgumentNullException()
+    {
+        var act = () => RetentionTenantScope.LogOptOutOnce(null!, true, _logger);
+
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("options");
+    }
+
+    [Fact]
+    public void LogOptOutOnce_NullLogger_ThrowsArgumentNullException()
+    {
+        var act = () => RetentionTenantScope.LogOptOutOnce(new RetentionOptions(), true, null!);
+
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
+    }
+
+    [Fact]
+    public void SkipsSeeding_NullOptions_ThrowsArgumentNullException()
+    {
+        var act = () => RetentionTenantScope.SkipsSeeding(null!, Substitute.For<IServiceProvider>());
+
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("options");
+    }
+
+    [Fact]
+    public void SkipsSeeding_NullServices_ThrowsArgumentNullException()
+    {
+        var act = () => RetentionTenantScope.SkipsSeeding(new RetentionOptions(), null!);
+
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("services");
+    }
+
     #endregion
 }
