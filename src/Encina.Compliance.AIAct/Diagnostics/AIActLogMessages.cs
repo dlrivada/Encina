@@ -11,7 +11,7 @@ namespace Encina.Compliance.AIAct.Diagnostics;
 /// in hot paths. All methods are extension methods on <see cref="ILogger"/> for ergonomic use.
 /// </para>
 /// <para>
-/// Event IDs are allocated in the 9500–9530 range reserved for AI Act compliance
+/// Event IDs are allocated in the 9500–9599 range reserved for AI Act compliance
 /// (see <c>EventIdRanges.ComplianceAIAct</c>).
 /// </para>
 /// </remarks>
@@ -89,7 +89,7 @@ internal static class AIActLogMessages
         LoggerMessage.Define<string, string, string>(
             LogLevel.Warning,
             new EventId(9506, nameof(ViolationsBlocked)),
-            "AI Act compliance violations detected (Block mode). RequestType={RequestType}, SystemId={SystemId}, Violations={Violations}");
+            "AI Act compliance violations blocked. RequestType={RequestType}, SystemId={SystemId}, Violations={Violations}");
 
     internal static void ViolationsBlocked(this ILogger logger, string requestType, string systemId, string violations)
         => ViolationsBlockedDef(logger, requestType, systemId, violations, null);

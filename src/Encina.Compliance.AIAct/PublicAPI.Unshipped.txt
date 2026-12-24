@@ -236,6 +236,20 @@ Encina.Compliance.AIAct.Abstractions.IHumanOversightEnforcer
 Encina.Compliance.AIAct.Abstractions.IHumanOversightEnforcer.HasHumanApprovalAsync(System.Guid decisionId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, bool>>
 Encina.Compliance.AIAct.Abstractions.IHumanOversightEnforcer.RecordHumanDecisionAsync(Encina.Compliance.AIAct.Model.HumanDecisionRecord! decision, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>
 Encina.Compliance.AIAct.Abstractions.IHumanOversightEnforcer.RequiresHumanReviewAsync<TRequest>(TRequest request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, bool>>
+Encina.Compliance.AIAct.Abstractions.IHumanOversightGate
+Encina.Compliance.AIAct.Abstractions.IHumanOversightGate.EnsureApprovedAsync(Encina.Compliance.AIAct.Abstractions.HumanOversightGateContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Unit>>
+Encina.Compliance.AIAct.Abstractions.HumanOversightGateContext
+Encina.Compliance.AIAct.Abstractions.HumanOversightGateContext.CorrelationId.get -> string!
+Encina.Compliance.AIAct.Abstractions.HumanOversightGateContext.CorrelationId.init -> void
+Encina.Compliance.AIAct.Abstractions.HumanOversightGateContext.Reason.get -> string?
+Encina.Compliance.AIAct.Abstractions.HumanOversightGateContext.Reason.init -> void
+Encina.Compliance.AIAct.Abstractions.HumanOversightGateContext.Request.get -> object!
+Encina.Compliance.AIAct.Abstractions.HumanOversightGateContext.Request.init -> void
+Encina.Compliance.AIAct.Abstractions.HumanOversightGateContext.RequestTypeName.get -> string!
+Encina.Compliance.AIAct.Abstractions.HumanOversightGateContext.RequestTypeName.init -> void
+Encina.Compliance.AIAct.Abstractions.HumanOversightGateContext.SystemId.get -> string!
+Encina.Compliance.AIAct.Abstractions.HumanOversightGateContext.SystemId.init -> void
+override Encina.Compliance.AIAct.Abstractions.HumanOversightGateContext.ToString() -> string!
 Encina.Compliance.AIAct.Attributes.AITransparencyAttribute
 Encina.Compliance.AIAct.Attributes.AITransparencyAttribute.AITransparencyAttribute(string! disclosureText) -> void
 Encina.Compliance.AIAct.Attributes.AITransparencyAttribute.DisclosureText.get -> string!
@@ -300,6 +314,7 @@ Encina.Compliance.AIAct.AIActOptions.AssembliesToScan.get -> System.Collections.
 Encina.Compliance.AIAct.AIActErrors
 const Encina.Compliance.AIAct.AIActErrors.ProhibitedUseCode = "aiact.prohibited_use" -> string!
 const Encina.Compliance.AIAct.AIActErrors.ComplianceValidationFailedCode = "aiact.compliance_validation_failed" -> string!
+const Encina.Compliance.AIAct.AIActErrors.HumanOversightNotConfiguredCode = "aiact.human_oversight_not_configured" -> string!
 const Encina.Compliance.AIAct.AIActErrors.HumanOversightRequiredCode = "aiact.human_oversight_required" -> string!
 const Encina.Compliance.AIAct.AIActErrors.TransparencyRequiredCode = "aiact.transparency_required" -> string!
 const Encina.Compliance.AIAct.AIActErrors.SystemNotRegisteredCode = "aiact.system_not_registered" -> string!
@@ -307,13 +322,14 @@ const Encina.Compliance.AIAct.AIActErrors.PipelineBlockedCode = "aiact.pipeline_
 const Encina.Compliance.AIAct.AIActErrors.ValidatorErrorCode = "aiact.validator_error" -> string!
 static Encina.Compliance.AIAct.AIActErrors.ProhibitedUse(System.Type! requestType, string! systemId, System.Collections.Generic.IReadOnlyList<string!>! violations) -> Encina.EncinaError!
 static Encina.Compliance.AIAct.AIActErrors.ComplianceValidationFailed(System.Type! requestType, string! systemId, Encina.Compliance.AIAct.Model.AIRiskLevel riskLevel, System.Collections.Generic.IReadOnlyList<string!>! violations) -> Encina.EncinaError!
+static Encina.Compliance.AIAct.AIActErrors.HumanOversightNotConfigured(System.Type! requestType, string! systemId) -> Encina.EncinaError!
 static Encina.Compliance.AIAct.AIActErrors.HumanOversightRequired(System.Type! requestType, string! systemId) -> Encina.EncinaError!
 static Encina.Compliance.AIAct.AIActErrors.TransparencyRequired(System.Type! requestType, string! systemId) -> Encina.EncinaError!
 static Encina.Compliance.AIAct.AIActErrors.SystemNotRegistered(System.Type! requestType, string! systemId) -> Encina.EncinaError!
 static Encina.Compliance.AIAct.AIActErrors.PipelineBlocked(string! requestType, string! reason) -> Encina.EncinaError!
 static Encina.Compliance.AIAct.AIActErrors.ValidatorError(System.Type! requestType, Encina.EncinaError! innerError) -> Encina.EncinaError!
 Encina.Compliance.AIAct.AIActCompliancePipelineBehavior<TRequest, TResponse>
-Encina.Compliance.AIAct.AIActCompliancePipelineBehavior<TRequest, TResponse>.AIActCompliancePipelineBehavior(Encina.Compliance.AIAct.Abstractions.IAIActComplianceValidator! validator, Microsoft.Extensions.Options.IOptions<Encina.Compliance.AIAct.AIActOptions!>! options, Microsoft.Extensions.Logging.ILogger<Encina.Compliance.AIAct.AIActCompliancePipelineBehavior<TRequest, TResponse>!>! logger) -> void
+Encina.Compliance.AIAct.AIActCompliancePipelineBehavior<TRequest, TResponse>.AIActCompliancePipelineBehavior(Encina.Compliance.AIAct.Abstractions.IAIActComplianceValidator! validator, Microsoft.Extensions.Options.IOptions<Encina.Compliance.AIAct.AIActOptions!>! options, Microsoft.Extensions.Logging.ILogger<Encina.Compliance.AIAct.AIActCompliancePipelineBehavior<TRequest, TResponse>!>! logger, Encina.Compliance.AIAct.Abstractions.IHumanOversightGate? oversightGate = null) -> void
 Encina.Compliance.AIAct.AIActCompliancePipelineBehavior<TRequest, TResponse>.Handle(TRequest request, Encina.IRequestContext! context, Encina.RequestHandlerCallback<TResponse>! nextStep, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, TResponse>>
 Encina.Compliance.AIAct.Health.AIActHealthCheck
 Encina.Compliance.AIAct.Health.AIActHealthCheck.AIActHealthCheck(System.IServiceProvider! serviceProvider, Microsoft.Extensions.Logging.ILogger<Encina.Compliance.AIAct.Health.AIActHealthCheck!>! logger) -> void

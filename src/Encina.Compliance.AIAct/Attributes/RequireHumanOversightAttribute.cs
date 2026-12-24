@@ -13,9 +13,10 @@ namespace Encina.Compliance.AIAct.Attributes;
 /// <para>
 /// When the <c>AIActCompliancePipelineBehavior</c> encounters a request decorated with
 /// this attribute and enforcement mode is <see cref="Model.AIActEnforcementMode.Block"/>,
-/// it will block the request unless a corresponding
-/// <see cref="Model.HumanDecisionRecord"/> exists (verified via
-/// <see cref="Abstractions.IHumanOversightEnforcer.HasHumanApprovalAsync"/>).
+/// it refuses the request unless a registered <see cref="Abstractions.IHumanOversightGate"/>
+/// returns <c>Right</c> for it. No gate is registered by default. Recording a
+/// <see cref="Model.HumanDecisionRecord"/> does not by itself let the request through.
+/// In <see cref="Model.AIActEnforcementMode.Warn"/> the request runs without calling the gate.
 /// </para>
 /// <para>
 /// This attribute is complementary to <see cref="HighRiskAIAttribute"/>. All high-risk
@@ -37,9 +38,8 @@ public sealed class RequireHumanOversightAttribute : Attribute
     /// Gets or sets the reason why human oversight is required for this request.
     /// </summary>
     /// <remarks>
-    /// Documenting the reason supports compliance evidence and is included in
-    /// <see cref="Notifications.HumanOversightRequiredNotification"/> when the
-    /// pipeline behavior publishes oversight notifications.
+    /// Documenting the reason supports compliance evidence. The pipeline behavior passes it to
+    /// the oversight gate as <see cref="Abstractions.HumanOversightGateContext.Reason"/>.
     /// </remarks>
     public required string Reason { get; set; }
 
@@ -47,8 +47,9 @@ public sealed class RequireHumanOversightAttribute : Attribute
     /// Gets or sets the identifier of the AI system associated with this oversight requirement.
     /// </summary>
     /// <remarks>
-    /// When <c>null</c>, the pipeline behavior resolves the system ID from a co-located
-    /// <see cref="HighRiskAIAttribute"/> or from the request type name.
+    /// A <see cref="HighRiskAIAttribute.SystemId"/> on the same request type takes precedence over
+    /// this value. When neither is set, the default validator uses the request type name if the type
+    /// carries <see cref="HighRiskAIAttribute"/>, and otherwise resolves no system.
     /// </remarks>
     public string? SystemId { get; set; }
 }

@@ -32,9 +32,29 @@ namespace Encina.Compliance.AIAct;
 /// <item><description>Resolves the AI system identifier from attributes or explicit parameter.</description></item>
 /// <item><description>Runs the <see cref="IAIActComplianceValidator"/> for risk classification and compliance checks.</description></item>
 /// <item><description>Blocks every prohibited practice declared on a registered AI system (Art. 5).</description></item>
-/// <item><description>Enforces human oversight requirements (Art. 14).</description></item>
-/// <item><description>Validates transparency obligations (Art. 13, Art. 50).</description></item>
+/// <item><description>Refuses a request that requires human oversight (Art. 14) unless a registered
+/// <see cref="IHumanOversightGate"/> approves it.</description></item>
+/// <item><description>Logs transparency obligations (Art. 13, Art. 50).</description></item>
 /// </list>
+/// <para>
+/// <b>Human oversight (Art. 14):</b> when the compliance result has
+/// <see cref="AIActComplianceResult.RequiresHumanOversight"/>, or the request type carries
+/// <see cref="RequireHumanOversightAttribute"/>, <see cref="AIActEnforcementMode.Block"/> runs the
+/// request only when the gate returns <c>Right</c>. With no gate registered it is refused with
+/// <see cref="AIActErrors.HumanOversightNotConfiguredCode"/>.
+/// <see cref="AIActEnforcementMode.Warn"/> lets the request run without calling the gate and logs it at Warning
+/// with <see cref="AIActErrors.HumanOversightRequiredCode"/>.
+/// </para>
+/// <para>
+/// <b>Known limitation (issue #5408):</b> the default validator treats a <c>Left</c> from
+/// <see cref="IHumanOversightEnforcer.RequiresHumanReviewAsync{TRequest}"/> (a custom enforcer) as "review not
+/// required". Until that is fixed, such a failed lookup does not stop the request when the system is not high risk
+/// and the request type does not carry <see cref="RequireHumanOversightAttribute"/>.
+/// </para>
+/// <para>
+/// <b>Transparency (Art. 13, Art. 50) is informational:</b> it is a disclosure duty at the point of interaction,
+/// not a precondition of the operation, so it is logged and never refuses a request.
+/// </para>
 /// <para>
 /// The behavior supports three enforcement modes via <see cref="AIActOptions.EnforcementMode"/>:
 /// <see cref="AIActEnforcementMode.Block"/> blocks non-compliant requests,
@@ -63,6 +83,7 @@ public sealed class AIActCompliancePipelineBehavior<TRequest, TResponse> : IPipe
     private readonly IAIActComplianceValidator _validator;
     private readonly AIActOptions _options;
     private readonly ILogger<AIActCompliancePipelineBehavior<TRequest, TResponse>> _logger;
+    private readonly IHumanOversightGate? _oversightGate;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AIActCompliancePipelineBehavior{TRequest, TResponse}"/> class.
@@ -70,10 +91,15 @@ public sealed class AIActCompliancePipelineBehavior<TRequest, TResponse> : IPipe
     /// <param name="validator">The AI Act compliance validator.</param>
     /// <param name="options">AI Act configuration options.</param>
     /// <param name="logger">Logger for structured compliance logging.</param>
+    /// <param name="oversightGate">
+    /// The application's human oversight mechanism, or <c>null</c> when none is registered; a request that
+    /// requires oversight is then refused in <see cref="AIActEnforcementMode.Block"/>.
+    /// </param>
     public AIActCompliancePipelineBehavior(
         IAIActComplianceValidator validator,
         IOptions<AIActOptions> options,
-        ILogger<AIActCompliancePipelineBehavior<TRequest, TResponse>> logger)
+        ILogger<AIActCompliancePipelineBehavior<TRequest, TResponse>> logger,
+        IHumanOversightGate? oversightGate = null)
     {
         ArgumentNullException.ThrowIfNull(validator);
         ArgumentNullException.ThrowIfNull(options);
@@ -82,6 +108,7 @@ public sealed class AIActCompliancePipelineBehavior<TRequest, TResponse> : IPipe
         _validator = validator;
         _options = options.Value;
         _logger = logger;
+        _oversightGate = oversightGate;
     }
 
     /// <inheritdoc />
@@ -92,12 +119,14 @@ public sealed class AIActCompliancePipelineBehavior<TRequest, TResponse> : IPipe
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
 
-        return await DispatchAsync(request, nextStep, cancellationToken).ConfigureAwait(false);
+        return await DispatchAsync(request, context, nextStep, cancellationToken).ConfigureAwait(false);
     }
 
     private ValueTask<Either<EncinaError, TResponse>> DispatchAsync(
         TRequest request,
+        IRequestContext context,
         RequestHandlerCallback<TResponse> nextStep,
         CancellationToken cancellationToken)
     {
@@ -125,11 +154,12 @@ public sealed class AIActCompliancePipelineBehavior<TRequest, TResponse> : IPipe
             return nextStep();
         }
 
-        return RunCheckAsync(request, attrInfo, requestType, nextStep, cancellationToken);
+        return RunCheckAsync(request, context, attrInfo, requestType, nextStep, cancellationToken);
     }
 
     private async ValueTask<Either<EncinaError, TResponse>> RunCheckAsync(
         TRequest request,
+        IRequestContext context,
         AIActAttributeInfo attrInfo,
         Type requestType,
         RequestHandlerCallback<TResponse> nextStep,
@@ -157,8 +187,28 @@ public sealed class AIActCompliancePipelineBehavior<TRequest, TResponse> : IPipe
             return blocked;
         }
 
+        // [RequireHumanOversight] holds the request even when the validator's result does not ask for it
+        // (no system id to resolve, or a failed review lookup).
+        if (attrInfo.RequireHumanOversight is not null)
+        {
+            compliance = compliance! with { RequiresHumanOversight = true };
+        }
+
         // Steps 7 and 8: Human oversight (Art. 14) and transparency (Art. 13, Art. 50) obligations
         LogObligations(compliance!, requestTypeName);
+
+        if (compliance!.RequiresHumanOversight)
+        {
+            var oversight = await EnforceOversightAsync(
+                    request, context, attrInfo, compliance, check, cancellationToken)
+                .ConfigureAwait(false);
+
+            // Only Right approves: a gate that returns neither side never lets the handler run.
+            if (!oversight.IsRight)
+            {
+                return Left<EncinaError, TResponse>((EncinaError)oversight);
+            }
+        }
 
         // Step 9: Record success and proceed
         RecordPassed(activity, startTimestamp, requestTypeName, compliance!.RiskLevel.ToString());
@@ -262,6 +312,47 @@ public sealed class AIActCompliancePipelineBehavior<TRequest, TResponse> : IPipe
         // Warn mode — log but proceed
         _logger.ViolationsWarned(check.RequestTypeName, compliance.SystemId, violationsSummary);
         return false;
+    }
+
+    private async ValueTask<Either<EncinaError, Unit>> EnforceOversightAsync(
+        TRequest request,
+        IRequestContext context,
+        AIActAttributeInfo attrInfo,
+        AIActComplianceResult compliance,
+        CheckContext check,
+        CancellationToken cancellationToken)
+    {
+        // Warn mode lets the request run and logs it at Warning.
+        if (_options.EnforcementMode == AIActEnforcementMode.Warn)
+        {
+            _logger.ViolationsWarned(check.RequestTypeName, compliance.SystemId, AIActErrors.HumanOversightRequiredCode);
+            return unit;
+        }
+
+        var outcome = _oversightGate is null
+            ? Left<EncinaError, Unit>(AIActErrors.HumanOversightNotConfigured(check.RequestType, compliance.SystemId))
+            : await _oversightGate
+                .EnsureApprovedAsync(
+                    new HumanOversightGateContext
+                    {
+                        Request = request,
+                        SystemId = compliance.SystemId,
+                        RequestTypeName = check.RequestType.FullName ?? check.RequestTypeName,
+                        CorrelationId = context.CorrelationId,
+                        Reason = attrInfo.RequireHumanOversight?.Reason
+                    },
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+        return outcome.MapLeft(error => RecordOversightRefusal(error, compliance.SystemId, check));
+    }
+
+    private EncinaError RecordOversightRefusal(EncinaError error, string systemId, CheckContext check)
+    {
+        var code = error.GetCode().IfNone("encina.unknown");
+        _logger.ViolationsBlocked(check.RequestTypeName, systemId, code);
+        RecordFailed(check.Activity, check.StartTimestamp, check.RequestTypeName, code);
+        return error;
     }
 
     private void LogObligations(AIActComplianceResult compliance, string requestTypeName)
