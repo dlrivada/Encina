@@ -1723,10 +1723,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 90, "guard": 75, "contract": 95 },
+      "targets": { "unit": 90, "guard": 84, "contract": 95 },
       "justifications": {
-        "unit": "CoreErrorCategoryTests runs all four TryAsync overloads on the success path, on the failure path and with a cancelled operation, which must propagate (measured 100%).",
-        "guard": "CoreErrorCategoryGuardTests calls all four overloads with valid arguments, with a null operation (a Left with the caller's code) and with a null, empty or blank error code on a failing operation (ArgumentException), plus a null message on the two message overloads; the cancellation rethrow is left to the unit and contract tests (measured 86.36%).",
+        "unit": "CoreErrorCategoryTests runs all four TryAsync overloads on the success path, on the failure path, with a guard exception raised inside the operation, with a cancelled operation (which must propagate) and with a null operation (ArgumentNullException) (measured 100%).",
+        "guard": "CoreErrorCategoryGuardTests calls all four overloads with valid arguments, with a null operation (ArgumentNullException naming the parameter) and with a null, empty or blank error code on a failing operation (ArgumentException), plus a null message on the two message overloads; the cancellation rethrow is left to the unit and contract tests (measured 84.62%).",
         "contract": "NotificationStrategyAndIsolationContractTests checks on all four overloads the success values, the Internal category and caller code of a failure, and that cancellation propagates (measured 100%)."
       }
     },

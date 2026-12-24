@@ -24,7 +24,7 @@ What the code does at `origin/main` (spike report, sections 3.1 to 3.4, unchange
 | No lock error codes exist | spike report, section 3.4 |
 | No production code in `src/` consumes `IDistributedLockProvider`; the callers are tests, NBomber scenarios, benchmarks and the README | spike report, section 3.3 |
 
-The precedent for "not obtained" versus "failed" in one return value already exists: `IDeadLetterStore.TryClaimForReplayAsync` returns `Task<Either<EncinaError, bool>>`, where `Right(true)` is a won claim, `Right(false)` is a lost race and `Left` is an infrastructure fault (`src/Encina.Messaging/DeadLetter/IDeadLetterStore.cs:102`). `EitherHelpers.TryAsync` already re-throws `OperationCanceledException` and converts every other exception (`src/Encina/Results/EitherHelpers.cs:38`).
+The precedent for "not obtained" versus "failed" in one return value already exists: `IDeadLetterStore.TryClaimForReplayAsync` returns `Task<Either<EncinaError, bool>>`, where `Right(true)` is a won claim, `Right(false)` is a lost race and `Left` is an infrastructure fault (`src/Encina.Messaging/DeadLetter/IDeadLetterStore.cs:102`). `EitherHelpers.TryAsync` already re-throws `OperationCanceledException` and converts every other exception (`src/Encina/Results/EitherHelpers.cs:47`).
 
 Pre-1.0, breaking changes are acceptable ([AGENTS.md](../../../AGENTS.md) section 1), so the cost of changing the signatures is not an argument in this decision.
 
