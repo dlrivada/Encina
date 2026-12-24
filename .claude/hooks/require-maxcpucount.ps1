@@ -9,7 +9,7 @@
 # Each statement is analysed with the tokenizer of _command-text.ps1 (chains, pipes, `if`/`foreach` bodies and
 # `pwsh -Command` / `bash -c` wrappers are statements of their own). A statement is denied when it runs `dotnet`
 # with the verb build, test, publish, pack or run and, among the arguments before a standalone `--`, has:
-#   - no `-maxcpucount:N`, `-m:N`, `/maxcpucount:N`, `--maxcpucount:N` (`=` instead of `:` also) with N in 1..4, and
+#   - no `-maxcpucount:N`, `-m:N`, `/maxcpucount:N`, `--maxcpucount:N` (only the colon form: MSBuild rejects `-m=2` and `-maxcpucount=2` as unknown switches, MSB1001) with N in 1..4, and
 #   - no `--no-build` (nothing is compiled), and
 #   - no help switch (-h, --help, -?, /?), and
 #   - no file-based app: `dotnet run --file x.cs`, `dotnet run x.cs`, `dotnet build x.cs` (the first positional
@@ -80,7 +80,7 @@ try {
             }
             if ($skipNext) { $skipNext = $false; continue }
             $isOption = $value.StartsWith('-')
-            if ($value -match '^[-/]{1,2}(maxcpucount|m)(?:[:=](.*))?$') {
+            if ($value -match '^[-/]{1,2}(maxcpucount|m)(?::(.*))?$') {
                 $number = $Matches[2]
                 if ($null -ne $number -and ($t.Dynamic -and $number -match '[\$@%]')) { $hasFlag = $true; continue }
                 # [long]::TryParse: a huge N must not throw (the hook would fail open).

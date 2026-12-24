@@ -1178,6 +1178,17 @@
       "note": "The corrected command of the space form drops the stray 2."
     },
     {
+      "id": "m-5721-equals-form-deny",
+      "messageContains": ["maxcpucount:N"],
+      "hook": "require-maxcpucount.ps1",
+      "tool": "PowerShell",
+      "command": "dotnet build -maxcpucount=2",
+      "expect": "deny",
+      "source": "#5721",
+      "pending": null,
+      "note": "MSBuild rejects the = form as an unknown switch (MSB1001), so only the colon form counts."
+    },
+    {
       "id": "m-5721-huge-n-deny",
       "messageContains": ["N from 1 to 4"],
       "hook": "require-maxcpucount.ps1",
