@@ -303,8 +303,10 @@ public sealed class TimeBasedShardRouterGuardTests
     {
         var router = CreateRouterWithSingleShard();
 
-        Should.Throw<ArgumentNullException>(() =>
+        // The ParamName tells the member's own check ("shardId") from the dictionary lookup that follows ("key").
+        var ex = Should.Throw<ArgumentNullException>(() =>
             router.GetShardConnectionString(null!));
+        ex.ParamName.ShouldBe("shardId");
     }
 
     /// <summary>
