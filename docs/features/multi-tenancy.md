@@ -458,6 +458,16 @@ services.AddTenantAwareRepository<Order, Guid>(mapping =>
 
 Resolving a tenant-aware repository from the container refuses the same tenants: a blank tenant id while `RequireTenantContext` is `true`, and an unknown one only when `EnableDatabasePerTenant` is `true`. It throws `InvalidOperationException` with the error code in its message. For a database-per-tenant tenant, it names the database from `DatabaseNamePattern` only and ignores a database named in the tenant's connection string, which `IMongoCollectionFactory` uses.
 
+Register a global collection, or any entity without a tenant id, with the plain `AddEncinaRepository`, not with `AddTenantAwareRepository`: a tenant-aware registration requires a tenant even for an entity without `HasTenantId`. The plain repository uses the default database. Register each entity one way only.
+
+```csharp
+services.AddEncinaRepository<Product, Guid>(config =>
+{
+    config.CollectionName = "products";
+    config.IdProperty = p => p.Id;
+});
+```
+
 ---
 
 ## Tenant Resolution (ASP.NET Core)
@@ -867,9 +877,10 @@ tenancy.RequireTenantContext = true;
 //   (tenancy.tenant_required) before any operation runs, also in shared-database mode and for
 //   entities without a tenant id. IMongoCollectionFactory returns Left (tenancy.tenant_required).
 
-// MongoDB: lenient mode (useful for development/migration)
+// MongoDB: application-wide opt-out, applies to every entity of the application
 tenancy.RequireTenantContext = false;
-// → Operations run without the tenant filter (DANGEROUS in production!)
+// → Without a tenant, ListAsync of a tenant entity returns every tenant's rows;
+//   IMongoCollectionFactory and the container use the default database
 
 // Dapper and ADO.NET: strict mode (the default)
 tenancy.ThrowOnMissingTenantContext = true;
@@ -940,6 +951,8 @@ services.AddTenantAwareRepository<Product, Guid>(mapping =>
            // No HasTenantId() = no tenant filtering
            .MapProperty(p => p.Name));
 ```
+
+On MongoDB, do not register a global entity with `AddTenantAwareRepository`: it requires a tenant even without `HasTenantId`. Use the plain `AddEncinaRepository`, as shown in [MongoDB](#mongodb), and register each entity one way only.
 
 ---
 
