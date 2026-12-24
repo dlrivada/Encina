@@ -61,42 +61,53 @@ internal sealed class RetentionAutoRegistrationHostedService : IHostedService
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        var hasAttributeWork = _options.AutoRegisterFromAttributes && _descriptor.Assemblies.Count > 0;
-        var hasFluentWork = _fluentDescriptor is { Policies.Count: > 0 };
-
-        if (!hasAttributeWork && !hasFluentWork)
+        if (!HasConfiguredWork())
         {
             _logger.RetentionAutoRegistrationSkipped();
             return;
         }
 
-        var discoveredPolicies = hasAttributeWork
-            ? DiscoverRetentionPolicies(_descriptor.Assemblies)
-            : [];
+        var policiesCreated = await SeedAsync(CollectPolicies(), cancellationToken).ConfigureAwait(false);
 
-        if (hasFluentWork)
+        // Null when seeding was skipped under multi-tenancy, which has its own warning.
+        if (policiesCreated is int created)
         {
-            MergeFluentPolicies(discoveredPolicies, _fluentDescriptor!.Policies);
+            _logger.RetentionAutoRegistrationCompleted(created, _descriptor.Assemblies.Count);
         }
-
-        if (discoveredPolicies.Count == 0)
-        {
-            _logger.RetentionAutoRegistrationCompleted(0, _descriptor.Assemblies.Count);
-            return;
-        }
-
-        if (await SkipSeedingUnderTenancyAsync(discoveredPolicies.Count).ConfigureAwait(false))
-        {
-            return;
-        }
-
-        var policiesCreated = await CreatePoliciesAsync(discoveredPolicies, cancellationToken)
-            .ConfigureAwait(false);
-
-        _logger.RetentionAutoRegistrationCompleted(policiesCreated, _descriptor.Assemblies.Count);
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    private bool HasAttributeWork => _options.AutoRegisterFromAttributes && _descriptor.Assemblies.Count > 0;
+
+    private bool HasConfiguredWork() => HasAttributeWork || _fluentDescriptor is { Policies.Count: > 0 };
+
+    /// <summary>The attribute policies plus the fluent ones.</summary>
+    private List<DiscoveredRetentionPolicy> CollectPolicies()
+    {
+        var policies = HasAttributeWork ? DiscoverRetentionPolicies(_descriptor.Assemblies) : [];
+        MergeFluentPolicies(policies, _fluentDescriptor?.Policies ?? []);
+        return policies;
+    }
+
+    /// <summary>Creates the missing policies.</summary>
+    /// <returns>The number created, or <c>null</c> when seeding was skipped under multi-tenancy.</returns>
+    private async Task<int?> SeedAsync(
+        List<DiscoveredRetentionPolicy> policies,
+        CancellationToken cancellationToken)
+    {
+        if (policies.Count == 0)
+        {
+            return 0;
+        }
+
+        if (await SkipSeedingUnderTenancyAsync(policies.Count).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        return await CreatePoliciesAsync(policies, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>Adds the fluent policies whose category no attribute declares.</summary>
     private static void MergeFluentPolicies(
@@ -128,7 +139,7 @@ internal sealed class RetentionAutoRegistrationHostedService : IHostedService
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
 
-        if (!RetentionTenantScope.SkipsSeeding(_options, scope.ServiceProvider))
+        if (!RetentionTenantScope.SkipsSeeding(_options, scope.ServiceProvider, _logger))
         {
             return false;
         }

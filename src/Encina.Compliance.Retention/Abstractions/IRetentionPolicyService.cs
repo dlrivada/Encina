@@ -152,7 +152,9 @@ public interface IRetentionPolicyService
     /// <returns>
     /// Either an error or the resolved retention period. If no explicit policy exists, multi-tenancy is not
     /// in use and a <see cref="RetentionOptions.DefaultRetentionPeriod"/> is configured, that value is
-    /// returned. Otherwise the error is <see cref="RetentionErrors.NoPolicyForCategoryCode"/>.
+    /// returned; when no policy exists and the default does not apply, the error is
+    /// <see cref="RetentionErrors.NoPolicyForCategoryCode"/>. Other failures (a missing required tenant, a
+    /// store error) are returned as their own errors.
     /// </returns>
     /// <remarks>
     /// <para>

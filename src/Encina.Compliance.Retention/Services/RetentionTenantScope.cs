@@ -88,19 +88,24 @@ internal sealed class RetentionTenantScope
 
     /// <summary>
     /// Whether startup seeding must create nothing: a tenant is required (see the type remarks) and there
-    /// is no tenant at startup.
+    /// is no tenant at startup. Logs the explicit opt-out (see <see cref="LogOptOutOnce"/>).
     /// </summary>
     /// <param name="options">The module options.</param>
     /// <param name="services">The services of the seeding scope, used to detect multi-tenancy.</param>
+    /// <param name="logger">The logger of the seeding service.</param>
     /// <returns><c>true</c> when seeding must be skipped.</returns>
-    public static bool SkipsSeeding(RetentionOptions options, IServiceProvider services)
+    public static bool SkipsSeeding(RetentionOptions options, IServiceProvider services, ILogger logger)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(logger);
 
-        return IsTenantContextRequired(
-            options,
-            services.GetService<MultiTenancyMarker>() is not null || services.GetService<ITenantProvider>() is not null);
+        var isMultiTenantApplication =
+            services.GetService<MultiTenancyMarker>() is not null || services.GetService<ITenantProvider>() is not null;
+
+        LogOptOutOnce(options, isMultiTenantApplication, logger);
+
+        return IsTenantContextRequired(options, isMultiTenantApplication);
     }
 
     /// <summary>

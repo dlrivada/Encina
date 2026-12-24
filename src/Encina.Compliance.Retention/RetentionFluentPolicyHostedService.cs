@@ -57,7 +57,7 @@ internal sealed class RetentionFluentPolicyHostedService : IHostedService
 
         await using var scope = _scopeFactory.CreateAsyncScope();
 
-        if (RetentionTenantScope.SkipsSeeding(_options, scope.ServiceProvider))
+        if (RetentionTenantScope.SkipsSeeding(_options, scope.ServiceProvider, _logger))
         {
             _logger.RetentionSeedingSkippedUnderTenancy(
                 nameof(RetentionFluentPolicyHostedService), _descriptor.Policies.Count);
