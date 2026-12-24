@@ -114,14 +114,18 @@ public sealed class DataResidencyOptions
 
     /// <summary>
     /// Gets or sets whether the residency policy queries of
-    /// <see cref="Abstractions.IResidencyPolicyService"/> fail closed when no tenant is present in
+    /// <see cref="Abstractions.IResidencyPolicyService"/> and every operation of
+    /// <see cref="Abstractions.IDataLocationService"/> fail closed when no tenant is present in
     /// the ambient <see cref="IRequestContext"/>.
     /// </summary>
     /// <remarks>
     /// <para>
     /// Every policy query already filters by
     /// <see cref="ReadModels.ResidencyPolicyReadModel.TenantId"/> using the ambient tenant, so a
-    /// request scoped to one tenant is never decided by another tenant's policy (#5246). This flag
+    /// request scoped to one tenant is never decided by another tenant's policy (#5246). Every data
+    /// location operation filters or checks
+    /// <see cref="ReadModels.DataLocationReadModel.TenantId"/> the same way, so a request never reads
+    /// or changes another tenant's locations (#5329). This flag
     /// only controls what happens when the ambient tenant itself is missing.
     /// </para>
     /// <para>
