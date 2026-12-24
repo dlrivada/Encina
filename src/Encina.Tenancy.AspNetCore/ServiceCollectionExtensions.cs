@@ -90,7 +90,11 @@ public static class ServiceCollectionExtensions
 
         // Register built-in resolvers (they check Enabled flag internally)
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ITenantResolver, HeaderTenantResolver>());
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<ITenantResolver, ClaimTenantResolver>());
+        // A factory: the constructor is internal, because it takes the internal identity factory
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ITenantResolver, ClaimTenantResolver>(
+            static provider => new ClaimTenantResolver(
+                provider.GetRequiredService<IOptions<TenancyAspNetCoreOptions>>(),
+                provider.GetRequiredService<IRequestIdentityFactory>())));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ITenantResolver, RouteTenantResolver>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ITenantResolver, SubdomainTenantResolver>());
 

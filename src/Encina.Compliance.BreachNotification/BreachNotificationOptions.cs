@@ -9,10 +9,14 @@ namespace Encina.Compliance.BreachNotification;
 /// </summary>
 /// <remarks>
 /// <para>
-/// These options control the behavior of the breach detection pipeline, built-in
-/// detection rules, notification preferences, deadline monitoring, and audit trail
-/// settings. All options have sensible defaults aligned with GDPR Articles 33 and 34
-/// requirements.
+/// These options control the behavior of the breach detection pipeline, notification
+/// preferences, deadline monitoring, and audit trail settings. All options have sensible
+/// defaults aligned with GDPR Articles 33 and 34 requirements.
+/// </para>
+/// <para>
+/// The built-in detection rules have no options: every submitted security event of a
+/// rule's type is a breach indicator to evaluate. Filtering belongs to the system that
+/// sees all the events and decides which to submit.
 /// </para>
 /// <para>
 /// Register via <c>AddEncinaBreachNotification(options => { ... })</c>.
@@ -54,6 +58,32 @@ public sealed class BreachNotificationOptions
     /// </para>
     /// </remarks>
     public BreachDetectionEnforcementMode EnforcementMode { get; set; } = BreachDetectionEnforcementMode.Warn;
+
+    // --- Multi-tenancy ---
+
+    /// <summary>
+    /// Gets or sets whether the application requires a tenant context for breach operations.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Scope today: <c>RecordBreachAsync</c> only; the other operations ignore this option.
+    /// The new breach takes the tenant of the ambient request context. An explicit tenant that
+    /// contradicts it returns <see cref="BreachNotificationErrors.TenantMismatchCode"/> and records
+    /// nothing; with no ambient tenant an explicit tenant is stored as given.
+    /// </para>
+    /// <para>
+    /// A breach with neither an explicit nor an ambient tenant is always recorded, with a null tenant
+    /// (GDPR Article 33(5): a breach is never lost). When a tenant is required, a warning is logged.
+    /// </para>
+    /// <para>
+    /// The default is <c>null</c> (auto-detect): a tenant is required when <c>Encina.Tenancy</c> is
+    /// registered (<c>Encina.Tenancy.ITenantProvider</c> is resolvable). Set <c>true</c> to require
+    /// one without <c>Encina.Tenancy</c>. <c>false</c> is an explicit opt-out that stops the warning;
+    /// in a multi-tenant application the opt-out is logged whenever the service is constructed (once
+    /// per scope), so it is never silent.
+    /// </para>
+    /// </remarks>
+    public bool? RequireTenantContext { get; set; }
 
     // --- Notification ---
 
@@ -225,52 +255,6 @@ public sealed class BreachNotificationOptions
     /// Default is <c>false</c>.
     /// </remarks>
     public bool AddHealthCheck { get; set; }
-
-    // --- Built-in detection rule thresholds ---
-
-    /// <summary>
-    /// Gets or sets the threshold for the <c>UnauthorizedAccessRule</c>.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// When a <see cref="SecurityEventType.UnauthorizedAccess"/> event is evaluated,
-    /// the rule triggers a potential breach if the event description or metadata
-    /// indicates this threshold has been exceeded (e.g., number of failed login attempts).
-    /// </para>
-    /// <para>
-    /// Default is <c>5</c>.
-    /// </para>
-    /// </remarks>
-    public int UnauthorizedAccessThreshold { get; set; } = 5;
-
-    /// <summary>
-    /// Gets or sets the data volume threshold (in megabytes) for the <c>MassDataExfiltrationRule</c>.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// When a <see cref="SecurityEventType.DataExfiltration"/> event is evaluated,
-    /// the rule triggers a potential breach if the volume of data accessed exceeds
-    /// this threshold.
-    /// </para>
-    /// <para>
-    /// Default is <c>100</c> MB.
-    /// </para>
-    /// </remarks>
-    public int DataExfiltrationThresholdMB { get; set; } = 100;
-
-    /// <summary>
-    /// Gets or sets the query volume threshold for the <c>AnomalousQueryPatternRule</c>.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// When a <see cref="SecurityEventType.AnomalousQuery"/> event is evaluated,
-    /// the rule triggers a potential breach if the number of queries exceeds this threshold.
-    /// </para>
-    /// <para>
-    /// Default is <c>1000</c>.
-    /// </para>
-    /// </remarks>
-    public int AnomalousQueryThreshold { get; set; } = 1000;
 
     // --- Auto-registration ---
 

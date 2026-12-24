@@ -1,9 +1,16 @@
 using Encina.Compliance.BreachNotification;
 using Encina.Compliance.BreachNotification.Abstractions;
+using Encina.Compliance.BreachNotification.Aggregates;
 using Encina.Compliance.BreachNotification.Model;
+using Encina.Compliance.BreachNotification.ReadModels;
+using Encina.Compliance.BreachNotification.Services;
+using Encina.Marten;
+using Encina.Marten.Projections;
+using Encina.Tenancy;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using NSubstitute;
 using Shouldly;
 
 namespace Encina.UnitTests.Compliance.BreachNotification;
@@ -118,6 +125,45 @@ public class ServiceCollectionExtensionsTests
 
         services.ShouldContain(s =>
             s.ServiceType == typeof(IValidateOptions<BreachNotificationOptions>));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AddEncinaBreachNotification_BuildsWithValidateOnBuildAndScopes_AndResolvesTheService(bool withTenancy)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddScoped(_ => Substitute.For<IAggregateRepository<BreachAggregate>>());
+        services.AddScoped(_ => Substitute.For<IReadModelRepository<BreachReadModel>>());
+        if (withTenancy)
+        {
+            services.AddEncinaTenancy();
+        }
+
+        services.AddEncinaBreachNotification();
+
+        await using var provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        await using var scope = provider.CreateAsyncScope();
+
+        scope.ServiceProvider.GetRequiredService<IBreachNotificationService>()
+            .ShouldBeOfType<DefaultBreachNotificationService>();
+        provider.GetRequiredService<IRequestContextAccessor>().ShouldBeOfType<RequestContextAccessor>();
+        (scope.ServiceProvider.GetService<ITenantProvider>() is not null).ShouldBe(withTenancy);
+    }
+
+    [Fact]
+    public void AddEncinaBreachNotification_ApplicationAccessorRegisteredFirst_IsKept()
+    {
+        var accessor = Substitute.For<IRequestContextAccessor>();
+        var services = new ServiceCollection();
+        services.AddSingleton(accessor);
+
+        services.AddEncinaBreachNotification();
+
+        using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IRequestContextAccessor>().ShouldBeSameAs(accessor);
     }
 
     [Fact]

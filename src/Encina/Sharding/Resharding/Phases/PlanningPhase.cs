@@ -56,6 +56,7 @@ internal sealed class PlanningPhase : IReshardingPhase
             return Either<EncinaError, ReshardingPlan>.Left(
                 EncinaErrors.Create(
                     ReshardingErrorCodes.TopologiesIdentical,
+                    ErrorCategory.Validation,
                     "The old and new topologies are identical — no resharding is needed."));
         }
 

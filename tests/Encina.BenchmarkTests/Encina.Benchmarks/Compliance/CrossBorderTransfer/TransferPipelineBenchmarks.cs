@@ -145,8 +145,10 @@ public class TransferPipelineBenchmarks
         string[]? adequateCountries = null)
     {
         var services = new ServiceCollection();
-        services.AddEncina(config =>
-            config.RegisterServicesFromAssemblyContaining<TransferBenchCommand>());
+        services.AddLogging();
+        // Handlers are registered explicitly below: scanning the assembly would pick up
+        // processors of other benchmarks that need services this collection does not register.
+        services.AddEncina();
 
         // Register mocked dependencies before AddEncinaCrossBorderTransfer
         var adequacyProvider = Substitute.For<IAdequacyDecisionProvider>();
