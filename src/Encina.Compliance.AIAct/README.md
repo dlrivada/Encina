@@ -71,7 +71,7 @@ In Block mode such a request runs only when the registered `IHumanOversightGate`
 
 `AIActOptions.AllowExecutionWithoutHumanOversight` (default `false`) opts out: the gate is not called and every request let through is logged at Warning with `aiact.human_oversight_required`. Warn mode does the same; Disabled checks nothing.
 
-With the default validator, pair the attribute with `[HighRiskAI]` or set its `SystemId`; on its own, without a `SystemId`, the request is not held for oversight.
+A system registered as high risk requires oversight, so `[HighRiskAI]` alone (auto-registered as high risk) also needs the gate. With the default validator, pair `[RequireHumanOversight]` with `[HighRiskAI]`, or set its `SystemId` to a system registered in `IAISystemRegistry` (auto-registration reads only `[HighRiskAI]`; an unregistered system is a violation, refused in Block mode before the gate is asked). On its own, without a `SystemId`, the request is not held for oversight.
 
 ### `[AITransparency]`
 

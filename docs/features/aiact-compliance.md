@@ -158,7 +158,7 @@ Declares that a request needs human oversight before it is executed (Art. 14). S
 public sealed record ApproveLoanCommand(string ApplicationId, decimal Amount) : ICommand<LoanDecision>;
 ```
 
-With the default validator, pair the attribute with `[HighRiskAI]` or set its `SystemId`. A request that has only `[RequireHumanOversight]` without a `SystemId` resolves to no AI system, so it is not held for oversight.
+With the default validator, pair the attribute with `[HighRiskAI]`, or set its `SystemId` to a system registered in `IAISystemRegistry` (auto-registration reads only `[HighRiskAI]`; an unregistered system is a violation, refused in Block mode before the gate is asked). A request that has only `[RequireHumanOversight]` without a `SystemId` resolves to no AI system, so it is not held for oversight.
 
 Human decisions are recorded via `IHumanOversightEnforcer`. Recording a decision does not by itself let a request through: the pipeline only asks `IHumanOversightGate`.
 
@@ -184,7 +184,7 @@ var result = await enforcer.HasHumanApprovalAsync(decisionId);
 
 ## Human Oversight
 
-In Block mode, a request whose compliance result requires human oversight runs only when the registered `IHumanOversightGate` returns `Right`. No gate is registered by default, so the request is refused with `aiact.human_oversight_not_configured` (category Forbidden). A `Left` from your gate is returned to the caller unchanged.
+In Block mode, a request whose compliance result requires human oversight runs only when the registered `IHumanOversightGate` returns `Right`. No gate is registered by default, so the request is refused with `aiact.human_oversight_not_configured` (category Forbidden). A `Left` from your gate is returned to the caller unchanged. A system registered as high risk requires oversight, so `[HighRiskAI]` alone (auto-registered as high risk) also needs the gate.
 
 ```csharp
 // ILoanApprovals is an application interface, not part of Encina
