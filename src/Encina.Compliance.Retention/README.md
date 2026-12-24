@@ -18,7 +18,7 @@ GDPR Storage Limitation compliance for Encina. Provides declarative data retenti
 - **Immutable Audit Trail** -- Every retention operation is recorded via `IRetentionAuditStore`
 - **Domain Notifications** -- `DataExpiringNotification`, `DataDeletedNotification`, `LegalHoldAppliedNotification`, `LegalHoldReleasedNotification`, `RetentionEnforcementCompletedNotification`
 - **Railway Oriented Programming** -- All operations return `Either<EncinaError, T>`, no exceptions
-- **Full Observability** -- OpenTelemetry tracing, 10 counters, 3 histograms, 70 structured log events, health check
+- **Full Observability** -- OpenTelemetry tracing, metrics, structured logging, health check
 - **10 Database Providers** -- ADO.NET, Dapper, EF Core (SQL Server, PostgreSQL, MySQL) + MongoDB (planned)
 - **.NET 10 Compatible** -- Built with latest C# features
 
@@ -69,6 +69,8 @@ public sealed record SessionLog(string SessionId, DateTimeOffset StartedAtUtc);
 ```
 
 ### 3. Configure Policies via Fluent API
+
+These policies are created at startup in applications without multi-tenancy; with [multi-tenancy](#multi-tenancy) in use, create them per tenant.
 
 ```csharp
 services.AddEncinaRetention(options =>
@@ -158,12 +160,24 @@ var expiring = await enforcer.GetExpiringDataAsync(TimeSpan.FromDays(30), cancel
 | `Warn` | Log warning, allow response to proceed | Migration/testing phase (default) |
 | `Disabled` | Skip all retention tracking | Development environments |
 
+## Multi-Tenancy
+
+Multi-tenancy is in use when a `MultiTenancyMarker` or an `ITenantProvider` is registered, or `RetentionOptions.RequireTenantContext` is `true`.
+
+- **Policy operations** (`IRetentionPolicyService`): a policy is created under the tenant of the request, and reads, lists, period lookups, updates and deactivations see only that tenant's policies. Unless opted out, no tenant returns `tenancy.tenant_required`; a `CreatePolicyAsync` `tenantId` other than the request's returns `retention.tenant_mismatch` (with no tenant on the request, a named `tenantId` is accepted). `DefaultRetentionPeriod` is not applied: a category without a policy returns `retention.no_policy_for_category`.
+- **Pipeline**: a tracked request without a tenant returns `tenancy.tenant_required` before its handler runs, in every enforcement mode except `Disabled`, and nothing is stored (EventId 8538).
+- **Opt-out**: `RequireTenantContext = false` lets requests run without a tenant; in a multi-tenant application this is logged once as a warning (EventId 8599), and tenant scoping still applies: a request without a tenant works on the tenantless policies.
+- **Startup seeding**: with multi-tenancy in use, fluent and attribute policies are not created; the seeding service logs one warning (EventId 8556) with the number of policies to create per tenant through `IRetentionPolicyService`. Without multi-tenancy, a policy is created only when its category has none; any other lookup error is logged (EventId 8596) and seeding continues.
+
+See [Data Retention in Encina](../../docs/features/data-retention.md#multi-tenancy) for error details and its [Observability](../../docs/features/data-retention.md#observability) section for the EventId table.
+
 ## Configuration Options
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `EnforcementMode` | `RetentionEnforcementMode` | `Warn` | How to handle retention record creation failures |
-| `DefaultRetentionPeriod` | `TimeSpan?` | `null` | Default retention period when no category-specific policy exists |
+| `DefaultRetentionPeriod` | `TimeSpan?` | `null` | Default retention period when no category-specific policy exists; not applied under [multi-tenancy](#multi-tenancy) |
+| `RequireTenantContext` | `bool?` | `null` | `null` requires a tenant when multi-tenancy is registered; `true` scopes by tenant and requires one; `false` accepts requests without one |
 | `AlertBeforeExpirationDays` | `int` | `30` | Days before expiration to generate alerts |
 | `PublishNotifications` | `bool` | `true` | Publish domain notifications for retention lifecycle events |
 | `TrackAuditTrail` | `bool` | `true` | Record all retention operations in audit store |
@@ -190,6 +204,9 @@ var expiring = await enforcer.GetExpiringDataAsync(TimeSpan.FromDays(30), cancel
 | `retention.no_policy_for_category` | No retention policy defined for the requested data category |
 | `retention.pipeline_record_creation_failed` | The pipeline behavior failed to create a retention record |
 | `retention.pipeline_entity_id_not_found` | Could not resolve an entity ID from the response type |
+| `retention.tenant_mismatch` | The tenant passed by the caller does not match the tenant of the request |
+| `retention.service_error` | A service operation failed; also a policy load failure whose owner is unknown |
+| `tenancy.tenant_required` | A tenant is required and the request has none (`Encina.Tenancy` error) |
 
 ## Custom Implementations
 
@@ -242,7 +259,7 @@ services.AddEncinaEntityFrameworkCore<AppDbContext>(config =>
 
 - **Tracing**: `Encina.Compliance.Retention` ActivitySource with retention-specific activities (`Retention.Pipeline`, `Retention.Enforcement`, `Retention.Deletion`, `Retention.LegalHold`, `Retention.PolicyResolution`, `Retention.Audit`)
 - **Metrics**: 10 counters (`retention.pipeline.executions.total`, `retention.enforcement.cycles.total`, `retention.records.created.total`, `retention.records.deleted.total`, `retention.records.held.total`, `retention.records.failed.total`, `retention.legal_holds.applied.total`, `retention.legal_holds.released.total`, `retention.policies.resolved.total`, `retention.audit.entries.total`) and 3 histograms (`retention.enforcement.duration`, `retention.pipeline.duration`, `retention.deletion.duration`)
-- **Logging**: 70 structured log events via `[LoggerMessage]` source generator (zero-allocation), event IDs 8500-8569
+- **Logging**: structured log events via `[LoggerMessage]` source generator (zero-allocation), event IDs 8500-8599
 - **Health Check**: Verifies store connectivity, required services, enforcement service status, and legal hold availability
 
 ## Health Check
