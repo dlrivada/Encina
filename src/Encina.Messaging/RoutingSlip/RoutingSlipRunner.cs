@@ -212,8 +212,9 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
     {
         if (definition.OnCompletion is not null)
         {
-            // Nothing new starts after the bound, whether or not the caller also cancelled.
-            bound.ThrowIfElapsed();
+            // Nothing new starts after the bound, whether or not the caller also cancelled: the
+            // handler of the exception decides which of the two is reported.
+            bound.Expiry.ThrowIfCancellationRequested();
 
             RoutingSlipLog.CompletionHandlerExecuting(_logger, context.RoutingSlipId);
             await definition.OnCompletion(data, context, runToken).ConfigureAwait(false);
@@ -221,7 +222,7 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         }
 
         // Work that ignored its token and finished late is still a run that overran its bound.
-        bound.ThrowIfElapsed();
+        bound.Expiry.ThrowIfCancellationRequested();
     }
 
     /// <summary>
@@ -371,18 +372,6 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
     private readonly record struct RunBound(TimeSpan Timeout, CancellationToken Expiry, CancellationToken Caller)
     {
         public bool Expired => Expiry.IsCancellationRequested && !Caller.IsCancellationRequested;
-
-        /// <summary>
-        /// Ends the run once the bound elapsed, even when the caller cancelled too: whoever handles
-        /// the exception decides which of the two is reported.
-        /// </summary>
-        public void ThrowIfElapsed()
-        {
-            if (Expiry.IsCancellationRequested)
-            {
-                throw new OperationCanceledException(Expiry);
-            }
-        }
     }
 
     private sealed class StepProgress<TData>(TData initialData)
