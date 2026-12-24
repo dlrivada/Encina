@@ -3,6 +3,7 @@
 using System.Reflection;
 
 using Encina.Compliance.BreachNotification;
+using Encina.Compliance.BreachNotification.Model;
 
 namespace Encina.ContractTests.Compliance.BreachNotification;
 
@@ -26,6 +27,7 @@ public class IBreachDetectorContractTests
     {
         var method = InterfaceType.GetMethod("DetectAsync");
         method.ShouldNotBeNull();
+        method.ReturnType.ShouldBe(typeof(ValueTask<LanguageExt.Either<EncinaError, BreachDetectionResult>>));
     }
 
     [Fact]

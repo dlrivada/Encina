@@ -37,6 +37,9 @@ public static class BreachNotificationErrors
     /// <summary>Error code when breach detection fails.</summary>
     public const string DetectionFailedCode = "breach.detection_failed";
 
+    /// <summary>Error code when one or more detection rules could not be evaluated.</summary>
+    public const string DetectionRulesFailedCode = "breach.detection_rules_failed";
+
     /// <summary>Error code when a breach notification fails (generic).</summary>
     public const string NotificationFailedCode = "breach.notification_failed";
 
@@ -175,6 +178,33 @@ public static class BreachNotificationErrors
                 [MetadataKeyStage] = MetadataKeyStage,
                 ["requirement"] = "article_33_1_awareness"
             });
+
+    /// <summary>
+    /// Creates an error when some detection rules could not be evaluated and no breach was found by
+    /// the others, so the absence of a breach is not established.
+    /// </summary>
+    /// <param name="requestType">The type name of the request that was being evaluated.</param>
+    /// <param name="failedRuleNames">The names of the rules that returned an error or threw.</param>
+    /// <returns>An error indicating that detection is incomplete.</returns>
+    public static EncinaError DetectionRulesFailed(string requestType, IReadOnlyList<string> failedRuleNames)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(requestType);
+        ArgumentNullException.ThrowIfNull(failedRuleNames);
+
+        var ruleNames = string.Join(", ", failedRuleNames);
+
+        return EncinaErrors.Create(
+            code: DetectionRulesFailedCode,
+            category: ErrorCategory.Internal,
+            message: $"Breach detection for request '{requestType}' could not evaluate rules [{ruleNames}].",
+            details: new Dictionary<string, object?>
+            {
+                ["requestType"] = requestType,
+                ["failedRuleNames"] = ruleNames,
+                [MetadataKeyStage] = MetadataKeyStage,
+                ["requirement"] = "article_33_1_awareness"
+            });
+    }
 
     /// <summary>
     /// Creates an error when a detection rule evaluation fails.

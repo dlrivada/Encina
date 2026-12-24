@@ -145,7 +145,7 @@ public sealed class BreachDetectionPipelineBehavior<TRequest, TResponse> : IPipe
             return await DetectAndEnforceAsync(requestTypeName, tenantId, securityEvent, result, cancellationToken)
                 .ConfigureAwait(false);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             return HandleUnhandledException(ex, requestTypeName, result);
         }
@@ -167,18 +167,39 @@ public sealed class BreachDetectionPipelineBehavior<TRequest, TResponse> : IPipe
             return HandleDetectionFailure((EncinaError)detectResult, requestTypeName, result);
         }
 
-        var breaches = detectResult.Match(
-            Right: r => r,
-            Left: _ => (IReadOnlyList<PotentialBreach>)[]);
+        var detection = (BreachDetectionResult)detectResult;
 
-        // No breaches detected — return the original response
-        if (breaches.Count == 0)
+        // No breaches: "no breach" only if every rule could be evaluated
+        if (detection.Breaches.Count == 0)
+        {
+            return HandleNoBreaches(detection, requestTypeName, result);
+        }
+
+        if (detection.HasFailedRules)
+        {
+            _logger.LogWarning(
+                "Breach detection for '{RequestType}' could not evaluate rules [{FailedRuleNames}]",
+                requestTypeName, string.Join(", ", detection.FailedRuleNames));
+        }
+
+        return await EnforceBreachesAsync(requestTypeName, tenantId, detection.Breaches, result, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private Either<EncinaError, TResponse> HandleNoBreaches(
+        BreachDetectionResult detection,
+        string requestTypeName,
+        Either<EncinaError, TResponse> result)
+    {
+        if (!detection.HasFailedRules)
         {
             return result;
         }
 
-        return await EnforceBreachesAsync(requestTypeName, tenantId, breaches, result, cancellationToken)
-            .ConfigureAwait(false);
+        return HandleDetectionFailure(
+            BreachNotificationErrors.DetectionRulesFailed(requestTypeName, detection.FailedRuleNames),
+            requestTypeName,
+            result);
     }
 
     private async ValueTask<Either<EncinaError, TResponse>> EnforceBreachesAsync(

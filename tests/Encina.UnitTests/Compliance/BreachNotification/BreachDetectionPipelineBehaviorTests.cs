@@ -33,9 +33,8 @@ public class BreachDetectionPipelineBehaviorTests
 
         // Default: detector returns no breaches
         _detector.DetectAsync(Arg.Any<SecurityEvent>(), Arg.Any<CancellationToken>())
-            .Returns(ValueTask.FromResult<Either<EncinaError, IReadOnlyList<PotentialBreach>>>(
-                Right<EncinaError, IReadOnlyList<PotentialBreach>>(
-                    (IReadOnlyList<PotentialBreach>)[])));
+            .Returns(ValueTask.FromResult<Either<EncinaError, BreachDetectionResult>>(
+                Right<EncinaError, BreachDetectionResult>(Detected())));
 
         // Default: breach service returns Right(Guid) for RecordBreachAsync
         _breachService.RecordBreachAsync(
@@ -322,8 +321,8 @@ public class BreachDetectionPipelineBehaviorTests
     {
         // Arrange
         _detector.DetectAsync(Arg.Any<SecurityEvent>(), Arg.Any<CancellationToken>())
-            .Returns(ValueTask.FromResult<Either<EncinaError, IReadOnlyList<PotentialBreach>>>(
-                Left<EncinaError, IReadOnlyList<PotentialBreach>>(
+            .Returns(ValueTask.FromResult<Either<EncinaError, BreachDetectionResult>>(
+                Left<EncinaError, BreachDetectionResult>(
                     EncinaError.New("Detection system unavailable"))));
 
         var behavior = CreateMonitoredBehavior(
@@ -343,8 +342,8 @@ public class BreachDetectionPipelineBehaviorTests
     {
         // Arrange
         _detector.DetectAsync(Arg.Any<SecurityEvent>(), Arg.Any<CancellationToken>())
-            .Returns(ValueTask.FromResult<Either<EncinaError, IReadOnlyList<PotentialBreach>>>(
-                Left<EncinaError, IReadOnlyList<PotentialBreach>>(
+            .Returns(ValueTask.FromResult<Either<EncinaError, BreachDetectionResult>>(
+                Left<EncinaError, BreachDetectionResult>(
                     EncinaError.New("Detection system unavailable"))));
 
         var behavior = CreateMonitoredBehavior(
@@ -368,7 +367,7 @@ public class BreachDetectionPipelineBehaviorTests
     {
         // Arrange
         _detector.DetectAsync(Arg.Any<SecurityEvent>(), Arg.Any<CancellationToken>())
-            .Returns<ValueTask<Either<EncinaError, IReadOnlyList<PotentialBreach>>>>(
+            .Returns<ValueTask<Either<EncinaError, BreachDetectionResult>>>(
                 _ => throw new InvalidOperationException("Detector crashed"));
 
         var behavior = CreateMonitoredBehavior(
@@ -392,7 +391,7 @@ public class BreachDetectionPipelineBehaviorTests
     {
         // Arrange
         _detector.DetectAsync(Arg.Any<SecurityEvent>(), Arg.Any<CancellationToken>())
-            .Returns<ValueTask<Either<EncinaError, IReadOnlyList<PotentialBreach>>>>(
+            .Returns<ValueTask<Either<EncinaError, BreachDetectionResult>>>(
                 _ => throw new InvalidOperationException("Detector crashed"));
 
         var behavior = CreateMonitoredBehavior(
@@ -424,9 +423,8 @@ public class BreachDetectionPipelineBehaviorTests
             .Returns(callInfo =>
             {
                 capturedEvent = callInfo.Arg<SecurityEvent>();
-                return ValueTask.FromResult<Either<EncinaError, IReadOnlyList<PotentialBreach>>>(
-                    Right<EncinaError, IReadOnlyList<PotentialBreach>>(
-                        (IReadOnlyList<PotentialBreach>)[]));
+                return ValueTask.FromResult<Either<EncinaError, BreachDetectionResult>>(
+                    Right<EncinaError, BreachDetectionResult>(Detected()));
             });
 
         // Act
@@ -454,9 +452,8 @@ public class BreachDetectionPipelineBehaviorTests
             .Returns(callInfo =>
             {
                 capturedEvent = callInfo.Arg<SecurityEvent>();
-                return ValueTask.FromResult<Either<EncinaError, IReadOnlyList<PotentialBreach>>>(
-                    Right<EncinaError, IReadOnlyList<PotentialBreach>>(
-                        (IReadOnlyList<PotentialBreach>)[]));
+                return ValueTask.FromResult<Either<EncinaError, BreachDetectionResult>>(
+                    Right<EncinaError, BreachDetectionResult>(Detected()));
             });
 
         // Act
@@ -481,9 +478,8 @@ public class BreachDetectionPipelineBehaviorTests
             .Returns(callInfo =>
             {
                 capturedEvent = callInfo.Arg<SecurityEvent>();
-                return ValueTask.FromResult<Either<EncinaError, IReadOnlyList<PotentialBreach>>>(
-                    Right<EncinaError, IReadOnlyList<PotentialBreach>>(
-                        (IReadOnlyList<PotentialBreach>)[]));
+                return ValueTask.FromResult<Either<EncinaError, BreachDetectionResult>>(
+                    Right<EncinaError, BreachDetectionResult>(Detected()));
             });
 
         // Act
@@ -641,8 +637,8 @@ public class BreachDetectionPipelineBehaviorTests
     {
         // Arrange
         _detector.DetectAsync(Arg.Any<SecurityEvent>(), Arg.Any<CancellationToken>())
-            .Returns(ValueTask.FromResult<Either<EncinaError, IReadOnlyList<PotentialBreach>>>(
-                Left<EncinaError, IReadOnlyList<PotentialBreach>>(
+            .Returns(ValueTask.FromResult<Either<EncinaError, BreachDetectionResult>>(
+                Left<EncinaError, BreachDetectionResult>(
                     EncinaError.New("Detection system unavailable"))));
 
         var behavior = CreateMonitoredBehavior(
@@ -667,8 +663,8 @@ public class BreachDetectionPipelineBehaviorTests
         // Arrange
         var detectionError = EncinaError.New("Detection system unavailable");
         _detector.DetectAsync(Arg.Any<SecurityEvent>(), Arg.Any<CancellationToken>())
-            .Returns(ValueTask.FromResult<Either<EncinaError, IReadOnlyList<PotentialBreach>>>(
-                Left<EncinaError, IReadOnlyList<PotentialBreach>>(detectionError)));
+            .Returns(ValueTask.FromResult<Either<EncinaError, BreachDetectionResult>>(
+                Left<EncinaError, BreachDetectionResult>(detectionError)));
 
         var behavior = CreateMonitoredBehavior(
             o => o.EnforcementMode = BreachDetectionEnforcementMode.Block);
@@ -692,7 +688,7 @@ public class BreachDetectionPipelineBehaviorTests
     {
         // Arrange
         _detector.DetectAsync(Arg.Any<SecurityEvent>(), Arg.Any<CancellationToken>())
-            .Returns<ValueTask<Either<EncinaError, IReadOnlyList<PotentialBreach>>>>(
+            .Returns<ValueTask<Either<EncinaError, BreachDetectionResult>>>(
                 _ => throw new InvalidOperationException("Detector crashed"));
 
         var behavior = CreateMonitoredBehavior(
@@ -713,7 +709,7 @@ public class BreachDetectionPipelineBehaviorTests
     {
         // Arrange
         _detector.DetectAsync(Arg.Any<SecurityEvent>(), Arg.Any<CancellationToken>())
-            .Returns<ValueTask<Either<EncinaError, IReadOnlyList<PotentialBreach>>>>(
+            .Returns<ValueTask<Either<EncinaError, BreachDetectionResult>>>(
                 _ => throw new InvalidOperationException("Detector crashed"));
 
         var behavior = CreateMonitoredBehavior(
@@ -861,6 +857,93 @@ public class BreachDetectionPipelineBehaviorTests
         result.IsLeft.ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task Handle_RuleFailsAndNoBreach_BlockMode_ReturnsRulesFailedCodeWithNames()
+    {
+        // Arrange
+        SetupDetectorReturns(new BreachDetectionResult([], ["RuleA", "RuleB"]));
+        var behavior = CreateMonitoredBehavior(
+            o => o.EnforcementMode = BreachDetectionEnforcementMode.Block);
+
+        // Act
+        var result = await behavior.Handle(
+            new SampleBreachMonitoredRequest("user-1"), RequestContext.CreateForTest(),
+            Next(Unit.Default), CancellationToken.None);
+
+        // Assert
+        var error = (EncinaError)result;
+        error.GetCode().IfNone(string.Empty).ShouldBe(BreachNotificationErrors.DetectionRulesFailedCode);
+        error.GetDetails()["failedRuleNames"].ShouldBe("RuleA, RuleB");
+        await _breachService.DidNotReceive().RecordBreachAsync(
+            Arg.Any<string>(), Arg.Any<BreachSeverity>(), Arg.Any<string>(),
+            Arg.Any<int>(), Arg.Any<string>(), Arg.Any<string?>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_RuleFailsAndNoBreach_WarnMode_ReturnsOriginalResult()
+    {
+        // Arrange
+        SetupDetectorReturns(new BreachDetectionResult([], ["RuleA"]));
+        var behavior = CreateMonitoredBehavior(
+            o => o.EnforcementMode = BreachDetectionEnforcementMode.Warn);
+
+        // Act
+        var result = await behavior.Handle(
+            new SampleBreachMonitoredRequest("user-1"), RequestContext.CreateForTest(),
+            Next(Unit.Default), CancellationToken.None);
+
+        // Assert
+        result.IsRight.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Handle_BreachAndFailedRule_BlockMode_RecordsBreachAndReturnsBreachError()
+    {
+        // Arrange
+        SetupDetectorReturns(new BreachDetectionResult([CreatePotentialBreach("Rule1")], ["RuleA"]));
+        var behavior = CreateMonitoredBehavior(
+            o => o.EnforcementMode = BreachDetectionEnforcementMode.Block);
+
+        // Act
+        var result = await behavior.Handle(
+            new SampleBreachMonitoredRequest("user-1"), RequestContext.CreateForTest(),
+            Next(Unit.Default), CancellationToken.None);
+
+        // Assert
+        var error = (EncinaError)result;
+        error.GetCode().IfNone(string.Empty).ShouldBe(BreachNotificationErrors.BreachDetectedCode);
+        await _breachService.Received(1).RecordBreachAsync(
+            Arg.Any<string>(), Arg.Any<BreachSeverity>(), "Rule1",
+            Arg.Any<int>(), Arg.Any<string>(), Arg.Any<string?>(),
+            Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_CancelledDuringDetection_PropagatesCancellation()
+    {
+        // Arrange
+        using var cts = new CancellationTokenSource();
+        _detector.DetectAsync(Arg.Any<SecurityEvent>(), Arg.Any<CancellationToken>())
+            .Returns<ValueTask<Either<EncinaError, BreachDetectionResult>>>(_ =>
+            {
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            });
+        var behavior = CreateMonitoredBehavior(
+            o => o.EnforcementMode = BreachDetectionEnforcementMode.Warn);
+
+        // Act + Assert
+        await Should.ThrowAsync<OperationCanceledException>(async () => await behavior.Handle(
+            new SampleBreachMonitoredRequest("user-1"), RequestContext.CreateForTest(),
+            Next(Unit.Default), cts.Token));
+    }
+
+    private void SetupDetectorReturns(BreachDetectionResult detection) =>
+        _detector.DetectAsync(Arg.Any<SecurityEvent>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult<Either<EncinaError, BreachDetectionResult>>(
+                Right<EncinaError, BreachDetectionResult>(detection)));
+
     private BreachDetectionPipelineBehavior<SampleBreachMonitoredRequest, Unit> CreateBehaviorWithDetectorOf(
         params IBreachDetectionRule[] rules) =>
         new(
@@ -901,10 +984,11 @@ public class BreachDetectionPipelineBehaviorTests
     private void SetupDetectorReturnsBreaches(params PotentialBreach[] breaches)
     {
         _detector.DetectAsync(Arg.Any<SecurityEvent>(), Arg.Any<CancellationToken>())
-            .Returns(ValueTask.FromResult<Either<EncinaError, IReadOnlyList<PotentialBreach>>>(
-                Right<EncinaError, IReadOnlyList<PotentialBreach>>(
-                    (IReadOnlyList<PotentialBreach>)breaches)));
+            .Returns(ValueTask.FromResult<Either<EncinaError, BreachDetectionResult>>(
+                Right<EncinaError, BreachDetectionResult>(Detected(breaches))));
     }
+
+    private static BreachDetectionResult Detected(params PotentialBreach[] breaches) => new(breaches, []);
 
     private BreachDetectionPipelineBehavior<SampleBreachMonitoredRequest, Unit> CreateMonitoredBehavior(
         Action<BreachNotificationOptions>? configure = null)
