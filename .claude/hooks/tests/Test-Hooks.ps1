@@ -2856,6 +2856,24 @@ function Invoke-RestMethod { [pscustomobject]@{ timestamp = '2026-01-02T03:04:05
         Invoke-Git rebase -q refs/remotes/origin/main
         Invoke-OwnStop 'require-specialists: files that arrive through a rebase onto a newer main are not the branch own change (#5344)' $ownOnly
 
+        # (e) #5752: a stacked branch rebased onto the newer origin/main keeps its upstream, which still points at
+        # the old parent branch (still on the remote after the squash merge). The merge base with that upstream is
+        # older than main, but the files main gained since then (docs pages, a changelog fragment, a coverage
+        # manifest) are not the branch's own change.
+        Invoke-Git checkout -q -B stale-parent refs/remotes/origin/main
+        Write-GateFile 'src/Encina/ParentOnly.cs'
+        Invoke-Git add -A
+        Invoke-Git commit -q -m 'parent change'
+        Invoke-Git checkout -q -B own-stale-upstream stale-parent
+        Invoke-Git branch --set-upstream-to=stale-parent own-stale-upstream
+        Write-GateFile 'src/Encina/OwnA.cs'
+        Invoke-Git add -A
+        Invoke-Git commit -q -m 'own a'
+        Invoke-MainAdvance 'stale' $mainFiles
+        Invoke-Git checkout -q own-stale-upstream
+        Invoke-Git rebase -q --onto refs/remotes/origin/main stale-parent own-stale-upstream
+        Invoke-OwnStop 'require-specialists: a branch rebased onto origin/main with a stale upstream is judged on its own commits (#5752)' $ownOnly
+
         Invoke-HookCase $gate 'not json' 0 'malformed payload' 'issue-worker' '^$'
     }
     else {
