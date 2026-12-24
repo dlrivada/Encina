@@ -136,24 +136,39 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
                 stopwatch.Elapsed,
                 activityLog);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            RoutingSlipLog.Cancelled(_logger, routingSlipId);
-
-            var cancelled = EncinaErrors.Create(RoutingSlipErrorCodes.HandlerCancelled, ErrorCategory.Cancelled, "Routing slip was cancelled");
-            return await CompensateAsync(context, cancelled).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (bound.Expired)
-        {
-            return await CompensateTimedOutAsync(context, bound, ex).ConfigureAwait(false);
-        }
         catch (Exception ex)
         {
-            RoutingSlipLog.Exception(_logger, routingSlipId, ex.GetType().Name, ex.ForLogging());
-
-            var failed = EncinaErrors.Create(RoutingSlipErrorCodes.HandlerFailed, ErrorCategory.Internal, ex.Message);
-            return await CompensateAsync(context, failed, ex).ConfigureAwait(false);
+            return await CompensateInterruptedAsync(context, bound, ex).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Compensates a run that an exception ended: a cancellation asked by the caller, the expiry of
+    /// the time bound, or else a failure (a step's own cancellation included).
+    /// </summary>
+    private Task<EncinaError> CompensateInterruptedAsync<TData>(
+        RoutingSlipContext<TData> context,
+        RunBound bound,
+        Exception exception)
+        where TData : class
+    {
+        if (exception is OperationCanceledException && bound.Caller.IsCancellationRequested)
+        {
+            RoutingSlipLog.Cancelled(_logger, context.RoutingSlipId);
+
+            var cancelled = EncinaErrors.Create(RoutingSlipErrorCodes.HandlerCancelled, ErrorCategory.Cancelled, "Routing slip was cancelled");
+            return CompensateAsync(context, cancelled);
+        }
+
+        if (bound.Expired)
+        {
+            return CompensateTimedOutAsync(context, bound, exception);
+        }
+
+        RoutingSlipLog.Exception(_logger, context.RoutingSlipId, exception.GetType().Name, exception.ForLogging());
+
+        var failed = EncinaErrors.Create(RoutingSlipErrorCodes.HandlerFailed, ErrorCategory.Internal, exception.Message);
+        return CompensateAsync(context, failed, exception);
     }
 
     /// <summary>
