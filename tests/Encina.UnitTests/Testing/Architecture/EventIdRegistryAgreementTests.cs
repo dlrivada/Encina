@@ -373,7 +373,7 @@ internal static class EventIdBlockRegistry
         "RedisPubSub", "InMemory", "GRpc", "GraphQL", "SignalR", "Refit",
         "AwsLambda", "AzureFunctions",
         "OpenTelemetry",
-        "SecurityPII", "ComplianceGDPR", "ComplianceConsent", "ComplianceDSR",
+        "ComplianceGDPR", "ComplianceConsent", "ComplianceDSR",
         "ComplianceLawfulBasis", "ComplianceAnonymization", "MartenGDPRCryptoShredding", "ComplianceRetention",
         "ComplianceDataResidency", "ComplianceBreachNotification", "ComplianceDPIA", "CompliancePrivacyByDesign",
         "ComplianceNIS2", "ComplianceCrossBorderTransfer",

@@ -1,0 +1,1 @@
+- Encina.Security.PII: the EventIds of the PII masking log messages moved from 8010-8024 to 50650-50664 (range SecurityPII, now 50650-50699), as part of the single EventId allocation scheme (#4007, #4985).
