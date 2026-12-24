@@ -50,8 +50,10 @@ dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
 
 Exit codes:
 
-- An unknown name prints `Unknown scenario '<x>'. Known scenarios: <list>.` to stderr and exits with code 2.
-- A run whose dispatch builds zero scenarios exits with code 1.
+- `0`: the run finished and every scenario had at least one successful request.
+- `1`: no scenario was built or ran, or any scenario had no successful request (zero requests, or every request failed). The counts are printed per scenario.
+- `2`: an unknown `--scenario` (prints `Unknown scenario '<x>'. Known scenarios: <list>.` to stderr), an invalid database `--provider` selection, or an unknown command-line option or an option without its value (only the option name is printed, never its value).
+- The exit code does not check an error-rate threshold. `global.maxErrorRate` is defined in the `.github/ci/nbomber-*-thresholds.json` files, but no workflow step or script reads it today.
 
 ### Messaging Load Tests
 
