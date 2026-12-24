@@ -555,6 +555,10 @@ var result = await handler.ReportIncidentAsync(incident with { TenantId = "tenan
 | `null` or empty | Set | Recorded under the context's tenant |
 | `null` or empty | None | Recorded with no tenant |
 
+- Set `TenantId` from trusted server-side data, never bound from the request: with no tenant in the request context it is stored as given.
+- The comparison with the context's tenant is exact and case-sensitive, with no trimming or validation.
+- On `breach.tenant_mismatch`, retrying or clearing `TenantId` does not help (clearing it would record the breach under the context's tenant): correct the tenant, or report from that tenant's context.
+
 A breach with no tenant logs a Warning only when a tenant is required. `BreachNotificationOptions.RequireTenantContext` decides that; by default a tenant is required when `Encina.Tenancy` is registered. `GetBreachesByTenantAsync` does not return a breach with no tenant, so set the property when you report outside a request (a background monitor, an operator tool).
 
 **Any outcome can leave the breach out of the read model.** After a success, an error (including a timeout) or a cancellation, the breach may be missing from it, because the inline projection runs after the breach event is committed and can fail there ([#2153](https://github.com/dlrivada/Encina/issues/2153), [#2162](https://github.com/dlrivada/Encina/issues/2162), [#5411](https://github.com/dlrivada/Encina/issues/5411)); a timeout can also end in success. The deadline query `GetApproachingDeadlineBreachesAsync`, which the opt-in breach deadline monitor and health check use, reads that model, so for a breach missing from it, nobody gets the 72-hour warning.
