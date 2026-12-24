@@ -255,7 +255,7 @@ public sealed class SignalRNotificationBroadcasterTests
 
         hub.AssertNothingSent();
         var record = logger.Collector.GetSnapshot().ShouldHaveSingleItem();
-        record.Id.Id.ShouldBe(4614);
+        record.Id.Id.ShouldBe(40514);
         record.Level.ShouldBe(LogLevel.Error);
         record.Message.ShouldContain(typeof(BroadcastableNotification).FullName!);
         record.Message.ShouldNotContain("secret");
@@ -271,7 +271,7 @@ public sealed class SignalRNotificationBroadcasterTests
         await broadcaster.BroadcastAsync(new WhitespaceTargetsNotification("Test"));
 
         hub.AssertNothingSent();
-        logger.Collector.GetSnapshot().ShouldHaveSingleItem().Id.Id.ShouldBe(4614);
+        logger.Collector.GetSnapshot().ShouldHaveSingleItem().Id.Id.ShouldBe(40514);
     }
 
     [Fact]
@@ -298,7 +298,7 @@ public sealed class SignalRNotificationBroadcasterTests
         await broadcaster.BroadcastAsync(new UserTargetedNotification("Test", userId));
 
         hub.AssertNothingSent();
-        logger.Collector.GetSnapshot().ShouldHaveSingleItem().Id.Id.ShouldBe(4614);
+        logger.Collector.GetSnapshot().ShouldHaveSingleItem().Id.Id.ShouldBe(40514);
     }
 
     [Fact]
@@ -324,7 +324,7 @@ public sealed class SignalRNotificationBroadcasterTests
         await broadcaster.BroadcastAsync(new GroupTargetedNotification("Test", null!));
 
         hub.AssertNothingSent();
-        logger.Collector.GetSnapshot().ShouldHaveSingleItem().Id.Id.ShouldBe(4614);
+        logger.Collector.GetSnapshot().ShouldHaveSingleItem().Id.Id.ShouldBe(40514);
     }
 
     [Fact]
@@ -343,7 +343,7 @@ public sealed class SignalRNotificationBroadcasterTests
             Arg.Any<CancellationToken>());
         hub.Clients.DidNotReceive().Users(Arg.Any<IReadOnlyList<string>>());
         hub.Clients.DidNotReceive().Groups(Arg.Any<IReadOnlyList<string>>());
-        logger.Collector.GetSnapshot().ShouldHaveSingleItem().Id.Id.ShouldBe(4602);
+        logger.Collector.GetSnapshot().ShouldHaveSingleItem().Id.Id.ShouldBe(40502);
     }
 
     [Fact]
