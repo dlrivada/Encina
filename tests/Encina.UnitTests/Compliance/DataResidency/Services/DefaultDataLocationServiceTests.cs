@@ -555,6 +555,9 @@ public class DefaultDataLocationServiceTenantScopeTests
         failures[0].ShouldContain($"test.save_failed.{failedId}");
         failures[0].ShouldContain(failedId.ToString());
         failures[0].ShouldNotContain(okId.ToString());
+        failures[0].ShouldStartWith("52350|");
+        failures[0].ShouldContain("|Warning|");
+        failures[0].ShouldNotContain("save failed"); // the error message never reaches the log
         failures[0].ShouldNotContain(tenant);
         failures[0].ShouldNotContain(entity);
         logger.Entries.ShouldAllBe(e => !e.Contains(tenant, StringComparison.Ordinal));
@@ -659,7 +662,7 @@ public class DefaultDataLocationServiceTenantScopeTests
             var pairs = state is IEnumerable<KeyValuePair<string, object?>> kvs
                 ? string.Join(";", kvs.Select(kv => $"{kv.Key}={kv.Value}"))
                 : string.Empty;
-            Entries.Add($"{eventId.Id}|{rendered}|{pairs}|{exception}");
+            Entries.Add($"{eventId.Id}|{logLevel}|{rendered}|{pairs}|{exception}");
         }
     }
 

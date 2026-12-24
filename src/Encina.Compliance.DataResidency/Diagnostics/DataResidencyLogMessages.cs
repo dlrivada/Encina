@@ -23,6 +23,7 @@ namespace Encina.Compliance.DataResidency.Diagnostics;
 /// <item><term>8660-8669</term><description>Audit trail</description></item>
 /// <item><term>8670-8679</term><description>Region resolution</description></item>
 /// <item><term>8680-8699</term><description>Service, tenant scoping and startup seeding</description></item>
+/// <item><term>52350-52399</term><description>Second block: bulk removal failures</description></item>
 /// </list>
 /// </para>
 /// </remarks>
