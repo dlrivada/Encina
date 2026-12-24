@@ -1,4 +1,5 @@
 using Encina.IntegrationTests.Infrastructure.Marten.Fixtures;
+using Encina.Marten;
 using Encina.Marten.Projections;
 using Marten;
 using Microsoft.Extensions.DependencyInjection;
@@ -75,7 +76,7 @@ public sealed class MartenProjectionRebuildIntegrationTests : IAsyncLifetime
         return await session.LoadAsync<RebuildLedgerReadModel>(id);
     }
 
-    private static async Task<long> RebuildShouldSucceedAsync(MartenProjectionManager manager, RebuildOptions options)
+    private static async Task<long> RebuildShouldSucceedAsync(IProjectionManager manager, RebuildOptions options)
     {
         var result = await manager.RebuildAsync<RebuildLedgerReadModel>(options);
 
@@ -115,6 +116,52 @@ public sealed class MartenProjectionRebuildIntegrationTests : IAsyncLifetime
         ledger.Balance.ShouldBe(25m);
         ledger.Credits.ShouldBe(2);
         (await LoadAsync(closed)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task RebuildAsync_StreamReopenedInOneBatch_KeepsTheLastCreatedRow()
+    {
+        var streamId = Guid.NewGuid();
+        await AppendAsync(
+            streamId,
+            new RebuildLedgerOpened("Ada"),
+            new RebuildLedgerClosed(),
+            new RebuildLedgerOpened("Grace"));
+
+        await RebuildShouldSucceedAsync(
+            CreateManager(),
+            new RebuildOptions { BatchSize = 100, DeleteExisting = false });
+
+        var ledger = await LoadAsync(streamId);
+        ledger.ShouldNotBeNull();
+        ledger.Owner.ShouldBe("Grace");
+    }
+
+    [Fact]
+    public async Task RebuildAsync_ManagerResolvedFromTheRegistration_WritesTheReadModel()
+    {
+        var streamId = Guid.NewGuid();
+        await AppendAsync(
+            streamId,
+            new RebuildLedgerOpened("Ada"),
+            new RebuildLedgerCredited(10m),
+            new RebuildLedgerCredited(15m));
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IDocumentStore>(_store!);
+        services.AddProjection<RebuildLedgerProjection, RebuildLedgerReadModel>();
+
+        // Scope validation is off because of #2161: the singleton manager resolves the scoped
+        // projection from the root provider.
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
+
+        await RebuildShouldSucceedAsync(provider.GetRequiredService<IProjectionManager>(), new RebuildOptions());
+
+        var ledger = await LoadAsync(streamId);
+        ledger.ShouldNotBeNull();
+        ledger.Balance.ShouldBe(25m);
+        ledger.Credits.ShouldBe(2);
     }
 
     [Fact]

@@ -13,7 +13,8 @@ namespace Encina.Marten.Projections;
 /// A caller that applies several events before saving creates the applier with
 /// <c>trackQueuedRows</c>, so that a later event of the same row sees the queued state: a
 /// lightweight session loads from the database and does not return queued operations. Such an
-/// instance lives as long as the unit of work it feeds.
+/// instance lives as long as the unit of work it feeds, and serves one read-model type because the
+/// queued rows are keyed by <see cref="Guid"/> alone.
 /// </remarks>
 internal sealed class ReadModelEventApplier
 {
