@@ -96,6 +96,25 @@ public sealed class NBomberArgumentErrorTests
     }
 
     [Fact]
+    public void OptionFollowedByAnUnknownOption_IsMissingItsValue_AndTheUnknownOptionIsReported()
+    {
+        var options = NbomberOptions.Parse(["--scenario", "--typo"]);
+
+        options.ArgumentErrors.Count.ShouldBe(2);
+        options.ArgumentErrors.ShouldContain(error => error.Contains("'--scenario' is missing its value", StringComparison.Ordinal));
+        options.ArgumentErrors.ShouldContain(error => error.Contains("'--typo'", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ArgumentErrors_AreReportedBeforeAProfileThatCannotBeLoaded()
+    {
+        // A missing profile exits the process with 1 from LoadProfile: the argument errors must win (exit 2).
+        var options = NbomberOptions.Parse(["--profile", "does-not-exist.json", "--bogus"]);
+
+        options.ArgumentErrors.ShouldContain(error => error.Contains("--bogus", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void FeatureOption_IsRejected_BecauseTheScenarioNameCarriesTheFeature()
     {
         var options = NbomberOptions.Parse(["--scenario", "db-uow", "--provider", "ado-mysql", "--feature", "UnitOfWork"]);
@@ -123,14 +142,32 @@ public sealed class NBomberArgumentErrorTests
     }
 
     [Fact]
-    public void ProfileForwardedByRunLoadHarness_IsAcceptedByTheStrictParser()
+    public void RunLoadHarnessInvocationOfTheWorkflow_IsAcceptedByTheStrictParser()
     {
-        // run-load-harness.cs inserts "--profile <path>" first and forwards the remaining options as they are.
-        var path = Path.Combine(FindRepositoryRoot(), "tests", "Encina.LoadTests", "profiles", "nbomber.send-burst.json");
+        // run-load-harness.cs turns "--nbomber <alias>" into "--profile <profiles/nbomber.<alias>.json>" and
+        // forwards the remaining options as they are.
+        var line = File.ReadAllLines(Path.Combine(FindRepositoryRoot(), ".github", "workflows", "load-tests.yml"))
+            .Single(l => l.Contains("run-load-harness.cs", StringComparison.Ordinal)
+                && l.Contains("--nbomber", StringComparison.Ordinal));
+        var tokens = line[(line.IndexOf(" -- ", StringComparison.Ordinal) + 4)..]
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var alias = tokens[Array.IndexOf(tokens, "--nbomber") + 1];
+        var profilePath = Path.Combine(FindRepositoryRoot(), "tests", "Encina.LoadTests", "profiles", $"nbomber.{alias}.json");
+        File.Exists(profilePath).ShouldBeTrue();
 
-        var options = NbomberOptions.Parse(["--profile", path, "--duration", "00:00:30"]);
+        var forwarded = new List<string> { "--profile", profilePath };
+        for (var i = 0; i < tokens.Length; i++)
+        {
+            if (tokens[i] == "--nbomber")
+            {
+                i++;
+                continue;
+            }
 
-        options.ArgumentErrors.ShouldBeEmpty();
+            forwarded.Add(tokens[i]);
+        }
+
+        NbomberOptions.Parse(forwarded.ToArray()).ArgumentErrors.ShouldBeEmpty();
     }
 
     // The values of workflow expressions (${{ matrix.provider }}) are not known here: a valid sample per option.

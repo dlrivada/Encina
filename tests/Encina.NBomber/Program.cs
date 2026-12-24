@@ -135,37 +135,16 @@ if (buildExitCode != 0)
     return buildExitCode;
 }
 
-var nodeStats = NBomberRunner
-    .RegisterScenarios(scenarios)
-    .WithTestSuite("Encina")
-    .WithTestName(options.Scenario)
-    .WithReportFolder(reportDirectory)
-    .WithReportFileName("nbomber-report")
-    .WithReportingInterval(options.ReportingInterval)
-    .Run();
+var runExitCode = ScenarioExecutor.RunAndGetExitCode(
+    scenarios, options.Scenario, reportDirectory, options.ReportingInterval, Console.Error);
 
 await DisposeRunnersAsync().ConfigureAwait(false);
 
 Console.WriteLine();
 Console.WriteLine("NBomber run completed.");
 
+// The artifacts are written before the exit code is returned, whatever the code is.
 ArtifactWriter.WriteArtifacts(reportDirectory, options);
-
-var runExitCode = ScenarioRouter.ExitCodeForRunStats(nodeStats.ScenarioStats.Select(s => s.Ok.Request.Count));
-if (runExitCode != 0)
-{
-    // A scenario with no successful request measured nothing: the run is not green (names and counts only).
-    // The error-rate threshold is not checked here: no step reads maxErrorRate of .github/ci/*.json today.
-    foreach (var stats in nodeStats.ScenarioStats.Where(s => s.Ok.Request.Count <= 0))
-    {
-        Console.Error.WriteLine($"Scenario '{stats.ScenarioName}' measured nothing: {stats.Ok.Request.Count} successful and {stats.Fail.Request.Count} failed requests.");
-    }
-
-    if (nodeStats.ScenarioStats.Length == 0)
-    {
-        Console.Error.WriteLine($"Scenario '{options.Scenario}' ran no scenario.");
-    }
-}
 
 return runExitCode;
 
@@ -557,7 +536,8 @@ internal sealed class NbomberOptions
             }
         }
 
-        if (!string.IsNullOrEmpty(profile))
+        // A bad command line is exit 2 before anything else: a profile that cannot load would exit 1 first.
+        if (!string.IsNullOrEmpty(profile) && options.ArgumentErrors.Count == 0)
         {
             options.LoadProfile(profile!);
         }
@@ -903,9 +883,9 @@ internal sealed class NbomberOptions
     private static bool TryReadValue(string[] args, ref int index, out string value)
     {
         value = string.Empty;
-        if (index + 1 >= args.Length || KnownFlags.Contains(args[index + 1]))
+        if (index + 1 >= args.Length || args[index + 1].StartsWith("--", StringComparison.Ordinal))
         {
-            // The next token is another option, so this one has no value.
+            // The next token is another option (known or not), so this one has no value.
             return false;
         }
 
