@@ -57,7 +57,7 @@ Encina.Compliance.Retention provides attribute-based retention tracking and auto
 
 | Benefit | Description |
 |---------|-------------|
-| **Automatic tracking** | Retention records are created whenever a `[RetentionPeriod]`-decorated response is returned from a handler |
+| **Automatic tracking** | Retention records are created whenever a response whose `[RetentionPeriod]` sets `Days` or `Years` is returned from a handler |
 | **Declarative** | Retention requirements live with the response types, not scattered across services |
 | **Transport-agnostic** | Same retention tracking for HTTP, message queue, gRPC, and serverless |
 | **Automated enforcement** | Background service periodically identifies and deletes expired data |
@@ -89,7 +89,7 @@ Request → [RetentionValidationPipelineBehavior: tracked, tenant required and m
 |              → tenancy.tenant_required, the handler does not run]
 +→ Handler → Response → [RetentionValidationPipelineBehavior]
                                        |
-                                       +-- No [RetentionPeriod] attributes? → Skip (zero overhead)
+                                       +-- No [RetentionPeriod] with Days or Years? → Skip (zero overhead)
                                        +-- Disabled mode? → Skip
                                        +-- Extract entity ID from response (Id or EntityId property)
                                        +-- Resolve retention period from attribute
@@ -243,7 +243,7 @@ public sealed record SessionLog(string SessionId, DateTimeOffset StartedAtUtc);
 | `Reason` | `string?` | `null` | Documents the legal or business justification for the retention period (Article 5(2) accountability) |
 | `AutoDelete` | `bool` | `true` | Whether data should be automatically deleted when the retention period expires |
 
-The computed `RetentionPeriod` property resolves the appropriate `TimeSpan` from `Days` or `Years`. If both are set, `Days` takes precedence.
+The computed `RetentionPeriod` property resolves the appropriate `TimeSpan` from `Days` or `Years`. If both are set, `Days` takes precedence. The pipeline tracks only attributes that set one of them: an attribute that sets only a `DataCategory` is not tracked yet ([#5248](https://github.com/dlrivada/Encina/issues/5248)).
 
 ---
 
@@ -338,7 +338,7 @@ var period = await policyService.GetRetentionPeriodAsync("financial-records", ca
 
 ## Multi-Tenancy
 
-Multi-tenancy is in use when a `MultiTenancyMarker` or an `ITenantProvider` is registered, or `RetentionOptions.RequireTenantContext` is `true`. A missing tenant is then refused unless `RequireTenantContext` is `false` (see [Opting out](#opting-out)), in line with the fail-closed rule of [SPEC-002](../specifications/SPEC-002-eu-regulatory-readiness.md) (DEC-006). The contract below covers the policy operations of `IRetentionPolicyService`, the retention pipeline and startup seeding.
+Multi-tenancy is in use when a `MultiTenancyMarker` or an `ITenantProvider` is registered, or `RetentionOptions.RequireTenantContext` is `true`. A missing tenant is then refused unless `RequireTenantContext` is `false` (see [Opting out](#opting-out)), in line with the fail-closed rule of [SPEC-002](../specifications/SPEC-002-eu-regulatory-readiness.md) (DEC-006). The contract below covers the policy operations of `IRetentionPolicyService`, the retention pipeline and startup seeding. `IRetentionRecordService` and `ILegalHoldService` are not tenant-scoped; for legal holds, see [#1249](https://github.com/dlrivada/Encina/issues/1249).
 
 ### Policy operations
 
@@ -357,11 +357,13 @@ A blank tenant is stored as `null`, and the tenantless scope matches both `null`
 
 ### Pipeline
 
-A tracked request (its response carries `[RetentionPeriod]`) without a tenant returns `tenancy.tenant_required` before its handler runs, and nothing is stored (EventId 8538). This applies in every enforcement mode except `Disabled`.
+A tracked request is one whose response carries a `[RetentionPeriod]` that sets `Days` or `Years`; an attribute that sets only a `DataCategory` is not tracked yet ([#5248](https://github.com/dlrivada/Encina/issues/5248)). A tracked request without a tenant returns `tenancy.tenant_required` before its handler runs, and nothing is stored (EventId 8538). This applies in every enforcement mode except `Disabled`.
 
 ### Opting out
 
 `RequireTenantContext = false` lets requests run without a tenant. In a multi-tenant application this is logged once as a warning (EventId 8599), and tenant scoping still applies: a request without a tenant works on the tenantless policies.
+
+A record tracked without a tenant reaches the `IRetentionDataEraser` with `RetentionErasureTarget.TenantId` set to `null`. If the eraser returns `Left` for such a target, as [Erasing Expired Data](#erasing-expired-data) advises when the tenant scope cannot be established, the record stays `Expired` and its data is not erased.
 
 ### Startup seeding
 
@@ -898,12 +900,12 @@ Assert.True(releaseResult.IsRight);
 ## FAQ
 
 **Q: How does the pipeline behavior decide which responses to track?**
-The `RetentionValidationPipelineBehavior` checks for `[RetentionPeriod]` attributes on the response type (class level) or its properties. Attribute presence is cached statically per closed generic type, so there is zero reflection overhead after the first resolution.
+The `RetentionValidationPipelineBehavior` checks for `[RetentionPeriod]` attributes that set `Days` or `Years` on the response type (class level) or its properties. Attribute presence is cached statically per closed generic type, so there is zero reflection overhead after the first resolution.
 
 **Q: How does the pipeline resolve the entity ID from the response?**
 The behavior looks for a public readable property named `EntityId` (preferred) or `Id` (fallback) on the response type, using case-insensitive matching. If neither property exists, the behavior returns `PipelineEntityIdNotFound` error in Block mode or logs a warning in Warn mode.
 
-**Q: What happens if no `[RetentionPeriod]` attribute is present on the response?**
+**Q: What happens if no `[RetentionPeriod]` attribute with `Days` or `Years` is present on the response?**
 The pipeline behavior skips all retention tracking with zero overhead. Attribute presence is resolved once per closed generic type via a `static readonly` field.
 
 **Q: What is the difference between InMemory and database stores?**
