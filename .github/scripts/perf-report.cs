@@ -767,6 +767,13 @@ static int RunLoadReportSelfTest(string root)
     Check(msg.Select(s => s.Name).Distinct(StringComparer.Ordinal).Count() == 2, "the two messaging entries must have distinct names");
     Check(msg.All(s => s.Module == "messaging"), "both messaging entries must stay in the messaging module");
 
+    // 3b. A run with several generic (dashless) scenarios, like mixed-traffic, keeps them apart and does not fail.
+    Write("mixed", "load-metrics/nbomber-m", Header,
+        "Encina,mixed-traffic,send_flow,00:00:10,global information,100,100,0,10,0,1,2,1,1,1,1,0",
+        "Encina,mixed-traffic,publish_flow,00:00:10,global information,200,200,0,20,0,1,2,1,1,1,1,0");
+    var mixed = Collect("mixed", out var mixedConflict);
+    Check(mixedConflict is null && mixed.Count == 2, $"mixed-traffic must give 2 entries without conflict, got {mixed.Count} / '{mixedConflict}'");
+
     // 4. Throughput is completed requests over the measured time, not the ok_rps column.
     Write("rate", "load-metrics/nbomber-r", Header, "Encina,msg-x,x-flow,00:00:10,global information,1000,1000,0,999999,0,1,2,1,1,1,1,0");
     var rate = Collect("rate", out _);
@@ -1229,7 +1236,9 @@ static List<LoadScenario> CollectLoadScenarios(List<string> csvFiles, string inp
                 // always comes from the run name.
                 var baseName = !string.IsNullOrEmpty(rawScenario) && rawScenario.Contains('-', StringComparison.Ordinal)
                     ? rawScenario
-                    : (!string.IsNullOrEmpty(testName) ? testName : rawScenario);
+                    : (string.IsNullOrEmpty(testName)
+                        ? rawScenario
+                        : (lines.Length == 2 || string.IsNullOrEmpty(rawScenario) ? testName : $"{testName}/{rawScenario}"));
                 var scenarioName = !string.IsNullOrEmpty(provider) && provider != "harness"
                     ? $"{baseName} ({provider})"
                     : baseName;
