@@ -1,6 +1,7 @@
 using Encina.IntegrationTests.Infrastructure.Marten.Fixtures;
 using Encina.IntegrationTests.Infrastructure.Marten.Snapshots;
 using Encina.Marten;
+using JasperFx.Events;
 using LanguageExt;
 using Marten;
 using Marten.Services;
@@ -38,14 +39,27 @@ public sealed class MartenStreamCollisionIntegrationTests : IAsyncLifetime
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
-    [Fact]
-    public async Task CreateAsync_LoserOfAnUncommittedCreator_ReturnsStreamAlreadyExistsFromTheWrappedViolation()
+    [Theory]
+    [InlineData(false, "pkey_mt_streams_id")]
+    [InlineData(true, "pkey_mt_streams_tenant_id_id")]
+    public async Task CreateAsync_LoserOfAnUncommittedCreator_ReturnsStreamAlreadyExistsFromTheWrappedViolation(
+        bool conjoinedTenancy,
+        string expectedConstraint)
     {
         var ct = TestContext.Current.CancellationToken;
         var id = Guid.NewGuid();
-        using var store = await CreateStoreAsync(serverSettings: null);
-        await using var holder = await UncommittedStream.StartAsync(store, _fixture.ConnectionString, id, ct);
-        await using var session = store.LightweightSession();
+        const string tenantId = "collision-tenant";
+        var selectedTenantId = conjoinedTenancy ? tenantId : null;
+        using var store = await CreateStoreAsync(serverSettings: null, conjoinedTenancy, selectedTenantId);
+        await using var holder = await UncommittedStream.StartAsync(
+            store,
+            _fixture.ConnectionString,
+            id,
+            ct,
+            selectedTenantId);
+        await using var session = selectedTenantId is null
+            ? store.LightweightSession()
+            : store.LightweightSession(selectedTenantId);
 
         var creation = CreateRepository(session).CreateAsync(NewAggregate(id), ct);
         await holder.WaitUntilAnotherBackendIsBlockedAsync(ct);
@@ -58,7 +72,7 @@ public sealed class MartenStreamCollisionIntegrationTests : IAsyncLifetime
         error.Exception.Map(e => e.GetType().Name).IfNone(string.Empty).ShouldBe("MartenCommandException");
         var violation = PostgresCause(error);
         violation.SqlState.ShouldBe(PostgresErrorCodes.UniqueViolation);
-        violation.ConstraintName.ShouldBe("pkey_mt_streams_id");
+        violation.ConstraintName.ShouldBe(expectedConstraint);
     }
 
     [Theory]
@@ -91,7 +105,10 @@ public sealed class MartenStreamCollisionIntegrationTests : IAsyncLifetime
     /// A store in its own schema, so that the connection settings of one test never reach the shared store.
     /// The schema objects are created up front: the timed sessions must only wait on the stream row.
     /// </summary>
-    private async Task<IDocumentStore> CreateStoreAsync(string? serverSettings)
+    private async Task<IDocumentStore> CreateStoreAsync(
+        string? serverSettings,
+        bool conjoinedTenancy = false,
+        string? tenantId = null)
     {
         var connectionString = new NpgsqlConnectionStringBuilder(_fixture.ConnectionString)
         {
@@ -103,9 +120,16 @@ public sealed class MartenStreamCollisionIntegrationTests : IAsyncLifetime
             opts.Connection(connectionString.ConnectionString);
             opts.DatabaseSchemaName = Schema;
             opts.Events.DatabaseSchemaName = Schema;
+            if (conjoinedTenancy)
+            {
+                opts.Events.TenancyStyle = TenancyStyle.Conjoined;
+                opts.Policies.AllDocumentsAreMultiTenanted();
+            }
         });
 
-        await using var session = store.LightweightSession();
+        await using var session = tenantId is null
+            ? store.LightweightSession()
+            : store.LightweightSession(tenantId);
         session.Events.StartStream<TestSnapshotableAggregate>(
             Guid.NewGuid(),
             NewAggregate(Guid.NewGuid()).UncommittedEvents.ToArray());
@@ -163,13 +187,20 @@ public sealed class MartenStreamCollisionIntegrationTests : IAsyncLifetime
             IDocumentStore store,
             string connectionString,
             Guid id,
-            CancellationToken ct)
+            CancellationToken ct,
+            string? tenantId = null)
         {
             var connection = new NpgsqlConnection(connectionString);
             await connection.OpenAsync(ct);
             var transaction = await connection.BeginTransactionAsync(ct);
 
-            await using var session = store.LightweightSession(SessionOptions.ForTransaction(transaction));
+            var options = SessionOptions.ForTransaction(transaction);
+            if (tenantId is not null)
+            {
+                options.TenantId = tenantId;
+            }
+
+            await using var session = store.LightweightSession(options);
             session.Events.StartStream<TestSnapshotableAggregate>(id, NewAggregate(id).UncommittedEvents.ToArray());
             await session.SaveChangesAsync(ct);
 
