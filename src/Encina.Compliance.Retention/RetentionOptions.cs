@@ -176,6 +176,12 @@ public sealed class RetentionOptions
     /// existing policy, a new <see cref="Aggregates.RetentionPolicyAggregate"/> is created in the store.
     /// </para>
     /// <para>
+    /// With multi-tenancy in use, seeding creates nothing and logs one warning (EventId 8556), because no
+    /// tenant exists at startup; create the policies per tenant through
+    /// <see cref="Abstractions.IRetentionPolicyService"/>. With <see cref="RequireTenantContext"/> set to
+    /// <c>false</c>, seeding creates tenantless policies, which no tenant's requests see.
+    /// </para>
+    /// <para>
     /// Default is <c>true</c>.
     /// </para>
     /// </remarks>
@@ -205,6 +211,9 @@ public sealed class RetentionOptions
     /// <remarks>
     /// Policies added via <see cref="AddPolicy"/> are created in the store at startup
     /// alongside attribute-discovered policies.
+    /// With multi-tenancy in use, seeding creates nothing and logs one warning (EventId 8556); with
+    /// <see cref="RequireTenantContext"/> set to <c>false</c>, it creates tenantless policies, which no
+    /// tenant's requests see.
     /// </remarks>
     internal List<RetentionPolicyDescriptor> ConfiguredPolicies { get; } = [];
 
@@ -219,6 +228,12 @@ public sealed class RetentionOptions
     /// Provides a fluent alternative to attribute-based policy declaration.
     /// Policies configured here are created in the <see cref="Abstractions.IRetentionPolicyService"/>
     /// at startup if a policy for the same category doesn't already exist.
+    /// </para>
+    /// <para>
+    /// With multi-tenancy in use, seeding creates nothing and logs one warning (EventId 8556), because no
+    /// tenant exists at startup; create the policies per tenant through
+    /// <see cref="Abstractions.IRetentionPolicyService"/>. With <see cref="RequireTenantContext"/> set to
+    /// <c>false</c>, seeding creates tenantless policies, which no tenant's requests see.
     /// </para>
     /// </remarks>
     /// <example>
