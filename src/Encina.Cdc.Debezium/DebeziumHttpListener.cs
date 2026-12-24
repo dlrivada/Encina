@@ -60,6 +60,13 @@ internal sealed class DebeziumHttpListener : BackgroundService
         _logger = logger;
     }
 
+    /// <summary>
+    /// Waits for the next request of the listener; <see cref="HttpListener.GetContextAsync"/> unless a test
+    /// replaces it to drive the failure paths a real listener cannot provoke on demand.
+    /// </summary>
+    internal Func<HttpListener, Task<HttpListenerContext>> AcceptContextAsync { get; init; } =
+        static listener => listener.GetContextAsync();
+
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -102,11 +109,11 @@ internal sealed class DebeziumHttpListener : BackgroundService
         try
         {
             listener.Prefixes.Clear();
-            var next = _pendingAccept ?? listener.GetContextAsync();
+            var next = _pendingAccept ?? AcceptContextAsync(listener);
             while (true)
             {
                 TryAbort(await next.WaitAsync(UnservedRequestWait).ConfigureAwait(false));
-                next = listener.GetContextAsync();
+                next = AcceptContextAsync(listener);
             }
         }
         catch (TimeoutException)
@@ -131,7 +138,7 @@ internal sealed class DebeziumHttpListener : BackgroundService
     {
         try
         {
-            _pendingAccept = listener.GetContextAsync();
+            _pendingAccept = AcceptContextAsync(listener);
             var context = await _pendingAccept.WaitAsync(stoppingToken).ConfigureAwait(false);
             _pendingAccept = null;
             return context;

@@ -230,6 +230,53 @@ public sealed class DebeziumHttpListenerHostTests
         }
     }
 
+    [Fact]
+    public async Task FailingAccept_IsLoggedPausedAndRetried_AndAFailedDrainDoesNotFailTheStop()
+    {
+        var options = HostHarness.CreateOptions(HostHarness.GetFreePort());
+        options.ListenerRetryDelay = TimeSpan.FromMilliseconds(10);
+        var logger = new FakeLogger<DebeziumHttpListener>();
+        using var service = new DebeziumHttpListener(
+            options, System.Threading.Channels.Channel.CreateBounded<JsonElement>(1), logger)
+        {
+            AcceptContextAsync = static _ => throw new InvalidOperationException("accept failed")
+        };
+        await service.StartAsync(CancellationToken.None);
+
+        // A second AcceptFailed (EventId 11969) proves the pause ended and the loop tried again.
+        await WaitForLogAsync(logger, 11969, count: 2);
+        service.ExecuteTask!.IsCompleted.ShouldBeFalse("a failed accept must not end the service");
+
+        using var cts = new CancellationTokenSource(Bound);
+        await service.StopAsync(cts.Token);
+
+        service.ExecuteTask.IsCompletedSuccessfully.ShouldBeTrue();
+        var ids = logger.Collector.GetSnapshot().Select(r => r.Id.Id).ToList();
+        ids.ShouldContain(11953, "the drain's own accept failed and must be logged (RequestFailed)");
+        ids.ShouldContain(11951, "the listener must still report that it stopped");
+    }
+
+    [Fact]
+    public async Task FailingAccept_StopDuringThePause_EndsTheServiceWithoutWaitingForThePause()
+    {
+        var options = HostHarness.CreateOptions(HostHarness.GetFreePort());
+        options.ListenerRetryDelay = TimeSpan.FromMinutes(10);
+        var logger = new FakeLogger<DebeziumHttpListener>();
+        using var service = new DebeziumHttpListener(
+            options, System.Threading.Channels.Channel.CreateBounded<JsonElement>(1), logger)
+        {
+            AcceptContextAsync = static _ => throw new InvalidOperationException("accept failed")
+        };
+        await service.StartAsync(CancellationToken.None);
+        await WaitForLogAsync(logger, 11969);
+
+        using var cts = new CancellationTokenSource(Bound);
+        await service.StopAsync(cts.Token);
+
+        service.ExecuteTask!.IsCompletedSuccessfully.ShouldBeTrue("the stop must end the 10-minute pause, not wait for it");
+        logger.Collector.GetSnapshot().Count(r => r.Id.Id == 11969).ShouldBe(1);
+    }
+
     /// <summary>Reads until the server closes or resets the connection.</summary>
     private static async Task<string> ReadAnswerAsync(NetworkStream stream)
     {
@@ -252,10 +299,10 @@ public sealed class DebeziumHttpListenerHostTests
         answer.Split(' ', 3) is [_, { Length: 3 } code, ..] &&
         code[0] == '2';
 
-    private static async Task WaitForLogAsync(FakeLogger<DebeziumHttpListener> logger, int eventId)
+    private static async Task WaitForLogAsync(FakeLogger<DebeziumHttpListener> logger, int eventId, int count = 1)
     {
         using var cts = new CancellationTokenSource(Bound);
-        while (!logger.Collector.GetSnapshot().Any(r => r.Id.Id == eventId))
+        while (logger.Collector.GetSnapshot().Count(r => r.Id.Id == eventId) < count)
         {
             await Task.Delay(10, cts.Token);
         }
