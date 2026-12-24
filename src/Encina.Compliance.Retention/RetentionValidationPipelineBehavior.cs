@@ -4,8 +4,10 @@ using System.Reflection;
 using Encina.Compliance.Retention.Abstractions;
 using Encina.Compliance.Retention.Diagnostics;
 using Encina.Compliance.Retention.Model;
+using Encina.Compliance.Retention.Services;
 using Encina.Diagnostics;
 using Encina.Modules;
+using Encina.Tenancy;
 
 using LanguageExt;
 
@@ -52,6 +54,15 @@ namespace Encina.Compliance.Retention;
 /// <see cref="RetentionEnforcementMode.Warn"/> logs a warning but returns the response,
 /// <see cref="RetentionEnforcementMode.Disabled"/> skips all retention tracking entirely.
 /// </para>
+/// <para>
+/// <b>Tenant requirement:</b> when a tenant is required (multi-tenancy is registered, or
+/// <see cref="RetentionOptions.RequireTenantContext"/> is <c>true</c>) and
+/// <see cref="IRequestContext.TenantId"/> is missing, a request whose response is tracked is refused with
+/// <c>tenancy.tenant_required</c> before the handler runs, in both
+/// <see cref="RetentionEnforcementMode.Block"/> and <see cref="RetentionEnforcementMode.Warn"/>: the
+/// request never reaches its handler. <see cref="RetentionOptions.RequireTenantContext"/> set to
+/// <c>false</c> opts out.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>
@@ -83,6 +94,7 @@ public sealed class RetentionValidationPipelineBehavior<TRequest, TResponse> : I
     private readonly RetentionOptions _options;
     private readonly ILogger<RetentionValidationPipelineBehavior<TRequest, TResponse>> _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly bool _isMultiTenantApplication;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RetentionValidationPipelineBehavior{TRequest, TResponse}"/> class.
@@ -94,12 +106,18 @@ public sealed class RetentionValidationPipelineBehavior<TRequest, TResponse> : I
     /// <param name="timeProvider">
     /// Source of the current time for the logged expiry. Defaults to <see cref="TimeProvider.System"/>.
     /// </param>
+    /// <param name="tenantProvider">
+    /// Present only when <c>Encina.Tenancy</c> is registered; used solely to detect a multi-tenant application.
+    /// </param>
+    /// <param name="multiTenancy">The container signal of a multi-tenant application, if registered.</param>
     public RetentionValidationPipelineBehavior(
         IRetentionRecordService recordService,
         IRetentionPolicyService policyService,
         IOptions<RetentionOptions> options,
         ILogger<RetentionValidationPipelineBehavior<TRequest, TResponse>> logger,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        ITenantProvider? tenantProvider = null,
+        MultiTenancyMarker? multiTenancy = null)
     {
         ArgumentNullException.ThrowIfNull(recordService);
         ArgumentNullException.ThrowIfNull(policyService);
@@ -111,6 +129,7 @@ public sealed class RetentionValidationPipelineBehavior<TRequest, TResponse> : I
         _options = options.Value;
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _isMultiTenantApplication = tenantProvider is not null || multiTenancy is not null;
     }
 
     /// <summary>
@@ -149,6 +168,12 @@ public sealed class RetentionValidationPipelineBehavior<TRequest, TResponse> : I
         using var activity = RetentionDiagnostics.StartPipelineExecution(requestTypeName, responseTypeName);
         var startTimestamp = Stopwatch.GetTimestamp();
 
+        // A tracked request without a required tenant is refused before the handler stores anything.
+        if (RetentionTenantScope.RefusesMissingTenant(_options, _isMultiTenantApplication, TenantOf(context)))
+        {
+            return RefuseWithoutTenant(requestTypeName, activity, startTimestamp);
+        }
+
         // Step 3: Execute the handler to get the response
         var result = await nextStep().ConfigureAwait(false);
 
@@ -170,6 +195,27 @@ public sealed class RetentionValidationPipelineBehavior<TRequest, TResponse> : I
         return await TrackAllRetentionRecordsAsync(
             response!, attrInfo, requestTypeName, responseTypeName, activity, startTimestamp,
             context, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The tenant of the request; an absent request context carries none.</summary>
+    private static string? TenantOf(IRequestContext? context) => context?.TenantId;
+
+    /// <summary>
+    /// Refuses a tracked request that has no tenant: logs the error code and records the blocked outcome.
+    /// </summary>
+    private Either<EncinaError, TResponse> RefuseWithoutTenant(
+        string requestTypeName, Activity? activity, long startTimestamp)
+    {
+        var error = TenancyErrors.TenantRequired();
+
+        _logger.RetentionPipelineTenantRequired(requestTypeName, TenancyErrors.TenantRequiredCode);
+        RetentionDiagnostics.RecordFailed(activity, TenancyErrors.TenantRequiredCode);
+        RetentionDiagnostics.PipelineExecutionsTotal.Add(1,
+            new KeyValuePair<string, object?>(RetentionDiagnostics.TagOutcome, "blocked"));
+        RetentionDiagnostics.PipelineDuration.Record(
+            Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds);
+
+        return Left<EncinaError, TResponse>(error);
     }
 
     /// <summary>

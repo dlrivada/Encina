@@ -1,0 +1,1 @@
+- **Retention pipeline refuses a tracked request without a tenant when multi-tenancy is in use.** The request returns `tenancy.tenant_required` before its handler runs, in every enforcement mode except `Disabled`; the explicit opt-out (`RequireTenantContext = false`) lets the request run.

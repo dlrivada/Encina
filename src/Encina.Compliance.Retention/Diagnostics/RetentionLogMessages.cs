@@ -16,7 +16,8 @@ namespace Encina.Compliance.Retention.Diagnostics;
 /// <item><term>8500-8509</term><description>Pipeline behavior</description></item>
 /// <item><term>8510-8519</term><description>Enforcement service</description></item>
 /// <item><term>8520-8529</term><description>Auto-registration</description></item>
-/// <item><term>8530-8539</term><description>Health check</description></item>
+/// <item><term>8530-8537</term><description>Health check</description></item>
+/// <item><term>8538</term><description>Pipeline tenant refusal</description></item>
 /// <item><term>8540-8549</term><description>Legal hold management</description></item>
 /// <item><term>8550-8559</term><description>Retention policy</description></item>
 /// <item><term>8560-8569</term><description>Audit trail</description></item>
@@ -233,7 +234,18 @@ internal static partial class RetentionLogMessages
     internal static partial void RetentionAutoRegistrationPolicyFailed(this ILogger logger, string dataCategory, string errorCode);
 
     // ========================================================================
-    // Health check log messages (8530-8539)
+    // Pipeline tenant refusal log message (8538)
+    // ========================================================================
+
+    /// <summary>A tracked request was refused before its handler ran because the request carries no tenant.</summary>
+    [LoggerMessage(
+        EventId = 8538,
+        Level = LogLevel.Warning,
+        Message = "Retention pipeline refused the request before its handler: a tenant is required and the request has none. RequestType={RequestType}, ErrorCode={ErrorCode}")]
+    internal static partial void RetentionPipelineTenantRequired(this ILogger logger, string requestType, string errorCode);
+
+    // ========================================================================
+    // Health check log messages (8530-8537)
     // ========================================================================
 
     /// <summary>Retention health check completed.</summary>
