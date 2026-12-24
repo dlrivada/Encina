@@ -49,7 +49,7 @@
 
     const metricsEl = document.getElementById('overall-metrics');
     const parts = [];
-    if (o.meanThroughputOps != null) parts.push(`Mean throughput: ${o.meanThroughputOps.toLocaleString()} ops/s`);
+    if (o.meanThroughputOps != null) parts.push(`Mean measured throughput: ${o.meanThroughputOps.toLocaleString()} ops/s`);
     if (o.meanP95Ms != null) parts.push(`Mean P95: ${o.meanP95Ms.toFixed(2)} ms`);
     if (o.meanErrorRate != null) parts.push(`Mean error rate: ${(o.meanErrorRate * 100).toFixed(2)}%`);
     metricsEl.textContent = parts.join(' · ');
@@ -78,6 +78,8 @@
           area: m.name,
           name: s.name,
           rps: s.rps || 0,
+          // Offered rate is optional: -1 means unknown (closed model, or a run that did not record it).
+          offered: s.offeredRps != null ? s.offeredRps : -1,
           mean: s.meanMs || 0,
           p50: s.p50Ms || 0,
           p95: s.p95Ms || 0,
@@ -110,6 +112,7 @@
         <td>${escape(r.area)}</td>
         <td>${escape(r.name)}</td>
         <td class="num">${r.rps.toLocaleString()}</td>
+        <td class="num">${r.offered >= 0 ? r.offered.toLocaleString() : '&mdash;'}</td>
         <td class="num">${r.mean.toFixed(2)}</td>
         <td class="num">${r.p50.toFixed(2)}</td>
         <td class="num">${r.p95.toFixed(2)}</td>
@@ -149,11 +152,11 @@
     });
 
     document.getElementById('copy-table').addEventListener('click', () => {
-      const header = ['Area', 'Scenario', 'RPS', 'Mean (ms)', 'P50', 'P95', 'P99', 'Error Rate', 'Requests'];
+      const header = ['Area', 'Scenario', 'Throughput (ops/s)', 'Offered (ops/s)', 'Mean (ms)', 'P50', 'P95', 'P99', 'Error Rate', 'Requests'];
       const lines = [header.join('\t')];
       for (const m of (state.latest.modules || [])) {
         for (const s of (m.scenarios || [])) {
-          lines.push([m.name, s.name, s.rps, s.meanMs, s.p50Ms, s.p95Ms, s.p99Ms, (s.errorRate * 100).toFixed(3) + '%', s.requestCount].join('\t'));
+          lines.push([m.name, s.name, s.rps, s.offeredRps ?? '', s.meanMs, s.p50Ms, s.p95Ms, s.p99Ms, (s.errorRate * 100).toFixed(3) + '%', s.requestCount].join('\t'));
         }
       }
       navigator.clipboard.writeText(lines.join('\n')).then(() => {
