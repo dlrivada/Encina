@@ -562,13 +562,13 @@
       "reason": "Mediator pipeline with mockeable next delegate",
       "targets": {
         "unit": 100,
-        "guard": 10,
-        "contract": 76
+        "guard": 33,
+        "contract": 81
       },
       "justifications": {
-        "unit": "Every enforcement mode, subject extraction path, store-error fail-open (asserting the activity status carries only the error code) and the tenant-required fail-closed branch is unit tested, which reaches 142 of 142 lines.",
-        "guard": "Guard tests reach only the constructor and Handle null checks (15 of 142 lines); the pipeline bodies take no further arguments to guard and are unit tested.",
-        "contract": "Contract tests run the behavior for blocked, warned, allowed and tenant-required requests, which reaches 108 of 142 lines; the remaining 34 lines are the subject-id extraction conversions for non-string and strongly typed ids and the missing-subject branches, which the unit flag covers."
+        "unit": "Every enforcement mode, subject extraction path, the failed-lookup branches (store error and exception, Block denies with dsr.store_error, Warn proceeds, caller cancellation propagates) and the tenant-required fail-closed branch is unit tested, which reaches 153 of 153 lines.",
+        "guard": "Guard tests reach the constructor and Handle null checks and the caller-cancellation propagation during the restriction lookup, which reaches 52 of 153 lines; the remaining enforcement and extraction bodies are unit tested.",
+        "contract": "Contract tests run the behavior for blocked, warned, allowed, tenant-required, store-failure and store-exception requests, which reaches 124 of 153 lines; the remaining 29 lines are the subject-id extraction conversions for non-string and strongly typed ids and the missing-subject branches, which the unit flag covers."
       }
     },
     "Projections/DSRRequestProjection.cs": {
