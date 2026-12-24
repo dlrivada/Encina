@@ -41,7 +41,7 @@ try {
         '--runtime', '-r', '--arch', '-a', '--os', '--verbosity', '-v', '--filter', '--logger', '-l',
         '--results-directory', '--settings', '-s', '--output', '-o', '--property', '--diag', '-d', '--collect',
         '--test-adapter-path', '--version-suffix', '--artifacts-path', '--source', '--environment', '-e',
-        '--runsettings', '--blame-hang-timeout', '--blame-crash-dump-type', '--blame-hang-dump-type', '--sc', '--self-contained'
+        '--runsettings', '--blame-hang-timeout', '--blame-crash-dump-type', '--blame-hang-dump-type'
 
     foreach ($tokens in (Split-CommandStatements -Text $command -Bash:$bash)) {
         $k = Resolve-Executable $tokens
@@ -70,14 +70,23 @@ try {
         $badTokens = [System.Collections.Generic.HashSet[object]]::new()
         $firstPositional = $true
         $skipNext = $false
+        $digitNext = $false
         foreach ($t in $args5721) {
             $value = $t.Value
+            if ($digitNext) {
+                $digitNext = $false
+                # The N of the space form (`-m 2`) is part of the wrong switch, not a positional argument.
+                if ($value -match '^[0-9]+$') { [void]$badTokens.Add($t); continue }
+            }
             if ($skipNext) { $skipNext = $false; continue }
             $isOption = $value.StartsWith('-')
             if ($value -match '^[-/]{1,2}(maxcpucount|m)(?:[:=](.*))?$') {
                 $number = $Matches[2]
                 if ($null -ne $number -and ($t.Dynamic -and $number -match '[\$@%]')) { $hasFlag = $true; continue }
-                if ($null -ne $number -and $number -match '^[0-9]+$' -and [int]$number -ge 1 -and [int]$number -le 4) { $hasFlag = $true } else { [void]$badTokens.Add($t) }
+                # [long]::TryParse: a huge N must not throw (the hook would fail open).
+                $n = 0L
+                if ($null -ne $number -and $number -match '^[0-9]{1,9}$' -and [long]::TryParse($number, [ref]$n) -and $n -ge 1 -and $n -le 4) { $hasFlag = $true }
+                else { [void]$badTokens.Add($t); if ($null -eq $number) { $digitNext = $true } }
                 continue
             }
             if ($value -in '--no-build', '-h', '--help', '-?', '/?') { $allowed = $true; continue }
@@ -89,7 +98,8 @@ try {
                 if ($value -match '\.cs$') { $allowed = $true }
             }
         }
-        if ($allowed -or $hasFlag) { continue }
+        # MSBuild honours the last switch, so one wrong switch denies even next to a valid one (`-m:2 -m:8`).
+        if ($allowed -or ($hasFlag -and $badTokens.Count -eq 0)) { continue }
 
         $kept = @($args5721 | Where-Object { -not $badTokens.Contains($_) } | ForEach-Object { $_.Value })
         $corrected = (@('dotnet', $verb) + $kept + '-maxcpucount:2' + $(if ($rest.Count) { @('--') + @($rest | ForEach-Object { $_.Value }) } else { @() })) -join ' '

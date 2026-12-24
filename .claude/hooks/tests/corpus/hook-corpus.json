@@ -1166,6 +1166,50 @@
       "note": "The body of a foreach is analysed as statements of its own."
     },
     {
+      "id": "m-5721-space-form-corrected-deny",
+      "messageContains": ["Run: dotnet build -maxcpucount:2 ."],
+      "messageExcludes": ["build 2 "],
+      "hook": "require-maxcpucount.ps1",
+      "tool": "PowerShell",
+      "command": "dotnet build -m 2",
+      "expect": "deny",
+      "source": "#5721",
+      "pending": null,
+      "note": "The corrected command of the space form drops the stray 2."
+    },
+    {
+      "id": "m-5721-huge-n-deny",
+      "messageContains": ["N from 1 to 4"],
+      "hook": "require-maxcpucount.ps1",
+      "tool": "PowerShell",
+      "command": "dotnet build -m:99999999999",
+      "expect": "deny",
+      "source": "#5721",
+      "pending": null,
+      "note": "An N too large for Int32 is denied instead of throwing inside the hook, which would allow the call."
+    },
+    {
+      "id": "m-5721-last-switch-wins-deny",
+      "messageContains": ["-m:8"],
+      "hook": "require-maxcpucount.ps1",
+      "tool": "PowerShell",
+      "command": "dotnet build -m:2 -m:8",
+      "expect": "deny",
+      "source": "#5721",
+      "pending": null,
+      "note": "MSBuild honours the last switch, so a valid -m:2 does not excuse a later -m:8."
+    },
+    {
+      "id": "m-5721-switch-before-flag-allow",
+      "hook": "require-maxcpucount.ps1",
+      "tool": "PowerShell",
+      "command": "dotnet publish -r win-x64 --self-contained -maxcpucount:2",
+      "expect": "allow",
+      "source": "#5721",
+      "pending": null,
+      "note": "--self-contained is a switch: the flag after it is not swallowed as its value."
+    },
+    {
       "id": "m-5721-flag-allow",
       "hook": "require-maxcpucount.ps1",
       "tool": "PowerShell",
