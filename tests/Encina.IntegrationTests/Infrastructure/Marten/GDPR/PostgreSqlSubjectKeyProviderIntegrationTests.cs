@@ -197,7 +197,7 @@ public sealed class PostgreSqlSubjectKeyProviderIntegrationTests : IAsyncLifetim
         (await keys.GetOrCreateSubjectKeyAsync(subjectId)).IsRight.ShouldBeTrue();
         var location = new PersonalDataLocation
         {
-            EntityType = typeof(ContactBlock),
+            EntityType = typeof(CryptoShreddingNestedIntegrationTests.ContactBlock),
             EntityId = subjectId,
             SubjectId = subjectId,
             Origin = PersonalDataOrigin.EventStore,
