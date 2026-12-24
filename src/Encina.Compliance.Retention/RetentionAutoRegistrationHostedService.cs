@@ -187,12 +187,23 @@ internal sealed class RetentionAutoRegistrationHostedService : IHostedService
                     .GetPolicyByCategoryAsync(discovered.DataCategory, cancellationToken)
                     .ConfigureAwait(false);
 
-                // If the query succeeded (Right), a policy exists; if it returned a not-found error, we can create
-                var policyExists = existingResult.IsRight;
-
-                if (policyExists)
+                if (existingResult.IsRight)
                 {
                     _logger.RetentionPolicyAlreadyExists(discovered.DataCategory);
+                    continue;
+                }
+
+                // Only the "no policy for this category" answer allows creating one; after any other
+                // error it is unknown whether a policy exists, so nothing is created.
+                var lookupCode = existingResult.Match(
+                    Right: _ => string.Empty,
+                    Left: error => error.GetCode().IfNone("encina.unknown"));
+
+                if (lookupCode != RetentionErrors.NoPolicyForCategoryCode)
+                {
+                    // The read model store reports a cancelled query as an error.
+                    cancellationToken.ThrowIfCancellationRequested();
+                    _logger.RetentionAutoRegistrationPolicyFailed(discovered.DataCategory, lookupCode);
                     continue;
                 }
 
@@ -213,7 +224,7 @@ internal sealed class RetentionAutoRegistrationHostedService : IHostedService
                         discovered.DataCategory,
                         error.GetCode().IfNone("encina.unknown")));
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 _logger.RetentionAutoRegistrationPolicyFailed(discovered.DataCategory, ex.ForLogging());
             }

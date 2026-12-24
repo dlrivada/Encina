@@ -4,7 +4,9 @@ using Encina.Compliance.Retention.Model;
 using Encina.Compliance.Retention.ReadModels;
 using LanguageExt;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Testing;
 using NSubstitute;
 using Shouldly;
 using static LanguageExt.Prelude;
@@ -54,7 +56,7 @@ public sealed class RetentionFluentPolicyHostedServiceTests
 
         _policyService.GetPolicyByCategoryAsync("test-cat", Arg.Any<CancellationToken>())
             .Returns(Left<EncinaError, RetentionPolicyReadModel>(
-                RetentionErrors.PolicyNotFound("test-cat")));
+                RetentionErrors.NoPolicyForCategory("test-cat")));
 
         _policyService.CreatePolicyAsync(
                 "test-cat", TimeSpan.FromDays(365), true,
@@ -115,7 +117,7 @@ public sealed class RetentionFluentPolicyHostedServiceTests
 
         _policyService.GetPolicyByCategoryAsync("fail-cat", Arg.Any<CancellationToken>())
             .Returns(Left<EncinaError, RetentionPolicyReadModel>(
-                RetentionErrors.PolicyNotFound("fail-cat")));
+                RetentionErrors.NoPolicyForCategory("fail-cat")));
 
         _policyService.CreatePolicyAsync(
                 Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<bool>(),
@@ -142,7 +144,7 @@ public sealed class RetentionFluentPolicyHostedServiceTests
 
         _policyService.GetPolicyByCategoryAsync("throw-cat", Arg.Any<CancellationToken>())
             .Returns(Left<EncinaError, RetentionPolicyReadModel>(
-                RetentionErrors.PolicyNotFound("throw-cat")));
+                RetentionErrors.NoPolicyForCategory("throw-cat")));
 
 #pragma warning disable CA2012 // NSubstitute mock setup for ValueTask-returning method
         _policyService.CreatePolicyAsync(
@@ -173,7 +175,7 @@ public sealed class RetentionFluentPolicyHostedServiceTests
 
         _policyService.GetPolicyByCategoryAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Left<EncinaError, RetentionPolicyReadModel>(
-                RetentionErrors.PolicyNotFound("any")));
+                RetentionErrors.NoPolicyForCategory("any")));
 
         _policyService.CreatePolicyAsync(
                 Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<bool>(),
@@ -205,7 +207,7 @@ public sealed class RetentionFluentPolicyHostedServiceTests
 
         _policyService.GetPolicyByCategoryAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Left<EncinaError, RetentionPolicyReadModel>(
-                RetentionErrors.PolicyNotFound("null-reason")));
+                RetentionErrors.NoPolicyForCategory("null-reason")));
 
         _policyService.CreatePolicyAsync(
                 Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<bool>(),
@@ -225,6 +227,126 @@ public sealed class RetentionFluentPolicyHostedServiceTests
             RetentionPolicyType.TimeBased,
             "Configured via AddPolicy() fluent API",
             Arg.Any<string?>(),
+            Arg.Any<string?>(), Arg.Any<string?>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    #endregion
+
+    #region StartAsync - Lookup Failures
+
+    [Fact]
+    public async Task StartAsync_LookupReturnsStoreError_CreatesNothingAndLogsTheCode()
+    {
+        var descriptor = new RetentionFluentPolicyDescriptor([
+            new RetentionPolicyDescriptor("lookup-cat", TimeSpan.FromDays(30), true, "Reason", null),
+            new RetentionPolicyDescriptor("next-cat", TimeSpan.FromDays(60), true, "Reason", null)
+        ]);
+
+        _policyService.GetPolicyByCategoryAsync("lookup-cat", Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, RetentionPolicyReadModel>(
+                RetentionErrors.StoreError("GetPolicyByCategory", "Connection refused")));
+        _policyService.GetPolicyByCategoryAsync("next-cat", Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, RetentionPolicyReadModel>(
+                RetentionErrors.NoPolicyForCategory("next-cat")));
+        _policyService.CreatePolicyAsync(
+                "next-cat", Arg.Any<TimeSpan>(), Arg.Any<bool>(),
+                Arg.Any<RetentionPolicyType>(),
+                Arg.Any<string?>(), Arg.Any<string?>(),
+                Arg.Any<string?>(), Arg.Any<string?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Guid>(Guid.NewGuid()));
+
+        var logger = new FakeLogger<RetentionFluentPolicyHostedService>();
+        var sut = new RetentionFluentPolicyHostedService(descriptor, CreateScopeFactory(), logger);
+
+        await sut.StartAsync(CancellationToken.None);
+
+        await _policyService.DidNotReceive().CreatePolicyAsync(
+            "lookup-cat", Arg.Any<TimeSpan>(), Arg.Any<bool>(),
+            Arg.Any<RetentionPolicyType>(),
+            Arg.Any<string?>(), Arg.Any<string?>(),
+            Arg.Any<string?>(), Arg.Any<string?>(),
+            Arg.Any<CancellationToken>());
+        await _policyService.Received(1).CreatePolicyAsync(
+            "next-cat", Arg.Any<TimeSpan>(), Arg.Any<bool>(),
+            Arg.Any<RetentionPolicyType>(),
+            Arg.Any<string?>(), Arg.Any<string?>(),
+            Arg.Any<string?>(), Arg.Any<string?>(),
+            Arg.Any<CancellationToken>());
+        var logs = logger.Collector.GetSnapshot();
+        logs.ShouldContain(r =>
+            r.Id.Id == 8596 && r.Level == LogLevel.Warning && r.Message.Contains("retention.store_error"));
+        logs.ShouldAllBe(r => !r.Message.Contains("Connection refused"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StartAsync_HostCancelsDuringTheLookup_PropagatesAndLogsNoFailure(bool lookupThrows)
+    {
+        using var cts = new CancellationTokenSource();
+        var descriptor = new RetentionFluentPolicyDescriptor([
+            new RetentionPolicyDescriptor("cancel-cat", TimeSpan.FromDays(30), true, "Reason", null)
+        ]);
+
+#pragma warning disable CA2012 // NSubstitute mock setup for ValueTask-returning method
+        _policyService.GetPolicyByCategoryAsync("cancel-cat", cts.Token)
+            .Returns(_ =>
+            {
+                cts.Cancel();
+                return lookupThrows
+                    ? throw new OperationCanceledException(cts.Token)
+                    : ValueTask.FromResult(Left<EncinaError, RetentionPolicyReadModel>(
+                        RetentionErrors.StoreError("GetPolicyByCategory", "Cancelled")));
+            });
+#pragma warning restore CA2012
+
+        var logger = new FakeLogger<RetentionFluentPolicyHostedService>();
+        var sut = new RetentionFluentPolicyHostedService(descriptor, CreateScopeFactory(), logger);
+
+        await Should.ThrowAsync<OperationCanceledException>(() => sut.StartAsync(cts.Token));
+
+        logger.Collector.GetSnapshot().ShouldNotContain(r => r.Level == LogLevel.Warning);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StartAsync_LookupThrowsWithoutHostCancellation_LogsAndContinues(bool isCancellation)
+    {
+        var descriptor = new RetentionFluentPolicyDescriptor([
+            new RetentionPolicyDescriptor("timeout-cat", TimeSpan.FromDays(30), true, "Reason", null),
+            new RetentionPolicyDescriptor("after-cat", TimeSpan.FromDays(60), true, "Reason", null)
+        ]);
+
+        _policyService.GetPolicyByCategoryAsync("after-cat", Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, RetentionPolicyReadModel>(
+                RetentionErrors.NoPolicyForCategory("after-cat")));
+        _policyService.CreatePolicyAsync(
+                "after-cat", Arg.Any<TimeSpan>(), Arg.Any<bool>(),
+                Arg.Any<RetentionPolicyType>(),
+                Arg.Any<string?>(), Arg.Any<string?>(),
+                Arg.Any<string?>(), Arg.Any<string?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Guid>(Guid.NewGuid()));
+
+#pragma warning disable CA2012 // NSubstitute mock setup for ValueTask-returning method
+        _policyService.GetPolicyByCategoryAsync("timeout-cat", Arg.Any<CancellationToken>())
+            .Returns<ValueTask<Either<EncinaError, RetentionPolicyReadModel>>>(_ =>
+                throw (isCancellation ? new OperationCanceledException() : new InvalidOperationException()));
+#pragma warning restore CA2012
+
+        var logger = new FakeLogger<RetentionFluentPolicyHostedService>();
+        var sut = new RetentionFluentPolicyHostedService(descriptor, CreateScopeFactory(), logger);
+
+        await sut.StartAsync(CancellationToken.None);
+
+        logger.Collector.GetSnapshot().ShouldContain(r => r.Level == LogLevel.Warning);
+        await _policyService.Received(1).CreatePolicyAsync(
+            "after-cat", Arg.Any<TimeSpan>(), Arg.Any<bool>(),
+            Arg.Any<RetentionPolicyType>(),
+            Arg.Any<string?>(), Arg.Any<string?>(),
             Arg.Any<string?>(), Arg.Any<string?>(),
             Arg.Any<CancellationToken>());
     }
