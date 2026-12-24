@@ -12,28 +12,6 @@
 
 Make `[EncryptedField]` do what its name says: a marked property is ciphertext in the table and plaintext through the application. Encryption is AES-GCM from the .NET BCL. The data keys are generated locally, wrapped by a KMS key per tenant, stored wrapped, and kept unwrapped only in a bounded in-process cache. Rotation re-wraps data keys without re-encrypting data. Queries on an encrypted column are equality-only through an optional HMAC blind index, or not supported (documented). The mechanism is delivered for all 10 database providers: EF Core (3) with value converters, Dapper (3) and ADO.NET (3) through the entity mapping layer, and MongoDB with a member serializer.
 
-## Maintainer Decisions (2026-12-24, on #5534 and #1191)
-
-- **One key service.** The crypto-shredding keys (#5534 temporal audit keys, #1191 subject keys) use this plan's `IKeyWrapper` and key service. The master key wraps one intermediate key, kept through `IWrappedKeyStore`. The intermediate key wraps those keys in process. It stays in memory for a bounded time.
-- **Milestones.** The wrapper pull requests move from v0.17.0 to v0.14.0: PR 1, PR 3, PR 5, the `LocalKeyWrapper` part of PR 4, PR 6, PR 7 and the new PR 19. The rest of the plan stays in v0.17.0.
-- **Production wrappers.** AWS KMS, Azure Key Vault, and a master key read through `Encina.Security.Secrets` (`ISecretReader`). The documentation states that a key service which never releases the key (AWS KMS, Azure Key Vault) is the stronger choice.
-- **Packages (Design Choice 3, option B).** New `Encina.Security.Encryption.AwsKms` and `Encina.Security.Encryption.AzureKeyVault`.
-- **Bound context.** A wrapped key is bound to its purpose, tenant and key id, with a version for that format. A row copied to another subject does not unwrap.
-- **Master key id.** It is stored with each wrapped key and is configurable per purpose. Re-wrapping under a new master key is a later slice.
-- **No switch.** Outside Development the application does not start without a wrapper. `LocalKeyWrapper` is for Development only and is refused elsewhere.
-- **Vault transit.** A wrapper for the Vault transit engine comes later (PR 20, #5808, sub-issue of #1250).
-- **Open sequencing point.** PR 5 (registration, start-up check that refuses to start without a wrapper outside Development, and the `SecurityColumnEncryption` EventId range) also moves to v0.14.0, because PR 6 and PR 7 log in that range and #5534 needs the start-up check.
-
-### Shared names (this plan owns them; #1239 consumes the first two)
-
-| Type | Package | Role |
-|------|---------|------|
-| `IKeyWrapper`, `WrappedKey`, `KeyWrapContext` | `Encina.Security.Encryption` | Wrap and unwrap a data key under a KMS key, bound to purpose, tenant and key id (used by columns here, by blobs in #1239, by crypto-shredding keys in #5534 and #1191) |
-| `ITenantDataKeyService`, `DataKey`, `DataKeyPurpose` (`Column`, `BlindIndex`) | `Encina.Security.Encryption` | Current and historical data keys per tenant and purpose; rotation |
-| `IWrappedKeyStore`, `WrappedKeyRecord` | `Encina.Security.Encryption` (contract), 10 provider stores | Persistence of wrapped keys with atomic first-key creation |
-| `IColumnCipher`, `ColumnContext`, `IColumnKeyCache`, `ColumnKeyWarmupService` | `Encina.Security.Encryption` | Synchronous encrypt and decrypt for converters and serializers |
-| `EncryptedFieldAttribute` (moved) | `Encina.Security.Encryption` | The marker (Design Choice 4) |
-
 ### What the code does today (2026-11-11, `main` at `7a0049c07`)
 
 1. **The marker is an orphan.** `EncryptedFieldAttribute` is defined in `src/Encina.Messaging.Encryption/Attributes/EncryptedFieldAttribute.cs` for message fields, and no code reads it (`Select-String` over `src/` finds the definition only). #857 tracks it as an orphan attribute (open).
@@ -1081,3 +1059,27 @@ REFERENCE FILES:
 2. Open the follow-up issue for #2386 to use `IKeyWrapper` (or comment on it) when work starts.
 3. Link this plan from #1250; reserve the ADR number in `docs/architecture/adr/index.md`.
 4. Implement the v0.14.0 pull requests first, then the others in the order of the cut above; PR 1-5 unblock the #1239 blob encryption.
+
+---
+
+## Maintainer Decisions (2026-12-24, on #5534 and #1191)
+
+- **One key service.** The crypto-shredding keys (#5534 temporal audit keys, #1191 subject keys) use this plan's `IKeyWrapper` and key service. The master key wraps one intermediate key, kept through `IWrappedKeyStore`. The intermediate key wraps those keys in process. It stays in memory for a bounded time.
+- **Milestones.** The wrapper pull requests move from v0.17.0 to v0.14.0: PR 1, PR 3, PR 5, the `LocalKeyWrapper` part of PR 4, PR 6, PR 7 and the new PR 19. The rest of the plan stays in v0.17.0.
+- **Production wrappers.** AWS KMS, Azure Key Vault, and a master key read through `Encina.Security.Secrets` (`ISecretReader`). The documentation states that a key service which never releases the key (AWS KMS, Azure Key Vault) is the stronger choice.
+- **Packages (Design Choice 3, option B).** New `Encina.Security.Encryption.AwsKms` and `Encina.Security.Encryption.AzureKeyVault`.
+- **Bound context.** A wrapped key is bound to its purpose, tenant and key id, with a version for that format. A row copied to another subject does not unwrap.
+- **Master key id.** It is stored with each wrapped key and is configurable per purpose. Re-wrapping under a new master key is a later slice.
+- **No switch.** Outside Development the application does not start without a wrapper. `LocalKeyWrapper` is for Development only and is refused elsewhere.
+- **Vault transit.** A wrapper for the Vault transit engine comes later (PR 20, #5808, sub-issue of #1250).
+- **Open sequencing point.** PR 5 (registration, start-up check that refuses to start without a wrapper outside Development, and the `SecurityColumnEncryption` EventId range) also moves to v0.14.0, because PR 6 and PR 7 log in that range and #5534 needs the start-up check.
+
+### Shared names (this plan owns them; #1239 consumes the first two)
+
+| Type | Package | Role |
+|------|---------|------|
+| `IKeyWrapper`, `WrappedKey`, `KeyWrapContext` | `Encina.Security.Encryption` | Wrap and unwrap a data key under a KMS key, bound to purpose, tenant and key id (used by columns here, by blobs in #1239, by crypto-shredding keys in #5534 and #1191) |
+| `ITenantDataKeyService`, `DataKey`, `DataKeyPurpose` (`Column`, `BlindIndex`) | `Encina.Security.Encryption` | Current and historical data keys per tenant and purpose; rotation |
+| `IWrappedKeyStore`, `WrappedKeyRecord` | `Encina.Security.Encryption` (contract), 10 provider stores | Persistence of wrapped keys with atomic first-key creation |
+| `IColumnCipher`, `ColumnContext`, `IColumnKeyCache`, `ColumnKeyWarmupService` | `Encina.Security.Encryption` | Synchronous encrypt and decrypt for converters and serializers |
+| `EncryptedFieldAttribute` (moved) | `Encina.Security.Encryption` | The marker (Design Choice 4) |
