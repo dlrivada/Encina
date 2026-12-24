@@ -1,0 +1,1 @@
+- **Breaking: `Encina.SignalR` no longer has `SignalROptions.AuthorizationPolicy`** (#3366). No code read it, so setting it protected nothing. To require a policy on a whole hub, put the standard ASP.NET Core `[Authorize]` attribute on the class derived from `EncinaHub`, or call `RequireAuthorization` on its `MapHub` call.
