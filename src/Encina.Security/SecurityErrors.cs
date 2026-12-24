@@ -116,12 +116,12 @@ public static class SecurityErrors
     /// Creates an error when the user is not the resource owner.
     /// </summary>
     /// <param name="requestType">The request type that required ownership.</param>
-    /// <param name="ownerProperty">The property name used for ownership verification.</param>
+    /// <param name="resourceIdProperty">The request member that holds the resource id.</param>
     /// <param name="userId">The user ID that was denied.</param>
     /// <returns>An error indicating the user is not the resource owner.</returns>
     public static EncinaError NotOwner(
         Type requestType,
-        string ownerProperty,
+        string resourceIdProperty,
         string? userId) =>
         EncinaErrors.Create(
             code: EncinaErrorCodes.AuthorizationNotOwner,
@@ -132,7 +132,7 @@ public static class SecurityErrors
                 [MetadataKeyRequestType] = requestType.FullName,
                 [MetadataKeyStage] = MetadataStageSecurity,
                 ["requirement"] = "ownership",
-                ["ownerProperty"] = ownerProperty,
+                ["resourceIdProperty"] = resourceIdProperty,
                 ["userId"] = userId
             });
 
