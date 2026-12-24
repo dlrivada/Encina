@@ -28,8 +28,7 @@ concurrency:
 jobs:
   publish-data:
     name: Compute coverage dashboard data
-    # Only data measured by this repository's own runs is published: a workflow_run
-    # from a pull request or a fork is ignored.
+    # A workflow_run from a pull request or a fork is ignored.
     if: github.event_name != 'workflow_run' || (github.event.workflow_run.event != 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -64,13 +63,32 @@ jobs:
         id: resolve
         run: |
           RID="${INPUT_RUN_ID:-$EVENT_RUN_ID}"
+          if [ -n "$INPUT_RUN_ID" ]; then
+            case "$INPUT_RUN_ID" in
+              *[!0-9]*)
+                echo "::error title=Run ID not numeric::run_id $INPUT_RUN_ID must contain digits only; nothing was published"
+                exit 1 ;;
+            esac
+            RUN_INFO=$(gh api "repos/$REPO/actions/runs/$INPUT_RUN_ID" --jq '(.event // "") + " " + (.head_repository.full_name // "")')
+            read -r RUN_EVENT RUN_REPO <<< "$RUN_INFO"
+            if [ "$RUN_EVENT" = "pull_request" ] || [ "$RUN_REPO" != "$REPO" ]; then
+              echo "::error title=Run not from this repository::run $INPUT_RUN_ID is a $RUN_EVENT run of $RUN_REPO; nothing was published"
+              exit 1
+            fi
+          fi
           if [ -z "$RID" ]; then
-            RID=$(gh run list --workflow "CI Full" --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+            # push, schedule and workflow_dispatch runs of CI Full publish coverage data; newest first by creation date.
+            RID=$(gh api "repos/$REPO/actions/workflows/ci-full.yml/runs?branch=main&status=success&per_page=100" --jq '[.workflow_runs[] | select(.event == "push" or .event == "schedule" or .event == "workflow_dispatch")] | sort_by(.created_at) | reverse | .[0].id')
+            if [ -z "$RID" ] || [ "$RID" = "null" ]; then
+              echo "::error title=No source run::no successful CI Full run on main; nothing was published"
+              exit 1
+            fi
             echo "Auto-resolved latest successful CI Full: $RID"
           fi
           echo "run_id=$RID" >> "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
           INPUT_RUN_ID: ${{ inputs.run_id }}
           EVENT_RUN_ID: ${{ github.event.workflow_run.id }}
 
