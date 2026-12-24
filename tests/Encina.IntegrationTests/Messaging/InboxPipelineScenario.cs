@@ -194,7 +194,7 @@ public static class InboxPipelineScenario
         rejected.LeftToArray()[0].GetCode().IfNone(string.Empty).ShouldBe(InboxErrorCodes.MaxRetriesExceeded);
         counter.Runs.ShouldBe(maxRetries);
 
-        var row = await harness.ReadRow(key);
+        var row = await harness.ReadRow(StoredKey(key, transactional));
         row.ShouldNotBeNull();
         row.RetryCount.ShouldBe(maxRetries);
         row.IsProcessed.ShouldBeFalse();
@@ -215,7 +215,7 @@ public static class InboxPipelineScenario
         second.LeftToArray()[0].GetCategory().ShouldBe(ErrorCategory.Validation);
         counter.Runs.ShouldBe(1);
 
-        var row = await harness.ReadRow(key);
+        var row = await harness.ReadRow(StoredKey(key, transactional));
         row.ShouldNotBeNull();
         row.RetryCount.ShouldBe(0);
         row.IsProcessed.ShouldBeTrue();
@@ -235,7 +235,7 @@ public static class InboxPipelineScenario
         second.IsRight.ShouldBeTrue();
         counter.Runs.ShouldBe(1);
 
-        var row = await harness.ReadRow(key);
+        var row = await harness.ReadRow(StoredKey(key, transactional));
         row.ShouldNotBeNull();
         row.IsProcessed.ShouldBeTrue();
     }
@@ -246,7 +246,8 @@ public static class InboxPipelineScenario
     /// </summary>
     public static async Task AssertFailedBusinessCommitLeavesMessageUnprocessedAsync(Harness harness)
     {
-        await using var provider = BuildProvider(harness, 3, transactional: true, out var counter, out var sabotage);
+        const bool transactional = true;
+        await using var provider = BuildProvider(harness, 3, transactional, out var counter, out var sabotage);
         var key = Guid.NewGuid().ToString();
 
         sabotage.Armed = true;
@@ -265,7 +266,7 @@ public static class InboxPipelineScenario
 
         counter.Runs.ShouldBe(1);
 
-        var afterLostCommit = await harness.ReadRow(key);
+        var afterLostCommit = await harness.ReadRow(StoredKey(key, transactional));
         afterLostCommit.ShouldNotBeNull();
         afterLostCommit.IsProcessed.ShouldBeFalse();
 
@@ -275,10 +276,17 @@ public static class InboxPipelineScenario
         redelivered.IsRight.ShouldBeTrue();
         counter.Runs.ShouldBe(2);
 
-        var final = await harness.ReadRow(key);
+        var final = await harness.ReadRow(StoredKey(key, transactional));
         final.ShouldNotBeNull();
         final.IsProcessed.ShouldBeTrue();
     }
+
+    // The id the row is stored under: the client key scoped to the default tenant (tenancy is off) and the command type.
+    private static string StoredKey(string clientKey, bool transactional) =>
+        InboxMessageKey.Create(
+            InboxMessageKey.DefaultTenant,
+            transactional ? typeof(TransactionalCommand) : typeof(PlainCommand),
+            clientKey);
 
     private static ServiceProvider BuildProvider(
         Harness harness, int maxRetries, bool transactional, out Counter counter, out CommitSabotage sabotage)
