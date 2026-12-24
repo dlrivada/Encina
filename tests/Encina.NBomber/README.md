@@ -29,8 +29,8 @@ dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
 - `--provider` is required for the three `db-*` names and accepts a comma-separated list. A missing or unrecognised value exits with code 2 and prints `Valid providers: ...`.
 - The 10 valid providers are `ado`, `dapper` and `efcore`, each with `sqlserver`, `postgresql` and `mysql` (for example `ado-mysql`), plus `mongodb`. SQLite is outside the provider matrix (ADR-024). `db-readwrite` with `mongodb` is rejected before any container starts (exit code 2, with a message naming the provider), because `mongodb` has no read/write separation.
 - Each provider starts its own Testcontainers container, so a Docker host is required. If any requested provider fails to initialise, the run fails with exit code 1 naming the provider(s), and the containers that did start are released; a run that builds zero scenarios also exits with code 1.
-- `--duration` and `--warmup` are not honoured by the three database scenario factories yet: each scenario has its own hard-coded load simulation and none has a warmup. Most scenarios inject at a fixed rate for one minute; the Unit of Work stress scenario injects for two minutes, and the tenant isolation scenario keeps up to 50 copies constant (one per tenant) for two minutes.
-- `db-tenancy` creates its `load_test_tenants` table itself when a relational provider is initialised. A database run in which no request succeeds exits with code 1, because it measured nothing.
+- `--duration` and `--warmup` are not honoured by the three database scenario factories yet: each scenario has its own hard-coded load simulation and none has a warmup. Most scenarios inject at a fixed rate for one minute; the Unit of Work stress scenario injects for two minutes, and the tenant isolation scenario keeps up to 50 copies constant for two minutes.
+- `db-tenancy` creates its `load_test_tenants` table itself when a relational provider (PostgreSQL, SQL Server or MySQL) is initialised, together with an index on the tenant column. A database run in which no request succeeds exits with code 1, because it measured nothing.
 - The profiles `tests/Encina.LoadTests/profiles/nbomber.database-uow.json`, `nbomber.database-tenancy.json` and `nbomber.database-readwrite.json` do not load today: their `providers` JSON array does not deserialize into a string, so `--profile` and the `--nbomber` alias of `run-load-harness` exit with code 1 for the database scenarios (tracked as a follow-up). Pass `--scenario` and `--provider` on the command line. `--feature` was removed.
 
 ### Scenario table
@@ -50,8 +50,11 @@ dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
 
 Exit codes:
 
-- An unknown name prints `Unknown scenario '<x>'. Known scenarios: <list>.` to stderr and exits with code 2.
-- A run whose dispatch builds zero scenarios exits with code 1.
+| Code | Meaning |
+|------|---------|
+| 0 | The run completed. |
+| 1 | A database run built zero scenarios, a requested provider failed to initialise, or any database scenario had no successful request (it measured nothing; the harness prints the scenario names and counts, never error messages). |
+| 2 | An unknown `--scenario` (prints `Unknown scenario '<x>'. Known scenarios: <list>.` to stderr), or a `db-*` scenario with a missing or unrecognised `--provider`, or with a provider that has no read/write separation for `db-readwrite`. |
 
 ### Messaging Load Tests
 
