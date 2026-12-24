@@ -272,13 +272,13 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 100,
-        "guard": 50,
-        "integration": 40
+        "guard": 95,
+        "integration": 75
       },
       "justifications": {
         "unit": "Unit tests construct incidents, set the tenant and read every computed deadline.",
-        "guard": "The record checks no argument; the guard tests of the Create factory reach the factory and the members they read, not every member.",
-        "integration": "The integration tests create incidents, set the tenant and forward them; the deadline members are read by the unit tests."
+        "guard": "Guard tests create incidents through the Create factory and read the required members and the computed deadlines, which is all the executable code of the record.",
+        "integration": "The integration tests create incidents, set the tenant and forward them; they do not read every computed deadline."
       }
     },
     "Model/NIS2IncidentSeverity.cs": {
