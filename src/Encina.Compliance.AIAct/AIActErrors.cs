@@ -39,7 +39,8 @@ public static class AIActErrors
 
     /// <summary>
     /// Error code when a request requires human oversight (Art. 14) and no <see cref="Abstractions.IHumanOversightGate"/>
-    /// is registered to approve it. Category <see cref="ErrorCategory.Forbidden"/>.
+    /// is registered to approve it. Category <see cref="ErrorCategory.Internal"/>: a missing gate is a deployment
+    /// fault (ADR-062 R4).
     /// </summary>
     public const string HumanOversightNotConfiguredCode = "aiact.human_oversight_not_configured";
 
@@ -149,11 +150,11 @@ public static class AIActErrors
     /// </summary>
     /// <param name="requestType">The request type requiring human oversight.</param>
     /// <param name="systemId">The identifier of the AI system.</param>
-    /// <returns>A <see cref="ErrorCategory.Forbidden"/> error with code <see cref="HumanOversightNotConfiguredCode"/>.</returns>
+    /// <returns>An <see cref="ErrorCategory.Internal"/> error with code <see cref="HumanOversightNotConfiguredCode"/>.</returns>
     public static EncinaError HumanOversightNotConfigured(Type requestType, string systemId) =>
         EncinaErrors.Create(
             code: HumanOversightNotConfiguredCode,
-            category: ErrorCategory.Forbidden,
+            category: ErrorCategory.Internal,
             message: $"Request '{requestType.Name}' requires human oversight for AI system '{systemId}' under Art. 14, "
                 + "and no IHumanOversightGate is registered to approve it. Register one.",
             details: new Dictionary<string, object?>

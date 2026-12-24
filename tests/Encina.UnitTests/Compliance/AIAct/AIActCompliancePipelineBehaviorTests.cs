@@ -108,7 +108,7 @@ public class AIActCompliancePipelineBehaviorTests
         result.IsLeft.ShouldBeTrue();
         var error = (EncinaError)result;
         error.GetCode().IfNone(string.Empty).ShouldBe(AIActErrors.HumanOversightNotConfiguredCode);
-        error.GetCategory().ShouldBe(ErrorCategory.Forbidden);
+        error.GetCategory().ShouldBe(ErrorCategory.Internal);
         var details = error.GetDetails();
         details["requestType"].ShouldBe(typeof(SampleHighRiskRequest).FullName);
         details["systemId"].ShouldBe("test-system");

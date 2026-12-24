@@ -334,12 +334,12 @@ public sealed class AIActGuardExtendedTests
     }
 
     [Fact]
-    public void Errors_HumanOversightNotConfigured_IsForbidden()
+    public void Errors_HumanOversightNotConfigured_IsInternal()
     {
         var error = AIActErrors.HumanOversightNotConfigured(typeof(CompliantRequest), "guard-compliant");
 
         error.GetCode().IfNone(string.Empty).ShouldBe(AIActErrors.HumanOversightNotConfiguredCode);
-        error.GetCategory().ShouldBe(ErrorCategory.Forbidden);
+        error.GetCategory().ShouldBe(ErrorCategory.Internal);
     }
 
     // -- Options validator --
