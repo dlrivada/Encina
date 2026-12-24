@@ -42,6 +42,8 @@ namespace Encina.Compliance.BreachNotification;
 /// <see cref="BreachDetectionEnforcementMode.Block"/> returns an error if a breach is detected,
 /// <see cref="BreachDetectionEnforcementMode.Warn"/> logs a warning but returns the response,
 /// <see cref="BreachDetectionEnforcementMode.Disabled"/> skips all breach detection entirely.
+/// When rules fail and no other rule found a breach, detection is incomplete: Block mode returns
+/// <c>breach.detection_rules_failed</c> and Warn mode logs and returns the response.
 /// </para>
 /// </remarks>
 /// <example>

@@ -873,6 +873,7 @@ public class BreachDetectionPipelineBehaviorTests
         // Assert
         var error = (EncinaError)result;
         error.GetCode().IfNone(string.Empty).ShouldBe(BreachNotificationErrors.DetectionRulesFailedCode);
+        error.GetCategory().ShouldBe(ErrorCategory.Internal);
         error.GetDetails()["failedRuleNames"].ShouldBe("RuleA, RuleB");
         await _breachService.DidNotReceive().RecordBreachAsync(
             Arg.Any<string>(), Arg.Any<BreachSeverity>(), Arg.Any<string>(),
@@ -937,6 +938,26 @@ public class BreachDetectionPipelineBehaviorTests
         await Should.ThrowAsync<OperationCanceledException>(async () => await behavior.Handle(
             new SampleBreachMonitoredRequest("user-1"), RequestContext.CreateForTest(),
             Next(Unit.Default), cts.Token));
+    }
+
+    [Fact]
+    public async Task Handle_DetectorCancelledWithoutCallerCancellation_BlockMode_ReturnsDetectionFailed()
+    {
+        // Arrange: the detector's own timeout, while the caller's token is not cancelled
+        _detector.DetectAsync(Arg.Any<SecurityEvent>(), Arg.Any<CancellationToken>())
+            .Returns<ValueTask<Either<EncinaError, BreachDetectionResult>>>(
+                _ => throw new OperationCanceledException());
+        var behavior = CreateMonitoredBehavior(
+            o => o.EnforcementMode = BreachDetectionEnforcementMode.Block);
+
+        // Act
+        var result = await behavior.Handle(
+            new SampleBreachMonitoredRequest("user-1"), RequestContext.CreateForTest(),
+            Next(Unit.Default), CancellationToken.None);
+
+        // Assert
+        ((EncinaError)result).GetCode().IfNone(string.Empty)
+            .ShouldBe(BreachNotificationErrors.DetectionFailedCode);
     }
 
     private void SetupDetectorReturns(BreachDetectionResult detection) =>
