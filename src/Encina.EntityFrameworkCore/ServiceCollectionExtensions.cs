@@ -409,9 +409,8 @@ public static class ServiceCollectionExtensions
         // Register TimeProvider for consistent timestamps
         services.TryAddSingleton(TimeProvider.System);
 
-        // Register the interceptor as singleton. The scoped IAuditLogStore is not injected: a singleton that takes a
-        // scoped service fails with a circular dependency at the first context. The audit log write that needs a
-        // store lands with #2477; until then AuditingOptions.LogChangesToStore is rejected at host start.
+        // Register the interceptor as singleton. The scoped IAuditLogStore is not injected: the interceptor
+        // resolves it per save from the context's scope (#2477), which a constructor injection could not do.
         services.TryAddSingleton(static sp => new AuditInterceptor(
             sp,
             sp.GetRequiredService<AuditInterceptorOptions>(),
@@ -455,8 +454,9 @@ public static class ServiceCollectionExtensions
     {
         if (!config.UseAuditLogStore) return;
 
-        // Register persistent audit log store
+        // Register persistent audit log store; the marker lets the interceptor build it over the saved context
         services.AddScoped<IAuditLogStore, AuditLogStoreEF>();
+        services.TryAddSingleton<AuditLogStoreEFRegistration>();
     }
 
     /// <summary>

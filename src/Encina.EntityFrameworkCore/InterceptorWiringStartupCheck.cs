@@ -1,4 +1,5 @@
 using Encina.Diagnostics;
+using Encina.DomainModeling.Auditing;
 using Encina.EntityFrameworkCore.Auditing;
 using Encina.EntityFrameworkCore.SoftDelete;
 using Microsoft.EntityFrameworkCore;
@@ -25,8 +26,8 @@ internal sealed record InterceptorWiringExpectations<TDbContext>(bool Auditing, 
 /// Fails the host start when an enabled option cannot work, instead of leaving it silently ignored (#5612): the
 /// resolved options of <typeparamref name="TDbContext"/> must hold each enabled interceptor (a context registered
 /// as <c>AddDbContext&lt;TService, TImplementation&gt;</c> gets its configuration on the implementation type only,
-/// so <typeparamref name="TDbContext"/> would never receive it), and <c>AuditingOptions.LogChangesToStore</c> is
-/// rejected until the audit log write of #2477 lands.
+/// so <typeparamref name="TDbContext"/> would never receive it), and <c>LogChangesToStore</c> needs an
+/// <see cref="IAuditLogStore"/>.
 /// </summary>
 /// <typeparam name="TDbContext">The context type the interceptors are attached to.</typeparam>
 internal sealed class InterceptorWiringStartupCheck<TDbContext>(
@@ -35,6 +36,8 @@ internal sealed class InterceptorWiringStartupCheck<TDbContext>(
     ILogger<InterceptorWiringStartupCheck<TDbContext>> logger) : IHostedService
     where TDbContext : DbContext
 {
+    private sealed record Inspection(List<IInterceptor> Interceptors, bool RootOptions, bool MapsAuditLog);
+
     /// <inheritdoc/>
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -48,36 +51,25 @@ internal sealed class InterceptorWiringStartupCheck<TDbContext>(
     internal void Verify()
     {
         VerifyStore();
-        if (Inspect() is not { } interceptors)
+        if (Inspect() is not { } inspection)
         {
             return;
         }
 
-        Require(expectations.Auditing, interceptors.OfType<AuditInterceptor>().Any(), "UseAuditing", nameof(AuditInterceptor));
-        Require(expectations.SoftDelete, interceptors.OfType<SoftDeleteInterceptor>().Any(), "UseSoftDelete", nameof(SoftDeleteInterceptor));
+        Require(expectations.Auditing, inspection.Interceptors.OfType<AuditInterceptor>().Any(), "UseAuditing", nameof(AuditInterceptor));
+        Require(expectations.SoftDelete, inspection.Interceptors.OfType<SoftDeleteInterceptor>().Any(), "UseSoftDelete", nameof(SoftDeleteInterceptor));
+        VerifyAuditLogWrite(inspection);
     }
 
-    // The audit log write (a store resolved per save from the context's scope) is not available yet: the interceptor
-    // would take the scoped store in its singleton constructor, which fails at the first context. Until #2477 lands
-    // the option is rejected instead of being silently ignored.
-    private void VerifyStore()
-    {
-        if (expectations.LogChangesToStore)
-        {
-            throw new InvalidOperationException(
-                $"AuditingOptions.LogChangesToStore is enabled for {typeof(TDbContext).Name} but the audit log write is not available yet (#2477): disable it until that change lands.");
-        }
-    }
-
-    // Builds the options in a fresh scope. A resolution error that is not about the interceptors (an AddDbContext
-    // lambda that needs a per-request service) must not stop the host: it is reported once by a warning and the
-    // wiring is left unchecked.
-    private List<IInterceptor>? Inspect()
+    // Builds the options (and, for the audit log, the context) in a fresh scope. A resolution error that is not about
+    // the interceptors (an AddDbContext lambda that needs a per-request service) must not stop the host: it is
+    // reported once by a warning and the wiring is left unchecked.
+    private Inspection? Inspect()
     {
         try
         {
             using var scope = services.CreateScope();
-            return InterceptorsOf(scope.ServiceProvider);
+            return Describe(scope.ServiceProvider);
         }
         catch (Exception ex)
         {
@@ -86,9 +78,48 @@ internal sealed class InterceptorWiringStartupCheck<TDbContext>(
         }
     }
 
-    private static List<IInterceptor> InterceptorsOf(IServiceProvider scopedServices) =>
-        scopedServices.GetService<DbContextOptions<TDbContext>>()?.FindExtension<CoreOptionsExtension>()?.Interceptors?.ToList()
-        ?? [];
+    private Inspection Describe(IServiceProvider scopedServices)
+    {
+        var core = scopedServices.GetService<DbContextOptions<TDbContext>>()?.FindExtension<CoreOptionsExtension>();
+        return new Inspection(
+            InterceptorsOf(core),
+            ReferenceEquals(core?.ApplicationServiceProvider, services),
+            !expectations.LogChangesToStore || MapsAuditLog(scopedServices));
+    }
+
+    private static List<IInterceptor> InterceptorsOf(CoreOptionsExtension? core) => core?.Interceptors?.ToList() ?? [];
+
+    private static bool MapsAuditLog(IServiceProvider scopedServices) =>
+        scopedServices.GetService<TDbContext>()?.Model.FindEntityType(typeof(AuditLogEntryEntity)) is not null;
+
+    private void VerifyAuditLogWrite(Inspection inspection)
+    {
+        if (!expectations.LogChangesToStore)
+        {
+            return;
+        }
+
+        if (!inspection.MapsAuditLog)
+        {
+            throw new InvalidOperationException(
+                $"AuditingOptions.LogChangesToStore is enabled for {typeof(TDbContext).Name} but the context does not map AuditLogEntryEntity: call modelBuilder.ApplyConfiguration(new AuditLogEntryEntityConfiguration()) in OnModelCreating.");
+        }
+
+        if (inspection.RootOptions && services.GetService<AuditLogStoreEFRegistration>() is null)
+        {
+            throw new InvalidOperationException(
+                $"AuditingOptions.LogChangesToStore is enabled for {typeof(TDbContext).Name}, registered with AddDbContextPool or AddDbContextFactory, but UseAuditLogStore is off: such contexts only write audit rows through the built-in store, so a custom IAuditLogStore would never be used.");
+        }
+    }
+
+    private void VerifyStore()
+    {
+        if (expectations.LogChangesToStore && !HasAuditLogStore())
+        {
+            throw new InvalidOperationException(
+                $"AuditingOptions.LogChangesToStore is enabled for {typeof(TDbContext).Name} but no IAuditLogStore is registered: enable UseAuditLogStore or register your own store.");
+        }
+    }
 
     private static void Require(bool enabled, bool attached, string option, string interceptor)
     {
@@ -97,6 +128,10 @@ internal sealed class InterceptorWiringStartupCheck<TDbContext>(
             throw NotAttached(option, interceptor);
         }
     }
+
+    private bool HasAuditLogStore() =>
+        services.GetService<AuditLogStoreEFRegistration>() is not null
+        || (services.GetService<IServiceProviderIsService>()?.IsService(typeof(IAuditLogStore)) ?? false);
 
     private static InvalidOperationException NotAttached(string option, string interceptor) =>
         new(

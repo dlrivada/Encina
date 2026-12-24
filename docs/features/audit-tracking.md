@@ -169,6 +169,21 @@ services.AddEncinaEntityFrameworkCore<AppDbContext>(config =>
 });
 ```
 
+> **Note:**
+>
+> - `UseAuditing = true` is all that is needed. Encina attaches `AuditInterceptor` to `AppDbContext` itself, so do not call `AddInterceptors` for it by hand.
+> - This works when `AppDbContext` is registered with `AddDbContext`, `AddDbContextPool` or `AddDbContextFactory`, in any registration order. A context you build with `new` and your own options is not covered.
+> - If your `AddDbContext` registered before `AddEncinaEntityFrameworkCore` already attaches `AuditInterceptor`, Encina does not attach it a second time. If your own `AddDbContext` configuration runs after `AddEncinaEntityFrameworkCore` and attaches the same interceptor instance, EF Core runs it twice.
+> - `UseAuditLogStore` with `AuditingOptions.LogChangesToStore` writes the audit log rows through the context being saved, for `AddDbContext`, `AddDbContextPool` and `AddDbContextFactory` contexts alike. That context must therefore map the audit log table (apply `AuditLogEntryEntityConfiguration`); the host start check below fails when it does not, and the interceptor itself logs a warning once per context type and writes no rows if the mapping is missing at run time, while the save and the audit columns still work. A custom `IAuditLogStore` that your application registers is honoured for `AddDbContext` contexts only, and only when it wins the registration over the built-in store (the last registration wins). For pooled and factory contexts rows are written only when `UseAuditLogStore` is enabled, through the built-in store; with only a custom store the host start check fails.
+> - Contexts that Encina builds itself in the tenant, sharding and reference-table factories (`TenantDbContextFactory`, `ShardedDbContextFactory`, `ShardedReadWriteDbContextFactory`, `ReferenceTableStoreFactoryEF`) start from empty options and do not get `AuditInterceptor`. Tracked by [#5714](https://github.com/dlrivada/Encina/issues/5714).
+> - The audit log write is a second, separate commit after the business commit. It is not atomic with the business save: a failed audit write is only logged, by exception type, while the business save stays committed. The failed audit row is detached from the context, so no later save retries it, and the other entries of the same batch are still written. The write ignores the caller's cancellation token, because the business save has already committed.
+> - `SaveChanges(acceptAllChangesOnSuccess: false)` writes no audit rows. The interceptor skips the write and logs a warning once per context type, because writing through the same context would send the still-tracked entities again. A proper write for this case is tracked in a follow-up issue.
+> - With `UseAuditing` enabled, the host fails at start (hosted service `InterceptorWiringStartupCheck`) naming `UseAuditing` when `AuditInterceptor` is not in the resolved options of the context type given to `AddEncinaEntityFrameworkCore`. With `AuditingOptions.LogChangesToStore` enabled, it also fails, with an error naming `AuditingOptions.LogChangesToStore`, in three cases: no `IAuditLogStore` is registered; the context does not map `AuditLogEntryEntity` (call `modelBuilder.ApplyConfiguration(new AuditLogEntryEntityConfiguration())` in `OnModelCreating`); or a context registered with `AddDbContextPool` or `AddDbContextFactory` has `LogChangesToStore` but `UseAuditLogStore` is off, because a custom store is only used for `AddDbContext` contexts. If the options of the context cannot be built at start (for example, the `AddDbContext` lambda needs a per-request service), the check logs a warning once and does not stop the host. If you register the context as `AddDbContext<TService, TImplementation>`, pass the implementation type. The check runs only in a host that runs hosted services.
+> - The two filtered indexes of the audit log table quote their column identifiers (`"UserId" IS NOT NULL`), so PostgreSQL can create them.
+> - The audit interceptor runs before the soft delete interceptor. With both enabled and `LogChangesToStore` on, a soft delete is logged as a `Deleted` action with no new values, and `ModifiedAtUtc` and `ModifiedBy` are not updated.
+
+> **Warning:** the audit log stores the raw, unmasked old and new values of every tracked entity, including Encina's own outbox, inbox and scheduled message rows. It has no retention or erasure path today. See [#2424](https://github.com/dlrivada/Encina/issues/2424) and [#1778](https://github.com/dlrivada/Encina/issues/1778).
+
 **Step 2: Implement the interface on your entity**
 
 ```csharp
@@ -211,14 +226,6 @@ public async Task<Order> CreateOrderAsync(CreateOrderRequest request)
     return order;
 }
 ```
-
-**Notes**
-
-- `UseAuditing` alone attaches `AuditInterceptor` to the context registered with `AddDbContext`, `AddDbContextPool` or `AddDbContextFactory`, in any registration order, with the options of that context type. Do not call `AddInterceptors` for it yourself: if your own `AddDbContext` configuration runs after `AddEncinaEntityFrameworkCore` and attaches an interceptor of the same type, EF Core can run it twice.
-- The host fails at start, with a message that names `UseAuditing`, when the interceptor is not in the resolved options of the context type given to `AddEncinaEntityFrameworkCore`. For `AddDbContext<TService, TImplementation>`, pass the implementation type. The check is a hosted service, so it runs only in a host that runs hosted services. If the options cannot be built at start, it logs one warning and does not stop the host.
-- `AuditingOptions.LogChangesToStore` (writing entity changes to the audit log store) is rejected at host start for now (by the same hosted service, so only in a host that runs hosted services): the audit log write is being reworked in #2477. Do not enable it yet: the `LogChangesToStore` rows and samples in "Configuration Options", the FAQ and "Audit Log Storage" below describe the behavior that applies once that lands.
-- Contexts that Encina builds itself in the tenant, sharding and reference-table factories (`TenantDbContextFactory`, `ShardedDbContextFactory`, `ShardedReadWriteDbContextFactory`, `ReferenceTableStoreFactoryEF`) do not get the interceptor (#5714).
-- Interceptor order: when Encina attaches both, the audit interceptor runs before the soft delete interceptor.
 
 ### Non-EF Core Approach (Dapper/ADO.NET/MongoDB)
 

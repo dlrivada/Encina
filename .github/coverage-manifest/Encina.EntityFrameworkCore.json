@@ -95,9 +95,9 @@
       ],
       "defaultRule": "*Interceptor.cs",
       "reason": "EF interceptor with mockeable context",
-      "targets": { "unit": 70, "guard": 80 },
+      "targets": { "unit": 90, "guard": 80 },
       "justifications": {
-        "unit": "Field population, audit log entries, the accessor-only source and the 20150 log sentinel are tested; error paths of persistence are not (measured 74%).",
+        "unit": "Field population, the pending entries per context (replaced at capture, kept when another context fails), the store resolution (custom store from the scope, built-in store over the saved context, root provider), cancelled and failed saves, the detach of a failed audit row, the batch after a failing entry, the write after the caller cancels, saves that do not accept their changes and a store that cannot be built are tested through the real registration (measured 91%).",
         "guard": "Guard tests drive the save paths with substitutes (measured 87%)."
       }
     },
@@ -122,6 +122,21 @@
       ],
       "defaultRule": "*Configuration.cs",
       "reason": "EF entity type configuration"
+    },
+    "Auditing/AuditLogStoreEFRegistration.cs": {
+      "defaultTests": [
+        "unit"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Empty internal marker class",
+      "targets": { "unit": 0, "guard": 0, "contract": 0, "property": 0, "integration": 0 },
+      "justifications": {
+        "unit": "Empty internal marker class: no executable code to cover",
+        "guard": "Empty internal marker class: no executable code to cover",
+        "contract": "Empty internal marker class: no executable code to cover",
+        "property": "Empty internal marker class: no executable code to cover",
+        "integration": "Empty internal marker class: no executable code to cover"
+      }
     },
     "Auditing/AuditLogStoreEF.cs": {
       "defaultTests": [
@@ -378,6 +393,22 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks"
     },
+    "InterceptorWiringStartupCheck.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Internal hosted service that checks the interceptor wiring at host start",
+      "targets": { "unit": 96, "guard": 3, "contract": 0, "property": 0, "integration": 0 },
+      "justifications": {
+        "unit": "InterceptorWiringRegistrationTests StartupCheck cases drive the derived context, the missing store, the unmapped audit log, pooled and factory contexts, the options that cannot be built and the passing case (measured 97%).",
+        "guard": "Internal hosted service whose only guard is the primary constructor; the guard tests reach the registration only.",
+        "contract": "Internal hosted service with no public contract beyond the unit tests.",
+        "property": "Internal hosted service with no invariant beyond the unit tests.",
+        "integration": "Internal hosted service with no database behaviour of its own; the unit tests cover its checks."
+      }
+    },
     "DbContextInterceptorWiring.cs": {
       "defaultTests": [
         "unit"
@@ -391,22 +422,6 @@
         "contract": "It is an internal static helper with no public contract to test beyond the unit tests.",
         "property": "It is an internal static helper with no invariant beyond the unit tests.",
         "integration": "It is an internal static helper with no database behaviour of its own; the unit tests run it against a real SQLite provider."
-      }
-    },
-    "InterceptorWiringStartupCheck.cs": {
-      "defaultTests": [
-        "unit",
-        "guard"
-      ],
-      "defaultRule": "*.cs",
-      "reason": "Internal hosted service that checks the interceptor wiring at host start",
-      "targets": { "unit": 100, "guard": 3, "contract": 0, "property": 0, "integration": 0 },
-      "justifications": {
-        "unit": "InterceptorWiringRegistrationTests StartupCheck cases drive the derived context, the rejected LogChangesToStore, the options that cannot be built, the repeated registration and the passing case (measured 100%).",
-        "guard": "Internal hosted service whose only guard is the primary constructor; the guard tests reach the registration only.",
-        "contract": "Internal hosted service with no public contract beyond the unit tests.",
-        "property": "Internal hosted service with no invariant beyond the unit tests.",
-        "integration": "It is an internal hosted service whose startup check runs against a real SQLite provider in the unit tests; it has no database behaviour of its own."
       }
     },
     "Diagnostics/QueryCacheActivitySource.cs": {
@@ -997,7 +1012,7 @@
       ],
       "defaultRule": "*Extensions.cs",
       "reason": "ServiceCollection extensions with conditional registration",
-      "targets": { "unit": 76, "guard": 60, "integration": 40, "contract": 0, "property": 0 },
+      "targets": { "unit": 77, "guard": 60, "integration": 40, "contract": 0, "property": 0 },
       "justifications": {
         "unit": "Registration paths, including the recoverability, routing slip, content router and scatter-gather flags and the behavior order (#2711), are DI-tested with ValidateOnBuild and ValidateScopes; provider-specific branches need real contexts and other features are covered by their own tests. BreakTheGlassStoreEFTests covers RegisterBreakTheGlassStore in both registration orders.",
         "guard": "Argument checks of the public registration methods and the registration branches, including the recoverability and router flags added in #2711, are covered by the guard tests.",
