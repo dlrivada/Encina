@@ -1,9 +1,9 @@
 using BenchmarkDotNet.Attributes;
 using Encina.Benchmarks.Infrastructure;
 using Encina.Compliance.CrossBorderTransfer;
-using Encina.Compliance.CrossBorderTransfer.Errors;
 using Encina.Compliance.CrossBorderTransfer.Abstractions;
 using Encina.Compliance.CrossBorderTransfer.Attributes;
+using Encina.Compliance.CrossBorderTransfer.Errors;
 using Encina.Compliance.CrossBorderTransfer.Model;
 using Encina.Compliance.CrossBorderTransfer.ReadModels;
 using Encina.Compliance.DataResidency;

@@ -1,6 +1,6 @@
 using BenchmarkDotNet.Attributes;
-using Encina.Compliance.Anonymization;
 using Encina.Benchmarks.Infrastructure;
+using Encina.Compliance.Anonymization;
 using Encina.Compliance.Anonymization.Model;
 using LanguageExt;
 using Microsoft.Extensions.DependencyInjection;
