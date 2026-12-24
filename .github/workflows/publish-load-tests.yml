@@ -110,16 +110,13 @@ jobs:
           #   caching-load-metrics-<provider>      (NBomber caching)
           #   locking-load-metrics-<provider>      (NBomber locking)
           #   broker-load-metrics-<provider>       (NBomber brokers)
+          # The pattern already matches the console harness artifact "load-metrics", so it is
+          # downloaded once: a second download of it (into a harness/ folder) published every
+          # harness scenario twice (#3931).
           gh run download "$RUN_ID" \
             --pattern "*load-metrics*" \
             --dir artifacts/load-tests-raw \
             --repo dlrivada/Encina || echo "Warning: some artifacts may not be available"
-
-          # Also try the consolidated load-metrics artifact
-          gh run download "$RUN_ID" \
-            --name "load-metrics" \
-            --dir artifacts/load-tests-raw/harness \
-            --repo dlrivada/Encina 2>/dev/null || echo "Note: no harness artifact found"
 
           echo ""
           echo "Downloaded artifacts:"

@@ -695,6 +695,7 @@ static int RunSelfTest()
                 Console.Error.WriteLine($"SELF-TEST FAILED: [{i}] expected reason '{expectedReasons[i] ?? "<none>"}' got '{module.Benchmarks[i].ExpectedUnstableReason ?? "<none>"}'");
             }
         }
+        failures += RunLoadReportSelfTest(dir);
         Console.WriteLine(failures == 0 ? "Self-test OK." : $"{failures} self-test case(s) failed.");
         return failures == 0 ? 0 : 1;
     }
@@ -702,6 +703,165 @@ static int RunSelfTest()
     {
         Directory.Delete(dir, recursive: true);
     }
+}
+
+/// <summary>
+/// Regression test for #3931: one entry per module, scenario and provider; a repeated key with
+/// different values is an error; throughput is completed requests over the measured time; the
+/// offered rate is its own optional field.
+/// </summary>
+static int RunLoadReportSelfTest(string root)
+{
+    const string Header = "test_suite,test_name,scenario,duration,step_name,request_count,ok,failed,ok_rps,ok_min,ok_mean,ok_max,ok_50_percent,ok_75_percent,ok_95_percent,ok_99_percent,ok_std_dev";
+    // Real row of nbomber-report.csv from the load-tests run 50429797907 (artifact load-metrics).
+    const string RealRow = "Encina,send-burst,send_flow,00:00:30,global information,7200000,7200000,0,240000,0,0.02,400.66,0,0,0.01,0.01,0.73";
+    var failures = 0;
+
+    void Check(bool ok, string what)
+    {
+        if (ok) return;
+        failures++;
+        Console.Error.WriteLine("SELF-TEST FAILED: " + what);
+    }
+
+    string Write(string caseName, string relative, string header, params string[] rows)
+    {
+        var path = Path.Combine(root, caseName, relative, "nbomber-report.csv");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, header + "\n" + string.Join("\n", rows) + "\n");
+        return path;
+    }
+
+    List<LoadScenario> Collect(string caseName, out string? conflict)
+    {
+        var inputDir = Path.Combine(root, caseName);
+        var files = Directory.GetFiles(inputDir, "nbomber-report.csv", SearchOption.AllDirectories).ToList();
+        return CollectLoadScenarios(files, inputDir, out conflict);
+    }
+
+    // 1. The same CSV in load-metrics/ and harness/ gives ONE entry.
+    Write("dup", "load-metrics/nbomber-2026-12-19.022107", Header, RealRow);
+    Write("dup", "harness/nbomber-2026-12-19.022107", Header, RealRow);
+    var dup = Collect("dup", out var dupConflict);
+    Check(dupConflict is null, $"identical duplicate must not conflict, got '{dupConflict}'");
+    Check(dup.Count == 1, $"identical CSVs in load-metrics/ and harness/ must give 1 entry, got {dup.Count}");
+    Check(dup.Count > 0 && dup[0].Name == "send-burst", $"entry name must be 'send-burst', got '{(dup.Count > 0 ? dup[0].Name : "<none>")}'");
+
+    // 2. A repeated key with different values fails and names the key and both values.
+    Write("conflict", "load-metrics/nbomber-a", Header, RealRow);
+    Write("conflict", "harness/nbomber-a", Header, RealRow.Replace("7200000,7200000,0,240000", "7100000,7100000,0,236666.67", StringComparison.Ordinal));
+    Collect("conflict", out var conflict);
+    Check(conflict is not null, "a repeated key with different values must fail");
+    Check(conflict is not null && conflict.Contains("send-burst", StringComparison.Ordinal)
+          && conflict.Contains("7200000", StringComparison.Ordinal) && conflict.Contains("7100000", StringComparison.Ordinal),
+        $"the failure must name the key and both values, got '{conflict}'");
+
+    // 3. Messaging run twice (InMemoryBus, Dispatcher): same test_name, different scenario => TWO entries.
+    Write("msg", "load-metrics/nbomber-bus", Header,
+        "Encina,messaging,inmemory-concurrent-publish,00:01:00,global information,600,600,0,10,0,0.5,3,0.4,0.5,1,2,0.2");
+    Write("msg", "load-metrics/nbomber-dispatcher", Header,
+        "Encina,messaging,dispatcher-parallel-throughput,00:01:00,global information,1200,1200,0,20,0,0.4,2,0.3,0.4,1,2,0.1");
+    var msg = Collect("msg", out var msgConflict);
+    Check(msgConflict is null, $"two distinct messaging scenarios must not conflict, got '{msgConflict}'");
+    Check(msg.Count == 2, $"messaging with both buses must give 2 entries, got {msg.Count}");
+    Check(msg.Select(s => s.Name).Distinct(StringComparer.Ordinal).Count() == 2, "the two messaging entries must have distinct names");
+    Check(msg.All(s => s.Module == "messaging"), "both messaging entries must stay in the messaging module");
+
+    // 3b. A run with several generic (dashless) scenarios, like mixed-traffic, keeps them apart and does not fail.
+    Write("mixed", "load-metrics/nbomber-m", Header,
+        "Encina,mixed-traffic,send_flow,00:00:10,global information,100,100,0,10,0,1,2,1,1,1,1,0",
+        "Encina,mixed-traffic,publish_flow,00:00:10,global information,200,200,0,20,0,1,2,1,1,1,1,0");
+    var mixed = Collect("mixed", out var mixedConflict);
+    Check(mixedConflict is null && mixed.Count == 2, $"mixed-traffic must give 2 entries without conflict, got {mixed.Count} / '{mixedConflict}'");
+
+    // 4. Throughput is completed requests over the measured time, not the ok_rps column.
+    Write("rate", "load-metrics/nbomber-r", Header, "Encina,msg-x,x-flow,00:00:10,global information,1000,1000,0,999999,0,1,2,1,1,1,1,0");
+    var rate = Collect("rate", out _);
+    Check(rate.Count == 1 && Math.Abs((rate[0].Rps ?? double.NaN) - 100.0) < 0.01, $"throughput must be ok/duration = 100, got {(rate.Count > 0 ? rate[0].Rps : null)}");
+
+    // 4b. On the real row, NBomber's ok_rps equals ok / duration (within tolerance).
+    var real = Collect("dup", out _);
+    Check(real.Count == 1 && Math.Abs((real[0].Rps ?? double.NaN) - 7200000.0 / 30.0) < 1.0, "the real row must give 240000 ops/s from ok/duration");
+
+    // 5. The offered rate is empty when absent and read when the harness wrote it.
+    Check(dup.Count == 1 && dup[0].OfferedRps is null, "offered rate must be empty when the CSV has no offered_rate column");
+    Write("offered", "load-metrics/nbomber-o", Header + ",offered_rate", RealRow + ",240000");
+    Write("offered", "load-metrics/nbomber-closed", Header + ",offered_rate", RealRow.Replace("send-burst", "closed-model", StringComparison.Ordinal) + ",");
+    var offered = Collect("offered", out _).OrderBy(s => s.Name, StringComparer.Ordinal).ToList();
+    Check(offered.Count == 2 && offered[0].OfferedRps is null, "a blank offered_rate (closed model) must stay empty, not 0");
+    Check(offered.Count == 2 && offered[1].OfferedRps == 240000.0, "a written offered_rate must be read");
+    Check(offered.Count == 2 && offered[1].ToJson()["offeredRps"] is not null && offered[0].ToJson()["offeredRps"] is null, "offeredRps must be a separate JSON field, null when unknown");
+
+    // 5b. The harness sidecar offered-rates.csv (scenario,offered_rate) gives the rate of that scenario only.
+    var sidecarCsv = Write("sidecar", "load-metrics/nbomber-s", Header, RealRow);
+    File.WriteAllText(Path.Combine(Path.GetDirectoryName(sidecarCsv)!, "offered-rates.csv"), "scenario,offered_rate\nsend_flow,240000\nother_flow,\n");
+    var sidecar = Collect("sidecar", out _);
+    Check(sidecar.Count == 1 && sidecar[0].OfferedRps == 240000.0, "the sidecar offered rate of send_flow must be read");
+
+    // 6. Partial run: only redis measured now. Memory of the previous snapshot is kept, the old redis entry is
+    // replaced, and an old-style module ("caching (redis)", scenarios without provider) is discarded.
+    var carryInput = Path.Combine(root, "carry", "in");
+    Write("carry/in", "caching-load-metrics-redis/nbomber-r", Header,
+        "Encina,caching,redis-get-set-throughput,00:00:10,global information,1000,1000,0,100,0,1,2,1,1,1,1,0");
+    var previous = Path.Combine(root, "carry", "previous.json");
+    File.WriteAllText(previous,
+        "{\"modules\":[" +
+        "{\"name\":\"caching\",\"carriedForward\":false,\"scenarios\":[" +
+        "{\"name\":\"memory-get-set-throughput (memory)\",\"provider\":\"memory\",\"rps\":5,\"errorRate\":0,\"p95Ms\":1}," +
+        "{\"name\":\"redis-get-set-throughput (redis)\",\"provider\":\"redis\",\"rps\":7,\"errorRate\":0,\"p95Ms\":1}]}," +
+        "{\"name\":\"caching (redis)\",\"carriedForward\":false,\"scenarios\":[{\"name\":\"old-style\",\"rps\":9,\"errorRate\":0,\"p95Ms\":1}]}]}");
+    var carryOut = Path.Combine(root, "carry", "out");
+    Directory.CreateDirectory(carryOut);
+    GenerateLoadTestsReport(carryInput, carryOut, new JsonObject(), 0, "", previous);
+    var carried = JsonNode.Parse(File.ReadAllText(Path.Combine(carryOut, "latest.json")));
+    var carriedModules = carried?["modules"]?.AsArray() ?? new JsonArray();
+    var cachingModule = carriedModules.FirstOrDefault(m => m?["name"]?.GetValue<string>() == "caching");
+    var cachingScenarios = cachingModule?["scenarios"]?.AsArray().Select(s => s!.AsObject()).ToList() ?? new List<JsonObject>();
+    Check(cachingScenarios.Count == 2, $"caching must hold the fresh redis and the carried memory scenario, got {cachingScenarios.Count}");
+    Check(cachingScenarios.Any(s => s["provider"]?.GetValue<string>() == "memory" && s["rps"]?.GetValue<double>() == 5),
+        "the memory scenario of the previous snapshot must be kept");
+    Check(cachingScenarios.Count(s => s["provider"]?.GetValue<string>() == "redis") == 1
+          && cachingScenarios.Any(s => s["provider"]?.GetValue<string>() == "redis" && s["rps"]?.GetValue<double>() == 100),
+        "the redis scenario must be replaced by the fresh one (100 ops/s), not carried next to it");
+    Check(!carriedModules.Any(m => m?["name"]?.GetValue<string>() == "caching (redis)"), "an old-style module name must be discarded");
+
+    // 7. A failed scenario (ok = 0, positive duration) has a measured throughput of 0 and LOWERS the mean;
+    // a scenario whose throughput is unknown (no duration, no ok_rps) is null and is left out of the mean;
+    // a carried-forward entry without rps stays unknown, one with rps 0 is a measured zero.
+    const string BareHeader = "test_suite,test_name,scenario,step_name,request_count,ok,failed,ok_mean";
+    var meanInput = Path.Combine(root, "mean", "in");
+    Write("mean/in", "load-metrics/nbomber-a", Header,
+        "Encina,mean-a,a-flow,00:00:10,global information,1000,1000,0,1,0,1,2,1,1,1,1,0",
+        "Encina,mean-b,b-flow,00:00:10,global information,0,0,100,0,0,0,0,0,0,0,0,0");
+    Write("mean/in", "load-metrics/nbomber-c", BareHeader, "Encina,mean-c,c-flow,global information,10,10,0,1");
+    var meanPrevious = Path.Combine(root, "mean", "previous.json");
+    File.WriteAllText(meanPrevious,
+        "{\"modules\":[{\"name\":\"keep\",\"carriedForward\":false,\"scenarios\":[" +
+        "{\"name\":\"no-rps (memory)\",\"provider\":\"memory\",\"errorRate\":0,\"p95Ms\":1}," +
+        "{\"name\":\"zero-rps (redis)\",\"provider\":\"redis\",\"rps\":0,\"errorRate\":0,\"p95Ms\":1}]}]}");
+    var meanOut = Path.Combine(root, "mean", "out");
+    Directory.CreateDirectory(meanOut);
+    GenerateLoadTestsReport(meanInput, meanOut, new JsonObject(), 0, "", meanPrevious);
+    var meanDoc = JsonNode.Parse(File.ReadAllText(Path.Combine(meanOut, "latest.json")));
+    var meanScenarios = meanDoc?["modules"]?.AsArray().SelectMany(m => m!["scenarios"]!.AsArray()).Select(s => s!.AsObject()).ToList() ?? new List<JsonObject>();
+    JsonObject? Find(string name) => meanScenarios.FirstOrDefault(s => s["name"]?.GetValue<string>() == name);
+    Check(Find("b-flow")?["rps"]?.GetValue<double>() == 0, "a failed scenario (ok = 0) must show a measured throughput of 0");
+    Check(Find("c-flow") is { } unknownRow && unknownRow.ContainsKey("rps") && unknownRow["rps"] is null, "a scenario with unknown throughput must emit rps null, not 0");
+    Check(Find("no-rps (memory)") is { } carriedNoRps && carriedNoRps["rps"] is null, "a carried-forward entry without rps must stay unknown (null)");
+    Check(Find("zero-rps (redis)")?["rps"]?.GetValue<double>() == 0, "a carried-forward entry with rps 0 is a measured zero");
+    var meanOps = meanDoc?["overall"]?["meanThroughputOps"]?.GetValue<double>();
+    Check(meanOps == 33.33, $"the mean must count the measured zeros (100, 0, 0 => 33.33) and skip the unknown, got {meanOps}");
+
+    // 8. The same-key conflict check compares the parsed values, not the rounded JSON: offered rates
+    // 100.001 and 100.002 are different measurements, and the message shows them unrounded.
+    Write("round", "load-metrics/nbomber-a", Header + ",offered_rate", RealRow + ",100.001");
+    Write("round", "harness/nbomber-a", Header + ",offered_rate", RealRow + ",100.002");
+    Collect("round", out var roundConflict);
+    Check(roundConflict is not null, "offered rates 100.001 and 100.002 must conflict (rounding must not hide a difference)");
+    Check(roundConflict is not null && roundConflict.Contains("100.001", StringComparison.Ordinal) && roundConflict.Contains("100.002", StringComparison.Ordinal),
+        $"the conflict message must show the original unrounded values, got '{roundConflict}'");
+
+    return failures;
 }
 
 /// <summary>
@@ -935,86 +1095,18 @@ static void GenerateLoadTestsReport(string inputDir, string outputDir, JsonObjec
 
     Console.WriteLine($"Found {csvFiles.Count} NBomber report CSVs and {metricsFiles.Count} harness metrics CSVs in {inputDir}");
 
-    var scenarios = new List<LoadScenario>();
-
-    foreach (var file in csvFiles)
+    var scenarios = CollectLoadScenarios(csvFiles, inputDir, out var conflict);
+    if (conflict is not null)
     {
-        try
-        {
-            var lines = File.ReadAllLines(file);
-            if (lines.Length < 2) continue; // header + at least 1 data row
-            // Parse CSV header to find column indices
-            var headers = lines[0].Split(',');
-            int iScenario = Array.IndexOf(headers, "scenario");
-            int iRequestCount = Array.IndexOf(headers, "request_count");
-            int iOk = Array.IndexOf(headers, "ok");
-            int iFailed = Array.IndexOf(headers, "failed");
-            int iOkRps = Array.IndexOf(headers, "ok_rps");
-            int iOkMean = Array.IndexOf(headers, "ok_mean");
-            int iOk50 = Array.IndexOf(headers, "ok_50_percent");
-            int iOk95 = Array.IndexOf(headers, "ok_95_percent");
-            int iOk99 = Array.IndexOf(headers, "ok_99_percent");
-            int iOkStdDev = Array.IndexOf(headers, "ok_std_dev");
-            int iOkMin = Array.IndexOf(headers, "ok_min");
-            int iOkMax = Array.IndexOf(headers, "ok_max");
-
-            int iTestName = Array.IndexOf(headers, "test_name");
-            if (iScenario < 0 && iTestName < 0) continue;
-
-            // Infer the provider/category from the artifact directory path.
-            // e.g. ".../broker-load-metrics-kafka/..." → "kafka"
-            //      ".../database-load-metrics-efcore-sqlserver/..." → "efcore-sqlserver"
-            //      ".../load-metrics/..." → "harness"
-            var provider = InferProviderFromPath(file, inputDir);
-
-            for (int row = 1; row < lines.Length; row++)
-            {
-                var cols = lines[row].Split(',');
-                if (cols.Length < 3) continue;
-
-                // Build a meaningful scenario name:
-                // test_name (e.g. "db-uow") + provider (e.g. "efcore-sqlserver")
-                // → "db-uow (efcore-sqlserver)"
-                var testName = iTestName >= 0 && iTestName < cols.Length ? cols[iTestName] : "";
-                var rawScenario = iScenario >= 0 && iScenario < cols.Length ? cols[iScenario] : "";
-                var scenarioName = !string.IsNullOrEmpty(testName) && testName != rawScenario
-                    ? (string.IsNullOrEmpty(provider) || provider == "harness"
-                        ? testName
-                        : $"{testName} ({provider})")
-                    : (!string.IsNullOrEmpty(provider) && provider != "harness"
-                        ? $"{rawScenario} ({provider})"
-                        : rawScenario);
-
-                var sc = new LoadScenario
-                {
-                    Name = scenarioName,
-                    RequestCount = ParseLong(cols, iRequestCount),
-                    Rps = ParseDbl(cols, iOkRps),
-                    MeanMs = ParseDbl(cols, iOkMean),
-                    P50Ms = ParseDbl(cols, iOk50),
-                    P95Ms = ParseDbl(cols, iOk95),
-                    P99Ms = ParseDbl(cols, iOk99),
-                    StdDevMs = ParseDbl(cols, iOkStdDev),
-                    MinMs = ParseDbl(cols, iOkMin),
-                    MaxMs = ParseDbl(cols, iOkMax),
-                    FailCount = ParseLong(cols, iFailed)
-                };
-                var totalOps = sc.RequestCount + sc.FailCount;
-                sc.ErrorRate = totalOps > 0 ? (double)sc.FailCount / totalOps : 0;
-                scenarios.Add(sc);
-            }
-        }
-        catch (Exception ex)
-        {
-            Console.Error.WriteLine($"Failed to parse NBomber CSV '{file}': {ex.Message}");
-        }
+        Console.Error.WriteLine(conflict);
+        Environment.Exit(1);
     }
 
     // Group by area (prefix of scenario name before first '-' or '/')
     var modulesByArea = new SortedDictionary<string, List<LoadScenario>>(StringComparer.OrdinalIgnoreCase);
     foreach (var sc in scenarios)
     {
-        var area = ExtractArea(sc.Name);
+        var area = sc.Module;
         if (!modulesByArea.TryGetValue(area, out var list))
         {
             list = new List<LoadScenario>();
@@ -1031,7 +1123,8 @@ static void GenerateLoadTestsReport(string inputDir, string outputDir, JsonObjec
     int countRps = 0, countP95 = 0, countErr = 0;
     foreach (var s in scenarios)
     {
-        if (s.Rps > 0) { sumRps += s.Rps; countRps++; }
+        // Unknown throughput (null) is left out; a measured zero counts.
+        if (s.Rps is { } measuredRps) { sumRps += measuredRps; countRps++; }
         if (s.P95Ms > 0) { sumP95 += s.P95Ms; countP95++; }
         sumErr += s.ErrorRate;
         countErr++;
@@ -1055,39 +1148,33 @@ static void GenerateLoadTestsReport(string inputDir, string outputDir, JsonObjec
         try
         {
             var prevSnapshot = JsonNode.Parse(File.ReadAllText(carryForwardFrom));
-            var prevModules = prevSnapshot?["modules"] as JsonArray;
-            if (prevModules is not null)
+            // The replacement unit is module + provider (the duplicate key): a run of one provider
+            // never drops the others of the same module.
+            var freshKeys = new HashSet<string>(scenarios.Select(s => $"{s.Module}|{s.Provider}"), StringComparer.Ordinal);
+            var carriedModules = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (moduleName, cs) in SelectCarriedForward(prevSnapshot, freshKeys))
             {
-                foreach (var pm in prevModules)
+                var target = modulesArray.OfType<JsonObject>()
+                    .FirstOrDefault(m => string.Equals(m["name"]?.GetValue<string>(), moduleName, StringComparison.OrdinalIgnoreCase));
+                if (target is null)
                 {
-                    if (pm is not JsonObject pmObj) continue;
-                    var name = pmObj["name"]?.GetValue<string>();
-                    if (string.IsNullOrEmpty(name)) continue;
-                    if (modulesByArea.ContainsKey(name)) continue; // freshly measured
-
-                    var carried = (JsonObject)pmObj.DeepClone();
-                    carried["carriedForward"] = true;
-                    modulesArray.Add(carried);
-                    carriedForwardCount++;
-
-                    // Include carried-forward scenarios in overall stats
-                    var carriedScenarios = carried["scenarios"] as JsonArray;
-                    if (carriedScenarios is not null)
-                    {
-                        foreach (var cs in carriedScenarios)
-                        {
-                            totalScenarios++;
-                            var csErr = cs?["errorRate"]?.GetValue<double>() ?? 0;
-                            if (csErr < 0.01) passing++; else failing++;
-                            var csRps = cs?["rps"]?.GetValue<double>() ?? 0;
-                            var csP95 = cs?["p95Ms"]?.GetValue<double>() ?? 0;
-                            if (csRps > 0) { sumRps += csRps; countRps++; }
-                            if (csP95 > 0) { sumP95 += csP95; countP95++; }
-                            sumErr += csErr; countErr++;
-                        }
-                    }
+                    target = new JsonObject { ["name"] = moduleName, ["carriedForward"] = true, ["scenarios"] = new JsonArray() };
+                    modulesArray.Add(target);
                 }
+                ((JsonArray)target["scenarios"]!).Add(cs);
+                carriedModules.Add(moduleName);
+
+                // Include carried-forward scenarios in overall stats
+                totalScenarios++;
+                var csErr = cs["errorRate"]?.GetValue<double>() ?? 0;
+                if (csErr < 0.01) passing++; else failing++;
+                var csRps = cs["rps"]?.GetValue<double>();
+                var csP95 = cs["p95Ms"]?.GetValue<double>() ?? 0;
+                if (csRps is { } carriedRps) { sumRps += carriedRps; countRps++; }
+                if (csP95 > 0) { sumP95 += csP95; countP95++; }
+                sumErr += csErr; countErr++;
             }
+            carriedForwardCount = carriedModules.Count;
         }
         catch (Exception ex)
         {
@@ -1135,6 +1222,186 @@ static void GenerateLoadTestsReport(string inputDir, string outputDir, JsonObjec
 }
 
 /// <summary>
+/// Scenarios of the previous snapshot to keep in a partial run: those whose module and provider were
+/// NOT measured now (the key of the duplicate check). Scenarios without a provider come from the old
+/// module naming ("caching (redis)") and are discarded: no compatibility layer.
+/// </summary>
+static List<(string Module, JsonObject Scenario)> SelectCarriedForward(JsonNode? prevSnapshot, ISet<string> freshKeys)
+{
+    var kept = new List<(string, JsonObject)>();
+    if (prevSnapshot?["modules"] is not JsonArray prevModules) return kept;
+    foreach (var pm in prevModules)
+    {
+        if (pm is not JsonObject pmObj) continue;
+        var name = pmObj["name"]?.GetValue<string>();
+        if (string.IsNullOrEmpty(name) || pmObj["scenarios"] is not JsonArray prevScenarios) continue;
+        foreach (var ps in prevScenarios)
+        {
+            if (ps is not JsonObject psObj) continue;
+            var provider = psObj["provider"]?.GetValue<string>();
+            if (string.IsNullOrEmpty(provider)) continue;
+            if (freshKeys.Contains($"{name}|{provider}")) continue;
+            var carried = (JsonObject)psObj.DeepClone();
+            carried["carriedForward"] = true;
+            kept.Add((name, carried));
+        }
+    }
+    return kept;
+}
+
+/// <summary>
+/// Reads the harness-written offered-rates.csv (header: scenario,offered_rate) of one report folder.
+/// A missing file, a blank or a non-positive rate stays unknown (absent from the map).
+/// </summary>
+static Dictionary<string, double> ReadOfferedRatesSidecar(string path)
+{
+    var rates = new Dictionary<string, double>(StringComparer.Ordinal);
+    if (!File.Exists(path)) return rates;
+    var lines = File.ReadAllLines(path);
+    if (lines.Length < 2) return rates;
+    var headers = lines[0].Split(',');
+    int iScenario = Array.IndexOf(headers, "scenario");
+    int iRate = Array.IndexOf(headers, "offered_rate");
+    if (iScenario < 0 || iRate < 0) return rates;
+    for (int i = 1; i < lines.Length; i++)
+    {
+        var cols = lines[i].Split(',');
+        if (cols.Length <= Math.Max(iScenario, iRate)) continue;
+        if (double.TryParse(cols[iRate], NumberStyles.Float, CultureInfo.InvariantCulture, out var rate) && rate > 0)
+            rates[cols[iScenario]] = rate;
+    }
+    return rates;
+}
+
+static List<LoadScenario> CollectLoadScenarios(List<string> csvFiles, string inputDir, out string? conflict)
+{
+    conflict = null;
+    var scenarios = new List<LoadScenario>();
+    var byKey = new Dictionary<string, LoadScenario>(StringComparer.Ordinal);
+
+    foreach (var file in csvFiles)
+    {
+        try
+        {
+            var lines = File.ReadAllLines(file);
+            if (lines.Length < 2) continue; // header + at least 1 data row
+            var headers = lines[0].Split(',');
+            int iScenario = Array.IndexOf(headers, "scenario");
+            int iRequestCount = Array.IndexOf(headers, "request_count");
+            int iOk = Array.IndexOf(headers, "ok");
+            int iDuration = Array.IndexOf(headers, "duration");
+            int iOffered = Array.IndexOf(headers, "offered_rate");
+            int iFailed = Array.IndexOf(headers, "failed");
+            int iOkRps = Array.IndexOf(headers, "ok_rps");
+            int iOkMean = Array.IndexOf(headers, "ok_mean");
+            int iOk50 = Array.IndexOf(headers, "ok_50_percent");
+            int iOk95 = Array.IndexOf(headers, "ok_95_percent");
+            int iOk99 = Array.IndexOf(headers, "ok_99_percent");
+            int iOkStdDev = Array.IndexOf(headers, "ok_std_dev");
+            int iOkMin = Array.IndexOf(headers, "ok_min");
+            int iOkMax = Array.IndexOf(headers, "ok_max");
+
+            int iTestName = Array.IndexOf(headers, "test_name");
+            if (iScenario < 0 && iTestName < 0) continue;
+
+            var provider = InferProviderFromPath(file, inputDir);
+            var sidecarOffered = ReadOfferedRatesSidecar(Path.Combine(Path.GetDirectoryName(file) ?? "", "offered-rates.csv"));
+
+            for (int row = 1; row < lines.Length; row++)
+            {
+                var cols = lines[row].Split(',');
+                if (cols.Length < 3) continue;
+
+                var testName = iTestName >= 0 && iTestName < cols.Length ? cols[iTestName] : "";
+                var rawScenario = iScenario >= 0 && iScenario < cols.Length ? cols[iScenario] : "";
+                // The scenario names of the factories are kebab-case and distinct per run
+                // ("inmemory-concurrent-publish", "dispatcher-parallel-throughput"), while the
+                // test_name only names the run ("messaging"), so the scenario names the entry.
+                // The generic single-flow names of the burst harness ("send_flow") have no dash:
+                // there the run name ("send-burst") is the meaningful one. The module (area)
+                // always comes from the run name.
+                var baseName = !string.IsNullOrEmpty(rawScenario) && rawScenario.Contains('-', StringComparison.Ordinal)
+                    ? rawScenario
+                    : (string.IsNullOrEmpty(testName)
+                        ? rawScenario
+                        : (lines.Length == 2 || string.IsNullOrEmpty(rawScenario) ? testName : $"{testName}/{rawScenario}"));
+                var scenarioName = !string.IsNullOrEmpty(provider) && provider is not ("harness" or "messaging")
+                    ? $"{baseName} ({provider})"
+                    : baseName;
+
+                var okCount = ParseLong(cols, iOk);
+                var requestCount = ParseLong(cols, iRequestCount);
+                // Throughput = completed requests / measured time. NBomber's ok_rps is the same
+                // quotient; recomputing it here keeps the number tied to the counts of the row.
+                var durationText = iDuration >= 0 && iDuration < cols.Length ? cols[iDuration] : "";
+                // Null = unknown (no usable duration and no ok_rps column); 0 = measured zero.
+                double? throughput = iOk >= 0 && TimeSpan.TryParse(durationText, CultureInfo.InvariantCulture, out var measured) && measured > TimeSpan.Zero
+                    ? okCount / measured.TotalSeconds
+                    : (iOkRps >= 0 && iOkRps < cols.Length
+                        && double.TryParse(cols[iOkRps], NumberStyles.Any, CultureInfo.InvariantCulture, out var reportedRps)
+                        ? reportedRps
+                        : null);
+
+                // The offered rate is written by the harness; blank or absent stays unknown (null).
+                // NBomber owns nbomber-report.csv, so the harness writes the rate either as an
+                // offered_rate column or, next to the report, in offered-rates.csv (scenario,offered_rate).
+                double? offered = iOffered >= 0 && iOffered < cols.Length
+                    && double.TryParse(cols[iOffered], NumberStyles.Float, CultureInfo.InvariantCulture, out var offeredValue)
+                    && offeredValue > 0
+                    ? offeredValue
+                    : (sidecarOffered.TryGetValue(rawScenario, out var sidecarValue) ? sidecarValue : null);
+
+                var sc = new LoadScenario
+                {
+                    Name = scenarioName,
+                    Module = ExtractArea(!string.IsNullOrEmpty(testName) ? testName : rawScenario),
+                    Provider = provider,
+                    OfferedRps = offered,
+                    RequestCount = requestCount,
+                    Rps = throughput,
+                    MeanMs = ParseDbl(cols, iOkMean),
+                    P50Ms = ParseDbl(cols, iOk50),
+                    P95Ms = ParseDbl(cols, iOk95),
+                    P99Ms = ParseDbl(cols, iOk99),
+                    StdDevMs = ParseDbl(cols, iOkStdDev),
+                    MinMs = ParseDbl(cols, iOkMin),
+                    MaxMs = ParseDbl(cols, iOkMax),
+                    FailCount = ParseLong(cols, iFailed)
+                };
+                var totalOps = sc.RequestCount + sc.FailCount;
+                sc.ErrorRate = totalOps > 0 ? (double)sc.FailCount / totalOps : 0;
+
+                // One entry per module, scenario and provider: identical rows (the same CSV
+                // downloaded twice) collapse; the same key with different values is an error.
+                var key = $"{sc.Module}|{sc.Name}|{sc.Provider}";
+                if (byKey.TryGetValue(key, out var existing))
+                {
+                    // Compare the parsed values: the JSON rounds, and rounding must not hide a difference.
+                    if (!existing.SameValuesAs(sc))
+                    {
+                        var a = existing.Describe();
+                        var b = sc.Describe();
+                        conflict = $"Conflicting load-test rows for module '{sc.Module}', scenario '{sc.Name}', provider '{sc.Provider}':{Environment.NewLine}" +
+                                   $"  first : {a}{Environment.NewLine}  second: {b} (from '{file}'){Environment.NewLine}" +
+                                   "Refusing to choose one silently.";
+                        return scenarios;
+                    }
+                    continue;
+                }
+                byKey[key] = sc;
+                scenarios.Add(sc);
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Failed to parse NBomber CSV '{file}': {ex.Message}");
+        }
+    }
+
+    return scenarios;
+}
+
+/// <summary>
 /// Infer the provider/category from the artifact directory path.
 /// e.g. "broker-load-metrics-kafka" → "kafka"
 ///      "database-load-metrics-efcore-sqlserver" → "efcore-sqlserver"
@@ -1153,10 +1420,17 @@ static string InferProviderFromPath(string filePath, string inputDir)
     foreach (var prefix in prefixes)
     {
         if (firstSegment.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            return firstSegment[prefix.Length..].TrimEnd('-');
+        {
+            // "messaging-load-metrics" has no provider suffix: the in-process messaging harness is its own provider,
+            // so a partial run can still carry its scenarios forward (an empty provider is discarded).
+            var suffix = firstSegment[prefix.Length..].TrimEnd('-');
+            return suffix.Length > 0 ? suffix : "messaging";
+        }
     }
 
-    if (firstSegment == "load-metrics") return "harness";
+    // The console harness artifact is downloaded as load-metrics/ and, by older publish
+    // workflows, again as harness/: both are the same provider, so the same row is one entry.
+    if (firstSegment is "load-metrics" or "harness") return "harness";
     return firstSegment;
 }
 
@@ -1342,9 +1616,22 @@ sealed class BenchmarkEntry
 sealed class LoadScenario
 {
     public string Name { get; set; } = "";
+    public string Module { get; set; } = "";
+    public string Provider { get; set; } = "";
     public long RequestCount { get; set; }
     public long FailCount { get; set; }
-    public double Rps { get; set; }
+
+    /// <summary>
+    /// Measured throughput: completed (ok) requests divided by the measured time. Null = unknown,
+    /// 0 = measured zero (for example every request failed).
+    /// </summary>
+    public double? Rps { get; set; }
+
+    /// <summary>
+    /// Rate the harness offered (open-model injection), written by the harness into the optional
+    /// offered_rate column. Null when unknown (closed model, or a harness that does not write it).
+    /// </summary>
+    public double? OfferedRps { get; set; }
     public double MeanMs { get; set; }
     public double P50Ms { get; set; }
     public double P95Ms { get; set; }
@@ -1354,12 +1641,30 @@ sealed class LoadScenario
     public double MaxMs { get; set; }
     public double ErrorRate { get; set; }
 
+    /// <summary>True when every parsed value is identical (no rounding).</summary>
+    public bool SameValuesAs(LoadScenario o) =>
+        Name == o.Name && Module == o.Module && Provider == o.Provider
+        && RequestCount == o.RequestCount && FailCount == o.FailCount
+        && Rps == o.Rps && OfferedRps == o.OfferedRps
+        && MeanMs == o.MeanMs && P50Ms == o.P50Ms && P95Ms == o.P95Ms && P99Ms == o.P99Ms
+        && StdDevMs == o.StdDevMs && MinMs == o.MinMs && MaxMs == o.MaxMs && ErrorRate == o.ErrorRate;
+
+    /// <summary>The original, unrounded values, for error messages.</summary>
+    public string Describe()
+    {
+        static string F(double? v) => v is { } d ? d.ToString("R", CultureInfo.InvariantCulture) : "null";
+        return $"requestCount={RequestCount}, failCount={FailCount}, rps={F(Rps)}, offeredRps={F(OfferedRps)}, meanMs={F(MeanMs)}, " +
+               $"p50Ms={F(P50Ms)}, p95Ms={F(P95Ms)}, p99Ms={F(P99Ms)}, stdDevMs={F(StdDevMs)}, minMs={F(MinMs)}, maxMs={F(MaxMs)}, errorRate={F(ErrorRate)}";
+    }
+
     public JsonObject ToJson() => new()
     {
         ["name"] = Name,
+        ["provider"] = Provider,
         ["requestCount"] = RequestCount,
         ["failCount"] = FailCount,
-        ["rps"] = Math.Round(Rps, 2),
+        ["rps"] = Rps is { } measured ? JsonValue.Create(Math.Round(measured, 2)) : null,
+        ["offeredRps"] = OfferedRps is { } offered ? JsonValue.Create(Math.Round(offered, 2)) : null,
         ["meanMs"] = Math.Round(MeanMs, 3),
         ["p50Ms"] = Math.Round(P50Ms, 3),
         ["p95Ms"] = Math.Round(P95Ms, 3),
