@@ -151,8 +151,10 @@ public class PrivacyByDesignPipelineBenchmarks
     private static ServiceProvider BuildProvider(PrivacyByDesignEnforcementMode mode)
     {
         var services = new ServiceCollection();
-        services.AddEncina(config =>
-            config.RegisterServicesFromAssemblyContaining<PrivacyBenchCommand>());
+        services.AddLogging();
+        // Handlers are registered explicitly below: scanning the assembly would pick up
+        // processors of other benchmarks that need services this collection does not register.
+        services.AddEncina();
 
         services.AddEncinaPrivacyByDesign(options =>
         {

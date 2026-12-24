@@ -82,7 +82,7 @@ public sealed class NeedsMutationCoverageAttribute : Attribute
     /// </value>
     /// <remarks>
     /// The mutant ID can be found in the Stryker HTML report or by running
-    /// <c>dotnet run --file scripts/list_survivors.cs</c>.
+    /// <c>dotnet run --file .github/scripts/list_survivors.cs</c>.
     /// </remarks>
     public string? MutantId { get; init; }
 

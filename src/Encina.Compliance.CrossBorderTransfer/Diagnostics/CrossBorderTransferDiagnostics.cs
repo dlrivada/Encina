@@ -66,6 +66,10 @@ internal static class CrossBorderTransferDiagnostics
         Meter.CreateCounter<long>("crossborder.transfer.revoked",
             description: "Number of transfers revoked.");
 
+    internal static readonly Counter<long> ExpirationMonitorCycles =
+        Meter.CreateCounter<long>("crossborder.expiration_monitor.cycles",
+            description: "Number of expiration monitor cycles, tagged with outcome (completed or failed). Cancelled cycles are not counted.");
+
     // Tag names
     internal const string TagSource = "crossborder.source";
     internal const string TagDestination = "crossborder.destination";

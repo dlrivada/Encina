@@ -2,7 +2,7 @@ using Encina.Testing;
 using Encina.Testing.Messaging;
 using LanguageExt;
 
-namespace Encina.UnitTests.Testing.Base.Messaging;
+namespace Encina.UnitTests.Testing.Messaging;
 
 /// <summary>
 /// Unit tests for <see cref="InboxTestHelper"/>.

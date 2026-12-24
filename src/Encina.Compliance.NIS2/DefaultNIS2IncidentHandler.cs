@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 using Encina.Compliance.BreachNotification.Abstractions;
 using Encina.Compliance.BreachNotification.Model;
 using Encina.Compliance.NIS2.Abstractions;
@@ -24,10 +26,17 @@ namespace Encina.Compliance.NIS2;
 /// Records OpenTelemetry metrics for incident reports, deadline checks, and notification phases.
 /// </para>
 /// <para>
-/// If <see cref="IBreachNotificationService"/> from <c>Encina.Compliance.BreachNotification</c>
-/// is registered in the DI container, incident reports are also forwarded to it for
-/// persistent event-sourced lifecycle tracking. This bridges NIS2 Art. 23 incident notification
-/// with GDPR Art. 33 breach notification, enabling unified compliance tracking.
+/// Every incident report is forwarded to <see cref="IBreachNotificationService"/> from
+/// <c>Encina.Compliance.BreachNotification</c>, which NIS2 requires (ADR-050), for persistent
+/// event-sourced lifecycle tracking. This bridges NIS2 Art. 23 incident notification with GDPR
+/// Art. 33 breach notification. A report succeeds only when the breach service reports that it
+/// recorded the breach; that does not prove the breach is in the read model that the deadline
+/// queries use (#2162, #5411).
+/// </para>
+/// <para>
+/// The breach write is not retried and does not go through the <c>nis2-external</c> resilience
+/// pipeline: each call creates a new breach, so a retry would record duplicates. It is bounded by
+/// <see cref="NIS2Options.ExternalCallTimeout"/>.
 /// </para>
 /// </remarks>
 internal sealed class DefaultNIS2IncidentHandler : INIS2IncidentHandler
@@ -68,100 +77,116 @@ internal sealed class DefaultNIS2IncidentHandler : INIS2IncidentHandler
 
         try
         {
-            var now = _timeProvider.GetUtcNow();
+            WarnIfEarlyWarningOverdue(incident, incidentIdStr);
 
-            if (incident.IsSignificant)
-            {
-                var earlyWarningDeadline = incident.EarlyWarningDeadlineUtc;
-                if (now > earlyWarningDeadline)
+            // Forward to BreachNotificationService for persistent event-sourced tracking:
+            // bridges NIS2 Art. 23 with GDPR Art. 33. A failure fails the report.
+            var forwarded = await ForwardToBreachNotificationAsync(incident, cancellationToken).ConfigureAwait(false);
+
+            return forwarded.Match<Either<EncinaError, Unit>>(
+                Right: _ =>
                 {
-                    var hoursOverdue = (now - earlyWarningDeadline).TotalHours;
-                    _logger.IncidentDeadlineExceeded(incidentIdStr,
-                        NIS2NotificationPhase.EarlyWarning.ToString(), hoursOverdue);
-                }
-            }
-
-            // Forward to BreachNotificationService for persistent event-sourced tracking
-            // if available — bridges NIS2 Art. 23 with GDPR Art. 33
-            await ForwardToBreachNotificationAsync(incident, cancellationToken).ConfigureAwait(false);
-
-            // Record metrics
-            NIS2Diagnostics.IncidentReportsTotal.Add(1,
-                new KeyValuePair<string, object?>(NIS2Diagnostics.TagIncidentSeverity, severityName),
-                new KeyValuePair<string, object?>(NIS2Diagnostics.TagOutcome, "reported"));
-
-            _logger.IncidentReported(incidentIdStr, severityName, incident.IsSignificant);
-            NIS2Diagnostics.RecordCompleted(activity);
-
-            return Right<EncinaError, Unit>(Unit.Default);
+                    RecordOutcomeMetric(severityName, "reported");
+                    _logger.IncidentReported(incidentIdStr, severityName, incident.IsSignificant);
+                    NIS2Diagnostics.RecordCompleted(activity);
+                    return Unit.Default;
+                },
+                Left: error =>
+                {
+                    RecordOutcomeMetric(severityName, "error");
+                    NIS2Diagnostics.RecordFailed(activity, error.GetCode().IfNone("encina.unknown"));
+                    return error;
+                });
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
         {
+            // Caller cancellation propagates, but the breach may already be stored: leave a trace.
+            _logger.IncidentReportCancelled(incidentIdStr, ex.ForLogging());
+            RecordOutcomeMetric(severityName, "cancelled");
+            activity?.SetTag(NIS2Diagnostics.TagOutcome, "cancelled");
+            activity?.SetStatus(ActivityStatusCode.Error, "cancelled");
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // An OperationCanceledException here without caller cancellation is the forwarding timeout.
             _logger.IncidentHandlingError(incidentIdStr, ex.ForLogging());
-            NIS2Diagnostics.RecordFailed(activity, ex.GetType().Name);
-
-            NIS2Diagnostics.IncidentReportsTotal.Add(1,
-                new KeyValuePair<string, object?>(NIS2Diagnostics.TagIncidentSeverity, severityName),
-                new KeyValuePair<string, object?>(NIS2Diagnostics.TagOutcome, "error"));
+            NIS2Diagnostics.RecordFailed(activity, NIS2Errors.IncidentReportFailedCode);
+            RecordOutcomeMetric(severityName, "error");
 
             return NIS2Errors.IncidentReportFailed(incident.Id, ex.Message, ex);
         }
     }
 
-    /// <summary>
-    /// Awaited forwarding to <see cref="IBreachNotificationService"/> for persistent
-    /// event-sourced breach lifecycle tracking. Uses resilience protection for the
-    /// external call. Never fails the NIS2 incident pipeline.
-    /// </summary>
-    private async ValueTask ForwardToBreachNotificationAsync(
-        NIS2Incident incident,
-        CancellationToken cancellationToken)
+    private void WarnIfEarlyWarningOverdue(NIS2Incident incident, string incidentIdStr)
     {
-        var breachService = _serviceProvider.GetService<IBreachNotificationService>();
-        if (breachService is null)
+        var now = _timeProvider.GetUtcNow();
+        if (!incident.IsSignificant || now <= incident.EarlyWarningDeadlineUtc)
         {
             return;
         }
 
-        var timeout = _options.Value.ExternalCallTimeout;
+        _logger.IncidentDeadlineExceeded(incidentIdStr,
+            NIS2NotificationPhase.EarlyWarning.ToString(),
+            (now - incident.EarlyWarningDeadlineUtc).TotalHours);
+    }
+
+    private static void RecordOutcomeMetric(string severityName, string outcome) =>
+        NIS2Diagnostics.IncidentReportsTotal.Add(1,
+            new KeyValuePair<string, object?>(NIS2Diagnostics.TagIncidentSeverity, severityName),
+            new KeyValuePair<string, object?>(NIS2Diagnostics.TagOutcome, outcome));
+
+    /// <summary>
+    /// Records the incident as a breach through <see cref="IBreachNotificationService"/>, bounded by
+    /// <see cref="NIS2Options.ExternalCallTimeout"/> and never retried. Returns the breach service's
+    /// <c>Left</c> unchanged; a thrown exception or the timeout propagates to the caller of this method.
+    /// Caller cancellation is thrown even when the service returned it as a <c>Left</c>.
+    /// </summary>
+    private async ValueTask<Either<EncinaError, Unit>> ForwardToBreachNotificationAsync(
+        NIS2Incident incident,
+        CancellationToken cancellationToken)
+    {
+        var breachService = _serviceProvider.GetRequiredService<IBreachNotificationService>();
         var incidentIdStr = incident.Id.ToString();
 
-        await NIS2ResilienceHelper.ExecuteAsync(
-            _serviceProvider,
-            async ct =>
+        using var timeoutCts = new CancellationTokenSource(_options.Value.ExternalCallTimeout, _timeProvider);
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
+
+        var result = await breachService.RecordBreachAsync(
+            nature: $"NIS2 Incident: {incident.Description}",
+            severity: ToBreachSeverity(incident.Severity),
+            detectedByRule: "NIS2IncidentHandler",
+            estimatedAffectedSubjects: 0,
+            // RecordBreachAsync takes no detection time, so the breach clock starts now; keep the
+            // incident's detection time in the text.
+            description: $"NIS2 incident '{incidentIdStr}' detected at {incident.DetectedAtUtc.ToUniversalTime():O} — "
+                + $"{incident.InitialAssessment}. "
+                + $"Affected services: {string.Join(", ", incident.AffectedServices)}.",
+            cancellationToken: linkedCts.Token).ConfigureAwait(false);
+
+        return result.Match<Either<EncinaError, Unit>>(
+            Right: breachId =>
             {
-                var breachSeverity = incident.Severity switch
-                {
-                    NIS2IncidentSeverity.Critical => BreachSeverity.Critical,
-                    NIS2IncidentSeverity.High => BreachSeverity.High,
-                    NIS2IncidentSeverity.Medium => BreachSeverity.Medium,
-                    _ => BreachSeverity.Low
-                };
-
-                var result = await breachService.RecordBreachAsync(
-                    nature: $"NIS2 Incident: {incident.Description}",
-                    severity: breachSeverity,
-                    detectedByRule: "NIS2IncidentHandler",
-                    estimatedAffectedSubjects: 0,
-                    description: $"NIS2 incident '{incidentIdStr}' — {incident.InitialAssessment}. "
-                        + $"Affected services: {string.Join(", ", incident.AffectedServices)}.",
-                    cancellationToken: ct).ConfigureAwait(false);
-
-                _ = result.Match(
-                    Right: breachId =>
-                    {
-                        _logger.IncidentForwardedToBreachNotification(incidentIdStr, breachId.ToString());
-                        return Unit.Default;
-                    },
-                    Left: error =>
-                    {
-                        _logger.IncidentBreachForwardingFailed(incidentIdStr, error.GetCode().IfNone("encina.unknown"));
-                        return Unit.Default;
-                    });
+                _logger.IncidentForwardedToBreachNotification(incidentIdStr, breachId.ToString());
+                return Unit.Default;
             },
-            timeout,
-            cancellationToken).ConfigureAwait(false);
+            Left: error =>
+            {
+                _logger.IncidentBreachForwardingFailed(incidentIdStr, error.GetCode().IfNone("encina.unknown"));
+                // An event store can turn caller cancellation into a Left; report it as cancellation.
+                cancellationToken.ThrowIfCancellationRequested();
+                return error;
+            });
     }
+
+    private static BreachSeverity ToBreachSeverity(NIS2IncidentSeverity severity) =>
+        severity switch
+        {
+            NIS2IncidentSeverity.Critical => BreachSeverity.Critical,
+            NIS2IncidentSeverity.High => BreachSeverity.High,
+            NIS2IncidentSeverity.Medium => BreachSeverity.Medium,
+            _ => BreachSeverity.Low
+        };
 
     /// <inheritdoc />
     public ValueTask<Either<EncinaError, bool>> IsWithinNotificationDeadlineAsync(
