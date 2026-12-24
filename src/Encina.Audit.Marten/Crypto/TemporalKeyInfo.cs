@@ -16,7 +16,8 @@ namespace Encina.Audit.Marten.Crypto;
 /// in error messages or diagnostics. <see cref="ToString"/> omits it, and System.Text.Json writes every
 /// property, including the derived <see cref="KeyId"/> (not a secret: it comes from <see cref="Period"/> and
 /// <see cref="Version"/>), except the key material (it cannot be ignored with <c>[JsonIgnore]</c> because the property is
-/// <c>required</c>, so the type has a converter, #3853). The type is never read back from JSON: the
+/// <c>required</c>, so the type has a converter, #3853), unless an application converter registered in
+/// <c>JsonSerializerOptions.Converters</c> replaces the one on the type. The type is never read back from JSON: the
 /// persisted document is <c>TemporalKeyDocument</c>, not this type.
 /// </para>
 /// </remarks>
