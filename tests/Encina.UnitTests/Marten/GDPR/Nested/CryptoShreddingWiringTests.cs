@@ -377,6 +377,24 @@ public sealed class CryptoShreddingWiringTests
         patient.Single().SubjectId.ShouldBe(Subject);
     }
 
+    // SubjectId is the value the record holds, not the argument the locator was called with (#5405).
+    [Fact]
+    public void Locator_FieldsInEvent_SubjectIdIsTheStoredValue()
+    {
+        using var harness = new CryptoHarness();
+        harness.Serializer.ToJson(new TwoSubjectEvent());
+        var stored = new string(Subject.ToCharArray());
+        var requested = new string(Subject.ToCharArray());
+        var body = new TwoSubjectEvent { PatientId = stored, PatientEmail = "p@example.com" };
+
+        var location = MartenEventPersonalDataLocator
+            .LocateFieldsInEvent(body, requested, harness.Serializer.WalkOptions!, harness.Serializer.Registry)
+            .Single();
+
+        ReferenceEquals(location.SubjectId, stored).ShouldBeTrue();
+        ReferenceEquals(location.SubjectId, requested).ShouldBeFalse();
+    }
+
     [Fact]
     public async Task Locator_StoreSerializerNotWrapped_FailsClosed()
     {

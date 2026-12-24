@@ -114,22 +114,24 @@ public sealed class MartenEventPersonalDataLocator : IPersonalDataLocator
     {
         foreach (var occurrence in CryptoShreddedGraphWalker.Walk(eventBody, options, registry))
         {
-            if (BelongsTo(occurrence, subjectId) && occurrence.Field.Getter(occurrence.Owner) is { } value)
+            if (StoredSubjectId(occurrence, subjectId) is { } stored && occurrence.Field.Getter(occurrence.Owner) is { } value)
             {
-                yield return BuildLocation(eventBody.GetType(), subjectId, occurrence, value);
+                yield return BuildLocation(eventBody.GetType(), stored, occurrence, value);
             }
         }
     }
 
-    private static bool BelongsTo(CryptoShreddedOccurrence occurrence, string subjectId)
+    // The subject id the record holds, when it is the requested one; null otherwise.
+    private static string? StoredSubjectId(CryptoShreddedOccurrence occurrence, string subjectId)
     {
         try
         {
-            return string.Equals(occurrence.Field.ResolveSubjectId(occurrence.Owner), subjectId, StringComparison.Ordinal);
+            var stored = occurrence.Field.ResolveSubjectId(occurrence.Owner);
+            return string.Equals(stored, subjectId, StringComparison.Ordinal) ? stored : null;
         }
         catch (InvalidOperationException)
         {
-            return false;
+            return null;
         }
     }
 

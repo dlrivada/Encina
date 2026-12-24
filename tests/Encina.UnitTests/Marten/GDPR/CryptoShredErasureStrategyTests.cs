@@ -224,6 +224,22 @@ public sealed class CryptoShredErasureStrategyTests
         await _mockKeyProvider.DidNotReceive().DeleteSubjectKeysAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
+    // Only owners reachable through declared types count: an owner held behind an object member is refused.
+    [Fact]
+    public async Task EraseFieldAsync_OwnerBehindAnObjectMember_IsRefused()
+    {
+        var result = await _sut.EraseFieldAsync(Location("user-42") with { EntityType = typeof(EnvelopeEvent) });
+
+        result.IsLeft.ShouldBeTrue();
+        result.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe("dsr.location_not_crypto_shredded"));
+        await _mockKeyProvider.DidNotReceive().DeleteSubjectKeysAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    private sealed class EnvelopeEvent
+    {
+        public object? Payload { get; set; }
+    }
+
     [Fact]
     public async Task Executor_WithThisStrategy_CountsATypeWithNoCryptoShreddedFieldAsFailed()
     {
