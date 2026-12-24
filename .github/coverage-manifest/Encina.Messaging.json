@@ -87,7 +87,7 @@
       },
       "justifications": {
         "unit": "Unit tests drive every route outcome, including the no-match, handler-failure, cancellation, default-route and parallel-evaluation error categories (measured 100%).",
-        "guard": "Guard tests reach only the constructor and RouteAsync argument checks; routing and failure paths are covered by the unit flag (measured 5%)."
+        "guard": "Guard tests reach the constructor and RouteAsync argument checks and one single-route run with the null TimeProvider; the failure and parallel paths are covered by the unit flag (measured 44%)."
       }
     },
     "ContentRouter/ContentRouterBuilder.cs": {
@@ -107,10 +107,19 @@
     },
     "ContentRouter/ContentRouterOptions.cs": {
       "defaultTests": [
-        "unit"
+        "unit",
+        "guard"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO with defaults and validation"
+      "reason": "Configuration POCO with defaults and validation",
+      "targets": {
+        "unit": 100,
+        "guard": 80
+      },
+      "justifications": {
+        "unit": "Unit tests set and read every option and reject the invalid MaxDegreeOfParallelism values (measured 100%).",
+        "guard": "Guard tests drive the validated MaxDegreeOfParallelism setter and construct the defaults; the accessors of options they never read stay uncovered (measured 92%)."
+      }
     },
     "ContentRouter/ContentRouterResult.cs": {
       "defaultTests": [
@@ -1262,14 +1271,39 @@
         "unit"
       ],
       "defaultRule": "*ErrorCodes.cs",
-      "reason": "Error code constants"
+      "reason": "Error code constants",
+      "targets": {
+        "unit": 0
+      },
+      "justifications": {
+        "unit": "Only public string constants, which compile to no executable line, so no flag can cover anything."
+      }
+    },
+    "RoutingSlip/RoutingSlipErrorDetails.cs": {
+      "defaultTests": [
+        "unit"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Public constant keys of the error details, no executable code",
+      "targets": {
+        "unit": 0
+      },
+      "justifications": {
+        "unit": "Only public string constants, which compile to no executable line, so no flag can cover anything."
+      }
     },
     "RoutingSlip/RoutingSlipOptions.cs": {
       "defaultTests": [
         "unit"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO with defaults and validation"
+      "reason": "Configuration POCO with defaults and validation",
+      "targets": {
+        "unit": 100
+      },
+      "justifications": {
+        "unit": "Unit tests read every default and set every property of the options (measured 100%)."
+      }
     },
     "RoutingSlip/RoutingSlipResult.cs": {
       "defaultTests": [
@@ -1296,11 +1330,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 95,
-        "guard": 75
+        "guard": 90
       },
       "justifications": {
         "unit": "Unit tests run whole slips, steps, compensation and the cancellation and failure error categories; the unreachable Right branch that builds routingslip.step_failed cannot be asserted through a public result, so the completeness static scan is its check (measured 99%).",
-        "guard": "Guard tests reach the constructor and RunAsync argument checks and the runs they start (measured 77%)."
+        "guard": "Guard tests reach the constructor and RunAsync argument checks, the runs they start and the fail-closed compensation paths (measured 92%)."
       }
     },
     "RoutingSlip/RoutingSlipStatus.cs": {
@@ -1622,12 +1656,12 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "unit": 90,
-        "guard": 35
+        "unit": 98,
+        "guard": 48
       },
       "justifications": {
-        "unit": "Unit tests run every strategy, timeout, cancellation and failure path through the real runner, including the derived category of quorum_not_reached and all_scatters_failed (measured 91%).",
-        "guard": "Guard tests reach the constructor and ExecuteAsync argument checks (measured 39%)."
+        "unit": "Unit tests run every strategy, timeout, cancellation and failure path through the real runner, including a handler's and gather's own cancellation versus cancellation through the received token (measured 99.6%).",
+        "guard": "Guard tests reach the constructor and ExecuteAsync argument checks and the success path of a fan-out; the strategy, cancellation and failure branches are unit territory (measured 48.6%)."
       }
     },
     "Scheduling/CompiledExpressionScheduledMessageDispatcher.cs": {

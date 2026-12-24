@@ -300,14 +300,16 @@
     "Caching/QueryCacheInterceptor.cs": {
       "defaultTests": [
         "unit",
-        "guard"
+        "guard",
+        "integration"
       ],
       "defaultRule": "*Interceptor.cs",
       "reason": "EF interceptor with mockeable context",
-      "targets": { "unit": 40, "guard": 5 },
+      "targets": { "unit": 50, "guard": 5, "integration": 60 },
       "justifications": {
-        "unit": "Request-context resolution, cache-miss keying and the uncached bypasses run without a database; no integration test touches this file, and its reader materialization on the async path cannot be reached until #1912 (the open bug: the cache is never populated on that path) is fixed (measured 43.7%).",
-        "guard": "Constructor guards only (measured 5.4%)."
+        "unit": "Request-context resolution, cache-miss keying, the command-source gate and the uncached bypasses run without a database; reader materialization on the async path cannot be reached until #1912 (the open bug: the cache is never populated on that path) is fixed (measured 53.1%).",
+        "guard": "Constructor guards only (measured 5.4%).",
+        "integration": "Writes, raw SQL and a cached LINQ query on real SQL Server and PostgreSQL run the command-source gate, lookup, synchronous population and SaveChanges invalidation; error handling, tenant bypasses and async population (#1912) are not driven here (measured 60.7%; MySQL is skipped until Pomelo supports EF Core 10)."
       }
     },
     "Caching/QueryCacheOptions.cs": {

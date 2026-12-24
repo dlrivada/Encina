@@ -186,6 +186,33 @@ public sealed class PostgreSqlSubjectKeyProviderIntegrationTests : IAsyncLifetim
     }
 
     [Fact]
+    public async Task ErasureStrategy_TypeWithNoCryptoShreddedProperty_KeepsTheKeys()
+    {
+        await using var session = _fixture.Store!.LightweightSession();
+        var keys = new PostgreSqlSubjectKeyProvider(
+            session, TimeProvider.System, NullLogger<PostgreSqlSubjectKeyProvider>.Instance);
+        var sut = new CryptoShredErasureStrategy(keys, NullLogger<CryptoShredErasureStrategy>.Instance);
+        var subjectId = $"integration-test-{Guid.NewGuid():N}";
+        (await keys.GetOrCreateSubjectKeyAsync(subjectId)).IsRight.ShouldBeTrue();
+
+        var result = await sut.EraseFieldAsync(new PersonalDataLocation
+        {
+            EntityType = typeof(string),
+            EntityId = subjectId,
+            SubjectId = subjectId,
+            Origin = PersonalDataOrigin.EventStore,
+            FieldName = "Email",
+            Category = PersonalDataCategory.Contact,
+            IsErasable = true,
+            IsPortable = false,
+            HasLegalRetention = false
+        });
+
+        result.IsLeft.ShouldBeTrue();
+        ((bool)await keys.IsSubjectForgottenAsync(subjectId)).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task ErasureStrategy_SubjectWithKeys_SucceedsOnTheFirstAndTheRepeatedErasure()
     {
         // Arrange (#5404)
@@ -197,8 +224,10 @@ public sealed class PostgreSqlSubjectKeyProviderIntegrationTests : IAsyncLifetim
         (await keys.GetOrCreateSubjectKeyAsync(subjectId)).IsRight.ShouldBeTrue();
         var location = new PersonalDataLocation
         {
-            EntityType = typeof(string),
+            EntityType = typeof(CryptoShreddingNestedIntegrationTests.ContactBlock),
             EntityId = subjectId,
+            SubjectId = subjectId,
+            Origin = PersonalDataOrigin.EventStore,
             FieldName = "Email",
             Category = PersonalDataCategory.Contact,
             IsErasable = true,

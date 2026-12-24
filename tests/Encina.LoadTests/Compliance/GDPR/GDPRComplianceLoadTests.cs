@@ -625,6 +625,7 @@ internal static class GDPRComplianceLoadTests
             sw.Stop();
             Console.WriteLine($" FAIL ({sw.ElapsedMilliseconds}ms)");
             Console.WriteLine($"    Error: {ex.Message}");
+            LoadTestFailures.Record(name, ex);
         }
     }
 

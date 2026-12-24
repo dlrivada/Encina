@@ -136,19 +136,15 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         {
             RoutingSlipLog.Cancelled(_logger, routingSlipId);
 
-            // Run compensation for completed steps
-            await CompensateAsync(context, CancellationToken.None).ConfigureAwait(false);
-
-            return EncinaErrors.Create(RoutingSlipErrorCodes.HandlerCancelled, ErrorCategory.Cancelled, "Routing slip was cancelled");
+            var cancelled = EncinaErrors.Create(RoutingSlipErrorCodes.HandlerCancelled, ErrorCategory.Cancelled, "Routing slip was cancelled");
+            return await CompensateAsync(context, cancelled).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             RoutingSlipLog.Exception(_logger, routingSlipId, ex.GetType().Name, ex.ForLogging());
 
-            // Run compensation for completed steps
-            await CompensateAsync(context, CancellationToken.None).ConfigureAwait(false);
-
-            return EncinaErrors.Create(RoutingSlipErrorCodes.HandlerFailed, ErrorCategory.Internal, ex.Message);
+            var failed = EncinaErrors.Create(RoutingSlipErrorCodes.HandlerFailed, ErrorCategory.Internal, ex.Message);
+            return await CompensateAsync(context, failed, ex).ConfigureAwait(false);
         }
     }
 
@@ -206,7 +202,7 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
 
         if (stepResult.IsLeft)
         {
-            return await FailStepAsync(context, step, stepResult, progress, cancellationToken).ConfigureAwait(false);
+            return await FailStepAsync(context, step, stepResult, progress).ConfigureAwait(false);
         }
 
         RecordStepSuccess(context, step, stepResult, stepsAddedBefore, progress);
@@ -217,8 +213,7 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         RoutingSlipContext<TData> context,
         RoutingSlipStepDefinition<TData> step,
         Either<EncinaError, TData> stepResult,
-        StepProgress<TData> progress,
-        CancellationToken cancellationToken)
+        StepProgress<TData> progress)
         where TData : class, new()
     {
         // Step failed - start compensation
@@ -229,10 +224,7 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         // Only the error code: EncinaError.Message can carry personal data (#1259 review).
         RoutingSlipLog.StepFailed(_logger, context.RoutingSlipId, progress.StepsExecuted + 1, step.Name, error.GetCode().IfNone("encina.unknown"));
 
-        // Run compensation for completed steps (in reverse order)
-        await CompensateAsync(context, cancellationToken).ConfigureAwait(false);
-
-        return error;
+        return await CompensateAsync(context, error).ConfigureAwait(false);
     }
 
     private void RecordStepSuccess<TData>(
@@ -275,16 +267,59 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         public int StepsExecuted { get; set; }
     }
 
-    private async Task CompensateAsync<TData>(
+    /// <summary>
+    /// Undoes the completed steps and decides what the failed run returns.
+    /// </summary>
+    /// <param name="context">The context of the run.</param>
+    /// <param name="outcome">The error the run returns when every step is undone.</param>
+    /// <param name="cause">The exception that started the compensation, when there is one.</param>
+    /// <returns>
+    /// <paramref name="outcome"/>, or a <see cref="RoutingSlipErrorCodes.CompensationFailed"/>
+    /// error when a step was left undone.
+    /// </returns>
+    private async Task<EncinaError> CompensateAsync<TData>(
         RoutingSlipContext<TData> context,
-        CancellationToken cancellationToken)
+        EncinaError outcome,
+        Exception? cause = null)
+        where TData : class
+    {
+        var undone = await RunCompensationsAsync(context).ConfigureAwait(false);
+
+        if (undone.Count == 0)
+        {
+            return outcome;
+        }
+
+        RoutingSlipLog.CompensationIncomplete(_logger, context.RoutingSlipId, undone.Count);
+
+        return EncinaErrors.Create(
+            RoutingSlipErrorCodes.CompensationFailed,
+            ErrorCategory.Internal,
+            "Routing slip compensation failed: the completed steps were not all undone",
+            cause,
+            new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                [RoutingSlipErrorDetails.TriggerCode] = outcome.GetCode().IfNone("encina.unknown"),
+                [RoutingSlipErrorDetails.CompensationFailures] = undone
+            });
+    }
+
+    /// <summary>
+    /// Runs the compensations in reverse order. Compensations never run under the caller's
+    /// token: completed work must be undone even when the caller has stopped waiting.
+    /// Each one runs at most once and none of their exceptions escapes.
+    /// </summary>
+    /// <returns>The details entry of each step left undone; empty when all were undone.</returns>
+    private async Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> RunCompensationsAsync<TData>(
+        RoutingSlipContext<TData> context)
         where TData : class
     {
         var activityLog = context.GetActivityLog();
+        var undone = new List<IReadOnlyDictionary<string, object?>>();
 
         if (activityLog.Count == 0)
         {
-            return;
+            return undone;
         }
 
         RoutingSlipLog.CompensationStarting(_logger, context.RoutingSlipId, activityLog.Count);
@@ -293,37 +328,72 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         for (var i = activityLog.Count - 1; i >= 0; i--)
         {
             var entry = activityLog[i];
+            var failure = await TryCompensateAsync(context, entry, i + 1, undone.Count > 0).ConfigureAwait(false);
 
-            if (entry.Compensate is null)
+            if (failure is not null)
             {
-                RoutingSlipLog.StepNoCompensation(_logger, i + 1, entry.StepName);
-                continue;
-            }
-
-            try
-            {
-                RoutingSlipLog.StepCompensating(_logger, i + 1, entry.StepName);
-
-                // Use the data state from when this step executed
-                await entry.Compensate(entry.DataAfterExecution, context, cancellationToken)
-                    .ConfigureAwait(false);
-
-                RoutingSlipLog.StepCompensated(_logger, i + 1, entry.StepName);
-            }
-            catch (Exception ex)
-            {
-                RoutingSlipLog.CompensationFailed(_logger, i + 1, entry.StepName, ex.GetType().Name, ex.ForLogging());
-
-                if (!_options.ContinueCompensationOnFailure)
-                {
-                    throw;
-                }
-                // Continue with remaining compensations
+                undone.Add(UndoneStep(i, entry.StepName, failure));
             }
         }
 
-        RoutingSlipLog.CompensationCompleted(_logger, context.RoutingSlipId);
+        if (undone.Count == 0)
+        {
+            RoutingSlipLog.CompensationCompleted(_logger, context.RoutingSlipId);
+        }
+
+        return undone;
     }
+
+    /// <summary>
+    /// Runs the compensation of one step, unless an earlier failure stopped the compensation.
+    /// </summary>
+    /// <returns>
+    /// <see langword="null"/> when the step needs no further action; otherwise the exception type
+    /// name, or <see cref="RoutingSlipErrorCodes.CompensationNotAttempted"/>.
+    /// </returns>
+    private async Task<string?> TryCompensateAsync<TData>(
+        RoutingSlipContext<TData> context,
+        RoutingSlipActivityEntry<TData> entry,
+        int stepNumber,
+        bool earlierFailure)
+        where TData : class
+    {
+        if (entry.Compensate is not { } compensate)
+        {
+            RoutingSlipLog.StepNoCompensation(_logger, stepNumber, entry.StepName);
+            return null;
+        }
+
+        if (earlierFailure && !_options.ContinueCompensationOnFailure)
+        {
+            return RoutingSlipErrorCodes.CompensationNotAttempted;
+        }
+
+        try
+        {
+            RoutingSlipLog.StepCompensating(_logger, stepNumber, entry.StepName);
+
+            // Use the data state from when this step executed
+            await compensate(entry.DataAfterExecution, context, CancellationToken.None).ConfigureAwait(false);
+
+            RoutingSlipLog.StepCompensated(_logger, stepNumber, entry.StepName);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            // Never rethrow: the catch blocks of RunAsync would compensate a second time.
+            RoutingSlipLog.CompensationFailed(_logger, stepNumber, entry.StepName, ex.GetType().Name, ex.ForLogging());
+            return ex.GetType().Name;
+        }
+    }
+
+    private static Dictionary<string, object?> UndoneStep(int stepIndex, string stepName, string failure) =>
+        new(StringComparer.Ordinal)
+        {
+            [RoutingSlipErrorDetails.StepIndex] = stepIndex,
+            [RoutingSlipErrorDetails.StepName] = stepName,
+            [RoutingSlipErrorDetails.Failure] = failure
+        };
 }
 
 /// <summary>
@@ -427,4 +497,10 @@ internal static partial class RoutingSlipLog
         Level = LogLevel.Information,
         Message = "Routing slip {RoutingSlipId} compensation completed")]
     public static partial void CompensationCompleted(ILogger logger, Guid routingSlipId);
+
+    [LoggerMessage(
+        EventId = 11730,
+        Level = LogLevel.Error,
+        Message = "Routing slip {RoutingSlipId} compensation incomplete: {UndoneCount} steps left undone")]
+    public static partial void CompensationIncomplete(ILogger logger, Guid routingSlipId, int undoneCount);
 }

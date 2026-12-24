@@ -50,7 +50,10 @@ public sealed class EncryptAttribute : EncryptionAttribute
     /// (e.g., <c>"User.Email"</c>, <c>"Payment.CardNumber"</c>).
     /// </para>
     /// <para>
-    /// When <c>null</c>, no purpose-based key derivation is applied.
+    /// When <c>null</c>, the key is still derived per tenant, with the "no purpose" case: it differs from
+    /// every named purpose, so set a distinct purpose per field to isolate the fields from each other.
+    /// The purpose <c>"Encina.Messaging.Payload.v1"</c> is reserved for message payloads and is rejected
+    /// with <see cref="EncryptionErrors.ReservedPurposeCode"/>.
     /// </para>
     /// </remarks>
     public string? Purpose { get; set; }

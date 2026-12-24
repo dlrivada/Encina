@@ -42,6 +42,9 @@ public sealed class MessageEncryptionHealthCheck : IHealthCheck
 
     private const string TestPlaintext = "encina-message-health-probe";
 
+    // A fixed probe tenant, so the probe never reports unhealthy because a tenant is required.
+    private const string ProbeTenantId = "encina-health-probe";
+
     private readonly IServiceProvider _serviceProvider;
     private readonly ILogger<MessageEncryptionHealthCheck> _logger;
 
@@ -89,7 +92,8 @@ public sealed class MessageEncryptionHealthCheck : IHealthCheck
             var plaintextBytes = Encoding.UTF8.GetBytes(TestPlaintext);
             var encryptionContext = new MessageEncryptionContext
             {
-                MessageType = "health-check"
+                MessageType = "health-check",
+                TenantId = ProbeTenantId
             };
 
             var encryptResult = await encryptionProvider.EncryptAsync(

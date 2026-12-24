@@ -454,6 +454,12 @@ $publishAgentCases = @(
     @('pr-reviewer', 'Bash', 'git update-ref -d refs/tmp/x{,/../../heads/main}', 2, 'update-ref with Bash brace expansion is denied (#4967)'),
     @('pr-reviewer', 'PowerShell', 'git update-ref -d refs/tmp/x; git push', 2, 'git push after an allowed update-ref is denied (#4967)'),
 
+    # #5582: merge-tree computes a merge without touching the working tree, the index or a ref.
+    @('pr-reviewer', 'PowerShell', 'git merge-tree --write-tree origin/main origin/fix/x', 0, 'merge-tree --write-tree is allowed (#5582)'),
+    @('security-reviewer', 'PowerShell', 'git -C D:\x merge-tree --write-tree origin/main origin/fix/x', 0, 'git -C dir merge-tree --write-tree is allowed (#5582)'),
+    @('pr-reviewer', 'PowerShell', 'git merge-tree origin/main origin/fix/x', 0, 'merge-tree without --write-tree is allowed (#5582)'),
+    @('pr-reviewer', 'PowerShell', 'git merge-tree --write-tree origin/main origin/fix/x; git push', 2, 'git push after merge-tree is denied (#5582)'),
+
     # #5079: tools/ai/gh-post.ps1 is the orchestrator's script. The hook is wired only into the agents whose
     # frontmatter names it; each of them is denied. The orchestrator is not scoped to this hook (its own guard,
     # orchestrator-delegation-guard.ps1, allows the script in the cases of the orchestrator-mode block).

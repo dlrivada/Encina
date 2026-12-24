@@ -1,0 +1,1 @@
+- With `RoutingSlipOptions.ContinueCompensationOnFailure = false`, a routing slip compensation that throws no longer runs a second time and `RoutingSlipRunner.RunAsync` no longer throws: compensation stops and the run returns a `Left` (#3303).

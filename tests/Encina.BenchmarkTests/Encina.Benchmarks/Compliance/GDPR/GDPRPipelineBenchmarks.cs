@@ -1,4 +1,5 @@
 using BenchmarkDotNet.Attributes;
+using Encina.Benchmarks.Infrastructure;
 using Encina.Compliance.GDPR;
 using LanguageExt;
 using Microsoft.Extensions.DependencyInjection;
@@ -45,8 +46,22 @@ public class GDPRPipelineBenchmarks
     {
         _enforceRegisteredProvider = BuildProvider(GDPREnforcementMode.Enforce, registerActivity: true);
         _enforceUnregisteredProvider = BuildProvider(GDPREnforcementMode.Enforce, registerActivity: false, blockUnregistered: true);
-        _warnOnlyProvider = BuildProvider(GDPREnforcementMode.WarnOnly, registerActivity: true);
+        // Unregistered activity with blocking off: the pipeline logs the violation and proceeds (the warn path),
+        // instead of the compliant pass-through a registered activity would measure.
+        _warnOnlyProvider = BuildProvider(GDPREnforcementMode.WarnOnly, registerActivity: false, blockUnregistered: false);
         _noAttributeProvider = BuildProvider(GDPREnforcementMode.Enforce, registerActivity: true);
+
+        AssertExpectedBranch();
+    }
+
+    // Runs every scenario once outside the measured loop: each body throws when its request lands on the wrong
+    // branch (a Left where Right is expected, a Right where the denial is the measured outcome).
+    private void AssertExpectedBranch()
+    {
+        Pipeline_Enforce_Registered().GetAwaiter().GetResult();
+        Pipeline_Enforce_Unregistered().GetAwaiter().GetResult();
+        Pipeline_WarnOnly().GetAwaiter().GetResult();
+        Pipeline_NoAttribute().GetAwaiter().GetResult();
     }
 
     [GlobalCleanup]
@@ -68,8 +83,7 @@ public class GDPRPipelineBenchmarks
         using var scope = _enforceRegisteredProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
         var command = new GDPRBenchCommand("Order processing");
-        var result = await encina.Send(command);
-        return result.Match(Left: _ => -1, Right: v => v);
+        return BenchmarkResult.Unwrap(await encina.Send(command));
     }
 
     // ────────────────────────────────────────────────────────────
@@ -82,8 +96,7 @@ public class GDPRPipelineBenchmarks
         using var scope = _enforceUnregisteredProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
         var command = new GDPRBenchCommand("Unregistered processing");
-        var result = await encina.Send(command);
-        return result.Match(Left: _ => -1, Right: v => v);
+        return BenchmarkResult.ExpectDenied(await encina.Send(command), GDPRErrors.UnregisteredActivityCode);
     }
 
     // ────────────────────────────────────────────────────────────
@@ -96,8 +109,7 @@ public class GDPRPipelineBenchmarks
         using var scope = _warnOnlyProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
         var command = new GDPRBenchCommand("Warn-only processing");
-        var result = await encina.Send(command);
-        return result.Match(Left: _ => -1, Right: v => v);
+        return BenchmarkResult.Unwrap(await encina.Send(command));
     }
 
     // ────────────────────────────────────────────────────────────
@@ -110,8 +122,7 @@ public class GDPRPipelineBenchmarks
         using var scope = _noAttributeProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
         var command = new NoGDPRBenchCommand("any-data");
-        var result = await encina.Send(command);
-        return result.Match(Left: _ => -1, Right: v => v);
+        return BenchmarkResult.Unwrap(await encina.Send(command));
     }
 
     // ────────────────────────────────────────────────────────────

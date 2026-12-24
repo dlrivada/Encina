@@ -1,0 +1,1 @@
+- `[RequireOwnership("X")]` names the request member that holds the resource id, and the owner is resolved on the server from that id through `IResourceOwnerResolver`, which the application registers; without a resolver the check is denied.
