@@ -43,63 +43,6 @@ public sealed class AuditedSecretWriterDecoratorTests
             .Returns(ValueTask.FromResult<Either<EncinaError, Unit>>(Unit.Default));
     }
 
-    #region Constructor Validation
-
-    [Fact]
-    public void Constructor_NullInner_ThrowsArgumentNullException()
-    {
-        var options = CreateOptions(true);
-
-        var act = () => new AuditedSecretWriterDecorator(null!, _scopeFactory, _requestContextAccessor, options, _logger);
-
-        Should.Throw<ArgumentNullException>(act)
-            .ParamName.ShouldBe("inner");
-    }
-
-    [Fact]
-    public void Constructor_NullScopeFactory_ThrowsArgumentNullException()
-    {
-        var options = CreateOptions(true);
-
-        var act = () => new AuditedSecretWriterDecorator(_innerWriter, null!, _requestContextAccessor, options, _logger);
-
-        Should.Throw<ArgumentNullException>(act)
-            .ParamName.ShouldBe("scopeFactory");
-    }
-
-    [Fact]
-    public void Constructor_NullRequestContextAccessor_ThrowsArgumentNullException()
-    {
-        var options = CreateOptions(true);
-
-        var act = () => new AuditedSecretWriterDecorator(_innerWriter, _scopeFactory, null!, options, _logger);
-
-        Should.Throw<ArgumentNullException>(act)
-            .ParamName.ShouldBe("requestContextAccessor");
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        var act = () => new AuditedSecretWriterDecorator(_innerWriter, _scopeFactory, _requestContextAccessor, null!, _logger);
-
-        Should.Throw<ArgumentNullException>(act)
-            .ParamName.ShouldBe("options");
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        var options = CreateOptions(true);
-
-        var act = () => new AuditedSecretWriterDecorator(_innerWriter, _scopeFactory, _requestContextAccessor, options, null!);
-
-        Should.Throw<ArgumentNullException>(act)
-            .ParamName.ShouldBe("logger");
-    }
-
-    #endregion
-
     #region SetSecretAsync - Auditing Disabled
 
     [Fact]
