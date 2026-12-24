@@ -316,7 +316,7 @@ Instruments under the `Encina.Compliance.AIAct` Meter:
 
 ### Structured Logging
 
-EventIds 9400-9449 registered in `EventIdRanges.ComplianceAIAct`:
+EventIds 9500-9599 registered in `EventIdRanges.ComplianceAIAct`:
 
 - Pipeline start/complete/skip
 - Compliance check results
