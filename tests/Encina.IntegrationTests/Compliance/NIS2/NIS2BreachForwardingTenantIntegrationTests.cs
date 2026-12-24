@@ -90,9 +90,12 @@ public sealed class NIS2BreachForwardingTenantIntegrationTests
         // Assert — the caller receives the breach error unchanged
         result.Match(_ => "success", error => error.GetCode().IfNone("unknown"))
             .ShouldBe(BreachNotificationErrors.TenantMismatchCode);
-        (await GetByTenantAsync(provider, tenantA)).ShouldBeEmpty();
-        (await GetByTenantAsync(provider, tenantB)).ShouldBeEmpty();
-        (await GetDetectedAsync(provider)).ShouldNotContain(
+
+        // Query without a request context, so a read can never be refused or narrowed by it
+        await using var reader = await BuildProviderAsync(contextTenantId: null);
+        (await GetByTenantAsync(reader, tenantA)).ShouldBeEmpty();
+        (await GetByTenantAsync(reader, tenantB)).ShouldBeEmpty();
+        (await GetDetectedAsync(reader)).ShouldNotContain(
             b => b.Description.Contains(incident.Id.ToString(), StringComparison.Ordinal));
     }
 
