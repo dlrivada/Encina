@@ -54,8 +54,8 @@ public sealed class EncryptionOptions
     /// <remarks>
     /// <para>
     /// The default is <c>null</c> (auto-detect, fail closed in a multi-tenant application, SPEC-002
-    /// DEC-006): when <c>Encina.Tenancy</c> is registered (<c>Encina.Tenancy.ITenantProvider</c> is
-    /// resolvable), a missing, empty or blank <see cref="EncryptionContext.TenantId"/> fails closed with
+    /// DEC-006): when multi-tenancy is enabled (the <see cref="MultiTenancyMarker"/> is registered, for example
+    /// by <c>AddEncinaTenancy</c>), a missing, empty or blank <see cref="EncryptionContext.TenantId"/> fails closed with
     /// <see cref="EncryptionErrors.TenantRequiredCode"/>, on encryption and on decryption, before any key is read;
     /// when tenancy is not registered, a value without a tenant is allowed (the behavior a single-tenant
     /// application expects).

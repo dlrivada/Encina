@@ -47,12 +47,12 @@ public class EncryptionGuardTests
     }
 
     [Fact]
-    public async Task AesGcmFieldEncryptor_Constructor_NullServiceProviderIsServiceAndLogger_AreValid()
+    public async Task AesGcmFieldEncryptor_Constructor_NullMultiTenancyAndLogger_AreValid()
     {
-        // Arrange: both are optional; the tenant detection then finds no tenancy and requires no tenant
+        // Arrange: both are optional; the tenant detection then finds no marker and requires no tenant
         var keyProvider = new InMemoryKeyProvider();
         keyProvider.AddKey("k1", new byte[32]);
-        var encryptor = new AesGcmFieldEncryptor(keyProvider, options: null, serviceProviderIsService: null, logger: null);
+        var encryptor = new AesGcmFieldEncryptor(keyProvider, options: null, multiTenancy: null, logger: null);
 
         // Act
         var result = await encryptor.EncryptStringAsync("test", new EncryptionContext { KeyId = "k1" });
@@ -145,8 +145,6 @@ public class EncryptionGuardTests
     public void AesGcmFieldEncryptor_Constructor_ExplicitOptOutWithTenancyRegistered_LogsTheOptOut()
     {
         var keyProvider = new InMemoryKeyProvider();
-        var isService = Substitute.For<IServiceProviderIsService>();
-        isService.IsService(typeof(global::Encina.Tenancy.ITenantProvider)).Returns(true);
         var logger = Substitute.For<ILogger>();
         logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
 
@@ -154,7 +152,7 @@ public class EncryptionGuardTests
             keyProvider,
             fillNonce: null,
             Options.Create(new EncryptionOptions { RequireTenant = false }),
-            isService,
+            new MultiTenancyMarker(),
             logger);
 
         logger.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(ILogger.Log)).ShouldBe(1);

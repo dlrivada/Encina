@@ -371,7 +371,7 @@ public sealed class AesGcmFieldEncryptorIsolationTests
         });
         if (tenancyRegistered)
         {
-            services.AddScoped(_ => Substitute.For<ITenantProvider>());
+            services.AddSingleton<MultiTenancyMarker>();
         }
 
         services.AddSingleton<IKeyProvider>(_keys);

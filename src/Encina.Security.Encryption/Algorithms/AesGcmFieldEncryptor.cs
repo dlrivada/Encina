@@ -2,9 +2,7 @@ using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
 using Encina.Security.Encryption.Abstractions;
-using Encina.Tenancy;
 using LanguageExt;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using static LanguageExt.Prelude;
@@ -31,8 +29,8 @@ namespace Encina.Security.Encryption.Algorithms;
 /// The provider key is a master key: the key that encrypts a value is derived from it with
 /// HKDF-SHA256 per <see cref="EncryptionContext.TenantId"/> and <see cref="EncryptionContext.Purpose"/>,
 /// so an envelope cannot be decrypted under another tenant or purpose. When
-/// <see cref="EncryptionOptions.RequireTenant"/> is <c>true</c> (or unset while <c>Encina.Tenancy</c> is
-/// registered), a missing tenant is denied.
+/// <see cref="EncryptionOptions.RequireTenant"/> is <c>true</c> (or unset while the
+/// <see cref="MultiTenancyMarker"/> is registered), a missing tenant is denied.
 /// </para>
 /// <para>
 /// Thread-safe: all operations are stateless and use new <see cref="AesGcm"/> instances
@@ -84,19 +82,19 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
     /// <param name="options">
     /// The encryption options; when <c>null</c>, <see cref="EncryptionOptions.RequireTenant"/> is not set.
     /// </param>
-    /// <param name="serviceProviderIsService">
-    /// Detects whether <c>Encina.Tenancy</c> is registered (<c>ITenantProvider</c> is a registered service), which
-    /// makes <see cref="EncryptionOptions.RequireTenant"/> default to <c>true</c>. It is used instead of the
-    /// provider itself because the provider is scoped and this encryptor is a singleton.
+    /// <param name="multiTenancy">
+    /// The container signal that multi-tenancy is enabled (<see cref="MultiTenancyMarker"/>); when present,
+    /// <see cref="EncryptionOptions.RequireTenant"/> defaults to <c>true</c>. A marker is used instead of the
+    /// tenant provider because the provider is scoped and this encryptor is a singleton.
     /// </param>
     /// <param name="logger">The logger for the tenant opt-outs; optional.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="keyProvider"/> is null.</exception>
     public AesGcmFieldEncryptor(
         IKeyProvider keyProvider,
         IOptions<EncryptionOptions>? options = null,
-        IServiceProviderIsService? serviceProviderIsService = null,
+        MultiTenancyMarker? multiTenancy = null,
         ILogger<AesGcmFieldEncryptor>? logger = null)
-        : this(keyProvider, fillNonce: null, options, serviceProviderIsService, logger)
+        : this(keyProvider, fillNonce: null, options, multiTenancy, logger)
     {
     }
 
@@ -107,20 +105,20 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
     /// <param name="keyProvider">The key provider used to retrieve encryption keys.</param>
     /// <param name="fillNonce">Fills the nonce buffer; defaults to <see cref="RandomNumberGenerator.Fill(Span{byte})"/>.</param>
     /// <param name="options">The encryption options; when <c>null</c>, <see cref="EncryptionOptions.RequireTenant"/> is not set.</param>
-    /// <param name="serviceProviderIsService">Detects whether <c>Encina.Tenancy</c> is registered.</param>
+    /// <param name="multiTenancy">The container signal that multi-tenancy is enabled; optional.</param>
     /// <param name="logger">The logger for the tenant opt-outs; optional.</param>
     internal AesGcmFieldEncryptor(
         IKeyProvider keyProvider,
         Action<byte[]>? fillNonce,
         IOptions<EncryptionOptions>? options = null,
-        IServiceProviderIsService? serviceProviderIsService = null,
+        MultiTenancyMarker? multiTenancy = null,
         ILogger? logger = null)
     {
         _keyProvider = keyProvider ?? throw new ArgumentNullException(nameof(keyProvider));
         _fillNonce = fillNonce ?? (static nonce => RandomNumberGenerator.Fill(nonce));
         _logger = logger;
 
-        var multiTenant = IsTenancyRegistered(serviceProviderIsService);
+        var multiTenant = multiTenancy is not null;
         var configured = options?.Value.RequireTenant;
         _requireTenant = configured ?? multiTenant;
 
@@ -132,9 +130,6 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
                 + "A value without a tenant will be encrypted and decrypted instead of failing closed.");
         }
     }
-
-    private static bool IsTenancyRegistered(IServiceProviderIsService? serviceProviderIsService) =>
-        serviceProviderIsService?.IsService(typeof(ITenantProvider)) ?? false;
 
     /// <inheritdoc />
     public async ValueTask<Either<EncinaError, EncryptedValue>> EncryptStringAsync(
