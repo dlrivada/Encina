@@ -208,6 +208,26 @@ public class DefaultBreachDetectorTests
         breaches[0].DetectionRuleName.ShouldBe("WorkingRule");
     }
 
+    [Fact]
+    public async Task DetectAsync_CancelledWhileRuleRuns_PropagatesCancellation()
+    {
+        // Arrange
+        using var cts = new CancellationTokenSource();
+        var cancellingRule = Substitute.For<IBreachDetectionRule>();
+        cancellingRule.Name.Returns("CancellingRule");
+        cancellingRule.EvaluateAsync(Arg.Any<SecurityEvent>(), Arg.Any<CancellationToken>())
+            .Returns<ValueTask<Either<EncinaError, Option<PotentialBreach>>>>(_ =>
+            {
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            });
+        var sut = CreateSut(rules: [cancellingRule]);
+
+        // Act + Assert
+        await Should.ThrowAsync<OperationCanceledException>(
+            async () => await sut.DetectAsync(CreateTestEvent(), cts.Token));
+    }
+
     #endregion
 
     #region RegisterDetectionRule Tests

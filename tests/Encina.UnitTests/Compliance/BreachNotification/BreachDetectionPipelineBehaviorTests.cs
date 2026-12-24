@@ -818,6 +818,63 @@ public class BreachDetectionPipelineBehaviorTests
 
     #endregion
 
+    #region Failed Detection Rules (#5280)
+
+    [Fact]
+    public async Task Handle_RuleReturnsLeft_BlockMode_ReturnsError()
+    {
+        // Arrange
+        var rule = Substitute.For<IBreachDetectionRule>();
+        rule.Name.Returns("ErrorRule");
+        rule.EvaluateAsync(Arg.Any<SecurityEvent>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult<Either<EncinaError, Option<PotentialBreach>>>(
+                Left<EncinaError, Option<PotentialBreach>>(
+                    EncinaErrors.Create(code: "rule.error", message: "Rule evaluation failed"))));
+        var behavior = CreateBehaviorWithDetectorOf(rule);
+
+        // Act
+        var result = await behavior.Handle(
+            new SampleBreachMonitoredRequest("user-1"), RequestContext.CreateForTest(),
+            Next(Unit.Default), CancellationToken.None);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Handle_RuleThrows_BlockMode_ReturnsError()
+    {
+        // Arrange
+        var rule = Substitute.For<IBreachDetectionRule>();
+        rule.Name.Returns("ThrowingRule");
+        rule.EvaluateAsync(Arg.Any<SecurityEvent>(), Arg.Any<CancellationToken>())
+            .Returns<ValueTask<Either<EncinaError, Option<PotentialBreach>>>>(
+                _ => throw new InvalidOperationException("Rule crashed"));
+        var behavior = CreateBehaviorWithDetectorOf(rule);
+
+        // Act
+        var result = await behavior.Handle(
+            new SampleBreachMonitoredRequest("user-1"), RequestContext.CreateForTest(),
+            Next(Unit.Default), CancellationToken.None);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+    }
+
+    private BreachDetectionPipelineBehavior<SampleBreachMonitoredRequest, Unit> CreateBehaviorWithDetectorOf(
+        params IBreachDetectionRule[] rules) =>
+        new(
+            new DefaultBreachDetector(rules, NullLogger<DefaultBreachDetector>.Instance),
+            _breachService,
+            Options.Create(new BreachNotificationOptions
+            {
+                EnforcementMode = BreachDetectionEnforcementMode.Block
+            }),
+            _timeProvider,
+            NullLogger<BreachDetectionPipelineBehavior<SampleBreachMonitoredRequest, Unit>>.Instance);
+
+    #endregion
+
     #region Helpers
 
     private static RequestHandlerCallback<Unit> Next(Unit value) =>
