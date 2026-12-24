@@ -377,7 +377,7 @@ A record tracked without a tenant reaches the `IRetentionDataEraser` with `Reten
 
 ## Legal Holds
 
-Legal holds (litigation holds) suspend data deletion for specific entities per GDPR Article 17(3)(e):
+Legal holds (litigation holds) suspend data deletion for specific entities per GDPR Article 17(3)(e), within the limit stated in [How Legal Holds Work](#how-legal-holds-work):
 
 ```csharp
 var holdManager = serviceProvider.GetRequiredService<ILegalHoldManager>();
