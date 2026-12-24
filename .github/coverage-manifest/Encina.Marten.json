@@ -250,14 +250,14 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "unit": 93,
-        "guard": 14,
-        "integration": 70
+        "unit": 98,
+        "guard": 28,
+        "integration": 75
       },
       "justifications": {
-        "unit": "Unit tests drive the dispatcher with a substituted session, including the failed-save path that ejects pending changes; measured 95.7% on 2026-11-12.",
-        "guard": "Guard tests cover only the null-argument paths of the public methods; measured 14.3% on 2026-11-12.",
-        "integration": "Integration tests run inline projections against Marten on PostgreSQL (Testcontainers), including the #3787 regression tests; measured 71.4% on 2026-11-12."
+        "unit": "Unit tests drive the dispatcher with a substituted session through the shared applier, including the failed-save path that ejects pending changes; measured 100% on 2026-12-24.",
+        "guard": "Guard tests cover the null-argument paths of the constructor and public methods; measured 30.0% on 2026-12-24.",
+        "integration": "Integration tests run inline projections against Marten on PostgreSQL (Testcontainers), including the #3787 regression tests; measured 81.4% on 2026-12-24."
       }
     },
     "Projections/InlineProjectionRelay.cs": {
@@ -311,12 +311,14 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "unit": 65,
-        "guard": 31
+        "unit": 75,
+        "guard": 35,
+        "integration": 50
       },
       "justifications": {
-        "unit": "Unit tests drive the not-registered, status, start, stop, pause, resume, failed or cancelled rebuild paths and the rebuild batch loop with scripted batches; the single-batch step runs Marten LINQ over a real session and no unit or integration test reaches it; measured 66.7% on 2026-12-03.",
-        "guard": "Guard tests cover the null-argument paths of the constructor and public methods and the start and stop of a registered projection with a null time provider; measured 32.6% on 2026-12-03."
+        "unit": "Unit tests drive the not-registered, status, start, stop, pause, resume, failed or cancelled rebuild paths and the rebuild batch loop with scripted batches; the single-batch step runs Marten LINQ over a real session, which only the integration flag reaches; measured 77.6% on 2026-12-24.",
+        "guard": "Guard tests cover the null-argument paths of the constructor and public methods and the start and stop of a registered projection with a null time provider; measured 38.2% on 2026-12-24.",
+        "integration": "Integration tests rebuild read models on a real Marten PostgreSQL store, with batch sizes 1 and 100 and with and without deleting the existing rows; the lifecycle methods and the cancellation and error paths are covered by unit tests; measured 55.6% on 2026-12-24."
       }
     },
     "Projections/MartenReadModelRepository.cs": {
@@ -395,6 +397,24 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks"
+    },
+    "Projections/ReadModelEventApplier.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Internal applier shared by the inline dispatcher and the rebuild",
+      "targets": {
+        "unit": 95,
+        "guard": 12,
+        "integration": 85
+      },
+      "justifications": {
+        "unit": "Unit tests drive create, update, delete, skipped and failing events and the queued-row tracking with a substituted session; measured 98.9% on 2026-12-24.",
+        "guard": "Guard tests cover the null checks of the constructor and of the five reference parameters of ApplyAsync; measured 13.3% on 2026-12-24.",
+        "integration": "Integration tests run the applier through inline projections and rebuilds against Marten on PostgreSQL (Testcontainers); measured 91.1% on 2026-12-24."
+      }
     },
     "ServiceCollectionExtensions.cs": {
       "defaultTests": [
