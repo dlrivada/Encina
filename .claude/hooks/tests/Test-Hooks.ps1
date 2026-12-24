@@ -785,12 +785,13 @@ $reviewerFixtures = [ordered]@{
     'selftest.cs'             = "var dir = Path.GetTempPath();`nFile.WriteAllText(Path.Combine(dir, `"fixture.txt`"), `"src/Encina/X.cs tests/Encina.UnitTests/Y.cs`");`n"
     'plain.cs'                = "var dir = Path.GetTempPath();`nFile.WriteAllText(Path.Combine(dir, `"fixture.txt`"), `"x`");`n"
     'writes-main-src.ps1'     = "Set-Content -Path '$main\src\Encina\X.cs' -Value 'y'`n"
-    # The real shape of the repository self-tests: a fresh folder under the temp root named with a GUID or the process id.
-    'selftest-guid.ps1'       = "param([switch]`$SelfTest)`n# src/ and tests/ are only named here`n`$root = Join-Path ([IO.Path]::GetTempPath()) (`"x-`" + [guid]::NewGuid().ToString('N'))`nNew-Item -ItemType Directory -Path `$root | Out-Null`nSet-Content -Path (Join-Path `$root 'a.txt') -Value 'src/ tests/'`n"
-    'selftest-pid.ps1'        = "param([switch]`$SelfTest)`n# src/ and tests/ are only named here`n`$root = Join-Path ([IO.Path]::GetTempPath()) `"selftest-`$PID`"`nSet-Content -Path (Join-Path `$root 'a.txt') -Value 'src/ tests/'`n"
-    # A GUID name keeps the folder it is joined to: under src/ it is a write to src/, also after a `..\`.
+    # A GUID or process-id name is not modelled (a Replace can turn it into `\..\..\src\`): these stay unresolved, and
+    # unresolved next to a src/ word is denied.
     'guid-under-src.ps1'      = "Set-Content -Path (Join-Path '$main\src' ([guid]::NewGuid().ToString('N'))) -Value 'y'`n"
     'guid-dotdot-src.ps1'     = "Set-Content -Path (Join-Path '$main\artifacts' ('..\src\' + [guid]::NewGuid())) -Value 'y'`n"
+    'guid-replace-src.ps1'    = "Set-Content -Path (Join-Path '$main\artifacts' ([guid]::NewGuid().ToString().Replace('-', '\..\..\src\'))) -Value 'x'`n"
+    'guid-n-replace-src.ps1'  = "Set-Content -Path (Join-Path '$main\artifacts' ([guid]::NewGuid().ToString('N').Replace('4', '\..\src\'))) -Value 'x'`n"
+    'pid-replace-src.ps1'     = "Set-Content -Path (Join-Path '$main\artifacts' (`"`$PID`".Replace('9', '\..\src\'))) -Value 'x'`n"
     'guid-loose.ps1'          = "Set-Content -Path ([guid]::NewGuid().ToString()) -Value 'y'`n"
     'env-read.ps1'            = "# src/ and tests/ are only named here`nSet-Content -Path (Join-Path `$env:TEMP 'a.txt') -Value 'x'`n"
 }
@@ -1634,14 +1635,22 @@ $orchestratorCases = @(
     # Review of the minimal design: variables named $tmp/$temp are not the TMP/TEMP environment variables.
     , @('PowerShell', @{ command = "`$tmp = '$reviewerScratchDir'; pwsh -NoProfile -File `"`$tmp\selftest-safe.ps1`" -SelfTest" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): a launch through a $tmp variable is not a change of the environment: allowed', 'adversarial-reviewer')
     , @('PowerShell', @{ command = "`$temp = '$reviewerScratchDir'; pwsh -NoProfile -File `"`$temp\selftest-safe.ps1`" -SelfTest" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): a launch through a $temp variable is not a change of the environment: allowed', 'adversarial-reviewer')
-    # The real shape of the self-tests: a GUID or process id name under GetTempPath resolves under temp.
-    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-guid.ps1'])' -SelfTest" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): a self-test whose folder is named with [guid]::NewGuid() under GetTempPath: allowed', 'adversarial-reviewer')
-    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-guid.ps1'])' -SelfTest" }, $work, $null, 0, 'main session (#5518): the same GUID-named self-test: allowed')
-    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-pid.ps1'])' -SelfTest" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): a self-test whose folder is named with $PID under GetTempPath: allowed', 'adversarial-reviewer')
-    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['guid-under-src.ps1'])'" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): a GUID-named file under src/ is a write to src/: denied', 'adversarial-reviewer')
-    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['guid-dotdot-src.ps1'])'" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): artifacts\..\src\<guid> is a write to src/: denied', 'adversarial-reviewer')
-    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['guid-loose.ps1'])'" }, $main, $null, 0, 'main session (#5518): a loose GUID name is a relative file in the checkout root: allowed (docs/ rule, not src/)')
-    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['guid-loose.ps1'])'" }, "$main\src", $null, 2, 'main session (#5518): a loose GUID name launched from a cwd under src/ is a write to src/: denied')
+    # A GUID or $PID name is not modelled: whatever a Replace makes of it, the target stays unresolved and, next to a
+    # src/ word, denied (for every caller).
+    foreach ($guidScript in 'guid-under-src.ps1', 'guid-dotdot-src.ps1', 'guid-replace-src.ps1', 'guid-n-replace-src.ps1', 'pid-replace-src.ps1') {
+        , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath[$guidScript])'" }, $work, 'r1', 2, "adversarial-reviewer (#5518): $guidScript writes under src/ through a GUID or PID name: denied", 'adversarial-reviewer')
+        , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath[$guidScript])'" }, $work, $null, 2, "main session (#5518): $guidScript writes under src/ through a GUID or PID name: denied")
+    }
+    # Host options with a value, by any unique prefix, in the `/` spelling and as `-opt:value`, are skipped before the
+    # script, and an option the hook does not know fails closed.
+    foreach ($hostOptions in @('-exec Bypass', '-wi Hidden', '-ExecutionPolicy Bypass', '-if text', '-of text', '-config x', '/nologo', '/exec Bypass', '-ep:Bypass', "/wd:$work", '-settings x', '-custompipename x', '-version 7.0')) {
+        , @('PowerShell', @{ command = "pwsh -NoProfile $hostOptions '$($ps1ScriptPath.SrcLiteral)'" }, $work, $null, 2, "main session (#5518): pwsh $hostOptions before a script that writes src/: the script is found and denied")
+    }
+    , @('PowerShell', @{ command = "pwsh -NoProfile -exec Bypass '$($reviewerFixturePath['selftest-safe.ps1'])' -SelfTest" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): -exec Bypass before a safe self-test: allowed', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -nosuchoption '$($ps1ScriptPath.SrcLiteral)'" }, $work, $null, 2, 'main session (#5518): an option the hook does not know before the script: denied (fails closed)')
+    , @('PowerShell', @{ command = "pwsh -no '$($ps1ScriptPath.SrcLiteral)'" }, $work, $null, 2, 'main session (#5518): an ambiguous option prefix (-no) before the script: denied (fails closed)')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -nosuchoption '$($reviewerFixturePath['selftest-safe.ps1'])'" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): an unknown option before a safe script: denied, naming the literal-path way out', 'adversarial-reviewer', 'cannot resolve')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['guid-loose.ps1'])'" }, "$main\src", $null, 2, 'main session (#5518): a loose GUID name launched from a cwd under src/ is denied (the target is unresolved and the cwd is src/)')
     # An environment change that names the env: drive, whichever cmdlet, before a script that reads $env: (the old rule).
     foreach ($envCommand in @("Remove-Item env:TEMP", "Set-Content env:TEMP '$main\src'", "New-Item env:TEMP -Value '$main\src' -Force", "Set-ItemProperty -Path env:TEMP -Name Value -Value '$main\src'")) {
         , @('PowerShell', @{ command = "$envCommand; pwsh -NoProfile -File '$($reviewerFixturePath['env-read.ps1'])'" }, $work, $null, 2, "main session (#5518): '$envCommand' before a script that reads `$env:TEMP: denied")

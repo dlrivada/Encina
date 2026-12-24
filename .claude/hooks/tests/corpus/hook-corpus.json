@@ -809,31 +809,46 @@
       "note": "A self-test whose targets are built from [IO.Path]::GetTempPath() resolves to the temp folder, so a read-only reviewer runs the copy from the scratchpad."
     },
     {
-      "id": "g-5518-reviewer-selftest-guid-folder-allow",
-      "hook": "guard-orchestrator-writes.ps1",
-      "agent": "adversarial-reviewer",
-      "tool": "PowerShell",
-      "command": "pwsh -NoProfile -File {work}\\selftest.ps1 -SelfTest",
-      "cwd": "{work}",
-      "files": { "{work}\\selftest.ps1": "param([switch]$SelfTest)\n# src/ and tests/ are only named here\n$root = Join-Path ([IO.Path]::GetTempPath()) (\"x-\" + [guid]::NewGuid().ToString('N'))\nNew-Item -ItemType Directory -Path $root | Out-Null\nSet-Content -Path (Join-Path $root 'a.txt') -Value 'src/ tests/'\n" },
-      "expect": "allow",
-      "source": "#5518",
-      "pending": null,
-      "note": "The real shape of the repository self-tests: a folder named with a GUID under GetTempPath is under the temp folder."
-    },
-    {
-      "id": "g-5518-guid-under-src-deny",
-      "messageContains": ["which writes to src/ or tests/"],
+      "id": "g-5518-guid-replace-into-src-deny",
+      "messageContains": ["cannot resolve while the script text"],
       "hook": "guard-orchestrator-writes.ps1",
       "agent": "adversarial-reviewer",
       "tool": "PowerShell",
       "command": "pwsh -NoProfile -File {work}\\guid-src.ps1",
       "cwd": "{work}",
-      "files": { "{work}\\guid-src.ps1": "Set-Content -Path (Join-Path '{repo}\\artifacts' ('..\\src\\' + [guid]::NewGuid())) -Value 'y'\n" },
+      "files": { "{work}\\guid-src.ps1": "Set-Content -Path (Join-Path '{repo}\\artifacts' ([guid]::NewGuid().ToString().Replace('-', '\\..\\..\\src\\'))) -Value 'x'\n" },
       "expect": "deny",
       "source": "#5518",
       "pending": null,
-      "note": "A GUID name keeps the folder it is joined to: artifacts\\..\\src\\<guid> is a write to src."
+      "note": "A GUID is not a modelled name: a Replace turns it into a path into src, so the target stays unresolved and is denied."
+    },
+    {
+      "id": "g-5518-pwsh-prefixed-option-before-script-deny",
+      "messageContains": ["which writes to src/ or tests/"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -exec Bypass {work}\\writes-src.ps1",
+      "cwd": "{work}",
+      "files": { "{work}\\writes-src.ps1": "Set-Content -Path '{repo}\\src\\Encina\\X.cs' -Value 'y'\n" },
+      "expect": "deny",
+      "source": "#5518",
+      "pending": null,
+      "note": "-exec is a prefix of -ExecutionPolicy and takes a value: the script after it is still found and judged."
+    },
+    {
+      "id": "g-5518-pwsh-unknown-option-before-script-deny",
+      "messageContains": ["cannot resolve"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -nosuchoption {work}\\writes-src.ps1",
+      "cwd": "{work}",
+      "files": { "{work}\\writes-src.ps1": "Set-Content -Path '{repo}\\src\\Encina\\X.cs' -Value 'y'\n" },
+      "expect": "deny",
+      "source": "#5518",
+      "pending": null,
+      "note": "An option the hook does not know cannot be skipped: the launch is denied instead of being left out of the analysis."
     },
     {
       "id": "g-5518-tmp-variable-launch-allow",

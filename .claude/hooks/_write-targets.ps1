@@ -336,10 +336,7 @@ function Test-ScriptWritesAreSafe {
         switch ($key) {
             'psscriptroot' { if ([string]::IsNullOrEmpty($ScriptFull)) { return $null }; return (SwR @([IO.Path]::GetDirectoryName($ScriptFull))) }
             'pscommandpath' { if ([string]::IsNullOrEmpty($ScriptFull)) { return $null }; return (SwR @($ScriptFull)) }
-            'home' { return (SwR @(Get-HomeDirectory)) }
-            # The process id: digits only, no separator (a stand-in like the GUID of [guid]::NewGuid()).
-            'pid' { return (SwR @('424242')) }
-            'pwd' { if (SwBaseKnown) { return (SwR @($Base)) }; return $null }
+            'home' { return (SwR @(Get-HomeDirectory)) }            'pwd' { if (SwBaseKnown) { return (SwR @($Base)) }; return $null }
             'null' { return (SwR @('')) }
             'true' { return (SwR @('True')) }
             'false' { return (SwR @('False')) }
@@ -403,10 +400,6 @@ function Test-ScriptWritesAreSafe {
         # zero-argument call (`[IO.Path]::GetTempPath()`) would resolve (#5518).
         $argAsts = @($Ast.Arguments | Where-Object { $null -ne $_ })
         $type = SwTypeName $Ast.Expression
-        # A fresh GUID is a name of hex digits (and dashes) with no separator and no dot, so as a stand-in it keeps every path
-        # it joins where the literal part puts it: `Join-Path $temp ('x-' + [guid]::NewGuid().ToString('N'))` is a child of
-        # `$temp`, `Join-Path src [guid]::NewGuid()` a child of src (#5518).
-        if ($Ast.Static -and $type -eq 'guid' -and $member -eq 'newguid' -and $argAsts.Count -eq 0) { return (SwR @('00000000000000000000000000000000')) }
         if ($Ast.Static -and $type -in 'io.path', 'path') {
             $values = @(foreach ($a in $argAsts) { $r = SwEval $a; if ($null -eq $r) { return $null }; , @($r.V) })
             if ($member -in 'combine', 'join') {
@@ -450,7 +443,7 @@ function Test-ScriptWritesAreSafe {
             $constants = @(foreach ($a in $argAsts) { $c = SwConst $a; if ($null -eq $c) { return $null }; $c })
             $out = foreach ($v in $receiver.V) {
                 switch ($member) {
-                    'tostring' { if ($constants.Count -eq 0) { $v } elseif ($constants.Count -eq 1 -and ([string]$constants[0]) -match '^(?i)[NDBPX]$' -and $v -ceq '00000000000000000000000000000000') { $v } else { return $null } }
+                    'tostring' { if ($constants.Count -eq 0) { $v } else { return $null } }
                     'trim' { if ($constants.Count -eq 0) { $v.Trim() } else { $v.Trim(([string]$constants[0]).ToCharArray()) } }
                     'trimend' { if ($constants.Count -eq 0) { $v.TrimEnd() } else { $v.TrimEnd(([string]$constants[0]).ToCharArray()) } }
                     'trimstart' { if ($constants.Count -eq 0) { $v.TrimStart() } else { $v.TrimStart(([string]$constants[0]).ToCharArray()) } }
@@ -1471,17 +1464,36 @@ function Get-ShellWrites {
                 if ($cn.Length -ge 1 -and ('command'.StartsWith($cn) -or ($cn.Length -ge 2 -and ('commandwithargs'.StartsWith($cn) -or 'encodedcommand'.StartsWith($cn))) -or $cn -in 'cwa', 'ec', 'e')) { $hasCommandSwitch = $true; break }
             }
             if ($null -eq $fileToken -and -not $hasCommandSwitch) {
-                # `pwsh [options] script.ps1`: the first positional argument is the script (skip values of the options that take one).
+                # `pwsh [options] script.ps1`: the first positional argument is the script (skip the values of the options that
+                # take one). pwsh accepts an option by any unique prefix, with `-` or `/`, and as `-opt:value` (#5518). An
+                # option that is not one of pwsh's, or an ambiguous prefix, cannot be skipped safely: the script that follows
+                # it is then reported as unresolved (the call is denied), never silently left out of the analysis.
+                $valueOptions = 'configurationname', 'custompipename', 'executionpolicy', 'inputformat', 'outputformat', 'settingsfile', 'version', 'windowstyle', 'workingdirectory'
+                $switchOptions = 'command', 'commandwithargs', 'encodedcommand', 'encodedarguments', 'file', 'help', 'interactive', 'login', 'mta', 'noexit', 'nologo', 'noninteractive', 'noprofile', 'noprofileloadtime', 'sshservermode', 'sta'
+                $optionAliases = @{ ep = 'executionpolicy'; wd = 'workingdirectory'; w = 'windowstyle'; 'if' = 'inputformat'; of = 'outputformat'; f = 'file'; c = 'command'; ec = 'encodedcommand'; config = 'configurationname'; settings = 'settingsfile'; l = 'login'; i = 'interactive'; h = 'help'; '?' = 'help'; nop = 'noprofile'; nol = 'nologo'; noni = 'noninteractive'; v = 'version' }
+                $badOption = $null
                 for ($pi = $k + 1; $pi -lt $tokens.Count; $pi++) {
                     $pt = $tokens[$pi]
-                    # -WorkingDirectory is accepted by any prefix (`-wo`, `-work`) and in the `/wd` spelling, and takes a value (#5518).
-                    if (-not $pt.Quoted -and ($pt.Value.StartsWith('-') -or $pt.Value -match '^(?i)/(wd|wo[a-z]*)$')) {
+                    $isOption = -not $pt.Quoted -and ($pt.Value -match '^-' -or $pt.Value -match '^/[A-Za-z?][\w?]*(:.*)?$')
+                    if ($isOption) {
                         $optName = $pt.Value.Substring(1).ToLowerInvariant()
-                        if ($optName -match '^(workingdirectory|wd|executionpolicy|ep|configurationname|config|custompipename|settingsfile|settings|inputformat|if|outputformat|of|windowstyle|w)$' -or ($optName.Length -ge 2 -and 'workingdirectory'.StartsWith($optName))) { $pi++ }
+                        $inlineValue = $optName.Contains(':')
+                        if ($inlineValue) { $optName = $optName.Substring(0, $optName.IndexOf(':')) }
+                        $resolved = $optionAliases[$optName]
+                        if ($null -eq $resolved) {
+                            $candidates = @(($valueOptions + $switchOptions) | Where-Object { $_.StartsWith($optName) })
+                            if ($optName -in $valueOptions + $switchOptions) { $resolved = $optName }
+                            elseif ($optName.Length -ge 1 -and $candidates.Count -eq 1) { $resolved = $candidates[0] }
+                        }
+                        if ($null -eq $resolved) { $badOption = $pt; break }
+                        if ($resolved -in $valueOptions -and -not $inlineValue) { $pi++ }
                         continue
                     }
                     if ($pt.Value -match '(?i)\.ps1$') { $fileToken = $pt }
                     break
+                }
+                if ($null -eq $fileToken -and $null -ne $badOption) {
+                    $scripts.Add([pscustomobject]@{ Full = $null; Raw = $badOption.Value; Kind = 'pwsh'; Base = $(if ($baseUnsure) { $null } else { $current }); Dynamic = $false })
                 }
             }
             if ($null -ne $fileToken) {
