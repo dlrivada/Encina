@@ -1,0 +1,1 @@
+- **AI Act validator fails closed on a failed human-oversight lookup** (#5408). `DefaultAIActComplianceValidator.ValidateAsync` returns the `Left` of `IHumanOversightEnforcer.RequiresHumanReviewAsync` to the caller instead of reporting `RequiresHumanOversight = false`, so the compliance pipeline behavior denies the request. Only a custom enforcer can return that `Left`.
