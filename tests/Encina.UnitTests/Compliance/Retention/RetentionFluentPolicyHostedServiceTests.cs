@@ -33,16 +33,33 @@ public sealed class RetentionFluentPolicyHostedServiceTests
     #region StartAsync - Empty Policies
 
     [Fact]
-    public async Task StartAsync_EmptyPolicies_DoesNotCreateScope()
+    public async Task StartAsync_EmptyPolicies_CreatesNothing()
     {
-        var scopeFactory = Substitute.For<IServiceScopeFactory>();
         var descriptor = new RetentionFluentPolicyDescriptor([]);
         var sut = new RetentionFluentPolicyHostedService(
-            descriptor, scopeFactory, NullLogger<RetentionFluentPolicyHostedService>.Instance);
+            descriptor, CreateScopeFactory(), NullLogger<RetentionFluentPolicyHostedService>.Instance);
 
         await sut.StartAsync(CancellationToken.None);
 
-        scopeFactory.DidNotReceive().CreateAsyncScope();
+        _policyService.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task StartAsync_OptedOutWithNoPolicies_LogsTheOptOut()
+    {
+        var logger = new FakeLogger<RetentionFluentPolicyHostedService>();
+        var services = new ServiceCollection();
+        services.AddSingleton<MultiTenancyMarker>();
+        await using var provider = services.BuildServiceProvider();
+        var sut = new RetentionFluentPolicyHostedService(
+            new RetentionFluentPolicyDescriptor([]),
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            logger,
+            Options.Create(new RetentionOptions { RequireTenantContext = false }));
+
+        await sut.StartAsync(CancellationToken.None);
+
+        logger.Collector.GetSnapshot().ShouldHaveSingleItem().Id.Id.ShouldBe(8599);
     }
 
     #endregion
@@ -444,6 +461,7 @@ public sealed class RetentionFluentPolicyHostedServiceTests
             Arg.Any<string?>(), Arg.Any<string?>(),
             Arg.Any<CancellationToken>());
         logger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 8556);
+        logger.Collector.GetSnapshot().Count(r => r.Id.Id == 8599).ShouldBe(marker || tenantProvider ? 1 : 0);
     }
 
     private ServiceProvider CreateTenancyProvider(

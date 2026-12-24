@@ -50,14 +50,17 @@ internal sealed class RetentionFluentPolicyHostedService : IHostedService
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        await using var scope = _scopeFactory.CreateAsyncScope();
+
+        // Evaluated before looking at the policies, so the explicit opt-out is logged at every startup.
+        var skipsSeeding = RetentionTenantScope.SkipsSeeding(_options, scope.ServiceProvider, _logger);
+
         if (_descriptor.Policies.Count == 0)
         {
             return;
         }
 
-        await using var scope = _scopeFactory.CreateAsyncScope();
-
-        if (RetentionTenantScope.SkipsSeeding(_options, scope.ServiceProvider, _logger))
+        if (skipsSeeding)
         {
             _logger.RetentionSeedingSkippedUnderTenancy(
                 nameof(RetentionFluentPolicyHostedService), _descriptor.Policies.Count);

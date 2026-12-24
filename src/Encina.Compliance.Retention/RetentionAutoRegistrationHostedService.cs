@@ -61,13 +61,17 @@ internal sealed class RetentionAutoRegistrationHostedService : IHostedService
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        // Evaluated before looking at the policies, so the explicit opt-out is logged at every startup.
+        var skipsSeeding = await SkipsSeedingAsync().ConfigureAwait(false);
+
         if (!HasConfiguredWork())
         {
             _logger.RetentionAutoRegistrationSkipped();
             return;
         }
 
-        var policiesCreated = await SeedAsync(CollectPolicies(), cancellationToken).ConfigureAwait(false);
+        var policiesCreated = await SeedAsync(CollectPolicies(), skipsSeeding, cancellationToken)
+            .ConfigureAwait(false);
 
         // Null when seeding was skipped under multi-tenancy, which has its own warning.
         if (policiesCreated is int created)
@@ -94,6 +98,7 @@ internal sealed class RetentionAutoRegistrationHostedService : IHostedService
     /// <returns>The number created, or <c>null</c> when seeding was skipped under multi-tenancy.</returns>
     private async Task<int?> SeedAsync(
         List<DiscoveredRetentionPolicy> policies,
+        bool skipsSeeding,
         CancellationToken cancellationToken)
     {
         if (policies.Count == 0)
@@ -101,8 +106,10 @@ internal sealed class RetentionAutoRegistrationHostedService : IHostedService
             return 0;
         }
 
-        if (await SkipSeedingUnderTenancyAsync(policies.Count).ConfigureAwait(false))
+        if (skipsSeeding)
         {
+            _logger.RetentionSeedingSkippedUnderTenancy(
+                nameof(RetentionAutoRegistrationHostedService), policies.Count);
             return null;
         }
 
@@ -131,21 +138,12 @@ internal sealed class RetentionAutoRegistrationHostedService : IHostedService
         }
     }
 
-    /// <summary>
-    /// Logs one warning and returns <c>true</c> when a tenant is required, because there is none at startup
-    /// (see <see cref="RetentionTenantScope.SkipsSeeding"/>).
-    /// </summary>
-    private async Task<bool> SkipSeedingUnderTenancyAsync(int policyCount)
+    /// <summary>See <see cref="RetentionTenantScope.SkipsSeeding"/>.</summary>
+    private async Task<bool> SkipsSeedingAsync()
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
 
-        if (!RetentionTenantScope.SkipsSeeding(_options, scope.ServiceProvider, _logger))
-        {
-            return false;
-        }
-
-        _logger.RetentionSeedingSkippedUnderTenancy(nameof(RetentionAutoRegistrationHostedService), policyCount);
-        return true;
+        return RetentionTenantScope.SkipsSeeding(_options, scope.ServiceProvider, _logger);
     }
 
     /// <summary>

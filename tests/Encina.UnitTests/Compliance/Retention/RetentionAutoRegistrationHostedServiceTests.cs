@@ -573,6 +573,27 @@ public sealed class RetentionAutoRegistrationHostedServiceTests
             Arg.Any<string?>(), Arg.Any<string?>(),
             Arg.Any<CancellationToken>());
         logger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 8556);
+        logger.Collector.GetSnapshot().Count(r => r.Id.Id == 8599).ShouldBe(marker || tenantProvider ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StartAsync_OptedOutWithNothingToSeed_LogsTheOptOut(bool scanAssembly)
+    {
+        var logger = new FakeLogger<RetentionAutoRegistrationHostedService>();
+        var services = new ServiceCollection();
+        services.AddSingleton<MultiTenancyMarker>();
+        await using var provider = services.BuildServiceProvider();
+        var sut = new RetentionAutoRegistrationHostedService(
+            new RetentionAutoRegistrationDescriptor(scanAssembly ? [typeof(string).Assembly] : []),
+            Options.Create(new RetentionOptions { RequireTenantContext = false }),
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            logger);
+
+        await sut.StartAsync(CancellationToken.None);
+
+        logger.Collector.GetSnapshot().Count(r => r.Id.Id == 8599).ShouldBe(1);
     }
 
     private ServiceProvider CreateTenancyProvider(
