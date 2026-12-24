@@ -157,7 +157,8 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
     }
 
     /// <summary>
-    /// Runs the completion handler, if the slip has one and its time bound has not elapsed.
+    /// Runs the completion handler, if the slip has one, and ends the run as timed out when the
+    /// time bound elapsed before it finished.
     /// </summary>
     private async Task CompleteAsync<TData>(
         BuiltRoutingSlipDefinition<TData> definition,
@@ -167,17 +168,18 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         CancellationToken runToken)
         where TData : class, new()
     {
-        if (definition.OnCompletion is null)
+        if (definition.OnCompletion is not null)
         {
-            return;
+            // Nothing new starts after the bound; a caller cancellation still reaches the handler as its token.
+            bound.ThrowIfExpired();
+
+            RoutingSlipLog.CompletionHandlerExecuting(_logger, context.RoutingSlipId);
+            await definition.OnCompletion(data, context, runToken).ConfigureAwait(false);
+            RoutingSlipLog.CompletionHandlerCompleted(_logger, context.RoutingSlipId);
         }
 
-        // Nothing new starts after the bound; a caller cancellation still reaches the handler as its token.
-        bound.Expiry.ThrowIfCancellationRequested();
-
-        RoutingSlipLog.CompletionHandlerExecuting(_logger, context.RoutingSlipId);
-        await definition.OnCompletion(data, context, runToken).ConfigureAwait(false);
-        RoutingSlipLog.CompletionHandlerCompleted(_logger, context.RoutingSlipId);
+        // Work that ignored its token and finished late is still a run that overran its bound.
+        bound.ThrowIfExpired();
     }
 
     /// <summary>
@@ -190,12 +192,13 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         where TData : class
     {
         // A cancellation is the expected effect of the expiry; anything else must stay visible.
-        if (exception is not OperationCanceledException)
+        Exception? cause = exception is OperationCanceledException ? null : exception;
+        if (cause is not null)
         {
-            RoutingSlipLog.Exception(_logger, context.RoutingSlipId, exception.GetType().Name, exception.ForLogging());
+            RoutingSlipLog.Exception(_logger, context.RoutingSlipId, cause.GetType().Name, cause.ForLogging());
         }
 
-        return CompensateAsync(context, TimedOut(context.RoutingSlipId, bound.Timeout));
+        return CompensateAsync(context, TimedOut(context.RoutingSlipId, bound.Timeout), cause);
     }
 
     private EncinaError TimedOut(Guid routingSlipId, TimeSpan timeout)
@@ -326,6 +329,14 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
     private readonly record struct RunBound(TimeSpan Timeout, CancellationToken Expiry, CancellationToken Caller)
     {
         public bool Expired => Expiry.IsCancellationRequested && !Caller.IsCancellationRequested;
+
+        public void ThrowIfExpired()
+        {
+            if (Expired)
+            {
+                throw new OperationCanceledException(Expiry);
+            }
+        }
     }
 
     private sealed class StepProgress<TData>(TData initialData)

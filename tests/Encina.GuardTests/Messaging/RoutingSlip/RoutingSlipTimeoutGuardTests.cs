@@ -73,5 +73,33 @@ public class RoutingSlipTimeoutGuardTests
         result.LeftAsEnumerable().First().GetCode().IfNone(string.Empty).ShouldBe(RoutingSlipErrorCodes.Timeout);
     }
 
+    [Fact]
+    public async Task RunAsync_CompletionHandlerFinishesAfterTheTimeout_ReturnsTimeout()
+    {
+        // Arrange
+        var time = new FakeTimeProvider();
+        var sut = new RoutingSlipRunner(
+            Substitute.For<IRequestContextAccessor>(),
+            new RoutingSlipOptions(),
+            NullLogger<RoutingSlipRunner>.Instance,
+            time);
+        var definition = RoutingSlipBuilder.Create<Data>("Slip")
+            .Step("Step1")
+                .Execute((data, _, _) => ValueTask.FromResult(Right<EncinaError, Data>(data)))
+            .OnCompletion((_, _, _) =>
+            {
+                time.Advance(Bound);
+                return Task.CompletedTask;
+            })
+            .WithTimeout(Bound)
+            .Build();
+
+        // Act
+        var result = await sut.RunAsync(definition, new Data());
+
+        // Assert
+        result.LeftAsEnumerable().First().GetCode().IfNone(string.Empty).ShouldBe(RoutingSlipErrorCodes.Timeout);
+    }
+
     private sealed class Data;
 }

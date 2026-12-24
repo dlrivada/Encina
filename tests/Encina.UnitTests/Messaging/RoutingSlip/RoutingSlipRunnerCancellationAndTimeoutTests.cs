@@ -223,6 +223,42 @@ public sealed class RoutingSlipRunnerCancellationAndTimeoutTests
     }
 
     [Fact]
+    public async Task RunAsync_LastStepIgnoresItsTokenAndFinishesLate_ReturnsTimeoutAndCompensates()
+    {
+        var definition = Slip((_, _) =>
+        {
+            _time.Advance(Bound);
+            return Succeed();
+        });
+
+        var result = await NewRunner().RunAsync(definition, new TestData());
+
+        CodeOf(result).ShouldBe(RoutingSlipErrorCodes.Timeout);
+        _compensated.ShouldBe(["Step1"]);
+    }
+
+    [Fact]
+    public async Task RunAsync_CompletionHandlerIgnoresItsTokenAndFinishesLate_ReturnsTimeout()
+    {
+        var definition = RoutingSlipBuilder.Create<TestData>("Slip")
+            .Step("Step1")
+                .Execute((_, _, _) => Succeed())
+                .Compensate((_, _, ct) => Undo("Step1", ct))
+            .OnCompletion((_, _, _) =>
+            {
+                _time.Advance(Bound);
+                return Task.CompletedTask;
+            })
+            .WithTimeout(Bound)
+            .Build();
+
+        var result = await NewRunner().RunAsync(definition, new TestData());
+
+        CodeOf(result).ShouldBe(RoutingSlipErrorCodes.Timeout);
+        _compensated.ShouldBe(["Step1"]);
+    }
+
+    [Fact]
     public async Task RunAsync_CompensationFailsAfterTheTimeout_ReportsTimeoutAsTheTrigger()
     {
         var definition = RoutingSlipBuilder.Create<TestData>("Slip")
