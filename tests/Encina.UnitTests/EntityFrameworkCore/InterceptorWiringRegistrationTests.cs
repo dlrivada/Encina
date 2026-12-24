@@ -310,6 +310,28 @@ public sealed class InterceptorWiringRegistrationTests : IDisposable
     }
 
     [Fact]
+    public async Task UseSoftDelete_RemovingAStubEntity_WritesOnlyTheSoftDeleteColumns()
+    {
+        // Arrange
+        using var provider = BuildProvider(ContextStyle.AddDbContext, encinaFirst: true);
+        using var scope = provider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<WiringDbContext>();
+        await context.Database.EnsureCreatedAsync();
+        var id = Guid.NewGuid();
+        context.SoftDocs.Add(new SoftDoc { Id = id, Name = "keep me" });
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        // Act: a stub carries only the key, every other property is its default
+        context.SoftDocs.Remove(new SoftDoc { Id = id });
+        await context.SaveChangesAsync();
+
+        // Assert
+        ScalarLong("SELECT IsDeleted FROM SoftDocs").ShouldBe(1);
+        ScalarLong("SELECT COUNT(*) FROM SoftDocs WHERE Name = 'keep me'").ShouldBe(1);
+    }
+
+    [Fact]
     public async Task UseAuditing_CancelledSave_DoesNotLetALaterSaveLogTheCancelledChange()
     {
         // Arrange

@@ -149,7 +149,28 @@ public sealed class SoftDeleteInterceptor : SaveChangesInterceptor
             entity.DeletedBy = userId;
         }
 
-        entry.State = EntityState.Modified;
+        // Only the soft-delete properties are written: marking the whole entry Modified would overwrite every column
+        // of a stub entity (Remove(new Order { Id = id })) with its defaults.
+        entry.State = EntityState.Unchanged;
+        MarkModified(entry, nameof(ISoftDeletableEntity.IsDeleted));
+        if (_options.TrackDeletedAt)
+        {
+            MarkModified(entry, nameof(ISoftDeletableEntity.DeletedAtUtc));
+        }
+
+        if (_options.TrackDeletedBy && userId is not null)
+        {
+            MarkModified(entry, nameof(ISoftDeletableEntity.DeletedBy));
+        }
+    }
+
+    private static void MarkModified(EntityEntry entry, string propertyName)
+    {
+        var property = entry.Properties.FirstOrDefault(p => p.Metadata.Name == propertyName);
+        if (property is not null)
+        {
+            property.IsModified = true;
+        }
     }
 
     /// <summary>
