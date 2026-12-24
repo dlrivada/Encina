@@ -288,23 +288,29 @@ public sealed class VersionedUpdateADOTests : IAsyncLifetime
     [MemberData(nameof(Repositories))]
     public async Task UpdateAsync_NonVersioned_ReturnsRightOrNotFound(string kind)
     {
+        var statements = CaptureStatements();
         var repository = CreatePlainRepository(kind);
         _command.ExecuteNonQuery().Returns(1, 0);
 
         (await repository.UpdateAsync(CreatePlain())).IsRight.ShouldBeTrue();
         CodeOf(await repository.UpdateAsync(CreatePlain())).ShouldBe(RepositoryErrors.NotFoundErrorCode);
+        statements.ShouldAllBe(sql => sql.Contains("AND [TenantId] = @TenantId") == (kind == "tenant"));
     }
 
     [Theory]
     [MemberData(nameof(Repositories))]
     public async Task UpdateRangeAsync_NonVersioned_RunsOneStatementPerEntity(string kind)
     {
+        var statements = CaptureStatements();
         _command.ExecuteNonQuery().Returns(1);
 
         var result = await CreatePlainRepository(kind).UpdateRangeAsync([CreatePlain(), CreatePlain()]);
 
         result.IsRight.ShouldBeTrue();
         _command.Received(2).ExecuteNonQuery();
+        statements.ShouldAllBe(sql => sql.Contains("AND [TenantId] = @TenantId") == (kind == "tenant"));
+        _parameters.Count(parameter => parameter.ParameterName == "@TenantId" && Equals(parameter.Value, Tenant))
+            .ShouldBe(2);
     }
 
     #endregion
