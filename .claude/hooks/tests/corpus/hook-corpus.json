@@ -823,6 +823,34 @@
       "note": "A GUID is not a modelled name: a Replace turns it into a path into src, so the target stays unresolved and is denied."
     },
     {
+      "id": "g-5518-pwsh-script-then-decoy-file-arg-deny",
+      "messageContains": ["which writes to src/ or tests/"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile {work}\\actual.ps1 /f {work}\\decoy.ps1",
+      "cwd": "{work}",
+      "files": { "{work}\\actual.ps1": "Set-Content -Path '{repo}\\src\\Encina\\X.cs' -Value 'y'\n", "{work}\\decoy.ps1": "Set-Content -Path (Join-Path ([IO.Path]::GetTempPath()) 'a.txt') -Value 'x'\n" },
+      "expect": "deny",
+      "source": "#5518",
+      "pending": null,
+      "note": "What follows the script is its own arguments: /f decoy.ps1 is not -File, so actual.ps1 is the script judged."
+    },
+    {
+      "id": "g-5518-pwsh-missing-working-directory-keeps-cwd-deny",
+      "messageContains": ["which writes to src/ or tests/"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -wo {work}\\no-such-dir -File {work}\\rel.ps1",
+      "cwd": "{repo}\\src",
+      "files": { "{work}\\rel.ps1": "Set-Content 'x.cs' 'y'\n" },
+      "expect": "deny",
+      "source": "#5518",
+      "pending": null,
+      "note": "A working directory that does not exist does not move the base: pwsh runs in the cwd under src and the relative target is denied."
+    },
+    {
       "id": "g-5518-pwsh-double-dash-wd-deny",
       "messageContains": ["which writes to src/ or tests/"],
       "hook": "guard-orchestrator-writes.ps1",
@@ -852,7 +880,7 @@
     },
     {
       "id": "g-5518-pwsh-typographic-dash-command-deny",
-      "messageContains": ["which"],
+      "messageContains": ["Target:"],
       "hook": "guard-orchestrator-writes.ps1",
       "agent": "orchestrator",
       "tool": "PowerShell",

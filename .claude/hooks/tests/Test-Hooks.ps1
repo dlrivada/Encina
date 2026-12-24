@@ -793,7 +793,9 @@ $reviewerFixtures = [ordered]@{
     'guid-n-replace-src.ps1'  = "Set-Content -Path (Join-Path '$main\artifacts' ([guid]::NewGuid().ToString('N').Replace('4', '\..\src\'))) -Value 'x'`n"
     'pid-replace-src.ps1'     = "Set-Content -Path (Join-Path '$main\artifacts' (`"`$PID`".Replace('9', '\..\src\'))) -Value 'x'`n"
     'guid-loose.ps1'          = "Set-Content -Path ([guid]::NewGuid().ToString()) -Value 'y'`n"
-    'env-read.ps1'            = "# src/ and tests/ are only named here`nSet-Content -Path (Join-Path `$env:TEMP 'a.txt') -Value 'x'`n"
+    # Round 5: the script redirects the temp folder from its own argument, and writes under GetTempPath.
+    'env-assign-temp.ps1'     = "`$env:TEMP = `$args[0]`nSet-Content (Join-Path ([IO.Path]::GetTempPath()) 'a.cs') 1`n"
+    'env-read.ps1'            ="# src/ and tests/ are only named here`nSet-Content -Path (Join-Path `$env:TEMP 'a.txt') -Value 'x'`n"
 }
 $reviewerFixturePath = @{}
 foreach ($name in $reviewerFixtures.Keys) {
@@ -802,6 +804,8 @@ foreach ($name in $reviewerFixtures.Keys) {
     Set-Content -LiteralPath $reviewerFixturePath[$name] -Value $reviewerFixtures[$name] -NoNewline
 }
 $reviewerScratchDir = Split-Path -Parent $reviewerFixturePath['selftest.cs']
+# A working directory only moves the base when it exists: the checkout of the fixtures has real src/ and tests/ folders.
+New-Item -ItemType Directory -Force (Join-Path $main 'src'), (Join-Path $main 'tests') | Out-Null
 # The same self-test inside the checkout (tools/ai/session/...): judged by its text like any repository script.
 $reviewerRepoSelfTest = Join-Path $main 'tools\ai\session\session-start-check-selftest.ps1'
 New-Item -ItemType Directory -Force (Split-Path -Parent $reviewerRepoSelfTest) | Out-Null
@@ -1663,6 +1667,24 @@ $orchestratorCases = @(
     foreach ($fileSpelling in '/f:', '/file:', '-file:') {
         , @('PowerShell', @{ command = "pwsh -NoProfile $fileSpelling$($ps1ScriptPath.SrcLiteral)" }, $work, $null, 2, "main session (#5518): pwsh $fileSpelling<script> writing src/: the inline script is found and denied")
     }
+    # Round 5, thread 2: a script that sets $env:TEMP itself is not resolved under GetTempPath, so the path the command
+    # hands it (here under src/) is judged by the command.
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['env-assign-temp.ps1'])' '$main\src'" }, $work, $null, 2, 'main session (#5518): a script that assigns $env:TEMP from its argument and writes under GetTempPath, handed a src/ path: denied')
+    # Round 5, thread 3: what follows the script is the script's own arguments, not options of pwsh.
+    , @('PowerShell', @{ command = "pwsh -NoProfile '$($ps1ScriptPath.SrcLiteral)' /f '$($reviewerFixturePath['selftest-safe.ps1'])'" }, $work, $null, 2, 'main session (#5518): an argument /f after the script is not -File: the script that writes src/ is judged: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile '$($ps1ScriptPath.SrcLiteral)' --file '$($reviewerFixturePath['selftest-safe.ps1'])'" }, $work, $null, 2, 'main session (#5518): an argument --file after the script is not -File: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile '$($ps1ScriptPath.SrcLiteral)' $([char]0x2013)Command x" }, $work, $null, 2, 'main session (#5518): an argument en-dash Command after the script is not -Command: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.SrcLiteral)' -wd '$work'" }, $work, $null, 2, 'main session (#5518): -File script then -wd (the script''s argument): the script is judged: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -wd '$work' -File '$($ps1ScriptPath.SrcLiteral)'" }, $work, $null, 2, 'main session (#5518): -wd then -File script: the script is judged: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-safe.ps1'])' -wd '$work' -c y -f z" }, $work, $null, 0, 'main session (#5518): a safe script with arguments that look like options: allowed')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -c `"Set-Content '$main\src\x.cs' hi`"" }, $work, $null, 2, 'main session (#5518): -c with a command writing src/: denied')
+    # Round 5, thread 4: a working directory that does not exist (or is a file) is not a base: pwsh stays where it was.
+    foreach ($wdForm in '-wd', '-wo', '/wd', '--wd', '-WorkingDirectory') {
+        foreach ($badDir in @(@("$work\no-such-dir", 'a missing directory'), @($ps1ScriptPath.SrcLiteral, 'a file'))) {
+            , @('PowerShell', @{ command = "pwsh -NoProfile $wdForm '$($badDir[0])' -File '$($ps1ScriptPath.WorkingDirectoryRel)'" }, "$main\src", $null, 2, "main session (#5518): $wdForm $($badDir[1]) does not move the base: the relative target stays in the cwd under src/: denied")
+        }
+    }
+    , @('PowerShell', @{ command = "pwsh -NoProfile -wd '$work' -File '$($ps1ScriptPath.WorkingDirectoryRel)'" }, "$main\src", $null, 0, 'main session (#5518): an existing -wd outside the checkout moves the base: allowed')
     # Round 4: `--wd` is -wd, the options of the script are not options of pwsh, a typographic dash starts -Command too.
     , @('PowerShell', @{ command = "pwsh -NoProfile --wd '$main\src' '$($ps1ScriptPath.WorkingDirectoryRel)'" }, $work, $null, 2, 'main session (#5518): --wd into src/ before a script with a relative target: denied')
     , @('PowerShell', @{ command = "pwsh -NoProfile --workingdirectory '$main\src' -File '$($ps1ScriptPath.WorkingDirectoryRel)'" }, $work, $null, 2, 'main session (#5518): --workingdirectory into src/ before -File with a relative target: denied')

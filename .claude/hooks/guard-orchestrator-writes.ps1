@@ -113,7 +113,7 @@ try {
     function Get-ReviewerHint([string]$Path) {
         if (-not $isReviewer) { return '' }
         if ($Path -match '(?i)\.cs$') { return ' The hook cannot analyse a C# file, so a .cs that names src/ or tests/ and writes files is denied for a reviewer too: run the self-test of a .cs that does not name them, or report that it could not be run (#5518).' }
-        if ($Path -match '(?i)\.ps1$') { return ' A read-only reviewer runs a copy of the pull request from a folder under the temp root, launched by its literal absolute path or by a relative path after a Set-Location to a literal folder; a write target built from [IO.Path]::GetTempPath() (Join-Path [IO.Path]::GetTempPath() ''name'') resolves, so the hook can see that it is outside src/ and tests/ (#5518).' }
+        if ($Path -match '(?i)\.ps1$') { return ' A read-only reviewer runs a copy of the pull request from a folder under the temp root, launched by its literal absolute path or by a relative path after a Set-Location to a literal folder; a write target built from [IO.Path]::GetTempPath() (Join-Path ([IO.Path]::GetTempPath()) ''name'') resolves, so the hook can see that it is outside src/ and tests/ (#5518).' }
         return ' A read-only reviewer launches the copy of a pull request under the temp root by its literal absolute path, or by a relative path after a Set-Location to a literal folder (a variable base is unknown to the hook) (#5518).'
     }
 
