@@ -24,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: 'Benchmarks run ID to use (leave empty for latest successful)'
+        description: 'Benchmarks run ID to use (leave empty for the latest measured scheduled or manual run whose aggregate job succeeded)'
         required: false
   workflow_run:
     workflows: ["Benchmarks"]
@@ -118,14 +118,82 @@ jobs:
         id: resolve
         if: steps.guard.outputs.skip != 'true'
         run: |
+          set -euo pipefail
           RID="${INPUT_RUN_ID:-$EVENT_RUN_ID}"
-          if [ -z "$RID" ]; then
-            RID=$(gh run list --workflow "Benchmarks" --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
-            echo "Auto-resolved latest successful Benchmarks run: $RID"
+          if [ -n "$INPUT_RUN_ID" ]; then
+            # An explicit run must be a trusted run of this repository, not a pull request run.
+            case "$INPUT_RUN_ID" in
+              ''|*[!0-9]*)
+                echo "::error title=Invalid run ID::Benchmarks run ID '$INPUT_RUN_ID' is not digits only"
+                exit 1
+                ;;
+            esac
+            RUN_INFO=$(gh api "repos/$REPO/actions/runs/$INPUT_RUN_ID" --jq '[.event, (.head_repository.full_name // "")] | @tsv')
+            IFS=$'\t' read -r RUN_EVENT HEAD_REPO <<< "$RUN_INFO"
+            if [ "$RUN_EVENT" = "pull_request" ] || [ "$HEAD_REPO" != "$REPO" ]; then
+              echo "::error title=Untrusted run::Benchmarks run $INPUT_RUN_ID (event $RUN_EVENT, head repository '$HEAD_REPO') is not a run of $REPO on a trusted event; nothing was published"
+              exit 1
+            fi
           fi
+          if [ -z "$RID" ]; then
+            # Only measured runs are candidates: scheduled and manual runs, never push runs
+            # (a push run is a short run and the gate below would refuse it). The run is
+            # chosen by its aggregate job, not by its conclusion (#2510). Last 20 of each
+            # event, merged and sorted newest first by createdAt (field 3).
+            SCHEDULED=$(gh run list --repo "$REPO" --workflow "Benchmarks" --branch main --status completed --event schedule --limit 20 \
+              --json databaseId,conclusion,createdAt --jq '.[] | [.databaseId, (.conclusion // "unknown"), .createdAt] | @tsv')
+            DISPATCHED=$(gh run list --repo "$REPO" --workflow "Benchmarks" --branch main --status completed --event workflow_dispatch --limit 20 \
+              --json databaseId,conclusion,createdAt --jq '.[] | [.databaseId, (.conclusion // "unknown"), .createdAt] | @tsv')
+            RUNS=$(printf '%s\n%s\n' "$SCHEDULED" "$DISPATCHED" | sort -t $'\t' -k3,3r)
+            CHOSEN=""
+            while IFS=$'\t' read -r CANDIDATE CONCLUSION CREATED; do
+              [ -n "$CANDIDATE" ] || continue
+              AGGREGATE=$(gh api --paginate "repos/$REPO/actions/runs/$CANDIDATE/jobs?per_page=100&filter=latest" \
+                --jq '.jobs[] | select(.name == env.AGGREGATE_JOB) | (.conclusion // "unknown")')
+              if [ "$AGGREGATE" != "success" ]; then
+                echo "Skipping Benchmarks run $CANDIDATE (conclusion $CONCLUSION): '$AGGREGATE_JOB' is '${AGGREGATE:-missing}'"
+                continue
+              fi
+              WORK=$(mktemp -d)
+              if ! gh run download "$CANDIDATE" --repo "$REPO" --name perf-report-benchmarks --dir "$WORK" >/dev/null 2>&1; then
+                echo "Skipping Benchmarks run $CANDIDATE: its perf-report-benchmarks artifact is missing or expired"
+                rm -rf "$WORK"
+                continue
+              fi
+              JOB_TYPE=$(jq -r '.metadata.jobType // "unknown"' "$WORK/latest.json" 2>/dev/null) || JOB_TYPE="unknown"
+              rm -rf "$WORK"
+              # Same two job types the "Detect source job type" gate publishes below.
+              case "$JOB_TYPE" in
+                medium|default)
+                  CHOSEN="$CANDIDATE"
+                  break
+                  ;;
+                *)
+                  echo "Skipping Benchmarks run $CANDIDATE: jobType is '$JOB_TYPE', not medium or default"
+                  ;;
+              esac
+            done <<< "$RUNS"
+            if [ -z "$CHOSEN" ]; then
+              echo "::error title=No publishable Benchmarks run::None of the last 20 scheduled or manual completed Benchmarks runs on main has a '$AGGREGATE_JOB' job that succeeded with a medium or default job type; nothing was published"
+              exit 1
+            fi
+            RID="$CHOSEN"
+            echo "Auto-resolved Benchmarks run $RID: conclusion $CONCLUSION, created $CREATED"
+            if [ "$CONCLUSION" != "success" ]; then
+              echo "::warning title=Partial benchmarks run::Benchmarks run $RID concluded $CONCLUSION but '$AGGREGATE_JOB' succeeded; the snapshot is partial"
+            fi
+          fi
+          case "$RID" in
+            ''|*[!0-9]*)
+              echo "::error title=Invalid run ID::Benchmarks run ID '$RID' is not digits only"
+              exit 1
+              ;;
+          esac
           echo "run_id=$RID" >> "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          AGGREGATE_JOB: Aggregate all benchmark results
           INPUT_RUN_ID: ${{ inputs.run_id }}
           EVENT_RUN_ID: ${{ github.event.workflow_run.id }}
 
