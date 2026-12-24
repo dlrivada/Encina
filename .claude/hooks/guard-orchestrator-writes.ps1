@@ -60,6 +60,11 @@
 #     `& $variable` launch counts as unresolvable only when the same command writes a file. The message names
 #     the path tried, the raw argument and the base directory (#1181; this only partially closes the gap,
 #     since it is a text heuristic, not an execution of the script).
+#     No rule is relaxed for the read-only reviewers (adversarial-reviewer, pr-reviewer, docs-reviewer, ci-diagnoser,
+#     #5518): a copy of the pull request under the temp folder runs because the analysis resolves
+#     [IO.Path]::GetTempPath() for every caller. The temp folder comes from TMP/TEMP/TMPDIR, so a script that writes
+#     under it is denied when the launching command touches the environment, and a script that changes the
+#     environment is opaque (_write-targets.ps1). A reviewer's denial message says how to run a copy.
 #     Exempt: a script matching Test-ScriptIsSanctioned (_write-targets.ps1), unless the command writes it:
 #     the pipeline's own tooling (.claude/hooks/tests/Test-Hooks.ps1, tools/ai/audit/*.ps1, tools/ai/*.ps1,
 #     .github/scripts/*.cs), which the orchestrator runs by design and which legitimately mentions src/ or
@@ -102,6 +107,18 @@ try {
     $governed = @('issue-worker', 'mechanical-fixer', 'docs-writer')
     if (-not [string]::IsNullOrWhiteSpace([string]$payload.agent_id) -and $governed -ccontains [string]$payload.agent_type) { exit 0 }
     $who = if ([string]::IsNullOrWhiteSpace([string]$payload.agent_id)) { 'The orchestrator' } else { "A $([string]$payload.agent_type) subagent (not a governed writing agent)" }
+
+    # #5518: the read-only reviewers run the self-test of the pull request under review from a copy outside the
+    # checkout (the reviewer rules ask for that). No rule is relaxed for them: what lets such a copy run is that the
+    # analysis resolves a target built from [IO.Path]::GetTempPath() (for every caller), so the denial messages tell
+    # them how to run a copy and how to write its targets.
+    $isReviewer = -not [string]::IsNullOrWhiteSpace([string]$payload.agent_id) -and @('adversarial-reviewer', 'pr-reviewer', 'docs-reviewer', 'ci-diagnoser') -ccontains [string]$payload.agent_type
+    function Get-ReviewerHint([string]$Path) {
+        if (-not $isReviewer) { return '' }
+        if ($Path -match '(?i)\.cs$') { return ' The hook cannot analyse a C# file, so a .cs that names src/ or tests/ and writes files is denied for a reviewer too: run the self-test of a .cs that does not name them, or report that it could not be run (#5518).' }
+        if ($Path -match '(?i)\.ps1$') { return ' A read-only reviewer runs a copy of the pull request from a folder under the temp root, launched by its literal absolute path or by a relative path after a Set-Location to a literal folder; a write target built from [IO.Path]::GetTempPath() (Join-Path [IO.Path]::GetTempPath() ''name'') resolves, so the hook can see that it is outside src/ and tests/ (#5518).' }
+        return ' A read-only reviewer launches the copy of a pull request under the temp root by its literal absolute path, or by a relative path after a Set-Location to a literal folder (a variable base is unknown to the hook) (#5518).'
+    }
 
     $projectDir = [string]$env:CLAUDE_PROJECT_DIR
     if ([string]::IsNullOrWhiteSpace($projectDir)) { exit 0 }
@@ -538,7 +555,7 @@ try {
         # A launch through a variable (`& $x`) is usually an executable or a script block, not a script: it is
         # unresolvable only when the same command also writes a file, which could have created the script (#1854).
         if ($null -eq $s.Full -and $s.Dynamic -and @($scriptScan.Writes | Where-Object { $_.Content }).Count -eq 0) { continue }
-        if ($null -eq $s.Full) { Write-Block "runs '$($s.Raw)' ($($s.Kind)), whose script path the hook cannot resolve (tried '$($s.Raw)' against base '$($s.Base)'), so it cannot rule out writes to src/ or tests/; the hook sees only the command in front of it, never a variable set in an earlier tool call, so pass its literal path, or assign the variable to a literal earlier in the same command (once, at the top level, e.g. `$wt = 'D:\path'; pwsh -File `"`$wt\script.ps1`")" }
+        if ($null -eq $s.Full) { Write-Block "runs '$($s.Raw)' ($($s.Kind)), whose script path the hook cannot resolve (tried '$($s.Raw)' against base '$($s.Base)'), so it cannot rule out writes to src/ or tests/; the hook sees only the command in front of it, never a variable set in an earlier tool call, so pass its literal path, or assign the variable to a literal earlier in the same command (once, at the top level, e.g. `$wt = 'D:\path'; pwsh -File `"`$wt\script.ps1`").$(Get-ReviewerHint '')" }
         # What this same command writes to the script (a script created or overwritten before it runs). The
         # hook trusts only text it can read in the command: a quoted or here-string literal written by
         # Set-Content/Add-Content/Out-File/Tee-Object/New-Item -Value, a literal piped into them, or
@@ -599,7 +616,7 @@ try {
         $exists = Test-Path -LiteralPath $s.Full -PathType Leaf
         if ($null -eq $text -and -not $exists) {
             if ($null -eq $newText) {
-                Write-Block "runs '$($s.Full)' ($($s.Kind)), which does not exist (resolved from '$($s.Raw)' against base '$($s.Base)'), so it cannot rule out writes to src/ or tests/"
+                Write-Block "runs '$($s.Full)' ($($s.Kind)), which does not exist (resolved from '$($s.Raw)' against base '$($s.Base)'), so it cannot rule out writes to src/ or tests/.$(Get-ReviewerHint '')"
             }
             $text = ''
         }
@@ -631,22 +648,32 @@ try {
             # case below); a parameter-driven repo script that never mentions them runs as it did before (#2892).
             $commandWithoutScript = if ([string]::IsNullOrEmpty($s.Raw)) { $command } else { $command.Replace([string]$s.Raw, ' ') }
             if ($null -ne $analysis -and $analysis.Verdict -eq 'Unknown' -and $analysis.Unresolved -and ((Test-ScriptReferencesPath $candidate $guardedTokens) -or (Test-PathWordMention $candidate) -or (Test-PathWordMention $commandWithoutScript) -or (-not [string]::IsNullOrWhiteSpace($s.Base) -and (Test-Guarded (Get-FullPath ([string]$s.Base) $null))))) {
-                Write-Block "runs '$($s.Full)' ($($s.Kind)), which writes to a path the hook cannot resolve while the script text, the launching command or the launching cwd names src/ or tests/, so it cannot rule out writes there$note"
+                Write-Block "runs '$($s.Full)' ($($s.Kind)), which writes to a path the hook cannot resolve while the script text, the launching command or the launching cwd names src/ or tests/, so it cannot rule out writes there$note$(Get-ReviewerHint $s.Full)"
             }
             # An analysis it could not finish (a command or call it does not know, a nested launch, a script that does
             # not parse) is denied only when the script's text names src/ or tests/. An unfinished analysis whose text
             # has no src/tests word is NOT denied: opaque constructs (Invoke-Expression, computed command names, nested
             # launches, native copiers) are not analysed (#2892 follow-ups B1, B3, B4).
             if ($null -ne $analysis -and $analysis.Verdict -eq 'Unknown' -and ((Test-ScriptReferencesPath $candidate $guardedTokens) -or (Test-PathWordMention $candidate))) {
-                Write-Block "runs '$($s.Full)' ($($s.Kind)), which references src/ or tests/ and contains something the hook cannot analyse ($($analysis.Detail)), so it cannot rule out writes there$note"
+                Write-Block "runs '$($s.Full)' ($($s.Kind)), which references src/ or tests/ and contains something the hook cannot analyse ($($analysis.Detail)), so it cannot rule out writes there$note$(Get-ReviewerHint $s.Full)"
             }
             # $env:NAME in the script resolves from the hook's own environment; a launching command that changes the
             # environment (or the script itself, which the analysis treats as opaque) makes that value unreliable.
-            if ($null -ne $analysis -and $analysis.Verdict -eq 'Safe' -and $candidate -match '(?i)\$env:|GetEnvironmentVariable' -and $command -match '(?i)\$env:\w+\s*[-+*/.]?=|SetEnvironmentVariable|\bset-item\b|\bsi\b[^\r\n]*env:|\bsetx?\s+\w+=') {
+            # One pattern for both rules: an assignment to $env:X or ${env:X} (also `+=`, `??=`), SetEnvironmentVariable, the
+            # Environment class, Set-Item, `set X=`, and any reference to the env: drive (`Remove-Item env:TEMP`,
+            # `Set-Content env:TMP`, `Set-Location env:`, a splat naming 'env:TMP'); `$tmp`/`$temp` variables are not it.
+            $envTouch = '(?i)\$\{?env:\w+\}?\s*(?:[-+*/.%]|\?\?)?=|SetEnvironmentVariable|\bEnvironment\]?::|\bset-item\b|(?<![\w$\\/.-])\{?env:|\bsetx?\s+\w+='
+            if ($null -ne $analysis -and $analysis.Verdict -eq 'Safe' -and $candidate -match '(?i)\$env:|GetEnvironmentVariable' -and $command -match $envTouch) {
                 Write-Block "runs '$($s.Full)' ($($s.Kind)), which reads an environment variable that the launching command changes, so the hook cannot resolve its write targets$note"
             }
+            # [IO.Path]::GetTempPath() resolves from the hook's own environment as well (TMP, TEMP, TMPDIR), so a script
+            # that writes under it is Safe only while the launching command leaves the environment alone: any mention of
+            # the env: drive or $env:, of those names or of the Environment class denies it (#5518).
+            if ($null -ne $analysis -and $analysis.Verdict -eq 'Safe' -and $candidate -match '(?i)GetTempPath|GetTempFileName' -and $command -match "(?:$envTouch)|(?i:(?<![\w`$\\/.-])(?:TMP|TEMP|TMPDIR)(?![\w\\/.-]))") {
+                Write-Block "runs '$($s.Full)' ($($s.Kind)), which writes under the temp folder, while the launching command touches the environment (TEMP, TMP, TMPDIR, the env: drive or an environment setter) that decides where that folder is, so the hook cannot resolve its write targets$note"
+            }
             if ((Test-ScriptHasWriteApi $candidate) -and (Test-ScriptReferencesPath $candidate $guardedTokens) -and ($null -eq $analysis -or $analysis.Verdict -ne 'Safe')) {
-                Write-Block "runs '$($s.Full)' ($($s.Kind)), which references src/ or tests/ and writes files$note$(if ($null -ne $analysis -and $analysis.Detail) { " (the hook could not show that every write target is outside them: $($analysis.Detail))" })"
+                Write-Block "runs '$($s.Full)' ($($s.Kind)), which references src/ or tests/ and writes files$note$(if ($null -ne $analysis -and $analysis.Detail) { " (the hook could not show that every write target is outside them: $($analysis.Detail))" })$(Get-ReviewerHint $s.Full)"
             }
         }
         # #3237: the evasion constructs inside the script the hook reads (its own text and the text the command

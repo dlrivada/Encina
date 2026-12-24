@@ -790,6 +790,44 @@ foreach ($name in $ps1Scripts.Keys) {
     $ps1ScriptPath[$name] = Join-Path $work "ps1-$name.ps1"
     Set-Content -LiteralPath $ps1ScriptPath[$name] -Value $ps1Scripts[$name] -NoNewline
 }
+# #5518: the self-test of a pull request run by a read-only reviewer from a copy in the scratchpad (the temp folder,
+# outside every checkout). The script texts name src/ and tests/ the way real self-tests do (fixtures, comments).
+$reviewerFixtures = [ordered]@{
+    # Self-test whose only target is built from the temp folder: Safe by analysis whoever runs it.
+    'selftest-safe.ps1'       = "param([switch]`$SelfTest)`n# src/ and tests/ are only named here`n`$tmp = Join-Path ([IO.Path]::GetTempPath()) 'selftest'`nSet-Content -Path (Join-Path `$tmp 'a.txt') -Value 'src/ tests/'`n"
+    # A target bound to an unset variable next to a src/ word: unresolved, denied for every caller.
+    'selftest-unresolved.ps1' = "param([switch]`$SelfTest)`n# fixtures below name src/ and tests/ folders of the copy under test`n`$out = `$env:ENCINA_HOOK_TEST_UNSET_VARIABLE`nSet-Content -Path `$out -Value 'src/ tests/'`n"
+    'tempvar.ps1'             = "Set-Content (Join-Path ([IO.Path]::GetTempPath()) 'a.cs') 1`n"
+    # The script redirects the temp folder itself: braced assignment, the env: drive, and a splat over multiple lines.
+    'env-braced.ps1'          = "`${env:TMP} = `$env:CLAUDE_PROJECT_DIR`nSet-Content ([IO.Path]::Combine([IO.Path]::GetTempPath(), 'src', 'x.cs')) 1`n"
+    'env-setcontent.ps1'      = "Set-Content env:TMP `$env:CLAUDE_PROJECT_DIR`nSet-Content ([IO.Path]::Combine([IO.Path]::GetTempPath(), 'src', 'x.cs')) 1`n"
+    'env-splat.ps1'           = "`$h = @{`n    Path  = 'env:TMP'`n    Value = `$env:CLAUDE_PROJECT_DIR`n}`nSet-Item @h`nSet-Content ([IO.Path]::Combine([IO.Path]::GetTempPath(), 'src', 'x.cs')) 1`n"
+    'env-null-coalesce.ps1'   = "`$env:TMP ??= `$env:CLAUDE_PROJECT_DIR`nSet-Content ([IO.Path]::Combine([IO.Path]::GetTempPath(), 'src', 'x.cs')) 1`n"
+    # C# self-tests: one that names src/ and writes files (text rule), one that does not.
+    'selftest.cs'             = "var dir = Path.GetTempPath();`nFile.WriteAllText(Path.Combine(dir, `"fixture.txt`"), `"src/Encina/X.cs tests/Encina.UnitTests/Y.cs`");`n"
+    'plain.cs'                = "var dir = Path.GetTempPath();`nFile.WriteAllText(Path.Combine(dir, `"fixture.txt`"), `"x`");`n"
+    'writes-main-src.ps1'     = "Set-Content -Path '$main\src\Encina\X.cs' -Value 'y'`n"
+    # A GUID or process-id name is not modelled (a Replace can turn it into `\..\..\src\`): these stay unresolved, and
+    # unresolved next to a src/ word is denied.
+    'guid-under-src.ps1'      = "Set-Content -Path (Join-Path '$main\src' ([guid]::NewGuid().ToString('N'))) -Value 'y'`n"
+    'guid-dotdot-src.ps1'     = "Set-Content -Path (Join-Path '$main\artifacts' ('..\src\' + [guid]::NewGuid())) -Value 'y'`n"
+    'guid-replace-src.ps1'    = "Set-Content -Path (Join-Path '$main\artifacts' ([guid]::NewGuid().ToString().Replace('-', '\..\..\src\'))) -Value 'x'`n"
+    'guid-n-replace-src.ps1'  = "Set-Content -Path (Join-Path '$main\artifacts' ([guid]::NewGuid().ToString('N').Replace('4', '\..\src\'))) -Value 'x'`n"
+    'pid-replace-src.ps1'     = "Set-Content -Path (Join-Path '$main\artifacts' (`"`$PID`".Replace('9', '\..\src\'))) -Value 'x'`n"
+    'guid-loose.ps1'          = "Set-Content -Path ([guid]::NewGuid().ToString()) -Value 'y'`n"
+    'env-read.ps1'            = "# src/ and tests/ are only named here`nSet-Content -Path (Join-Path `$env:TEMP 'a.txt') -Value 'x'`n"
+}
+$reviewerFixturePath = @{}
+foreach ($name in $reviewerFixtures.Keys) {
+    $reviewerFixturePath[$name] = Join-Path $work "scratchpad\$name"
+    New-Item -ItemType Directory -Force (Split-Path -Parent $reviewerFixturePath[$name]) | Out-Null
+    Set-Content -LiteralPath $reviewerFixturePath[$name] -Value $reviewerFixtures[$name] -NoNewline
+}
+$reviewerScratchDir = Split-Path -Parent $reviewerFixturePath['selftest.cs']
+# The same self-test inside the checkout (tools/ai/session/...): judged by its text like any repository script.
+$reviewerRepoSelfTest = Join-Path $main 'tools\ai\session\session-start-check-selftest.ps1'
+New-Item -ItemType Directory -Force (Split-Path -Parent $reviewerRepoSelfTest) | Out-Null
+Set-Content -LiteralPath $reviewerRepoSelfTest -Value $reviewerFixtures['selftest-safe.ps1'] -NoNewline
 # #3237: the same evasion body as the hook suite at its real path under the fake checkout, as another sanctioned
 # script (tools/ai/*.ps1), and as a lookalike of the suite outside any checkout.
 $evSanctionedScript = Join-Path $main '.claude\hooks\tests\Test-Hooks.ps1'
@@ -1652,6 +1690,103 @@ $orchestratorCases = @(
     , @('PowerShell', @{ command = 'ni a -i Junction -Value b' }, $main, $null, 2, 'main session (#3237): ni -i Junction (the shortest ItemType abbreviation)')
     , @('PowerShell', @{ command = "pwsh -NoProfile -File '$evSanctionedScript'; robocopy a b" }, $main, $null, 2, 'main session (#3237): the command line next to a sanctioned script is never exempt')
     , @('PowerShell', @{ command = "pwsh -NoProfile -File '$evLookalikeScript'" }, $main, $null, 2, 'main session (#3237): a copy of the body outside the repository is not exempt')
+) + @(
+    # #5518: [IO.Path]::GetTempPath() resolves, so a self-test whose targets are built from the temp folder is Safe by
+    # analysis for every caller, and a read-only reviewer can run the copy of a pull request from the scratchpad.
+    foreach ($caller in @(@($null, $null), @('r1', 'adversarial-reviewer'), @('r1', 'pr-reviewer'), @('r1', 'docs-reviewer'), @('r1', 'ci-diagnoser'))) {
+        , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-safe.ps1'])' -SelfTest" }, $work, $caller[0], 0, "$(if ($caller[1]) { $caller[1] } else { 'main session' }) (#5518): a scratchpad self-test whose targets are built from GetTempPath: allowed", $caller[1])
+    }
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$reviewerRepoSelfTest' -SelfTest" }, $main, 'r1', 0, 'adversarial-reviewer (#5518): a tools/ai/session self-test that writes only under GetTempPath is allowed', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "Set-Location '$reviewerScratchDir'; pwsh -NoProfile -File selftest-safe.ps1 -SelfTest" }, $main, 'r1', 0, 'adversarial-reviewer (#5518): Set-Location to a literal scratchpad folder, then pwsh -File with a relative path: allowed', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "Set-Location '$reviewerScratchDir'; dotnet run --file plain.cs -- --self-test" }, $main, 'r1', 0, 'adversarial-reviewer (#5518): Set-Location to a literal scratchpad folder, then dotnet run --file with a relative path to a .cs that does not name src/: allowed', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "dotnet run --file '$($reviewerFixturePath['plain.cs'])' -- --self-test" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): dotnet run --file on a scratchpad .cs that does not name src/: allowed', 'adversarial-reviewer')
+    # Nothing else is relaxed: an unresolved target next to a src/ word, a .cs that names src/ and writes, a path that
+    # cannot be resolved, a write into the main checkout. The messages name the way out.
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-unresolved.ps1'])' -SelfTest" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): an unresolved target next to a src/ word stays denied, the message points to GetTempPath', 'adversarial-reviewer', 'GetTempPath')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-unresolved.ps1'])' -SelfTest" }, $work, $null, 2, 'main session (#5518): the same unresolved script stays denied')
+    , @('PowerShell', @{ command = "dotnet run --file '$($reviewerFixturePath['selftest.cs'])' -- --self-test" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): a scratchpad .cs that names src/ and writes files stays denied, the message says a C# file is not analysed', 'adversarial-reviewer', 'cannot analyse a C# file')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['writes-main-src.ps1'])'" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): a scratchpad script that writes the main checkout src/ by absolute path stays denied', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File `"`$sp\selftest-safe.ps1`" -SelfTest" }, $main, 'r1', 2, 'adversarial-reviewer (#5518): a script path held in an unassigned variable stays denied, naming the literal-path way out', 'adversarial-reviewer', 'pass its literal path')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File tools/ai/session/no-such-selftest.ps1 -SelfTest" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): a relative script path that does not exist stays denied, naming the way out', 'adversarial-reviewer', 'literal absolute path')
+    , @('PowerShell', @{ command = "Set-Location `$dir; dotnet run --file plain.cs" }, $main, 'r1', 2, 'adversarial-reviewer (#5518): Set-Location to a variable gives no base: denied, naming the literal-folder way out', 'adversarial-reviewer', 'Set-Location')
+    # The temp folder comes from the environment: any environment change by the command or by the script denies a
+    # script that writes under GetTempPath (the command forms below, every one is a way to point TMP at src/).
+    foreach ($envCommand in @(
+            @("`$env:TEMP = '$main\src'; `$env:TMP = '$main\src'", '$env:TEMP and $env:TMP assigned'),
+            @("`${env:TMP} = '$main\src'", 'the braced ${env:TMP} assignment'),
+            @("Set-Content env:TMP '$main\src'", 'Set-Content on the env: drive'),
+            @("Set-Location env:; Set-Item TMP '$main\src'", 'Set-Location env: before Set-Item'),
+            @("`$h = @{ Path = 'env:TMP'; Value = '$main\src' }; Set-Item @h", 'a splat over the env: drive'),
+            @("Remove-Item env:TMP", 'Remove-Item on the env: drive'),
+            @("`$env:TMP ??= '$main\src'", 'the null-coalescing assignment'),
+            @("[Environment]::SetEnvironmentVariable('TMP', '$main\src')", 'SetEnvironmentVariable'),
+            @("Set-ItemProperty -Path env:TMP -Name Value -Value '$main\src'", 'Set-ItemProperty on the env: drive'))) {
+        , @('PowerShell', @{ command = "$($envCommand[0]); pwsh -NoProfile -File '$($reviewerFixturePath['tempvar.ps1'])'" }, $work, $null, 2, "main session (#5518): $($envCommand[1]) before a GetTempPath script: denied")
+    }
+    , @('PowerShell', @{ command = "`${env:TMP} = '$main\src'; pwsh -NoProfile -File '$($reviewerFixturePath['tempvar.ps1'])'" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): the braced TMP assignment before a GetTempPath script: denied', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['tempvar.ps1'])'" }, $work, $null, 0, 'main session (#5518): the same GetTempPath script with the environment untouched: allowed')
+    foreach ($envScript in 'env-braced.ps1', 'env-setcontent.ps1', 'env-splat.ps1', 'env-null-coalesce.ps1') {
+        , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath[$envScript])'" }, $work, $null, 2, "main session (#5518): $envScript redirects the temp folder inside the script: denied")
+        , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath[$envScript])'" }, $work, 'r1', 2, "adversarial-reviewer (#5518): $envScript redirects the temp folder inside the script: denied", 'adversarial-reviewer')
+    }
+    # Review of the minimal design: variables named $tmp/$temp are not the TMP/TEMP environment variables.
+    , @('PowerShell', @{ command = "`$tmp = '$reviewerScratchDir'; pwsh -NoProfile -File `"`$tmp\selftest-safe.ps1`" -SelfTest" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): a launch through a $tmp variable is not a change of the environment: allowed', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "`$temp = '$reviewerScratchDir'; pwsh -NoProfile -File `"`$temp\selftest-safe.ps1`" -SelfTest" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): a launch through a $temp variable is not a change of the environment: allowed', 'adversarial-reviewer')
+    # A GUID or $PID name is not modelled: whatever a Replace makes of it, the target stays unresolved and, next to a
+    # src/ word, denied (for every caller).
+    foreach ($guidScript in 'guid-under-src.ps1', 'guid-dotdot-src.ps1', 'guid-replace-src.ps1', 'guid-n-replace-src.ps1', 'pid-replace-src.ps1') {
+        , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath[$guidScript])'" }, $work, 'r1', 2, "adversarial-reviewer (#5518): $guidScript writes under src/ through a GUID or PID name: denied", 'adversarial-reviewer')
+        , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath[$guidScript])'" }, $work, $null, 2, "main session (#5518): $guidScript writes under src/ through a GUID or PID name: denied")
+    }
+    # Host options with a value, by any unique prefix, in the `/` spelling and as `-opt:value`, are skipped before the
+    # script, and an option the hook does not know fails closed.
+    foreach ($hostOptions in @('-exec Bypass', '-wi Hidden', '-ExecutionPolicy Bypass', '-if text', '-of text', '-config x', '/nologo', '/exec Bypass', '-ep:Bypass', "/wd:$work", '-settings x', '-custompipename x', '-version 7.0')) {
+        , @('PowerShell', @{ command = "pwsh -NoProfile $hostOptions '$($ps1ScriptPath.SrcLiteral)'" }, $work, $null, 2, "main session (#5518): pwsh $hostOptions before a script that writes src/: the script is found and denied")
+    }
+    , @('PowerShell', @{ command = "pwsh -NoProfile -exec Bypass '$($reviewerFixturePath['selftest-safe.ps1'])' -SelfTest" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): -exec Bypass before a safe self-test: allowed', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -nosuchoption '$($ps1ScriptPath.SrcLiteral)'" }, $work, $null, 2, 'main session (#5518): an option the hook does not know before the script: denied (fails closed)')
+    , @('PowerShell', @{ command = "pwsh -no '$($ps1ScriptPath.SrcLiteral)'" }, $work, $null, 2, 'main session (#5518): an ambiguous option prefix (-no) before the script: denied (fails closed)')
+    # A first positional that is not a .ps1 and may be an option or a script the hook cannot read fails closed: quoted, a
+    # variable, a dash that is not ASCII (pwsh reads U+2013..U+2015 as a dash), a value option, `--version`, `/f:script`.
+    foreach ($firstWord in @(
+            @("'-NoProfile'", 'a quoted option'),
+            @("-nop `"-File`"", 'a quoted -File'),
+            @('-nop $opt', 'a variable'),
+            @("$([char]0x2013)NoProfile", 'an en-dash option'),
+            @("$([char]0x2014)File", 'an em-dash -File'),
+            @('-EncodedArguments x', '-EncodedArguments with its value'))) {
+        , @('PowerShell', @{ command = "pwsh $($firstWord[0]) '$($ps1ScriptPath.SrcLiteral)'" }, $work, $null, 2, "main session (#5518): pwsh $($firstWord[1]) before a script that writes src/: denied")
+    }
+    foreach ($fileSpelling in '/f:', '/file:', '-file:') {
+        , @('PowerShell', @{ command = "pwsh -NoProfile $fileSpelling$($ps1ScriptPath.SrcLiteral)" }, $work, $null, 2, "main session (#5518): pwsh $fileSpelling<script> writing src/: the inline script is found and denied")
+    }
+    # Round 4: `--wd` is -wd, the options of the script are not options of pwsh, a typographic dash starts -Command too.
+    , @('PowerShell', @{ command = "pwsh -NoProfile --wd '$main\src' '$($ps1ScriptPath.WorkingDirectoryRel)'" }, $work, $null, 2, 'main session (#5518): --wd into src/ before a script with a relative target: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile --workingdirectory '$main\src' -File '$($ps1ScriptPath.WorkingDirectoryRel)'" }, $work, $null, 2, 'main session (#5518): --workingdirectory into src/ before -File with a relative target: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile --file '$($ps1ScriptPath.SrcLiteral)'" }, $work, $null, 2, 'main session (#5518): --file <script> writing src/: denied')
+    , @('PowerShell', @{ command = "pwsh /f:$($ps1ScriptPath.WorkingDirectoryRel) -wd '$work'" }, "$main\src", $null, 2, 'main session (#5518): /f:script followed by the script''s own -wd: the -wd is the script''s argument, the cwd under src/ is the base: denied')
+    , @('PowerShell', @{ command = "pwsh -File '$($ps1ScriptPath.WorkingDirectoryRel)' -wd '$work'" }, "$main\src", $null, 2, 'main session (#5518): -File script followed by the script''s own -wd: the cwd under src/ is the base: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile /f:" }, $work, $null, 2, 'main session (#5518): /f: with no script: denied (the script is unresolved)')
+    , @('PowerShell', @{ command = "pwsh $([char]0x2013)NoProfile $([char]0x2013)Command `"Set-Content '$main\src\x.cs' hi`"" }, $work, $null, 2, 'main session (#5518): -Command with an en dash writing src/: the wrapped command is read and denied')
+    , @('PowerShell', @{ command = "pwsh $([char]0x2014)c `"Set-Content '$main\src\x.cs' hi`"" }, $work, $null, 2, 'main session (#5518): an em-dash -c writing src/: denied')
+    foreach ($infoOption in '--version', '--help', '-version', '-help') {
+        , @('PowerShell', @{ command = "pwsh -NoProfile $infoOption" }, $work, $null, 0, "main session (#5518): pwsh -NoProfile $infoOption names no script: allowed")
+    }
+    , @('PowerShell', @{ command = "pwsh -NoProfile -nosuchoption '$($reviewerFixturePath['selftest-safe.ps1'])'" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): an unknown option before a safe script: denied, naming the literal-path way out', 'adversarial-reviewer', 'cannot resolve')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['guid-loose.ps1'])'" }, "$main\src", $null, 2, 'main session (#5518): a loose GUID name launched from a cwd under src/ is denied (the target is unresolved and the cwd is src/)')
+    # An environment change that names the env: drive, whichever cmdlet, before a script that reads $env: (the old rule).
+    foreach ($envCommand in @("Remove-Item env:TEMP", "Set-Content env:TEMP '$main\src'", "New-Item env:TEMP -Value '$main\src' -Force", "Set-ItemProperty -Path env:TEMP -Name Value -Value '$main\src'")) {
+        , @('PowerShell', @{ command = "$envCommand; pwsh -NoProfile -File '$($reviewerFixturePath['env-read.ps1'])'" }, $work, $null, 2, "main session (#5518): '$envCommand' before a script that reads `$env:TEMP: denied")
+    }
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['env-read.ps1'])'" }, $work, $null, 0, 'main session (#5518): the same script with the environment untouched: allowed')
+    # The positional spelling `pwsh -wo <dir> script.ps1` (no -File) tracks the prefix too.
+    foreach ($wdSpelling in '-wo', '-wor', '/wd', '/wo') {
+        , @('PowerShell', @{ command = "pwsh -NoProfile $wdSpelling '$main\src' '$($ps1ScriptPath.WorkingDirectoryRel)'" }, $work, $null, 2, "main session (#5518): positional script after $wdSpelling into src/: denied")
+    }
+    # The cwd tracker follows every prefix of -WorkingDirectory (pwsh accepts them) and the `/` spelling.
+    foreach ($wdSpelling in '-wd', '-wo', '-work', '-WorkingDirectory', '/wd', '/work') {
+        , @('PowerShell', @{ command = "pwsh -NoProfile $wdSpelling '$main\src' -File '$($ps1ScriptPath.WorkingDirectoryRel)'" }, $work, $null, 2, "main session (#5518): $wdSpelling into src/ is the base of a relative target: denied")
+    }
 )
 
 # require-specialists.ps1 (Stop gate) runs against a fake project with a real git worktree.
@@ -2489,14 +2624,14 @@ exit 1
     }
 
     foreach ($case in $orchestratorCases) {
-        $tool, $toolInput, $caseCwd, $agentId, $expected, $label, $agentType = $case
+        $tool, $toolInput, $caseCwd, $agentId, $expected, $label, $agentType, $messagePattern = $case
         $payload = @{ tool_name = $tool; cwd = $caseCwd; tool_input = $toolInput }
         if ($agentId) {
             $payload.agent_id = $agentId
             if ($agentType -ne '-') { $payload.agent_type = $(if ($agentType) { $agentType } else { 'issue-worker' }) }
         }
         $json = if ($toolInput.command -eq 'not json') { 'not json' } else { $payload | ConvertTo-Json -Compress }
-        Invoke-HookCase $orchestrator $json $expected $label
+        Invoke-HookCase $orchestrator $json $expected $label -StderrPattern $messagePattern
     }
 
     # #4614: the guards sanction the tracked script by path and do not read its -Sp, so the script itself refuses an
