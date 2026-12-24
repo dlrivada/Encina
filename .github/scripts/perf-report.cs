@@ -695,6 +695,7 @@ static int RunSelfTest()
                 Console.Error.WriteLine($"SELF-TEST FAILED: [{i}] expected reason '{expectedReasons[i] ?? "<none>"}' got '{module.Benchmarks[i].ExpectedUnstableReason ?? "<none>"}'");
             }
         }
+        failures += RunLoadReportSelfTest(dir);
         Console.WriteLine(failures == 0 ? "Self-test OK." : $"{failures} self-test case(s) failed.");
         return failures == 0 ? 0 : 1;
     }
@@ -702,6 +703,89 @@ static int RunSelfTest()
     {
         Directory.Delete(dir, recursive: true);
     }
+}
+
+/// <summary>
+/// Regression test for #3931: one entry per module, scenario and provider; a repeated key with
+/// different values is an error; throughput is completed requests over the measured time; the
+/// offered rate is its own optional field.
+/// </summary>
+static int RunLoadReportSelfTest(string root)
+{
+    const string Header = "test_suite,test_name,scenario,duration,step_name,request_count,ok,failed,ok_rps,ok_min,ok_mean,ok_max,ok_50_percent,ok_75_percent,ok_95_percent,ok_99_percent,ok_std_dev";
+    // Real row of nbomber-report.csv from the load-tests run 50429797907 (artifact load-metrics).
+    const string RealRow = "Encina,send-burst,send_flow,00:00:30,global information,7200000,7200000,0,240000,0,0.02,400.66,0,0,0.01,0.01,0.73";
+    var failures = 0;
+
+    void Check(bool ok, string what)
+    {
+        if (ok) return;
+        failures++;
+        Console.Error.WriteLine("SELF-TEST FAILED: " + what);
+    }
+
+    string Write(string caseName, string relative, string header, params string[] rows)
+    {
+        var path = Path.Combine(root, caseName, relative, "nbomber-report.csv");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, header + "\n" + string.Join("\n", rows) + "\n");
+        return path;
+    }
+
+    List<LoadScenario> Collect(string caseName, out string? conflict)
+    {
+        var inputDir = Path.Combine(root, caseName);
+        var files = Directory.GetFiles(inputDir, "nbomber-report.csv", SearchOption.AllDirectories).ToList();
+        return CollectLoadScenarios(files, inputDir, out conflict);
+    }
+
+    // 1. The same CSV in load-metrics/ and harness/ gives ONE entry.
+    Write("dup", "load-metrics/nbomber-2026-12-19.022107", Header, RealRow);
+    Write("dup", "harness/nbomber-2026-12-19.022107", Header, RealRow);
+    var dup = Collect("dup", out var dupConflict);
+    Check(dupConflict is null, $"identical duplicate must not conflict, got '{dupConflict}'");
+    Check(dup.Count == 1, $"identical CSVs in load-metrics/ and harness/ must give 1 entry, got {dup.Count}");
+    Check(dup.Count > 0 && dup[0].Name == "send-burst", $"entry name must be 'send-burst', got '{(dup.Count > 0 ? dup[0].Name : "<none>")}'");
+
+    // 2. A repeated key with different values fails and names the key and both values.
+    Write("conflict", "load-metrics/nbomber-a", Header, RealRow);
+    Write("conflict", "harness/nbomber-a", Header, RealRow.Replace("7200000,7200000,0,240000", "7100000,7100000,0,236666.67", StringComparison.Ordinal));
+    Collect("conflict", out var conflict);
+    Check(conflict is not null, "a repeated key with different values must fail");
+    Check(conflict is not null && conflict.Contains("send-burst", StringComparison.Ordinal)
+          && conflict.Contains("7200000", StringComparison.Ordinal) && conflict.Contains("7100000", StringComparison.Ordinal),
+        $"the failure must name the key and both values, got '{conflict}'");
+
+    // 3. Messaging run twice (InMemoryBus, Dispatcher): same test_name, different scenario => TWO entries.
+    Write("msg", "load-metrics/nbomber-bus", Header,
+        "Encina,messaging,inmemory-concurrent-publish,00:01:00,global information,600,600,0,10,0,0.5,3,0.4,0.5,1,2,0.2");
+    Write("msg", "load-metrics/nbomber-dispatcher", Header,
+        "Encina,messaging,dispatcher-parallel-throughput,00:01:00,global information,1200,1200,0,20,0,0.4,2,0.3,0.4,1,2,0.1");
+    var msg = Collect("msg", out var msgConflict);
+    Check(msgConflict is null, $"two distinct messaging scenarios must not conflict, got '{msgConflict}'");
+    Check(msg.Count == 2, $"messaging with both buses must give 2 entries, got {msg.Count}");
+    Check(msg.Select(s => s.Name).Distinct(StringComparer.Ordinal).Count() == 2, "the two messaging entries must have distinct names");
+    Check(msg.All(s => ExtractArea("messaging") == "messaging"), "area of messaging must be messaging");
+
+    // 4. Throughput is completed requests over the measured time, not the ok_rps column.
+    Write("rate", "load-metrics/nbomber-r", Header, "Encina,msg-x,x-flow,00:00:10,global information,1000,1000,0,999999,0,1,2,1,1,1,1,0");
+    var rate = Collect("rate", out _);
+    Check(rate.Count == 1 && Math.Abs(rate[0].Rps - 100.0) < 0.01, $"throughput must be ok/duration = 100, got {(rate.Count > 0 ? rate[0].Rps : double.NaN)}");
+
+    // 4b. On the real row, NBomber's ok_rps equals ok / duration (within tolerance).
+    var real = Collect("dup", out _);
+    Check(real.Count == 1 && Math.Abs(real[0].Rps - 7200000.0 / 30.0) < 1.0, "the real row must give 240000 ops/s from ok/duration");
+
+    // 5. The offered rate is empty when absent and read when the harness wrote it.
+    Check(dup.Count == 1 && dup[0].OfferedRps is null, "offered rate must be empty when the CSV has no offered_rate column");
+    Write("offered", "load-metrics/nbomber-o", Header + ",offered_rate", RealRow + ",240000");
+    Write("offered", "load-metrics/nbomber-closed", Header + ",offered_rate", RealRow.Replace("send-burst", "closed-model", StringComparison.Ordinal) + ",");
+    var offered = Collect("offered", out _).OrderBy(s => s.Name, StringComparer.Ordinal).ToList();
+    Check(offered.Count == 2 && offered[0].OfferedRps is null, "a blank offered_rate (closed model) must stay empty, not 0");
+    Check(offered.Count == 2 && offered[1].OfferedRps == 240000.0, "a written offered_rate must be read");
+    Check(offered.Count == 2 && offered[1].ToJson()["offeredRps"] is not null && offered[0].ToJson()["offeredRps"] is null, "offeredRps must be a separate JSON field, null when unknown");
+
+    return failures;
 }
 
 /// <summary>
@@ -935,79 +1019,11 @@ static void GenerateLoadTestsReport(string inputDir, string outputDir, JsonObjec
 
     Console.WriteLine($"Found {csvFiles.Count} NBomber report CSVs and {metricsFiles.Count} harness metrics CSVs in {inputDir}");
 
-    var scenarios = new List<LoadScenario>();
-
-    foreach (var file in csvFiles)
+    var scenarios = CollectLoadScenarios(csvFiles, inputDir, out var conflict);
+    if (conflict is not null)
     {
-        try
-        {
-            var lines = File.ReadAllLines(file);
-            if (lines.Length < 2) continue; // header + at least 1 data row
-            // Parse CSV header to find column indices
-            var headers = lines[0].Split(',');
-            int iScenario = Array.IndexOf(headers, "scenario");
-            int iRequestCount = Array.IndexOf(headers, "request_count");
-            int iOk = Array.IndexOf(headers, "ok");
-            int iFailed = Array.IndexOf(headers, "failed");
-            int iOkRps = Array.IndexOf(headers, "ok_rps");
-            int iOkMean = Array.IndexOf(headers, "ok_mean");
-            int iOk50 = Array.IndexOf(headers, "ok_50_percent");
-            int iOk95 = Array.IndexOf(headers, "ok_95_percent");
-            int iOk99 = Array.IndexOf(headers, "ok_99_percent");
-            int iOkStdDev = Array.IndexOf(headers, "ok_std_dev");
-            int iOkMin = Array.IndexOf(headers, "ok_min");
-            int iOkMax = Array.IndexOf(headers, "ok_max");
-
-            int iTestName = Array.IndexOf(headers, "test_name");
-            if (iScenario < 0 && iTestName < 0) continue;
-
-            // Infer the provider/category from the artifact directory path.
-            // e.g. ".../broker-load-metrics-kafka/..." → "kafka"
-            //      ".../database-load-metrics-efcore-sqlserver/..." → "efcore-sqlserver"
-            //      ".../load-metrics/..." → "harness"
-            var provider = InferProviderFromPath(file, inputDir);
-
-            for (int row = 1; row < lines.Length; row++)
-            {
-                var cols = lines[row].Split(',');
-                if (cols.Length < 3) continue;
-
-                // Build a meaningful scenario name:
-                // test_name (e.g. "db-uow") + provider (e.g. "efcore-sqlserver")
-                // → "db-uow (efcore-sqlserver)"
-                var testName = iTestName >= 0 && iTestName < cols.Length ? cols[iTestName] : "";
-                var rawScenario = iScenario >= 0 && iScenario < cols.Length ? cols[iScenario] : "";
-                var scenarioName = !string.IsNullOrEmpty(testName) && testName != rawScenario
-                    ? (string.IsNullOrEmpty(provider) || provider == "harness"
-                        ? testName
-                        : $"{testName} ({provider})")
-                    : (!string.IsNullOrEmpty(provider) && provider != "harness"
-                        ? $"{rawScenario} ({provider})"
-                        : rawScenario);
-
-                var sc = new LoadScenario
-                {
-                    Name = scenarioName,
-                    RequestCount = ParseLong(cols, iRequestCount),
-                    Rps = ParseDbl(cols, iOkRps),
-                    MeanMs = ParseDbl(cols, iOkMean),
-                    P50Ms = ParseDbl(cols, iOk50),
-                    P95Ms = ParseDbl(cols, iOk95),
-                    P99Ms = ParseDbl(cols, iOk99),
-                    StdDevMs = ParseDbl(cols, iOkStdDev),
-                    MinMs = ParseDbl(cols, iOkMin),
-                    MaxMs = ParseDbl(cols, iOkMax),
-                    FailCount = ParseLong(cols, iFailed)
-                };
-                var totalOps = sc.RequestCount + sc.FailCount;
-                sc.ErrorRate = totalOps > 0 ? (double)sc.FailCount / totalOps : 0;
-                scenarios.Add(sc);
-            }
-        }
-        catch (Exception ex)
-        {
-            Console.Error.WriteLine($"Failed to parse NBomber CSV '{file}': {ex.Message}");
-        }
+        Console.Error.WriteLine(conflict);
+        Environment.Exit(1);
     }
 
     // Group by area (prefix of scenario name before first '-' or '/')
@@ -1132,6 +1148,78 @@ static void GenerateLoadTestsReport(string inputDir, string outputDir, JsonObjec
     Console.WriteLine($"Load-tests snapshot written: {latestPath}");
     Console.WriteLine($"  Fresh: {scenarios.Count} scenarios, Carried forward: {carriedForwardCount} module(s)");
     Console.WriteLine($"  Total: {totalScenarios} (pass: {passing}, fail: {failing})");
+}
+
+static List<LoadScenario> CollectLoadScenarios(List<string> csvFiles, string inputDir, out string? conflict)
+{
+    conflict = null;
+    var scenarios = new List<LoadScenario>();
+
+    foreach (var file in csvFiles)
+    {
+        try
+        {
+            var lines = File.ReadAllLines(file);
+            if (lines.Length < 2) continue; // header + at least 1 data row
+            var headers = lines[0].Split(',');
+            int iScenario = Array.IndexOf(headers, "scenario");
+            int iRequestCount = Array.IndexOf(headers, "request_count");
+            int iFailed = Array.IndexOf(headers, "failed");
+            int iOkRps = Array.IndexOf(headers, "ok_rps");
+            int iOkMean = Array.IndexOf(headers, "ok_mean");
+            int iOk50 = Array.IndexOf(headers, "ok_50_percent");
+            int iOk95 = Array.IndexOf(headers, "ok_95_percent");
+            int iOk99 = Array.IndexOf(headers, "ok_99_percent");
+            int iOkStdDev = Array.IndexOf(headers, "ok_std_dev");
+            int iOkMin = Array.IndexOf(headers, "ok_min");
+            int iOkMax = Array.IndexOf(headers, "ok_max");
+
+            int iTestName = Array.IndexOf(headers, "test_name");
+            if (iScenario < 0 && iTestName < 0) continue;
+
+            var provider = InferProviderFromPath(file, inputDir);
+
+            for (int row = 1; row < lines.Length; row++)
+            {
+                var cols = lines[row].Split(',');
+                if (cols.Length < 3) continue;
+
+                var testName = iTestName >= 0 && iTestName < cols.Length ? cols[iTestName] : "";
+                var rawScenario = iScenario >= 0 && iScenario < cols.Length ? cols[iScenario] : "";
+                var scenarioName = !string.IsNullOrEmpty(testName) && testName != rawScenario
+                    ? (string.IsNullOrEmpty(provider) || provider == "harness"
+                        ? testName
+                        : $"{testName} ({provider})")
+                    : (!string.IsNullOrEmpty(provider) && provider != "harness"
+                        ? $"{rawScenario} ({provider})"
+                        : rawScenario);
+
+                var sc = new LoadScenario
+                {
+                    Name = scenarioName,
+                    RequestCount = ParseLong(cols, iRequestCount),
+                    Rps = ParseDbl(cols, iOkRps),
+                    MeanMs = ParseDbl(cols, iOkMean),
+                    P50Ms = ParseDbl(cols, iOk50),
+                    P95Ms = ParseDbl(cols, iOk95),
+                    P99Ms = ParseDbl(cols, iOk99),
+                    StdDevMs = ParseDbl(cols, iOkStdDev),
+                    MinMs = ParseDbl(cols, iOkMin),
+                    MaxMs = ParseDbl(cols, iOkMax),
+                    FailCount = ParseLong(cols, iFailed)
+                };
+                var totalOps = sc.RequestCount + sc.FailCount;
+                sc.ErrorRate = totalOps > 0 ? (double)sc.FailCount / totalOps : 0;
+                scenarios.Add(sc);
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Failed to parse NBomber CSV '{file}': {ex.Message}");
+        }
+    }
+
+    return scenarios;
 }
 
 /// <summary>
@@ -1345,6 +1433,7 @@ sealed class LoadScenario
     public long RequestCount { get; set; }
     public long FailCount { get; set; }
     public double Rps { get; set; }
+    public double? OfferedRps { get; set; }
     public double MeanMs { get; set; }
     public double P50Ms { get; set; }
     public double P95Ms { get; set; }
