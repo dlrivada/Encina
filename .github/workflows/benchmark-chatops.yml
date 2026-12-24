@@ -27,13 +27,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       issues: write
-      pull-requests: read
+      pull-requests: write
     outputs:
       project_filter: ${{ steps.parse.outputs.project_filter }}
       benchmark_filter: ${{ steps.parse.outputs.benchmark_filter }}
       job_type: ${{ steps.parse.outputs.job_type }}
-      pr_number: ${{ steps.parse.outputs.pr_number }}
-      head_sha: ${{ steps.parse.outputs.head_sha }}
       head_ref: ${{ steps.parse.outputs.head_ref }}
     steps:
       - name: Parse arguments
@@ -89,8 +87,6 @@ jobs:
             core.setOutput('project_filter', projectFilter);
             core.setOutput('benchmark_filter', benchmarkFilter);
             core.setOutput('job_type', jobType);
-            core.setOutput('pr_number', context.issue.number);
-            core.setOutput('head_sha', pr.data.head.sha);
             core.setOutput('head_ref', pr.data.head.ref);
 
             console.log(`Parsed: project=${projectFilter || '(all)'}, filter=${benchmarkFilter}, job=${jobType}`);
@@ -113,6 +109,7 @@ jobs:
     permissions:
       actions: write
       issues: write
+      pull-requests: write
     steps:
       - name: Trigger benchmarks workflow
         uses: actions/github-script@v9
