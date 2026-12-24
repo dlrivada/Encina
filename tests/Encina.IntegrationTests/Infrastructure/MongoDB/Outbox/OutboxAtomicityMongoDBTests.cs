@@ -288,7 +288,7 @@ public sealed class OutboxAtomicityMongoDBTests : IAsyncLifetime
         return (business, outbox);
     }
 
-    private readonly HashSet<string> _seenInboxIds = [];
+    private readonly System.Collections.Generic.HashSet<string> _seenInboxIds = [];
 
     // The inbox row the last request left, found without assuming how its id is built from the client key: the one
     // row not seen before (exactly one), which must be of the request type the test sent.
