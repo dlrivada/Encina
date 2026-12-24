@@ -319,7 +319,7 @@ flowchart LR
 
 - `[PII]` plus `[JsonIgnore]` with a setter yields an empty copy and does not fail.
 - `[PII]` plus `[JsonIgnore]` computed from a secret fails, because the copy recomputes the value. This is new behavior: before, a computed (get-only) decorated member marked `[JsonIgnore]` was returned without masking and without an error.
-- A decorated property whose JSON node is an object or an array (a property-level `[JsonConverter]` that writes an object, or anything but a string) fails, regardless of the declared type of the call, including `MaskObject<object>`.
+- A decorated property whose JSON node is an object or an array (for example through a property-level `[JsonConverter]`) fails whatever its value and regardless of the declared type of the call, including `MaskObject<object>`.
 - Accepted cost: an unlocated decorated property whose copy holds a non-empty default (for example from an initializer) also fails, because it cannot be told from a leak. This is also new behavior: before, such a copy was returned without masking and without an error.
 - A decorated member of a base class that a derived class hides with `new` is masked as its own member: the serializer writes both members, possibly under different JSON names.
 - A type with decorated members that applies to the context and is serialized by its own type-level `JsonConverter` (not through the object contract) makes masking fail with `InvalidOperationException`, because its members cannot be located in the JSON.
