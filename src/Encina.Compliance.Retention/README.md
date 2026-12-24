@@ -18,7 +18,7 @@ GDPR Storage Limitation compliance for Encina. Provides declarative data retenti
 - **Immutable Audit Trail** -- Every retention operation is recorded via `IRetentionAuditStore`
 - **Domain Notifications** -- `DataExpiringNotification`, `DataDeletedNotification`, `LegalHoldAppliedNotification`, `LegalHoldReleasedNotification`, `RetentionEnforcementCompletedNotification`
 - **Railway Oriented Programming** -- All operations return `Either<EncinaError, T>`, no exceptions
-- **Full Observability** -- OpenTelemetry tracing, 10 counters, 3 histograms, 70 structured log events, health check
+- **Full Observability** -- OpenTelemetry tracing, metrics, structured logging, health check
 - **10 Database Providers** -- ADO.NET, Dapper, EF Core (SQL Server, PostgreSQL, MySQL) + MongoDB (planned)
 - **.NET 10 Compatible** -- Built with latest C# features
 
@@ -70,6 +70,8 @@ public sealed record SessionLog(string SessionId, DateTimeOffset StartedAtUtc);
 
 ### 3. Configure Policies via Fluent API
 
+These policies are created at startup in applications without multi-tenancy. With [multi-tenancy](#multi-tenancy) in use, create them per tenant; see there for what `RequireTenantContext = false` creates.
+
 ```csharp
 services.AddEncinaRetention(options =>
 {
@@ -101,7 +103,7 @@ services.AddEncinaRetention(options =>
 ```csharp
 var holdManager = serviceProvider.GetRequiredService<ILegalHoldManager>();
 
-// Apply a legal hold to prevent deletion during litigation
+// Apply a legal hold for pending litigation
 var hold = LegalHold.Create(
     entityId: "invoice-12345",
     reason: "Pending tax audit for fiscal year 2024",
@@ -118,6 +120,8 @@ await holdManager.ReleaseHoldAsync(hold.Id, "legal-counsel@company.com", cancell
 // List all active holds for compliance reporting
 var activeHolds = await holdManager.GetActiveHoldsAsync(cancellationToken);
 ```
+
+The enforcement cycle checks for an active hold on the entity before erasing, and does not erase when it finds one or cannot determine whether one exists. A hold placed after the last check, while an erasure of that entity is already under way, is not guaranteed to stop it; [#5773](https://github.com/dlrivada/Encina/issues/5773) tracks that guarantee.
 
 ### 5. Enforcement Configuration
 
@@ -158,12 +162,24 @@ var expiring = await enforcer.GetExpiringDataAsync(TimeSpan.FromDays(30), cancel
 | `Warn` | Log warning, allow response to proceed | Migration/testing phase (default) |
 | `Disabled` | Skip all retention tracking | Development environments |
 
+## Multi-Tenancy
+
+Multi-tenancy is in use when a `MultiTenancyMarker` or an `ITenantProvider` is registered, or `RetentionOptions.RequireTenantContext` is `true`.
+
+- **Policy operations** (`IRetentionPolicyService`): a policy is created under the tenant of the request, and reads, lists, period lookups, updates and deactivations see only that tenant's policies. Unless opted out, no tenant returns `tenancy.tenant_required`; a `CreatePolicyAsync` `tenantId` other than the request's returns `retention.tenant_mismatch` (with no tenant on the request, a named `tenantId` is accepted). `DefaultRetentionPeriod` is not applied: a category without a policy returns `retention.no_policy_for_category`.
+- **Pipeline**: a tracked request without a tenant returns `tenancy.tenant_required` before its handler runs, in every enforcement mode except `Disabled`, and nothing is stored (EventId 8538).
+- **Opt-out**: `RequireTenantContext = false` lets requests run without a tenant; in a multi-tenant application this is logged once as a warning (EventId 8599), and tenant scoping still applies: a request without a tenant works on the tenantless policies.
+- **Startup seeding**: with multi-tenancy in use (unless `RequireTenantContext` is `false`), fluent and attribute policies are not created, because no tenant exists at startup; the seeding service logs one warning (EventId 8556) with the number of policies to create. Create the declared `[RetentionPeriod]` and `AddPolicy` policies per tenant through `IRetentionPolicyService` under each tenant's context. With `RequireTenantContext = false`, seeding creates tenantless policies, which no tenant's requests see. When seeding creates policies, it creates one only when its category has none. A category whose lookup or creation fails is not seeded: a warning is logged (EventId 8596 with the error code; EventId 8524 for an unexpected exception), seeding continues, and the category is retried only at the next start.
+
+See [Data Retention in Encina](../../docs/features/data-retention.md#multi-tenancy) for error details and its [Observability](../../docs/features/data-retention.md#observability) section for the EventId table.
+
 ## Configuration Options
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `EnforcementMode` | `RetentionEnforcementMode` | `Warn` | How to handle retention record creation failures |
-| `DefaultRetentionPeriod` | `TimeSpan?` | `null` | Default retention period when no category-specific policy exists |
+| `DefaultRetentionPeriod` | `TimeSpan?` | `null` | Default retention period when no category-specific policy exists; not applied under [multi-tenancy](#multi-tenancy) |
+| `RequireTenantContext` | `bool?` | `null` | `null` requires a tenant when multi-tenancy is registered; `true` scopes by tenant and requires one; `false` accepts requests without one |
 | `AlertBeforeExpirationDays` | `int` | `30` | Days before expiration to generate alerts |
 | `PublishNotifications` | `bool` | `true` | Publish domain notifications for retention lifecycle events |
 | `TrackAuditTrail` | `bool` | `true` | Record all retention operations in audit store |
@@ -190,6 +206,9 @@ var expiring = await enforcer.GetExpiringDataAsync(TimeSpan.FromDays(30), cancel
 | `retention.no_policy_for_category` | No retention policy defined for the requested data category |
 | `retention.pipeline_record_creation_failed` | The pipeline behavior failed to create a retention record |
 | `retention.pipeline_entity_id_not_found` | Could not resolve an entity ID from the response type |
+| `retention.tenant_mismatch` | The tenant passed by the caller does not match the tenant of the request |
+| `retention.service_error` | A service operation failed; also a policy load failure whose owner is unknown |
+| `tenancy.tenant_required` | A tenant is required and the request has none (`Encina.Tenancy` error) |
 
 ## Custom Implementations
 
@@ -242,7 +261,7 @@ services.AddEncinaEntityFrameworkCore<AppDbContext>(config =>
 
 - **Tracing**: `Encina.Compliance.Retention` ActivitySource with retention-specific activities (`Retention.Pipeline`, `Retention.Enforcement`, `Retention.Deletion`, `Retention.LegalHold`, `Retention.PolicyResolution`, `Retention.Audit`)
 - **Metrics**: 10 counters (`retention.pipeline.executions.total`, `retention.enforcement.cycles.total`, `retention.records.created.total`, `retention.records.deleted.total`, `retention.records.held.total`, `retention.records.failed.total`, `retention.legal_holds.applied.total`, `retention.legal_holds.released.total`, `retention.policies.resolved.total`, `retention.audit.entries.total`) and 3 histograms (`retention.enforcement.duration`, `retention.pipeline.duration`, `retention.deletion.duration`)
-- **Logging**: 70 structured log events via `[LoggerMessage]` source generator (zero-allocation), event IDs 8500-8569
+- **Logging**: structured log events via `[LoggerMessage]` source generator (zero-allocation), event IDs 8500-8599
 - **Health Check**: Verifies store connectivity, required services, enforcement service status, and legal hold availability
 
 ## Health Check
@@ -333,7 +352,7 @@ If no `IRetentionDataEraser` is registered, the enforcer erases nothing and neve
 - A record already released counts as released even if a stale read model still lists it as held (`ReleaseRecordAsync` is idempotent, EventId 8593).
 - An empty `releasedByUserId` is rejected with `retention.invalid_parameter` on every call, retries included.
 
-Records that are not released stay `UnderLegalHold`, so the enforcement cycle never erases them.
+Records that are not released stay `UnderLegalHold`, so the enforcement cycle does not select them for erasure (for a hold placed during an erasure, see [Legal Hold Management](#4-legal-hold-management)).
 
 ## Testing
 
