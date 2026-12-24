@@ -33,8 +33,8 @@ public static class ServiceCollectionExtensions
     /// the in-memory store requires the Development environment: elsewhere the host fails at startup, with no switch
     /// to allow it. A store wrapped in a decorator is not detected</item>
     /// <item><see cref="IForgottenSubjectHandler"/> → <see cref="DefaultForgottenSubjectHandler"/> (Singleton, using TryAdd)</item>
-    /// <item><see cref="IDataErasureStrategy"/> → an internal router: locations of the Marten locator go to
-    /// <see cref="CryptoShredErasureStrategy"/>, every other location to the strategy registered before this call</item>
+    /// <item><see cref="IDataErasureStrategy"/> → an internal router: locations whose origin is the event store go to
+    /// <see cref="CryptoShredErasureStrategy"/>, application-store locations to the strategy registered before this call</item>
     /// <item><see cref="IPersonalDataLocator"/> → <see cref="MartenEventPersonalDataLocator"/> (Scoped, additive)</item>
     /// <item><see cref="IConfigureOptions{StoreOptions}"/> → the configurator that wraps Marten's System.Text.Json
     /// serializer and turns off the async daemon's <c>SkipSerializationErrors</c></item>
@@ -43,7 +43,7 @@ public static class ServiceCollectionExtensions
     /// </para>
     /// <para>
     /// <b>Registration order.</b> Register a custom <see cref="IDataErasureStrategy"/> <b>before</b> this call: it
-    /// becomes the router's inner strategy and receives only locations of other locators. A strategy registered
+    /// becomes the router's inner strategy and receives only application-store locations. A strategy registered
     /// after this call bypasses crypto-shredding, and the startup validation stops the host. If the application
     /// registers its own <see cref="IPersonalDataLocator"/>, resolve a <see cref="CompositePersonalDataLocator"/>
     /// that includes the Marten locator, otherwise the startup validation stops the host. Call Marten's
