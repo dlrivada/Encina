@@ -1,0 +1,1 @@
+- `Encina.Marten.GDPR`: the in-memory subject key store now fails host startup outside the Development environment (or when the host environment is unknown), with no switch, even when `ValidateOnStartup` is `false`; the exception carries the new `CryptoShreddingConfigurationProblem.InMemoryKeyStoreOutsideDevelopment`. Use `UsePostgreSqlKeyStore` (#1191)

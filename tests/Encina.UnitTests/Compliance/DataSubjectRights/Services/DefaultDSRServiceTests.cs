@@ -410,6 +410,8 @@ public class DefaultDSRServiceTests
             {
                 EntityType = typeof(object),
                 EntityId = "user-1",
+                SubjectId = "subject-1",
+                Origin = PersonalDataOrigin.ApplicationStore,
                 FieldName = "Email",
                 Category = PersonalDataCategory.Contact,
                 IsErasable = true,

@@ -27,9 +27,16 @@ internal sealed class StartupValidationHost : IDisposable
         Action<IServiceCollection>? after = null,
         Action<StoreOptions>? configureStore = null,
         bool validateOnStartup = true,
-        bool configureMarten = true)
+        bool configureMarten = true,
+        string? environmentName = "Development",
+        bool usePostgreSqlKeyStore = false)
     {
         var services = new ServiceCollection();
+        if (environmentName is not null)
+        {
+            services.AddSingleton<IHostEnvironment>(new StartupHostEnvironment(environmentName));
+        }
+
         services.AddSingleton<ILoggerProvider>(LoggerProvider);
         services.AddLogging(b => b.SetMinimumLevel(LogLevel.Trace));
         services.AddScoped(_ => Substitute.For<IDocumentSession>());
@@ -38,6 +45,7 @@ internal sealed class StartupValidationHost : IDisposable
         {
             o.AssembliesToScan.Add(scanned);
             o.ValidateOnStartup = validateOnStartup;
+            o.UsePostgreSqlKeyStore = usePostgreSqlKeyStore;
         });
         after?.Invoke(services);
 
@@ -70,6 +78,19 @@ internal sealed class StartupValidationHost : IDisposable
         Provider.GetServices<IHostedService>().OfType<CryptoShreddingStartupValidationHostedService>().Single().StartingAsync(CancellationToken.None);
 
     public void Dispose() => Provider.Dispose();
+}
+
+/// <summary>A host environment with a given name.</summary>
+internal sealed class StartupHostEnvironment(string name) : IHostEnvironment
+{
+    public string EnvironmentName { get; set; } = name;
+
+    public string ApplicationName { get; set; } = "Tests";
+
+    public string ContentRootPath { get; set; } = "/";
+
+    public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } =
+        new Microsoft.Extensions.FileProviders.NullFileProvider();
 }
 
 /// <summary>A locator registered by the application.</summary>

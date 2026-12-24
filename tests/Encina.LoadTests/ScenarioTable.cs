@@ -60,18 +60,31 @@ internal static class ScenarioTable
     public static IReadOnlyList<string> Names { get; } = Scenarios.Keys.Order(StringComparer.Ordinal).ToArray();
 
     /// <summary>
-    /// Runs the named scenario and returns the process exit code: 0 after it ran, 2 for an unknown name
-    /// (the message listing every known name goes to <paramref name="error"/>).
+    /// Runs the named scenario and returns the process exit code: 0 after it ran without a recorded failure,
+    /// 1 when a sub-test failed, 2 for an unknown name (messages go to <paramref name="error"/>).
     /// </summary>
-    public static async Task<int> RunAsync(string name, LoadHarnessOptions options, TextWriter error)
+    public static Task<int> RunAsync(string name, LoadHarnessOptions options, TextWriter error)
+        => RunAsync(name, Scenarios, options, error);
+
+    /// <summary>
+    /// Same as the table overload with an explicit scenario set. Returns 0 when the scenario ran and
+    /// recorded no failure, 1 when any sub-test failed (<see cref="LoadTestFailures"/>), 2 for an unknown name.
+    /// </summary>
+    internal static async Task<int> RunAsync(string name, IReadOnlyDictionary<string, Scenario> scenarios, LoadHarnessOptions options, TextWriter error)
     {
-        if (!Scenarios.TryGetValue(name, out var scenario))
+        if (!scenarios.TryGetValue(name, out var scenario))
         {
             await error.WriteLineAsync($"Unknown scenario '{name}'. Known scenarios: {string.Join(", ", Names)}.").ConfigureAwait(false);
             return 2;
         }
 
         await scenario.Run(options).ConfigureAwait(false);
-        return 0;
+
+        if (LoadTestFailures.Count > 0)
+        {
+            await error.WriteLineAsync($"Scenario '{name}' failed: {string.Join("; ", LoadTestFailures.Describe())}.").ConfigureAwait(false);
+        }
+
+        return LoadTestFailures.ExitCode;
     }
 }

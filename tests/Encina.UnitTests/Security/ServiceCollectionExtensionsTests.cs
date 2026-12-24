@@ -49,6 +49,59 @@ public class ServiceCollectionExtensionsTests
     }
 
     [Fact]
+    public void AddEncinaSecurity_ShouldNotRegisterADefaultOwnerResolver()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+
+        services.AddEncinaSecurity();
+
+        services.ShouldNotContain(d => d.ServiceType == typeof(IResourceOwnerResolver));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AddEncinaSecurity_ProviderBuildsWithAndWithoutAnOwnerResolver(bool registerResolver)
+    {
+        var context = NSubstitute.Substitute.For<ISecurityContext>();
+        context.IsAuthenticated.Returns(true);
+        context.UserId.Returns("owner");
+        var accessor = NSubstitute.Substitute.For<ISecurityContextAccessor>();
+        accessor.SecurityContext.Returns(context);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddEncinaSecurity();
+        services.AddScoped(_ => accessor);
+        if (registerResolver)
+        {
+            services.AddScoped<IResourceOwnerResolver, CustomOwnerResolver>();
+        }
+
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateOnBuild = true,
+            ValidateScopes = true
+        });
+        using var scope = provider.CreateScope();
+
+        (scope.ServiceProvider.GetService<IResourceOwnerResolver>() is not null).ShouldBe(registerResolver);
+        var behavior = scope.ServiceProvider
+            .GetServices<IPipelineBehavior<OwnedResourceCommand, LanguageExt.Unit>>()
+            .First(b => b is SecurityPipelineBehavior<OwnedResourceCommand, LanguageExt.Unit>);
+
+        // The registered resolver reaches the behavior: its stored owner ("owner") equals the caller, so the
+        // request is allowed end to end; without a resolver the same request is denied.
+        var result = await behavior.Handle(
+            new OwnedResourceCommand { ResourceId = "res-1" },
+            RequestContext.CreateForTest(),
+            () => new ValueTask<LanguageExt.Either<EncinaError, LanguageExt.Unit>>(LanguageExt.Unit.Default),
+            CancellationToken.None);
+
+        result.IsRight.ShouldBe(registerResolver);
+    }
+
+    [Fact]
     public void AddEncinaSecurity_ShouldApplyCustomConfiguration()
     {
         // Arrange
@@ -310,8 +363,48 @@ public class ServiceCollectionExtensionsTests
 
     private sealed class CustomOwnershipEvaluator : IResourceOwnershipEvaluator
     {
-        public ValueTask<bool> IsOwnerAsync<TResource>(ISecurityContext context, TResource resource, string propertyName, CancellationToken cancellationToken = default)
+        public ValueTask<bool> IsOwnerAsync(ISecurityContext context, string? ownerId, CancellationToken cancellationToken = default)
             => ValueTask.FromResult(true);
+    }
+
+    private sealed class CustomOwnerResolver : IResourceOwnerResolver
+    {
+        public ValueTask<LanguageExt.Either<EncinaError, LanguageExt.Option<string>>> ResolveOwnerIdAsync(
+            Type requestType, object resourceId, CancellationToken cancellationToken = default)
+            => new(LanguageExt.Prelude.Right<EncinaError, LanguageExt.Option<string>>(LanguageExt.Prelude.Some("owner")));
+    }
+
+    [RequireOwnership("ResourceId")]
+    private sealed class OwnedResourceCommand : ICommand<LanguageExt.Unit>
+    {
+        public string ResourceId { get; init; } = string.Empty;
+    }
+
+    [Fact]
+    public async Task AddEncinaSecurity_OwnershipCheckWithoutRegisteredResolver_ShouldBeDenied()
+    {
+        var context = NSubstitute.Substitute.For<ISecurityContext>();
+        context.IsAuthenticated.Returns(true);
+        context.UserId.Returns("user-1");
+        var accessor = NSubstitute.Substitute.For<ISecurityContextAccessor>();
+        accessor.SecurityContext.Returns(context);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddEncinaSecurity();
+        services.AddScoped(_ => accessor);
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var behavior = scope.ServiceProvider
+            .GetServices<IPipelineBehavior<OwnedResourceCommand, LanguageExt.Unit>>()
+            .First(b => b is SecurityPipelineBehavior<OwnedResourceCommand, LanguageExt.Unit>);
+
+        var result = await behavior.Handle(
+            new OwnedResourceCommand { ResourceId = "res-1" },
+            RequestContext.CreateForTest(),
+            () => new ValueTask<LanguageExt.Either<EncinaError, LanguageExt.Unit>>(LanguageExt.Unit.Default),
+            CancellationToken.None);
+
+        result.IsLeft.ShouldBeTrue();
     }
 
     #endregion

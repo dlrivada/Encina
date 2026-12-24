@@ -60,13 +60,20 @@ public sealed class StreamRequestGateTests
         }
     }
 
-    private static ServiceProvider BuildProvider()
+    // Each test registers only the gate it is about, so a failure of one gate cannot be masked by the other
+    private static void Authorization(IServiceCollection services)
+    {
+        services.AddRouting(); // ASP.NET Core's authorization policy cache needs it under ValidateOnBuild.
+        services.AddEncinaAuthorization();
+    }
+
+    private static void Validation(IServiceCollection services) => services.AddDataAnnotationsValidation();
+
+    private static ServiceProvider BuildProvider(Action<IServiceCollection> gate)
     {
         var services = new ServiceCollection();
-        services.AddRouting(); // ASP.NET Core's authorization policy cache needs it under ValidateOnBuild.
         services.AddEncina();
-        services.AddEncinaAuthorization();
-        services.AddDataAnnotationsValidation();
+        gate(services);
         services.AddScoped<IRequestHandler<RoleCommand, string>, RoleCommandHandler>();
         services.AddScoped<IRequestHandler<ValidatedCommand, string>, ValidatedCommandHandler>();
         services.AddScoped<IStreamRequestHandler<RoleStreamRequest, string>, RoleStreamHandler>();
@@ -75,16 +82,16 @@ public sealed class StreamRequestGateTests
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
     }
 
-    private static async Task<Either<EncinaError, string>> SendAsync(IRequest<string> request)
+    private static async Task<Either<EncinaError, string>> SendAsync(Action<IServiceCollection> gate, IRequest<string> request)
     {
-        await using var provider = BuildProvider();
+        await using var provider = BuildProvider(gate);
         await using var scope = provider.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<IEncina>().Send(request, RequestContext.Create(), TestContext.Current.CancellationToken);
     }
 
-    private static async Task<List<Either<EncinaError, string>>> StreamAsync(IStreamRequest<string> request)
+    private static async Task<List<Either<EncinaError, string>>> StreamAsync(Action<IServiceCollection> gate, IStreamRequest<string> request)
     {
-        await using var provider = BuildProvider();
+        await using var provider = BuildProvider(gate);
         await using var scope = provider.CreateAsyncScope();
         var results = new List<Either<EncinaError, string>>();
         await foreach (var result in scope.ServiceProvider.GetRequiredService<IEncina>().Stream(request, RequestContext.Create(), TestContext.Current.CancellationToken))
@@ -108,21 +115,21 @@ public sealed class StreamRequestGateTests
 
     [Fact]
     public async Task Send_AuthorizeRoles_AnonymousCaller_IsDenied()
-        => Code(await SendAsync(new RoleCommand())).ShouldBe(EncinaErrorCodes.AuthorizationUnauthenticated);
+        => Code(await SendAsync(Authorization, new RoleCommand())).ShouldBe(EncinaErrorCodes.AuthorizationUnauthenticated);
 
     [Fact]
     public async Task Stream_AuthorizeRoles_AnonymousCaller_IsRefusedWithoutItems()
-        => ShouldBeRefused(await StreamAsync(new RoleStreamRequest()));
+        => ShouldBeRefused(await StreamAsync(Authorization, new RoleStreamRequest()));
 
     [Fact]
     public async Task Stream_ResourceAuthorize_AnonymousCaller_IsRefusedWithoutItems()
-        => ShouldBeRefused(await StreamAsync(new ResourceStreamRequest()));
+        => ShouldBeRefused(await StreamAsync(Authorization, new ResourceStreamRequest()));
 
     [Fact]
     public async Task Send_InvalidRequest_IsRejectedByTheValidator()
-        => Code(await SendAsync(new ValidatedCommand(string.Empty))).ShouldContain("validation");
+        => Code(await SendAsync(Validation, new ValidatedCommand(string.Empty))).ShouldContain("validation");
 
     [Fact]
     public async Task Stream_InvalidRequest_IsRefusedWithoutItems()
-        => ShouldBeRefused(await StreamAsync(new ValidatedStreamRequest(string.Empty)));
+        => ShouldBeRefused(await StreamAsync(Validation, new ValidatedStreamRequest(string.Empty)));
 }

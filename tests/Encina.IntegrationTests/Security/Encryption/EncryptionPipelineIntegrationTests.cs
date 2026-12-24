@@ -219,7 +219,7 @@ public sealed class EncryptionPipelineIntegrationTests : IDisposable
     #region Multi-Tenancy Isolation
 
     [Fact]
-    public async Task MultiTenancy_DifferentTenants_EncryptedDataNotInterchangeable()
+    public async Task MultiTenancy_DifferentTenants_CrossTenantDecryptionIsDenied()
     {
         // Arrange
         var services = new ServiceCollection();
@@ -252,6 +252,13 @@ public sealed class EncryptionPipelineIntegrationTests : IDisposable
 
         // Due to random nonces, encrypted values should differ even for same plaintext
         command1.Email.ShouldNotBe(command2.Email);
+
+        // Cross-tenant decryption is denied: tenant B cannot read what was encrypted for tenant A
+        var crossTenant = new TestUserCommand { Email = command1.Email, Phone = command1.Phone, Name = "Test" };
+        var denied = await orchestrator.DecryptAsync(crossTenant, context2);
+        denied.IsLeft.ShouldBeTrue();
+        denied.Match(Right: _ => "", Left: e => e.GetCode().IfNone("")).ShouldBe(EncryptionErrors.InvalidCiphertextCode);
+        crossTenant.Email.ShouldStartWith("ENC:v1:");
 
         // Each should decrypt with its own context
         var decrypt1 = await orchestrator.DecryptAsync(command1, context1);

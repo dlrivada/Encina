@@ -162,6 +162,9 @@ internal sealed class DefaultNIS2IncidentHandler : INIS2IncidentHandler
             description: $"NIS2 incident '{incidentIdStr}' detected at {incident.DetectedAtUtc.ToUniversalTime():O} — "
                 + $"{incident.InitialAssessment}. "
                 + $"Affected services: {string.Join(", ", incident.AffectedServices)}.",
+            // Passed unresolved: the breach service takes the context tenant when this is empty and
+            // refuses a contradiction.
+            tenantId: incident.TenantId,
             cancellationToken: linkedCts.Token).ConfigureAwait(false);
 
         return result.Match<Either<EncinaError, Unit>>(

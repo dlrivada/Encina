@@ -436,7 +436,7 @@ services.AddEncinaMongoDBWithTenancy(
     {
         tenancy.AutoFilterTenantQueries = true;
         tenancy.AutoAssignTenantId = true;
-        tenancy.RequireTenantContext = true;            // Default: Left (Repository.TenantRequired) without a tenant
+        tenancy.RequireTenantContext = true;            // Default: a tenant is required (see below)
         tenancy.TenantFieldName = "TenantId";           // MongoDB field name
         tenancy.EnableDatabasePerTenant = true;         // Optional: separate DBs
         tenancy.DatabaseNamePattern = "{baseName}_{tenantId}";
@@ -449,6 +449,23 @@ services.AddTenantAwareRepository<Order, Guid>(mapping =>
            .HasTenantId(o => o.TenantId)
            .MapField(o => o.CustomerId)
            .MapField(o => o.Total));
+```
+
+`IMongoCollectionFactory.GetCollectionAsync`, `GetCollectionForTenantAsync` and `GetDatabaseNameAsync` return `ValueTask<Either<EncinaError, T>>`:
+
+- When `EnableDatabasePerTenant` is `true`, a tenant id that the tenant store does not know returns `Left` with `tenancy.tenant_not_found`. When it is `false`, the store is not consulted.
+- A blank tenant id returns `Left` with `tenancy.tenant_required` while `RequireTenantContext` is `true`. When it is `false`, the default database is used. `GetCollectionForTenantAsync` throws `ArgumentException` for a null or empty `tenantId`.
+
+Resolving a tenant-aware repository from the container refuses the same tenants: a blank tenant id while `RequireTenantContext` is `true`, and an unknown one only when `EnableDatabasePerTenant` is `true`. It throws `InvalidOperationException` with the error code in its message. For a database-per-tenant tenant, it names the database from `DatabaseNamePattern` only and ignores a database named in the tenant's connection string, which `IMongoCollectionFactory` uses.
+
+Register a global collection, or any entity without a tenant id, with the plain `AddEncinaRepository`, not with `AddTenantAwareRepository`: a tenant-aware registration requires a tenant even for an entity without `HasTenantId`. The plain repository uses the default database. Register each entity one way only.
+
+```csharp
+services.AddEncinaRepository<Product, Guid>(config =>
+{
+    config.CollectionName = "products";
+    config.IdProperty = p => p.Id;
+});
 ```
 
 ---
@@ -873,11 +890,16 @@ It depends on your configuration. The option is declared by the provider tenancy
 ```csharp
 // MongoDB: strict mode (recommended for production; the default)
 tenancy.RequireTenantContext = true;
-// → The operation returns a Left with error code Repository.TenantRequired (no exception is thrown)
+// → Resolving a tenant-aware repository from the container throws InvalidOperationException
+//   (tenancy.tenant_required) before any operation runs, also in shared-database mode and for
+//   entities without a tenant id. IMongoCollectionFactory returns Left (tenancy.tenant_required).
 
-// MongoDB: lenient mode (useful for development/migration)
+// MongoDB: application-wide opt-out, applies to every entity of the application
 tenancy.RequireTenantContext = false;
-// → Operations run without the tenant filter (DANGEROUS in production!)
+// → Without a tenant, reads, updates and deletes of tenant entities run without the tenant
+//   filter or ownership check, and inserts get no tenant id (DANGEROUS in production!).
+//   ListAsync returns every tenant's rows in the database in use: IMongoCollectionFactory
+//   and the container use the default database
 
 // Dapper and ADO.NET: strict mode (the default)
 tenancy.ThrowOnMissingTenantContext = true;
@@ -948,6 +970,8 @@ services.AddTenantAwareRepository<Product, Guid>(mapping =>
            // No HasTenantId() = no tenant filtering
            .MapProperty(p => p.Name));
 ```
+
+On MongoDB, do not register a global entity with `AddTenantAwareRepository`: it requires a tenant even without `HasTenantId`. Use the plain `AddEncinaRepository`, as shown in [MongoDB](#mongodb), and register each entity one way only.
 
 ---
 

@@ -75,38 +75,26 @@ public sealed class ModuleSchemaValidationInterceptorTests
 
     #endregion
 
-    #region Strategy Skip Tests
+    #region Strategy Refusal Tests
 
-    [Fact]
-    public void ReaderExecuting_NonDevelopmentStrategy_SkipsValidation()
+    [Theory]
+    [InlineData(ModuleIsolationStrategy.SchemaWithPermissions)]
+    [InlineData(ModuleIsolationStrategy.ConnectionPerModule)]
+    public void Options_UnsupportedStrategy_CannotDisableTheInterceptorValidation(ModuleIsolationStrategy strategy)
     {
         // Arrange
-        _options.Strategy = ModuleIsolationStrategy.SchemaWithPermissions;
-        var interceptor = CreateInterceptor();
-        var command = CreateDbCommand("SELECT * FROM orders.Products");
-        var eventData = CreateCommandEventData();
+        _moduleContext.CurrentModule.Returns("Orders");
+        var schemas = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase) { "orders" };
+        _schemaRegistry.ValidateSqlAccess("Orders", Arg.Any<string>())
+            .Returns(SchemaAccessValidationResult.Success(schemas, schemas));
 
         // Act
-        var result = interceptor.ReaderExecuting(command, eventData, default);
+        Should.Throw<InvalidOperationException>(() => _options.Strategy = strategy);
+        CreateInterceptor().ReaderExecuting(
+            CreateDbCommand("SELECT * FROM orders.Products"), CreateCommandEventData(), default);
 
-        // Assert - should not call schema registry at all
-        _schemaRegistry.DidNotReceive().ValidateSqlAccess(Arg.Any<string>(), Arg.Any<string>());
-    }
-
-    [Fact]
-    public void NonQueryExecuting_ConnectionPerModuleStrategy_SkipsValidation()
-    {
-        // Arrange
-        _options.Strategy = ModuleIsolationStrategy.ConnectionPerModule;
-        var interceptor = CreateInterceptor();
-        var command = CreateDbCommand("INSERT INTO orders.Products VALUES (1)");
-        var eventData = CreateCommandEventData();
-
-        // Act
-        var result = interceptor.NonQueryExecuting(command, eventData, default);
-
-        // Assert
-        _schemaRegistry.DidNotReceive().ValidateSqlAccess(Arg.Any<string>(), Arg.Any<string>());
+        // Assert - the interceptor still validates
+        _schemaRegistry.Received(1).ValidateSqlAccess("Orders", Arg.Any<string>());
     }
 
     #endregion
