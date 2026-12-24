@@ -1,11 +1,14 @@
 using Encina.EntityFrameworkCore;
+using Encina.EntityFrameworkCore.Tenancy;
 using Encina.Messaging;
 using Encina.Messaging.Inbox;
 using Encina.Messaging.Outbox;
 using Encina.Messaging.Sagas;
 using Encina.Messaging.Scheduling;
+using Encina.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Shouldly;
 
 namespace Encina.GuardTests.EntityFrameworkCore.Extensions;
@@ -184,6 +187,22 @@ public sealed class ServiceCollectionExtensionsGuardTests
 
         // Assert
         Should.NotThrow(act);
+    }
+
+    [Fact]
+    public void AddEncinaEntityFrameworkCore_UseTenancy_RegistersNoClosedTenancyOptions()
+    {
+        // Arrange - exercises the tenancy registration branch
+        var services = new ServiceCollection();
+        services.AddDbContext<TestExtDbContext>(options =>
+            options.UseInMemoryDatabase(Guid.NewGuid().ToString()));
+
+        // Act
+        services.AddEncinaEntityFrameworkCore<TestExtDbContext>(config => config.UseTenancy = true);
+
+        // Assert - IOptions<TenancyOptions> comes from the options system, so Configure calls apply
+        services.Any(d => d.ServiceType == typeof(IOptions<TenancyOptions>)).ShouldBeFalse();
+        services.Any(d => d.ServiceType == typeof(ITenantSchemaConfigurator)).ShouldBeTrue();
     }
 
     [Fact]
