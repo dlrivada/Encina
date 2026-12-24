@@ -293,7 +293,7 @@ Two components follow the same rule:
 | `dsr.location_subject_mismatch` | Per-field erasure error: the location belongs to another subject, or names none (`DSRErrors.LocationSubjectMismatchCode`); the caller gets `dsr.erasure_incomplete` |
 | `dsr.location_origin_unknown` | Per-field erasure error: `PersonalDataLocation.Origin` is not a defined value (`DSRErrors.LocationOriginUnknownCode`); the caller gets `dsr.erasure_incomplete` |
 | `dsr.location_origin_not_event_store` | Crypto-shredding was asked to erase a location that is not from the event store, so no key was destroyed (`DSRErrors.LocationOriginNotEventStoreCode`) |
-| `dsr.location_not_crypto_shredded` | The `EntityType` of an event-store location neither declares a `[CryptoShredded]` property nor reaches one through its serialized members, so no key was destroyed (`DSRErrors.LocationNotCryptoShreddedCode`); it counts in `FieldsFailed` and the caller gets `dsr.erasure_incomplete` |
+| `dsr.location_not_crypto_shredded` | The `EntityType` of an event-store location neither declares a `[CryptoShredded]` property nor reaches one through its properties and their declared types, including `[JsonDerivedType]`, so no key was destroyed (`DSRErrors.LocationNotCryptoShreddedCode`); it counts in `FieldsFailed` and the caller gets `dsr.erasure_incomplete` |
 | `dsr.export_failed` | Data export operation failed (Article 20) |
 | `dsr.format_not_supported` | Requested export format has no registered writer |
 | `dsr.exemption_applies` | An Article 17(3) exemption prevents the operation |
