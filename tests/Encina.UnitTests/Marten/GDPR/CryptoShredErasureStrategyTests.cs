@@ -1,6 +1,7 @@
 using Encina.Compliance.DataSubjectRights;
 using Encina.Marten.GDPR;
 using Encina.Marten.GDPR.Abstractions;
+using Encina.UnitTests.Marten.GDPR.Nested;
 
 using LanguageExt;
 
@@ -11,6 +12,8 @@ using NSubstitute;
 using Shouldly;
 
 using static LanguageExt.Prelude;
+
+#pragma warning disable CA2012 // NSubstitute configuration of ValueTask members
 
 namespace Encina.UnitTests.Marten.GDPR;
 
@@ -32,7 +35,7 @@ public sealed class CryptoShredErasureStrategyTests
         // Arrange
         var location = new PersonalDataLocation
         {
-            EntityType = typeof(string),
+            EntityType = typeof(TopLevelOwner),
             EntityId = "user-42",
             SubjectId = "user-42",
             Origin = PersonalDataOrigin.EventStore,
@@ -72,7 +75,7 @@ public sealed class CryptoShredErasureStrategyTests
             .Returns(Left<EncinaError, CryptoShreddingResult>(CryptoShreddingErrors.KeyStoreError("DeleteKeys")));
         var location = new PersonalDataLocation
         {
-            EntityType = typeof(string),
+            EntityType = typeof(TopLevelOwner),
             EntityId = "user-42",
             SubjectId = "user-42",
             Origin = PersonalDataOrigin.EventStore,
@@ -97,7 +100,7 @@ public sealed class CryptoShredErasureStrategyTests
         // Arrange
         var location = new PersonalDataLocation
         {
-            EntityType = typeof(string),
+            EntityType = typeof(TopLevelOwner),
             EntityId = "user-42",
             SubjectId = "user-42",
             Origin = PersonalDataOrigin.EventStore,
@@ -157,7 +160,7 @@ public sealed class CryptoShredErasureStrategyTests
 
     private static PersonalDataLocation Location(string entityId) => new()
     {
-        EntityType = typeof(string),
+        EntityType = typeof(TopLevelOwner),
         EntityId = entityId,
         SubjectId = entityId,
         Origin = PersonalDataOrigin.EventStore,
@@ -174,7 +177,7 @@ public sealed class CryptoShredErasureStrategyTests
         // Arrange
         var location = new PersonalDataLocation
         {
-            EntityType = typeof(string),
+            EntityType = typeof(TopLevelOwner),
             EntityId = "row-7",
             SubjectId = "subject-abc-123",
             Origin = PersonalDataOrigin.EventStore,
@@ -206,6 +209,36 @@ public sealed class CryptoShredErasureStrategyTests
             .DeleteSubjectKeysAsync("subject-abc-123", Arg.Any<CancellationToken>());
         await _mockKeyProvider.DidNotReceive()
             .DeleteSubjectKeysAsync("row-7", Arg.Any<CancellationToken>());
+    }
+
+    // Only [CryptoShredded] fields are erased by destroying keys (#5405).
+    [Theory]
+    [InlineData(typeof(string))]
+    [InlineData(typeof(NoPiiEvent))]
+    public async Task EraseFieldAsync_EventStoreTypeWithNoCryptoShreddedField_ReturnsErrorAndKeepsTheKeys(Type entityType)
+    {
+        var result = await _sut.EraseFieldAsync(Location("user-42") with { EntityType = entityType });
+
+        result.IsLeft.ShouldBeTrue();
+        result.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe("dsr.location_not_crypto_shredded"));
+        await _mockKeyProvider.DidNotReceive().DeleteSubjectKeysAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Executor_WithThisStrategy_CountsATypeWithNoCryptoShreddedFieldAsFailed()
+    {
+        var locator = Substitute.For<IPersonalDataLocator>();
+        locator.LocateAllDataAsync("user-42", Arg.Any<CancellationToken>())
+            .Returns(_ => ValueTask.FromResult(Right<EncinaError, IReadOnlyList<PersonalDataLocation>>(
+                [Location("user-42") with { EntityType = typeof(NoPiiEvent) }])));
+        var executor = new DefaultDataErasureExecutor(locator, _sut, NullLogger<DefaultDataErasureExecutor>.Instance);
+
+        var result = await executor.EraseAsync("user-42", new ErasureScope { Reason = ErasureReason.ConsentWithdrawn });
+
+        var erasure = result.Match(Right: r => r, Left: e => throw new InvalidOperationException(e.GetCode().IfNone("?")));
+        erasure.FieldsErased.ShouldBe(0);
+        erasure.FieldsFailed.ShouldBe(1);
+        await _mockKeyProvider.DidNotReceive().DeleteSubjectKeysAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     // The strategy is public: calling it directly with a location of another store must not destroy keys (#5405).

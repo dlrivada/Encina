@@ -106,7 +106,7 @@ public sealed class IDataErasureStrategyContractTests : IDisposable
 
         var location = new PersonalDataLocation
         {
-            EntityType = typeof(string),
+            EntityType = typeof(ShreddedEvent),
             EntityId = "user-1",
             SubjectId = "user-1",
             Origin = PersonalDataOrigin.EventStore,
@@ -138,7 +138,7 @@ public sealed class IDataErasureStrategyContractTests : IDisposable
 
         var location = new PersonalDataLocation
         {
-            EntityType = typeof(string),
+            EntityType = typeof(ShreddedEvent),
             EntityId = "user-2",
             SubjectId = "user-2",
             Origin = PersonalDataOrigin.EventStore,
@@ -170,7 +170,7 @@ public sealed class IDataErasureStrategyContractTests : IDisposable
 
         var location = new PersonalDataLocation
         {
-            EntityType = typeof(string),
+            EntityType = typeof(ShreddedEvent),
             EntityId = "row-7",
             SubjectId = "subject-abc",
             Origin = PersonalDataOrigin.EventStore,
@@ -202,7 +202,7 @@ public sealed class IDataErasureStrategyContractTests : IDisposable
 
         var result = await sut.EraseFieldAsync(new PersonalDataLocation
         {
-            EntityType = typeof(string),
+            EntityType = typeof(ShreddedEvent),
             EntityId = "row-8",
             SubjectId = "subject-app",
             Origin = PersonalDataOrigin.ApplicationStore,
@@ -220,4 +220,13 @@ public sealed class IDataErasureStrategyContractTests : IDisposable
     }
 
     #endregion
+
+    private sealed class ShreddedEvent
+    {
+        public string? SubjectId { get; set; }
+
+        [PersonalData(Category = PersonalDataCategory.Contact)]
+        [CryptoShredded(SubjectIdProperty = nameof(SubjectId))]
+        public string? Email { get; set; }
+    }
 }

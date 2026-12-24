@@ -127,7 +127,7 @@ public sealed class CryptoShreddingWiringTests
         var keys = Keys();
         var inner = new ApplicationErasureStrategy();
         var router = Router(keys, inner);
-        var marten = Location(origin: PersonalDataOrigin.EventStore);
+        var marten = Location(typeof(TopLevelOwner), PersonalDataOrigin.EventStore);
         var other = Location();
 
         (await router.EraseFieldAsync(marten)).IsRight.ShouldBeTrue();
@@ -161,7 +161,7 @@ public sealed class CryptoShreddingWiringTests
     {
         var keys = Keys();
         var inner = new ApplicationErasureStrategy();
-        var copy = Location(origin: PersonalDataOrigin.EventStore) with { FieldName = "Email" };
+        var copy = Location(typeof(NestedEvent), PersonalDataOrigin.EventStore) with { FieldName = "Contact.Email" };
 
         (await Router(keys, inner).EraseFieldAsync(copy)).IsRight.ShouldBeTrue();
 
@@ -169,11 +169,36 @@ public sealed class CryptoShreddingWiringTests
         inner.Received.ShouldBeEmpty();
     }
 
+    // An event-store location of a type with no [CryptoShredded] field is refused, not rerouted (#5405).
+    [Fact]
+    public async Task Router_EventStoreTypeWithNoCryptoShreddedField_IsRefusedAndCountedAsFailed()
+    {
+        var keys = Keys();
+        var inner = new ApplicationErasureStrategy();
+        var router = Router(keys, inner);
+        var location = Location(typeof(NoPiiEvent), PersonalDataOrigin.EventStore);
+        var locator = Substitute.For<IPersonalDataLocator>();
+        locator.LocateAllDataAsync(Subject, Arg.Any<CancellationToken>())
+            .Returns(_ => ValueTask.FromResult(Right<EncinaError, IReadOnlyList<PersonalDataLocation>>([location])));
+        var executor = new DefaultDataErasureExecutor(locator, router, NullLogger<DefaultDataErasureExecutor>.Instance);
+
+        var direct = await router.EraseFieldAsync(location);
+        var erasure = (await executor.EraseAsync(Subject, new ErasureScope { Reason = ErasureReason.ConsentWithdrawn }))
+            .Match(Right: r => r, Left: e => throw new InvalidOperationException(e.GetCode().IfNone("?")));
+
+        direct.IsLeft.ShouldBeTrue();
+        direct.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe("dsr.location_not_crypto_shredded"));
+        erasure.FieldsErased.ShouldBe(0);
+        erasure.FieldsFailed.ShouldBe(1);
+        inner.Received.ShouldBeEmpty();
+        await keys.DidNotReceive().DeleteSubjectKeysAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task Router_DestroysTheKeysOfTheSubject_NotOfTheEntityId()
     {
         var keys = Keys();
-        var location = Location(origin: PersonalDataOrigin.EventStore) with { EntityId = "row-7" };
+        var location = Location(typeof(TopLevelOwner), PersonalDataOrigin.EventStore) with { EntityId = "row-7" };
 
         (await Router(keys, new ApplicationErasureStrategy()).EraseFieldAsync(location)).IsRight.ShouldBeTrue();
 
@@ -208,7 +233,7 @@ public sealed class CryptoShreddingWiringTests
         var router = new CryptoShredRoutingErasureStrategy(
             new CryptoShredErasureStrategy(keys, NullLogger<CryptoShredErasureStrategy>.Instance),
             [new HardDeleteErasureStrategy(NullLogger<HardDeleteErasureStrategy>.Instance)]);
-        var marten = Location(origin: PersonalDataOrigin.EventStore);
+        var marten = Location(typeof(TopLevelOwner), PersonalDataOrigin.EventStore);
         var relational = Location() with { FieldName = "Phone" };
         var locator = Substitute.For<IPersonalDataLocator>();
         locator.LocateAllDataAsync(Subject, Arg.Any<CancellationToken>())

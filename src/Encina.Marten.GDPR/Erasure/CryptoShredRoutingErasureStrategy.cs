@@ -15,13 +15,14 @@ namespace Encina.Marten.GDPR;
 /// <para>
 /// The data subject rights executor resolves one strategy and applies it to every location. Without this router a
 /// custom strategy would receive Marten crypto-shredded locations and report success while the data stays
-/// decryptable (Art. 17 fail-open), and crypto-shredding would report success for locations of other locators.
+/// readable, and crypto-shredding would report success for locations of other locators.
 /// </para>
 /// <para>
 /// The only input of the decision is <see cref="PersonalDataLocation.Origin"/>, which travels with the location
-/// through copies and rehydration. The entity type plays no part: a row of an application table that stores a
-/// crypto-shredded type is the application's to erase. A location whose origin is not a defined value is not
-/// erased at all.
+/// through copies and rehydration. The entity type plays no part in the routing: a row of an application table that
+/// stores a crypto-shredded type is the application's to erase. A location whose origin is not a defined value is
+/// not erased at all. An event-store location whose type has no <c>[CryptoShredded]</c> field is refused by
+/// <see cref="CryptoShredErasureStrategy"/> and is never passed to the inner strategy.
 /// </para>
 /// </remarks>
 internal sealed class CryptoShredRoutingErasureStrategy : IDataErasureStrategy

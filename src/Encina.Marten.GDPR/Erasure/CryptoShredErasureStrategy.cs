@@ -32,6 +32,12 @@ namespace Encina.Marten.GDPR;
 /// <see cref="DSRErrors.LocationOriginNotEventStoreCode"/> and no key is destroyed.
 /// </para>
 /// <para>
+/// <b>Crypto-shredded types only.</b> An event-store location whose <see cref="PersonalDataLocation.EntityType"/>
+/// neither declares a <c>[CryptoShredded]</c> property nor reaches one through its serialized members fails with
+/// <see cref="DSRErrors.LocationNotCryptoShreddedCode"/> and no key is destroyed. A type that mixes encrypted and
+/// plain fields passes this check.
+/// </para>
+/// <para>
 /// <b>Idempotent.</b> Erasing a subject that is already forgotten succeeds (event 8480): the data subject rights
 /// executor calls the strategy once per location, and several locations share one subject key.
 /// </para>
@@ -77,6 +83,11 @@ public sealed class CryptoShredErasureStrategy : IDataErasureStrategy
             return DSRErrors.LocationOriginNotEventStore();
         }
 
+        if (!HoldsCryptoShreddedFields(location.EntityType))
+        {
+            return DSRErrors.LocationNotCryptoShredded();
+        }
+
         using var activity = CryptoShreddingDiagnostics.StartErasure();
 
         // The data subject's own identifier is never logged (#1429, following #1314).
@@ -90,6 +101,10 @@ public sealed class CryptoShredErasureStrategy : IDataErasureStrategy
             Right: _ => Succeeded(activity),
             Left: error => Failed(activity, location, error));
     }
+
+    private static bool HoldsCryptoShreddedFields(Type entityType) =>
+        CryptoShreddedPropertyClassifier.IsOwner(entityType)
+        || CryptoShreddedPropertyClassifier.ReachesCryptoOwner(entityType);
 
     private static Either<EncinaError, Unit> Succeeded(System.Diagnostics.Activity? activity)
     {
