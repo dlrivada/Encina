@@ -19,7 +19,7 @@ Today the run mutates only `src/Encina/Encina.csproj` (`.github/stryker-config.j
 - The list only grows. Removing a package needs a reviewed pull request.
 - Just before 1.0 the scope is re-opened to get as close to all packages as is realistic.
 - Extending Stryker beyond `src/Encina` is tracked in [#2829](https://github.com/dlrivada/Encina/issues/2829).
-- The per-package decision (`required`, `excluded` or `deferred`) is recorded in `.github/inventory/mutation-scope.json`, and rule INV-7 of the [inventory gate](coverage-measurement-methodology.md#inventory-gate) checks that it exists.
+- The per-package decision (`required`, `excluded` or `deferred`) is recorded in `.github/inventory/mutation-scope.json`, and rule INV-7 of the [inventory gate](coverage-measurement-methodology.md#inventory-gate) checks that it exists and also fails a `required` entry that is changed or removed without the maintainer's approval.
 
 The sections below describe the run as it is today, for the core project.
 
