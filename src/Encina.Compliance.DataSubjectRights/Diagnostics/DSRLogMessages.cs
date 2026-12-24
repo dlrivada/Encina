@@ -334,11 +334,14 @@ internal static partial class DSRLogMessages
     // Restriction service error (8346)
     // ========================================================================
 
-    /// <summary>Failed to check restriction status — proceeding without check (fail-open).</summary>
+    /// <summary>
+    /// The restriction lookup failed, so the restriction status is unknown: Block mode denies the
+    /// request, Warn mode proceeds.
+    /// </summary>
     [LoggerMessage(
         EventId = 8346,
         Level = LogLevel.Warning,
-        Message = "Restriction check service error — proceeding without check. RequestType={RequestType}, ErrorCode={ErrorCode}")]
+        Message = "Restriction check service error — restriction status unknown. RequestType={RequestType}, ErrorCode={ErrorCode}")]
     internal static partial void RestrictionCheckStoreError(this ILogger logger, string requestType, string errorCode);
 
     // ========================================================================

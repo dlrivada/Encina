@@ -211,8 +211,8 @@ public sealed class ProcessingRestrictionPipelineBehavior<TRequest, TResponse> :
                 if (_options.RestrictionEnforcementMode == DSREnforcementMode.Block)
                 {
                     var tenantMissing = errorCode == DSRErrors.TenantRequiredCode;
-                    _logger.RestrictionBlocked(requestTypeName);
-                    DataSubjectRightsDiagnostics.RecordBlocked(activity);
+                    _logger.RestrictionCheckStoreError(requestTypeName, errorCode);
+                    DataSubjectRightsDiagnostics.RecordFailed(activity, ActivityStatusDescriptions.ForError(error));
                     DataSubjectRightsDiagnostics.RestrictionChecksTotal.Add(1,
                         new KeyValuePair<string, object?>(
                             DataSubjectRightsDiagnostics.TagOutcome,

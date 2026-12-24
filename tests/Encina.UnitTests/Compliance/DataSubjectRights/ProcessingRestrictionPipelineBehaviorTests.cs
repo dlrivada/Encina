@@ -494,6 +494,40 @@ public class ProcessingRestrictionPipelineBehaviorTests
     }
 
     [Fact]
+    public async Task Handle_DisabledMode_DoesNotLookUpTheRestriction()
+    {
+        var behavior = CreateBehavior<PersonalDataCommand>(DSREnforcementMode.Disabled);
+
+        var result = await behavior.Handle(new PersonalDataCommand("subject-1"), _context, NextStep(), CancellationToken.None);
+
+        result.IsRight.ShouldBeTrue();
+        await _dsrService.DidNotReceive().HasActiveRestrictionAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(DSREnforcementMode.Block, false)]
+    [InlineData(DSREnforcementMode.Warn, true)]
+    public async Task Handle_LookupCancelledByAnotherSource_IsAFailedLookup(DSREnforcementMode mode, bool proceeds)
+    {
+        // An OperationCanceledException that is not the caller's cancellation (a store timeout) is a failed lookup.
+        _extractor.ExtractSubjectId(Arg.Any<PersonalDataCommand>(), Arg.Any<IRequestContext>())
+            .Returns("subject-1");
+        _dsrService.HasActiveRestrictionAsync("subject-1", Arg.Any<CancellationToken>())
+            .Throws(new OperationCanceledException("store timeout"));
+
+        var behavior = CreateBehavior<PersonalDataCommand>(mode);
+
+        var result = await behavior.Handle(new PersonalDataCommand("subject-1"), _context, NextStep(), CancellationToken.None);
+
+        result.IsRight.ShouldBe(proceeds);
+        _nextStepCalled.ShouldBe(proceeds);
+        if (!proceeds)
+        {
+            result.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe(DSRErrors.StoreErrorCode));
+        }
+    }
+
+    [Fact]
     public async Task Handle_LookupCancelledByCaller_PropagatesCancellation()
     {
         using var cts = new CancellationTokenSource();
