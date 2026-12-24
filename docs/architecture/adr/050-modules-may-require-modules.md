@@ -113,13 +113,17 @@ Sub-decision 1 is the table above. Sub-decisions 2 to 8 were settled by eliminat
 
 | # | Question | Decision | Forcing reason |
 | --- | --- | --- | --- |
-| 2 | In-memory implementations outside Development | Startup error; the only escape is an explicit, logged opt-out | [SPEC-002](../../specifications/SPEC-002-eu-regulatory-readiness.md) DEC-006 (fail closed, the only opt-out is explicit and logged); GDPR art. 32 (in-memory key and nonce stores lose data on restart) |
+| 2 | In-memory implementations outside Development | Startup error; the only escape is an explicit, logged opt-out (superseded: no opt-out, see the amendment below) | [SPEC-002](../../specifications/SPEC-002-eu-regulatory-readiness.md) DEC-006 (fail closed, the only opt-out is explicit and logged); GDPR art. 32 (in-memory key and nonce stores lose data on restart) |
 | 3 | How multi-instance is declared | Multi-instance is assumed; an application declares single-instance explicitly | The safe default must be the default (GDPR art. 25 "by default", fail-closed rule); the reverse makes duplicate processing the silent default. For event sourcing it is always on ([#2239](https://github.com/dlrivada/Encina/issues/2239) decision 5) |
 | 4 | Default `EnforcementMode` of the compliance modules listed in #2409 | Enforce (block) by default; warn-only is the explicit opt-out | SPEC-002 DEC-006; implemented in [#2409](https://github.com/dlrivada/Encina/issues/2409) |
 | 5 | When Audit is mandatory for DSR, NIS2, AI Act and ABAC decision audit | Mandatory whenever the module is enabled; the audit write is awaited and its failure fails the operation | GDPR art. 5(2) accountability, NIS2 art. 21, AI Act art. 12 record-keeping; `AGENTS.md` section 3 "errors are never swallowed" |
 | 6 | How the Outbox reaches brokers | Follows its own feature issue, not decided here | [#2385](https://github.com/dlrivada/Encina/issues/2385) already covers it |
 | 7 | Forbidden combinations: registration errors or warnings | Errors, never warnings; a startup error for Marten with `TransactionPipelineBehavior` ([#2239](https://github.com/dlrivada/Encina/issues/2239) decision 4), checked order-independently as the mechanism section describes | Sub-decision 1: statically detectable combinations fail fast |
 | 8 | Build order | Not a design decision: [#2184](https://github.com/dlrivada/Encina/issues/2184) (stages, ADR-049) and [#1251](https://github.com/dlrivada/Encina/issues/1251) (row claiming, ADR-043) first, then the requirements validator [#2382](https://github.com/dlrivada/Encina/issues/2382) | Ordering follows priority and dependencies |
+
+### Amendment 2026-12-24: sub-decision 2 has no opt-out
+
+Sub-decision 2 above (2026-10-17) allowed "an explicit, logged opt-out". It is superseded by the maintainer principle of 2026-10-30 that compliance controls are never optional ([#3089](https://github.com/dlrivada/Encina/issues/3089)); the amendment comment of 2026-10-31 on [#2974](https://github.com/dlrivada/Encina/issues/2974) applied it to the operation audit store: the application fails at startup outside Development with no opt-out. The rule for every row of the table that names an in-memory implementation outside Development is therefore: startup error, no switch; only Development may run the in-memory implementation. The crypto-shredding row ([#1191](https://github.com/dlrivada/Encina/issues/1191)) follows this rule: #1191 implements it and is not its source. This resolves the earlier contradiction between this sub-decision and the crypto-shredding row of the table.
 
 ## Alternatives considered
 

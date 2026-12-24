@@ -127,6 +127,7 @@ For a subject that has no key and was never forgotten, `DeleteSubjectKeysAsync` 
 | `InMemorySubjectKeyProvider` | Singleton | Process lifetime (every key is lost on restart and older data then fails to read; warning 8484 in Development; outside Development, or when `IHostEnvironment` is not registered, host startup fails with `CryptoShreddingConfigurationException`, problem `InMemoryKeyStoreOutsideDevelopment`, critical event 8471, even with `ValidateOnStartup = false`; there is no switch to allow it) | Testing, Development only |
 | `PostgreSqlSubjectKeyProvider` | Scoped | Marten document store | Production |
 
+- The `InMemorySubjectKeyProvider` check runs when the host starts, so a bare `BuildServiceProvider()` does not run it, and an in-memory store wrapped in a decorator or adapter is not detected.
 - `PostgreSqlSubjectKeyProvider` serializes key creation, rotation and erasure of one subject with `pg_advisory_xact_lock` (keyed by the Marten tenant and the subject id) inside the transaction that checks the forgotten marker and writes, so concurrent first writers receive the one stored key and no key is created after an erasure commits.
 - Each operation opens its own Marten session and never flushes the caller's.
 - A repeated `DeleteSubjectKeysAsync` for an already forgotten subject returns `crypto.subject_forgotten`; for a subject that has no key and was never forgotten it returns `crypto.subject_has_no_keys` and writes no forgotten marker.
