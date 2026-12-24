@@ -115,6 +115,22 @@ internal static class ScenarioRouter
         return counts.Count == 0 || counts.Any(count => count <= 0) ? NoScenariosExitCode : 0;
     }
 
+    /// <summary>Exit code of a run whose command line has an unknown option or an option without its value.</summary>
+    internal const int ArgumentErrorExitCode = InvalidArgumentsExitCode;
+
+    /// <summary>Writes every command line error and returns <see cref="ArgumentErrorExitCode"/>.</summary>
+    /// <param name="errors">The errors collected by <c>NbomberOptions.Parse</c>; they name options, never values.</param>
+    /// <param name="error">The error stream.</param>
+    internal static int ReportArgumentErrors(IEnumerable<string> errors, TextWriter error)
+    {
+        foreach (var message in errors)
+        {
+            error.WriteLine(message);
+        }
+
+        return ArgumentErrorExitCode;
+    }
+
     /// <summary>Builds the message printed for an unknown scenario name.</summary>
     /// <param name="name">The unknown name.</param>
     internal static string UnknownScenarioMessage(string? name)
