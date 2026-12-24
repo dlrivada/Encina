@@ -126,7 +126,7 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
         if (configured == false && multiTenant)
         {
             _logger?.LogWarning(
-                "Encryption tenant enforcement explicitly disabled (RequireTenant=false) while Encina.Tenancy is registered. "
+                "Encryption tenant enforcement explicitly disabled (RequireTenant=false) while multi-tenancy is enabled (MultiTenancyMarker registered). "
                 + "A value without a tenant will be encrypted and decrypted instead of failing closed.");
         }
     }
