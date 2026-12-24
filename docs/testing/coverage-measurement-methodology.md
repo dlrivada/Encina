@@ -432,7 +432,7 @@ The inventory gate asks a closed-world question: does every package have the obl
 | INV-4 | A package has a benchmark gap: no benchmark and no justification, and no baseline entry. |
 | INV-5 | A package has a load-test gap: no load test and no justification, and no baseline entry. |
 | INV-6 | A baseline entry names an unknown package or rule, is a duplicate, records a gap that is already resolved, or has no issue number. With `--base-ref`, an entry added since that commit is also a finding. |
-| INV-7 | A package has no recorded mutation-scope decision, or an entry of `.github/inventory/mutation-scope.json` is invalid: it names a missing package, is a duplicate, has an unknown decision, or lacks its reason or issue. With `--base-ref`, a `deferred` entry added since that commit is also a finding. |
+| INV-7 | A package has no recorded mutation-scope decision, or an entry of `.github/inventory/mutation-scope.json` is invalid: it names a missing package, is a duplicate, has an unknown decision, or lacks its reason or issue. With `--base-ref`, a `deferred` entry added since that commit is also a finding, and so is a package that was `required` in that commit and is no longer `required` while its project still exists under `src/`. |
 
 INV-4 and INV-5 also report a project that is missing from the scan output. The scan lists only folders with a `.csproj` directly under `src/<dir>/`, and names each one after its folder.
 
@@ -473,7 +473,9 @@ Where [AGENTS.md section 9](../../AGENTS.md) allows skipping the test, a justifi
 
 INV-7 reports a package without an entry, an entry that names a missing package, a duplicate, an unknown decision, and an entry without its reason or issue. With `--base-ref`, adding a `deferred` entry is a finding too, so the deferred list can only shrink, and it must be empty to release 1.0 (the maintainer's decision on [#2896](https://github.com/dlrivada/Encina/issues/2896#issuecomment-6438477333)); a new package states its scope in its own pull request. The script prints the totals as `Mutation scope: <r> required, <e> excluded, <d> deferred`.
 
-The rule checks that a decision exists, not that Stryker is wired to mutate the package ([#2829](https://github.com/dlrivada/Encina/issues/2829)). Removing a package from `required` is not checked by the gate; a reviewer checks it against [ADR-056](../architecture/adr/056-mutation-testing-scope.md).
+The rule checks that a decision exists, not that Stryker is wired to mutate the package ([#2829](https://github.com/dlrivada/Encina/issues/2829)).
+
+With `--base-ref`, INV-7 also fails a package that was `required` in the base and is no longer `required` (its decision changed or its entry was removed) while its project still exists under `src/`. The finding names the package and says that removing it needs the maintainer's reviewed approval, per [ADR-056](../architecture/adr/056-mutation-testing-scope.md). A project deleted from `src/` may leave the list. The maintainer label `target-change-approved`, the same one the target ratchet uses, approves the removal. The script reads it at run time with `gh pr view` through its `--pr <number>` option, which the inventory step of `ci.yml` passes. When the label cannot be read, the check fails closed and the removal stays a finding.
 
 #### CI step
 
