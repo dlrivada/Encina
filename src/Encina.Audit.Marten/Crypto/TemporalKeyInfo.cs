@@ -62,11 +62,11 @@ public sealed record TemporalKeyInfo
     public string KeyId => $"temporal:{Period}:v{Version}";
 
     /// <summary>
-    /// Describes the key without its key material.
+    /// Describes the key with its key material masked as <c>***</c>.
     /// </summary>
-    /// <returns>A description of the key that omits the key material.</returns>
+    /// <returns>A description of the key that masks the key material.</returns>
     public override string ToString() =>
-        $"TemporalKeyInfo {{ Period = {Period}, Version = {Version}, Status = {Status}, CreatedAtUtc = {CreatedAtUtc:O}, DestroyedAtUtc = {DestroyedAtUtc:O} }}";
+        $"TemporalKeyInfo {{ Period = {Period}, KeyMaterial = ***, Version = {Version}, Status = {Status}, CreatedAtUtc = {CreatedAtUtc:O}, DestroyedAtUtc = {DestroyedAtUtc:O} }}";
 }
 
 /// <summary>Writes a <see cref="TemporalKeyInfo"/> without its key material and refuses to read one.</summary>

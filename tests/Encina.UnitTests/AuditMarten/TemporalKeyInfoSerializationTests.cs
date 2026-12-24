@@ -63,7 +63,23 @@ public sealed class TemporalKeyInfoSerializationTests
         text.ShouldContain("Period = 2026-03");
         text.ShouldContain("Version = 3");
         text.ShouldNotContain(Convert.ToBase64String(key.KeyMaterial));
-        text.ShouldNotContain("KeyMaterial", Case.Insensitive);
+        text.ShouldContain("KeyMaterial = ***");
         text.ShouldNotContain("171");
+    }
+
+    [Fact]
+    public void Serialize_DestroyedKey_WritesDestroyedAtWithoutKeyMaterial()
+    {
+        var key = NewKey() with
+        {
+            Status = TemporalKeyStatus.Destroyed,
+            DestroyedAtUtc = new DateTimeOffset(2026, 4, 1, 0, 0, 0, TimeSpan.Zero)
+        };
+
+        var json = JsonSerializer.Serialize(key);
+
+        json.ShouldContain("\"DestroyedAtUtc\":\"2026-04-01T00:00:00+00:00\"");
+        json.ShouldNotContain("KeyMaterial", Case.Insensitive);
+        key.ToString().ShouldContain("DestroyedAtUtc = 2026-04-01");
     }
 }
