@@ -163,7 +163,7 @@ services.AddEncinaRetention(options =>
 
 ### 4. Configure Policies via Fluent API
 
-These policies are created at startup in applications without multi-tenancy; with [multi-tenancy](#multi-tenancy) in use, create them per tenant.
+These policies are created at startup in applications without multi-tenancy. With [multi-tenancy](#multi-tenancy) in use, create them per tenant; [Startup seeding](#startup-seeding) describes what `RequireTenantContext = false` creates.
 
 ```csharp
 services.AddEncinaRetention(options =>
@@ -367,8 +367,9 @@ A tracked request (its response carries `[RetentionPeriod]`) without a tenant re
 
 `RetentionFluentPolicyHostedService` and `RetentionAutoRegistrationHostedService` create the fluent and attribute policies:
 
-- Without multi-tenancy, a policy is created only when its category has none (`retention.no_policy_for_category`). Any other lookup error is logged (EventId 8596) and seeding continues with the next category.
-- With multi-tenancy in use, seeding creates nothing. The seeding service logs one warning (EventId 8556) with the number of policies to create per tenant, through `IRetentionPolicyService` under each tenant's context.
+- Without multi-tenancy, a policy is created only when its category has none (`retention.no_policy_for_category`). A category whose lookup or creation fails is not seeded: a warning with the error code is logged (EventId 8596; an unexpected exception is logged with EventId 8524 instead), seeding continues with the next category, and the category is retried only at the next start.
+- With multi-tenancy in use (unless `RequireTenantContext` is `false`), seeding creates nothing, because no tenant exists at startup. The seeding service logs one warning (EventId 8556) with the number of policies to create. Create the declared `[RetentionPeriod]` and `AddPolicy` policies per tenant, through `IRetentionPolicyService` under each tenant's context.
+- With multi-tenancy in use and `RequireTenantContext = false`, seeding creates tenantless policies, following the rule of the first item. No tenant's requests see them.
 
 ---
 
@@ -662,7 +663,7 @@ Log events using `[LoggerMessage]` source generator for zero-allocation structur
 | 8538 | Pipeline behavior | Request refused: tenant required |
 | 8540-8549 | Legal hold management | Hold applied/released/already active/not found, hold status cascaded, deletion skipped |
 | 8550-8555 | Retention policy | Period resolved (from policy/default), no policy for category, expiration checked, record not found, record status recalculated |
-| 8556 | Startup seeding | Seeding skipped under multi-tenancy |
+| 8556 | Startup seeding | Seeding skipped because a tenant is required |
 | 8557-8558 | Erasure | Data erasure failed |
 | 8560-8565 | Audit trail | Entry recorded/failed, notification failed, enforcement cancelled, expiring data found/check failed |
 | 8566 | Policy service | Policy could not be loaded (owner unknown) |
@@ -921,7 +922,7 @@ The `RetentionEnforcementService` checks `ILegalHoldService.HasActiveHoldsAsync`
 Yes. The retention module does not depend on DataSubjectRights. Without a registered `IRetentionDataEraser` the enforcer does not erase data and never marks a record `Deleted`: expired records stay `Expired`, are counted as failed and a warning (EventId 8519) is logged once per enforcement cycle. Register an `IRetentionDataEraser` (see [Erasing Expired Data](#erasing-expired-data)) to complete the lifecycle.
 
 **Q: How are retention policies auto-registered from attributes?**
-When `AutoRegisterFromAttributes` is `true`, the `RetentionAutoRegistrationHostedService` scans the configured assemblies for types and properties decorated with `[RetentionPeriod]`. For each discovered `DataCategory` without an existing policy, a policy is created at startup. With multi-tenancy in use, nothing is created (see [Startup seeding](#startup-seeding)).
+When `AutoRegisterFromAttributes` is `true`, the `RetentionAutoRegistrationHostedService` scans the configured assemblies for types and properties decorated with `[RetentionPeriod]`. For each discovered `DataCategory` without an existing policy, a policy is created at startup. A category whose lookup or creation fails is not seeded: a warning with the error code is logged (EventId 8596; an unexpected exception is logged with EventId 8524 instead), and it is retried only at the next start. With multi-tenancy in use, nothing is created; with `RequireTenantContext = false`, tenantless policies are created instead (see [Startup seeding](#startup-seeding)).
 
 **Q: How often does the enforcement service run?**
 By default, every 60 minutes (`EnforcementInterval = TimeSpan.FromMinutes(60)`). The first cycle runs immediately at service startup, then subsequent cycles are triggered by `PeriodicTimer`. Shorter intervals increase enforcement responsiveness but may add database load.

@@ -70,7 +70,7 @@ public sealed record SessionLog(string SessionId, DateTimeOffset StartedAtUtc);
 
 ### 3. Configure Policies via Fluent API
 
-These policies are created at startup in applications without multi-tenancy; with [multi-tenancy](#multi-tenancy) in use, create them per tenant.
+These policies are created at startup in applications without multi-tenancy. With [multi-tenancy](#multi-tenancy) in use, create them per tenant; see there for what `RequireTenantContext = false` creates.
 
 ```csharp
 services.AddEncinaRetention(options =>
@@ -167,7 +167,7 @@ Multi-tenancy is in use when a `MultiTenancyMarker` or an `ITenantProvider` is r
 - **Policy operations** (`IRetentionPolicyService`): a policy is created under the tenant of the request, and reads, lists, period lookups, updates and deactivations see only that tenant's policies. Unless opted out, no tenant returns `tenancy.tenant_required`; a `CreatePolicyAsync` `tenantId` other than the request's returns `retention.tenant_mismatch` (with no tenant on the request, a named `tenantId` is accepted). `DefaultRetentionPeriod` is not applied: a category without a policy returns `retention.no_policy_for_category`.
 - **Pipeline**: a tracked request without a tenant returns `tenancy.tenant_required` before its handler runs, in every enforcement mode except `Disabled`, and nothing is stored (EventId 8538).
 - **Opt-out**: `RequireTenantContext = false` lets requests run without a tenant; in a multi-tenant application this is logged once as a warning (EventId 8599), and tenant scoping still applies: a request without a tenant works on the tenantless policies.
-- **Startup seeding**: with multi-tenancy in use, fluent and attribute policies are not created; the seeding service logs one warning (EventId 8556) with the number of policies to create per tenant through `IRetentionPolicyService`. Without multi-tenancy, a policy is created only when its category has none; any other lookup error is logged (EventId 8596) and seeding continues.
+- **Startup seeding**: with multi-tenancy in use (unless `RequireTenantContext` is `false`), fluent and attribute policies are not created, because no tenant exists at startup; the seeding service logs one warning (EventId 8556) with the number of policies to create. Create the declared `[RetentionPeriod]` and `AddPolicy` policies per tenant through `IRetentionPolicyService` under each tenant's context. With `RequireTenantContext = false`, seeding creates tenantless policies, which no tenant's requests see. When seeding creates policies, it creates one only when its category has none. A category whose lookup or creation fails is not seeded: a warning is logged (EventId 8596 with the error code; EventId 8524 for an unexpected exception), seeding continues, and the category is retried only at the next start.
 
 See [Data Retention in Encina](../../docs/features/data-retention.md#multi-tenancy) for error details and its [Observability](../../docs/features/data-retention.md#observability) section for the EventId table.
 
