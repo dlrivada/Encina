@@ -145,6 +145,7 @@ internal sealed class ReshardingPhaseExecutor
             return Either<EncinaError, IReadOnlyList<PhaseHistoryEntry>>.Left(
                 EncinaErrors.Create(
                     ReshardingErrorCodes.CutoverAborted,
+                    ErrorCategory.Conflict,
                     $"Phase '{phase}' was aborted."));
         }
 

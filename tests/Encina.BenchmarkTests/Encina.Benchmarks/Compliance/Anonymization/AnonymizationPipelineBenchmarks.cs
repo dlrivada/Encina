@@ -118,8 +118,10 @@ public class AnonymizationPipelineBenchmarks
     private static ServiceProvider BuildProvider(AnonymizationEnforcementMode mode)
     {
         var services = new ServiceCollection();
-        services.AddEncina(config =>
-            config.RegisterServicesFromAssemblyContaining<AnonymizeBenchCommand>());
+        services.AddLogging();
+        // Handlers are registered explicitly below: scanning the assembly would pick up
+        // processors of other benchmarks that need services this collection does not register.
+        services.AddEncina();
 
         services.AddEncinaAnonymization(options =>
         {
