@@ -34,10 +34,12 @@ public sealed record PersonalDataLocation
     public required string EntityId { get; init; }
 
     /// <summary>
-    /// The identifier of the data subject whose data this is, the one the locator was asked for.
+    /// The identifier of the data subject whose data this is, as the stored record holds it.
     /// </summary>
     /// <remarks>
-    /// The erasure executor refuses a location whose value is not ordinal-equal to the requested subject.
+    /// The locator reads it from the stored record, in its canonical string form, and never copies it from the
+    /// <c>subjectId</c> parameter. The erasure executor compares it ordinally with the requested subject and
+    /// refuses a location that differs.
     /// Crypto-shredding destroys the keys of this subject, never of <see cref="EntityId"/>. It is personal data:
     /// it never goes to logs, activity tags or health results.
     /// </remarks>
@@ -96,4 +98,12 @@ public sealed record PersonalDataLocation
     /// not in hot paths.
     /// </remarks>
     public object? CurrentValue { get; init; }
+
+    /// <summary>
+    /// Describes the location without <see cref="SubjectId"/>, <see cref="EntityId"/> or
+    /// <see cref="CurrentValue"/>, which are personal data.
+    /// </summary>
+    /// <returns>The entity type, field, origin and category.</returns>
+    public override string ToString() =>
+        $"{nameof(PersonalDataLocation)} {{ EntityType = {EntityType?.Name}, FieldName = {FieldName}, Origin = {Origin}, Category = {Category} }}";
 }
