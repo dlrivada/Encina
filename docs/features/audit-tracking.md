@@ -169,7 +169,13 @@ services.AddEncinaEntityFrameworkCore<AppDbContext>(config =>
 });
 ```
 
-> **Note:** `UseAuditing = true` is all that is needed. Encina attaches `AuditInterceptor` to `AppDbContext` itself, so do not call `AddInterceptors` for it by hand. This works when `AppDbContext` is registered with `AddDbContext`, `AddDbContextPool` or `AddDbContextFactory`, in any registration order; a context you build with `new` and your own options is not covered. If your own configuration already attaches `AuditInterceptor` before Encina's registration, Encina does not attach it a second time. If your configuration attaches it after Encina's registration runs, EF Core runs it twice.
+> **Note:**
+>
+> - `UseAuditing = true` is all that is needed. Encina attaches `AuditInterceptor` to `AppDbContext` itself, so do not call `AddInterceptors` for it by hand.
+> - This works when `AppDbContext` is registered with `AddDbContext`, `AddDbContextPool` or `AddDbContextFactory`, in any registration order. A context you build with `new` and your own options is not covered.
+> - If your `AddDbContext` registered before `AddEncinaEntityFrameworkCore` already attaches `AuditInterceptor`, Encina does not attach it a second time. If your own `AddDbContext` configuration runs after `AddEncinaEntityFrameworkCore` and attaches the same interceptor instance, EF Core runs it twice.
+> - `UseAuditLogStore` with `AuditingOptions.LogChangesToStore` writes no audit log rows for contexts registered with `AddDbContextPool` or `AddDbContextFactory`: their options come from the root provider and the audit log store is scoped. Encina skips the store and logs a warning once per context type; the save and the audit columns still work. Tracked by [#5716](https://github.com/dlrivada/Encina/issues/5716).
+> - Contexts that Encina builds itself in the tenant, sharding and reference-table factories (`TenantDbContextFactory`, `ShardedDbContextFactory`, `ShardedReadWriteDbContextFactory`, `ReferenceTableStoreFactoryEF`) start from empty options and do not get `AuditInterceptor`. Tracked by [#5714](https://github.com/dlrivada/Encina/issues/5714).
 
 **Step 2: Implement the interface on your entity**
 
