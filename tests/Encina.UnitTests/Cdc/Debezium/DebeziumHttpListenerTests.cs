@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -15,6 +16,13 @@ namespace Encina.UnitTests.Cdc.Debezium;
 public sealed class DebeziumHttpListenerTests
 {
     private const string Path = "/debezium";
+
+    private const int MaxStartAttempts = 5;
+
+    /// <summary>EventId of <c>DebeziumCdcLog.ListenerStarted</c>.</summary>
+    private const int ListenerStartedEventId = 11950;
+
+    private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(30);
 
     [Fact]
     public async Task Post_ValidJson_Returns200AndWritesEventToChannel()
@@ -81,25 +89,135 @@ public sealed class DebeziumHttpListenerTests
         (await sut.PostAsync("{}", "Bearer secret")).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
-    private static async Task<ListenerHarness> StartAsync(int capacity, string? bearerToken = null)
+    [Fact]
+    public async Task Start_ChosenPortAlreadyTaken_StartsOnAnotherPortAndServes()
     {
-        var port = GetFreePort();
-        var options = new DebeziumCdcOptions
-        {
-            ListenUrl = "http://127.0.0.1",
-            ListenPort = port,
-            ListenPath = Path,
-            BearerToken = bearerToken,
-            ChannelCapacity = capacity,
-            MaxListenerRetries = 0
-        };
-        var channel = Channel.CreateBounded<JsonElement>(capacity);
-        var listener = new DebeziumHttpListener(options, channel, new FakeLogger<DebeziumHttpListener>());
-        await listener.StartAsync(CancellationToken.None);
+        using var occupier = new TcpListener(IPAddress.Loopback, 0);
+        occupier.Start();
+        var taken = ((IPEndPoint)occupier.LocalEndpoint).Port;
+        var picks = 0;
 
-        var harness = new ListenerHarness(listener, channel, $"http://127.0.0.1:{port}{Path}/");
-        await harness.WaitUntilListeningAsync();
-        return harness;
+        await using var sut = await StartAsync(capacity: 10, pickPort: () => picks++ == 0 ? taken : GetFreePort());
+
+        picks.ShouldBeGreaterThan(1);
+        sut.Url.ShouldNotContain($":{taken}/");
+        (await sut.PostAsync("{}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Start_EveryChosenPortTaken_FailsWithThePortAndTheCause()
+    {
+        using var occupier = new TcpListener(IPAddress.Loopback, 0);
+        occupier.Start();
+        var taken = ((IPEndPoint)occupier.LocalEndpoint).Port;
+
+        var failure = await Should.ThrowAsync<InvalidOperationException>(
+            () => StartAsync(capacity: 10, pickPort: () => taken));
+
+        failure.Message.ShouldContain($"attempt {MaxStartAttempts}, port {taken}");
+        failure.Message.ShouldContain("System.Net.");
+        failure.Message.ShouldContain("bind probe");
+    }
+
+    /// <summary>
+    /// Starts a listener. <see cref="HttpListener"/> rejects port 0, so the port cannot be chosen by the
+    /// bind itself and another process can take it between <see cref="GetFreePort"/> and the bind. A failed
+    /// start is therefore retried on a new port, a bounded number of times, and the last failure lists
+    /// every attempt with its port, the listener's log and the cause.
+    /// </summary>
+    private static async Task<ListenerHarness> StartAsync(
+        int capacity,
+        string? bearerToken = null,
+        Func<int>? pickPort = null)
+    {
+        pickPort ??= GetFreePort;
+        var failures = new List<string>();
+
+        for (var attempt = 1; attempt <= MaxStartAttempts; attempt++)
+        {
+            var port = pickPort();
+            var options = new DebeziumCdcOptions
+            {
+                ListenUrl = "http://127.0.0.1",
+                ListenPort = port,
+                ListenPath = Path,
+                BearerToken = bearerToken,
+                ChannelCapacity = capacity,
+                MaxListenerRetries = 0
+            };
+            var channel = Channel.CreateBounded<JsonElement>(capacity);
+            var logger = new FakeLogger<DebeziumHttpListener>();
+            var listener = new DebeziumHttpListener(options, channel, logger);
+            await listener.StartAsync(CancellationToken.None);
+
+            var url = $"http://127.0.0.1:{port}{Path}/";
+            if (await HasStartedAsync(listener, logger))
+            {
+                return new ListenerHarness(listener, channel, url);
+            }
+
+            failures.Add($"attempt {attempt}, port {port}: {DescribeFailure(listener, logger, url)}");
+            await listener.StopAsync(CancellationToken.None);
+            listener.Dispose();
+        }
+
+        throw new InvalidOperationException(
+            $"The Debezium listener did not start.{Environment.NewLine}{string.Join(Environment.NewLine, failures)}");
+    }
+
+    /// <summary>
+    /// Waits for the listener's own "started" log. Probing over HTTP instead could be answered by whatever
+    /// else holds the port.
+    /// </summary>
+    private static async Task<bool> HasStartedAsync(
+        DebeziumHttpListener listener,
+        FakeLogger<DebeziumHttpListener> logger)
+    {
+        var waited = Stopwatch.StartNew();
+        while (!logger.Collector.GetSnapshot().Any(record => record.Id.Id == ListenerStartedEventId))
+        {
+            if (listener.ExecuteTask!.IsCompleted || waited.Elapsed > StartTimeout)
+            {
+                return false;
+            }
+
+            await Task.Delay(10);
+        }
+
+        return true;
+    }
+
+    private static string DescribeFailure(
+        DebeziumHttpListener listener,
+        FakeLogger<DebeziumHttpListener> logger,
+        string prefix)
+    {
+        var task = listener.ExecuteTask!;
+        var fault = task.IsCompleted
+            ? task.Exception?.GetBaseException().ToString() ?? "the service ended without starting"
+            : $"no start within {StartTimeout}";
+        var log = logger.Collector.GetSnapshot().Select(record => $"  log {record.Id.Id}: {record.Message} {record.Exception}");
+
+        return string.Join(Environment.NewLine, [fault, .. log, $"  bind probe: {ProbeBind(prefix)}"]);
+    }
+
+    /// <summary>
+    /// The listener logs the start exception without its message and may fault with a later one, so bind the
+    /// same prefix again to show the operating system's reason.
+    /// </summary>
+    private static string ProbeBind(string prefix)
+    {
+        using var probe = new HttpListener();
+        probe.Prefixes.Add(prefix);
+        try
+        {
+            probe.Start();
+            return "the prefix binds now";
+        }
+        catch (Exception ex) when (ex is HttpListenerException or SocketException)
+        {
+            return $"{ex.GetType().FullName}: {ex.Message}";
+        }
     }
 
     private static int GetFreePort()
@@ -117,25 +235,6 @@ public sealed class DebeziumHttpListenerTests
         public string Url { get; } = url;
 
         public HttpClient Client { get; } = new();
-
-        public async Task WaitUntilListeningAsync()
-        {
-            // The hosted service binds asynchronously; probe with GET (405) until it answers.
-            for (var attempt = 0; attempt < 100; attempt++)
-            {
-                try
-                {
-                    using var probe = await Client.GetAsync(Url);
-                    return;
-                }
-                catch (HttpRequestException)
-                {
-                    await Task.Delay(50);
-                }
-            }
-
-            throw new InvalidOperationException("The Debezium listener did not start.");
-        }
 
         public Task<HttpResponseMessage> PostAsync(string body, string? authorization = null)
         {
