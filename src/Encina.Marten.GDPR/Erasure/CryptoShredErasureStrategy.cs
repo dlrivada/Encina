@@ -33,7 +33,8 @@ namespace Encina.Marten.GDPR;
 /// </para>
 /// <para>
 /// <b>Crypto-shredded types only.</b> An event-store location whose <see cref="PersonalDataLocation.EntityType"/>
-/// neither declares a <c>[CryptoShredded]</c> property nor reaches one through its serialized members fails with
+/// neither declares a <c>[CryptoShredded]</c> property nor reaches one through its properties and their declared
+/// types, including <c>[JsonDerivedType]</c>, fails with
 /// <see cref="DSRErrors.LocationNotCryptoShreddedCode"/> and no key is destroyed. A type that mixes encrypted and
 /// plain fields passes this check.
 /// </para>
