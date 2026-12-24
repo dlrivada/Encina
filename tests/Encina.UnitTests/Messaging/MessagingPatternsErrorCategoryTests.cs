@@ -117,14 +117,23 @@ public sealed class MessagingPatternsErrorCategoryTests
     }
 
     [Fact]
-    public async Task ContentRouter_ParallelEvaluationWithAnInvalidDegreeOfParallelism_IsInternal()
+    public async Task ContentRouter_FailureOutsideTheHandlers_IsInternal()
     {
-        var options = new ContentRouterOptions { AllowMultipleMatches = true, EvaluateInParallel = true, MaxDegreeOfParallelism = 0 };
+        // The clock is read before the handler's try block, so only the outer catch can turn this into a Left.
+        var router = new global::Encina.Messaging.ContentRouter.ContentRouter(
+            new ContentRouterOptions(),
+            NullLogger<global::Encina.Messaging.ContentRouter.ContentRouter>.Instance,
+            new ThrowingTimeProvider());
 
-        var result = await NewRouter(options).RouteAsync(TwoRoutes(), new TestMessage("A"));
+        var result = await router.RouteAsync(TwoRoutes(), new TestMessage("A"));
 
         CodeOf(result).ShouldBe(ContentRouterErrorCodes.RouteExecutionFailed);
         CategoryOf(result).ShouldBe(ErrorCategory.Internal);
+    }
+
+    private sealed class ThrowingTimeProvider : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => throw new InvalidOperationException("boom");
     }
 
     private static BuiltContentRouterDefinition<TestMessage, string> TwoRoutes()

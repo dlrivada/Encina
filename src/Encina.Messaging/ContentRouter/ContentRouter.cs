@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 
@@ -316,13 +315,13 @@ public sealed class ContentRouter : IContentRouter
             CancellationToken = cancellationToken
         };
 
-        var results = new ConcurrentBag<InternalRouteResult<TResult>>();
+        // Each result goes to its route's slot, so the list is in priority order whatever finishes first.
+        var results = new InternalRouteResult<TResult>[routes.Count];
 
-        await Parallel.ForEachAsync(routes, options, async (route, ct) =>
+        await Parallel.ForEachAsync(Enumerable.Range(0, routes.Count), options, async (index, ct) =>
         {
-            var result = await ExecuteRouteAsync(route, message, routingId, ct)
+            results[index] = await ExecuteRouteAsync(routes[index], message, routingId, ct)
                 .ConfigureAwait(false);
-            results.Add(result);
         }).ConfigureAwait(false);
 
         return [.. results];

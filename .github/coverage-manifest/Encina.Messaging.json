@@ -87,7 +87,7 @@
       },
       "justifications": {
         "unit": "Unit tests drive every route outcome, including the no-match, handler-failure, cancellation, default-route and parallel-evaluation error categories (measured 100%).",
-        "guard": "Guard tests reach only the constructor and RouteAsync argument checks; routing and failure paths are covered by the unit flag (measured 5%)."
+        "guard": "Guard tests reach the constructor and RouteAsync argument checks and one single-route run with the null TimeProvider; the failure and parallel paths are covered by the unit flag (measured 44%)."
       }
     },
     "ContentRouter/ContentRouterBuilder.cs": {
@@ -107,10 +107,19 @@
     },
     "ContentRouter/ContentRouterOptions.cs": {
       "defaultTests": [
-        "unit"
+        "unit",
+        "guard"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO with defaults and validation"
+      "reason": "Configuration POCO with defaults and validation",
+      "targets": {
+        "unit": 100,
+        "guard": 80
+      },
+      "justifications": {
+        "unit": "Unit tests set and read every option and reject the invalid MaxDegreeOfParallelism values (measured 100%).",
+        "guard": "Guard tests drive the validated MaxDegreeOfParallelism setter and construct the defaults; the accessors of options they never read stay uncovered (measured 92%)."
+      }
     },
     "ContentRouter/ContentRouterResult.cs": {
       "defaultTests": [
