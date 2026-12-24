@@ -798,6 +798,33 @@ static int RunLoadReportSelfTest(string root)
     var sidecar = Collect("sidecar", out _);
     Check(sidecar.Count == 1 && sidecar[0].OfferedRps == 240000.0, "the sidecar offered rate of send_flow must be read");
 
+    // 6. Partial run: only redis measured now. Memory of the previous snapshot is kept, the old redis entry is
+    // replaced, and an old-style module ("caching (redis)", scenarios without provider) is discarded.
+    var carryInput = Path.Combine(root, "carry", "in");
+    Write("carry/in", "caching-load-metrics-redis/nbomber-r", Header,
+        "Encina,caching,redis-get-set-throughput,00:00:10,global information,1000,1000,0,100,0,1,2,1,1,1,1,0");
+    var previous = Path.Combine(root, "carry", "previous.json");
+    File.WriteAllText(previous,
+        "{\"modules\":[" +
+        "{\"name\":\"caching\",\"carriedForward\":false,\"scenarios\":[" +
+        "{\"name\":\"memory-get-set-throughput (memory)\",\"provider\":\"memory\",\"rps\":5,\"errorRate\":0,\"p95Ms\":1}," +
+        "{\"name\":\"redis-get-set-throughput (redis)\",\"provider\":\"redis\",\"rps\":7,\"errorRate\":0,\"p95Ms\":1}]}," +
+        "{\"name\":\"caching (redis)\",\"carriedForward\":false,\"scenarios\":[{\"name\":\"old-style\",\"rps\":9,\"errorRate\":0,\"p95Ms\":1}]}]}");
+    var carryOut = Path.Combine(root, "carry", "out");
+    Directory.CreateDirectory(carryOut);
+    GenerateLoadTestsReport(carryInput, carryOut, new JsonObject(), 0, "", previous);
+    var carried = JsonNode.Parse(File.ReadAllText(Path.Combine(carryOut, "latest.json")));
+    var carriedModules = carried?["modules"]?.AsArray() ?? new JsonArray();
+    var cachingModule = carriedModules.FirstOrDefault(m => m?["name"]?.GetValue<string>() == "caching");
+    var cachingScenarios = cachingModule?["scenarios"]?.AsArray().Select(s => s!.AsObject()).ToList() ?? new List<JsonObject>();
+    Check(cachingScenarios.Count == 2, $"caching must hold the fresh redis and the carried memory scenario, got {cachingScenarios.Count}");
+    Check(cachingScenarios.Any(s => s["provider"]?.GetValue<string>() == "memory" && s["rps"]?.GetValue<double>() == 5),
+        "the memory scenario of the previous snapshot must be kept");
+    Check(cachingScenarios.Count(s => s["provider"]?.GetValue<string>() == "redis") == 1
+          && cachingScenarios.Any(s => s["provider"]?.GetValue<string>() == "redis" && s["rps"]?.GetValue<double>() == 100),
+        "the redis scenario must be replaced by the fresh one (100 ops/s), not carried next to it");
+    Check(!carriedModules.Any(m => m?["name"]?.GetValue<string>() == "caching (redis)"), "an old-style module name must be discarded");
+
     return failures;
 }
 
@@ -1161,6 +1188,34 @@ static void GenerateLoadTestsReport(string inputDir, string outputDir, JsonObjec
     Console.WriteLine($"Load-tests snapshot written: {latestPath}");
     Console.WriteLine($"  Fresh: {scenarios.Count} scenarios, Carried forward: {carriedForwardCount} module(s)");
     Console.WriteLine($"  Total: {totalScenarios} (pass: {passing}, fail: {failing})");
+}
+
+/// <summary>
+/// Scenarios of the previous snapshot to keep in a partial run: those whose module and provider were
+/// NOT measured now (the key of the duplicate check). Scenarios without a provider come from the old
+/// module naming ("caching (redis)") and are discarded: no compatibility layer.
+/// </summary>
+static List<(string Module, JsonObject Scenario)> SelectCarriedForward(JsonNode? prevSnapshot, ISet<string> freshKeys)
+{
+    var kept = new List<(string, JsonObject)>();
+    if (prevSnapshot?["modules"] is not JsonArray prevModules) return kept;
+    foreach (var pm in prevModules)
+    {
+        if (pm is not JsonObject pmObj) continue;
+        var name = pmObj["name"]?.GetValue<string>();
+        if (string.IsNullOrEmpty(name) || pmObj["scenarios"] is not JsonArray prevScenarios) continue;
+        foreach (var ps in prevScenarios)
+        {
+            if (ps is not JsonObject psObj) continue;
+            var provider = psObj["provider"]?.GetValue<string>();
+            if (string.IsNullOrEmpty(provider)) continue;
+            if (freshKeys.Contains($"{name}|{provider}")) continue;
+            var carried = (JsonObject)psObj.DeepClone();
+            carried["carriedForward"] = true;
+            kept.Add((name, carried));
+        }
+    }
+    return kept;
 }
 
 /// <summary>
