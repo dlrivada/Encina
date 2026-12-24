@@ -64,9 +64,10 @@ if (scanPath is null || gapsPath is null)
 
 var root = Path.GetFullPath(rootArg ?? FindRoot(Directory.GetCurrentDirectory()));
 Inventory inventory;
+var approvedRemovals = new List<string>();
 try
 {
-    inventory = Load(root, Path.GetFullPath(scanPath), Path.GetFullPath(gapsPath), baseRef, prArg);
+    inventory = Load(root, Path.GetFullPath(scanPath), Path.GetFullPath(gapsPath), baseRef, prArg, approvedRemovals);
 }
 catch (Exception ex) when (ReadErrors.IsReadError(ex))
 {
@@ -76,6 +77,10 @@ catch (Exception ex) when (ReadErrors.IsReadError(ex))
 
 var findings = rules.SelectMany(r => r.Check(inventory)).ToList();
 foreach (var f in findings) Console.Error.WriteLine($"ERROR: {f.Rule} {f.Subject}: {f.Message}");
+
+// An approved removal leaves a trace, like the lines of check-target-ratchet.cs.
+var approvedLines = approvedRemovals.Select(p => $"APPROVED by {MutationScopeRule.ApprovalLabel}  INV-7 {p}: removed from the required mutation scope").ToList();
+foreach (var l in approvedLines) Console.WriteLine(l);
 
 var gaps = Gaps.All(inventory).ToList();
 var line = $"Known gaps: {gaps.Count} ({gaps.Count(g => g.Kind == Gaps.Benchmark)} benchmark, {gaps.Count(g => g.Kind == Gaps.Load)} load)";
@@ -88,7 +93,8 @@ Console.WriteLine(scopeLine);
 if (!string.IsNullOrEmpty(summaryPath))
 {
     File.AppendAllText(summaryPath, $"### Closed-world inventory\n\n{line}; {scopeLine}; {findings.Count} finding(s).\n\n"
-        + string.Concat(findings.Select(f => $"- `{f.Rule}` {f.Subject}: {f.Message}\n")));
+        + string.Concat(findings.Select(f => $"- `{f.Rule}` {f.Subject}: {f.Message}\n"))
+        + string.Concat(approvedLines.Select(l => $"- {l}\n")));
 }
 
 return findings.Count == 0 ? 0 : 1;
@@ -103,7 +109,7 @@ static string FindRoot(string start)
     return start;
 }
 
-static Inventory Load(string root, string scanPath, string gapsPath, string? baseRef, string? pr)
+static Inventory Load(string root, string scanPath, string gapsPath, string? baseRef, string? pr, List<string> approvedRemovals)
 {
     static bool IsBuildOutput(string relative) => relative.Split('/').Any(s => s is "bin" or "obj");
     IEnumerable<(string Relative, string Full)> Files(string folder, string pattern) =>
@@ -157,7 +163,7 @@ static Inventory Load(string root, string scanPath, string gapsPath, string? bas
     }
 
     return new Inventory(projects, manifests, tracked, justifications, scan, baseline, baseBaseline, mutationScope, baseMutationScope,
-        pr is null ? null : () => HasApprovalLabel(root, pr));
+        pr is null ? null : () => HasApprovalLabel(root, pr), approvedRemovals);
 }
 
 // The maintainer's label of the target ratchet (AGENTS.md section 9), read at run time like check-target-ratchet.cs.
@@ -216,7 +222,8 @@ sealed record Inventory(
     IReadOnlyList<Entry>? BaseBaseline,
     IReadOnlyList<MutationEntry> MutationScope,
     IReadOnlyList<MutationEntry>? BaseMutationScope,
-    Func<bool>? ReadRemovalApproval = null);
+    Func<bool>? ReadRemovalApproval = null,
+    List<string>? ApprovedRemovals = null);
 
 interface IRule
 {
@@ -541,7 +548,12 @@ sealed class MutationScopeRule : IRule
         try { approved = inventory.ReadRemovalApproval?.Invoke() ?? false; }
         catch (Exception ex) when (ReadErrors.IsReadError(ex)) { unreadable = true; }
 
-        if (approved) yield break;
+        if (approved)
+        {
+            inventory.ApprovedRemovals?.AddRange(removals);
+            yield break;
+        }
+
         foreach (var removed in removals)
             yield return new(Name, removed, unreadable
                 ? $"'{removed}' was required in the base and is no longer, and the label {ApprovalLabel} could not be read; failing closed (a removal needs the maintainer's reviewed approval, ADR-056)."
@@ -633,10 +645,38 @@ static class SelfTest
         new Dictionary<string, string>(), Package("Encina.A"), [], null,
         [new("Encina.A", MutationScopeRule.Deferred, "", 1)], null);
 
+    // Cases the subject comparison of Run cannot express: what the rule records or reads on the side.
+    static (int Total, int Failures) SideEffectCases()
+    {
+        var required = new MutationEntry[] { new("Encina.A", MutationScopeRule.Required, "mutated today", 0) };
+        var excluded = new MutationEntry[] { new("Encina.A", MutationScopeRule.Excluded, "no logic", 0) };
+        var rule = new MutationScopeRule();
+        var results = new List<(string Name, bool Ok)>();
+
+        var sink = new List<string>();
+        var approved = rule.Check(Clean() with { MutationScope = excluded, BaseMutationScope = required, ReadRemovalApproval = () => true, ApprovedRemovals = sink }).ToList();
+        results.Add(("an approved removal is recorded for the console and the summary", approved.Count == 0 && sink.SequenceEqual(["Encina.A"])));
+
+        sink = [];
+        var refused = rule.Check(Clean() with { MutationScope = excluded, BaseMutationScope = required, ReadRemovalApproval = () => false, ApprovedRemovals = sink }).ToList();
+        results.Add(("a refused removal is not recorded as approved", refused.Count == 1 && sink.Count == 0));
+
+        return (results.Count, Report(results));
+    }
+
+    static int Report(List<(string Name, bool Ok)> results)
+    {
+        foreach (var (name, ok) in results) Console.WriteLine($"{(ok ? "PASS" : "FAIL")}: INV-7 {name}");
+        return results.Count(r => !r.Ok);
+    }
+
     public static int Run(IEnumerable<IRule> rules)
     {
         var total = 2;
         var failures = ParseCases();
+        var (sideTotal, sideFailures) = SideEffectCases();
+        total += sideTotal;
+        failures += sideFailures;
         foreach (var rule in rules)
         {
             var cases = rule.Cases().ToList();
