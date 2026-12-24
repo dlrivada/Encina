@@ -30,6 +30,39 @@ internal static class DatabaseSchema
     };
 
     /// <summary>
+    /// Gets the statement that indexes <c>load_test_tenants</c> by tenant (the scenarios filter and count by it).
+    /// Idempotent for SQL Server and PostgreSQL; for MySQL run it only when <see cref="GetTenantIndexExistsSql"/> finds nothing.
+    /// </summary>
+    /// <param name="databaseType">The database type.</param>
+    /// <returns>The statement, or <see langword="null"/> for a database without tables.</returns>
+    internal static string? GetCreateTenantIndexSql(DatabaseType databaseType) => databaseType switch
+    {
+        DatabaseType.SqlServer => """
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_load_test_tenants_tenant_id' AND object_id = OBJECT_ID(N'load_test_tenants'))
+            CREATE INDEX ix_load_test_tenants_tenant_id ON load_test_tenants (TenantId);
+            """,
+        DatabaseType.PostgreSQL => "CREATE INDEX IF NOT EXISTS ix_load_test_tenants_tenant_id ON load_test_tenants (tenant_id);",
+        DatabaseType.MySQL => "CREATE INDEX ix_load_test_tenants_tenant_id ON load_test_tenants (TenantId);",
+        _ => null
+    };
+
+    /// <summary>
+    /// Gets the query that counts the tenant index of MySQL, which cannot create an index conditionally.
+    /// </summary>
+    /// <param name="databaseType">The database type.</param>
+    /// <returns>The query for MySQL, otherwise <see langword="null"/> (the index statement is already idempotent).</returns>
+    internal static string? GetTenantIndexExistsSql(DatabaseType databaseType) => databaseType == DatabaseType.MySQL
+        ? "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'load_test_tenants' AND index_name = 'ix_load_test_tenants_tenant_id';"
+        : null;
+
+    private static async Task ExecuteAsync(DbConnection connection, string sql, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Creates the load test tables of a relational provider through its own connection.
     /// </summary>
     /// <param name="factory">An initialised provider factory.</param>
@@ -55,9 +88,22 @@ internal static class DatabaseSchema
                 await dbConnection.OpenAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            await using var command = dbConnection.CreateCommand();
-            command.CommandText = sql;
-            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            await ExecuteAsync(dbConnection, sql, cancellationToken).ConfigureAwait(false);
+
+            // MySQL has no CREATE INDEX IF NOT EXISTS: ask information_schema first.
+            var existsSql = GetTenantIndexExistsSql(factory.DatabaseType);
+            if (existsSql is not null)
+            {
+                await using var probe = dbConnection.CreateCommand();
+                probe.CommandText = existsSql;
+                var found = Convert.ToInt64(await probe.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false), System.Globalization.CultureInfo.InvariantCulture);
+                if (found > 0)
+                {
+                    return;
+                }
+            }
+
+            await ExecuteAsync(dbConnection, GetCreateTenantIndexSql(factory.DatabaseType)!, cancellationToken).ConfigureAwait(false);
         }
         finally
         {

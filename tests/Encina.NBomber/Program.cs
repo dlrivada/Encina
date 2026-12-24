@@ -151,21 +151,17 @@ Console.WriteLine("NBomber run completed.");
 
 ArtifactWriter.WriteArtifacts(reportDirectory, options);
 
-var requestCounts = nodeStats.ScenarioStats
-    .Select(s => (Ok: s.Ok.Request.Count, Fail: s.Fail.Request.Count))
-    .ToArray();
-var runExitCode = ScenarioRouter.ExitCodeForRunStats(requestCounts);
+var runExitCode = ScenarioRouter.ExitCodeForRunStats(nodeStats.ScenarioStats.Select(s => s.Ok.Request.Count));
 if (runExitCode != 0)
 {
-    // A scenario with no successful request measured nothing, so the run is not green (counts only).
+    // A scenario with no successful request measured nothing: the run is not green (names and counts only).
     // The error-rate threshold is not checked here: no step reads maxErrorRate of .github/ci/*.json today.
-    var scenarioStats = nodeStats.ScenarioStats;
-    foreach (var stats in scenarioStats.Where(s => s.Ok.Request.Count <= 0))
+    foreach (var stats in nodeStats.ScenarioStats.Where(s => s.Ok.Request.Count <= 0))
     {
         Console.Error.WriteLine($"Scenario '{stats.ScenarioName}' measured nothing: {stats.Ok.Request.Count} successful and {stats.Fail.Request.Count} failed requests.");
     }
 
-    if (scenarioStats.Length == 0)
+    if (nodeStats.ScenarioStats.Length == 0)
     {
         Console.Error.WriteLine($"Scenario '{options.Scenario}' ran no scenario.");
     }
