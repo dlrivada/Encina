@@ -1,0 +1,1 @@
+- `RequestCancelled` and `NotificationCancelled` errors from the core dispatchers are now `ErrorCategory.Cancelled`, so a host answers HTTP 499 instead of 500; `NotificationException` and `NotificationMissingHandle` are now declared `Internal`. (#5319)

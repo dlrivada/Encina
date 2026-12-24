@@ -93,6 +93,8 @@ Encrypts everything. After key destruction, nothing new can be projected or quer
 | Quarterly | `2026-Q1` | 4 | ~90 days | Balance of precision and overhead |
 | Yearly | `2026` | 1 | ~365 days | Long retention (SOX 7-year) |
 
+A temporal key lives until its whole period is past the retention cutoff: a period is destroyed only when its end is at or before the cutoff, so a key can outlive `RetentionPeriod` by up to one period plus the wait for the next successful purge. For a strict maximum, subtract one period and the purge interval from `RetentionPeriod` and make sure purges run on schedule; monthly granularity keeps the period small.
+
 ## Performance
 
 <!-- docref-table: bench:audit-marten/* -->
@@ -189,14 +191,14 @@ To start with skipping enabled anyway, set `MartenOperationAuditOptions.AllowSki
 | `NotEncrypted` | The value has no `__enc` marker although every stored value should be encrypted | Find out how plaintext got into the event, then restore the data |
 | `InvalidKeyOrParameters` | The key material, nonce or tag has the wrong size | Restore the key document or the event data |
 | `IntegrityCheckFailed` | The authentication tag did not verify: tampered ciphertext or tag, or a key that does not match | Treat as a security incident, then restore the data or the correct key |
-| `KeyDestroyedWithoutErasureRecord` | The period's key was destroyed, but the marker has neither an erasure nor a retention reference, or has both (damaged or tampered, not trusted) | Restore the key, or add the reference only for a real erasure request or a real retention execution (see [Retention expiry reads [EXPIRED]](#retention-expiry-reads-expired)) |
+| `KeyDestroyedWithoutErasureRecord` | The period's key was destroyed, but the marker has neither an erasure nor a retention reference, or has both (damaged or tampered, not trusted) | Restore the key and remove the destroyed marker, or add the reference only for a real erasure request or a real retention execution (see [Retention expiry reads [EXPIRED]](#retention-expiry-reads-expired)) |
 | `KeyMissing` | The event's period has neither an active key document nor a destroyed marker. This is not a recorded erasure, so the field is not projected as `[SHREDDED]` or `[EXPIRED]` | Restore or write the key document for the period (it may never have been written) |
 
 The `KeyMissing` failure uses the same fixed message as the other reasons, so it names no period or key. A standalone daemon does not retry it, and a host daemon retries it on every health check without success (see [What happens](#what-happens)): either way, the shard does not move past the event until the cause is repaired.
 
 ### Repair the cause and rebuild
 
-1. Repair the cause: restore the missing key document, restore or repair the damaged event data, or write the confirmed reference into the destroyed marker (an erasure reference only when the erasure request really exists, a retention reference only when a retention execution really destroyed the key).
+1. Repair the cause: restore the missing key document, restore or repair the damaged event data, or write the confirmed reference into the destroyed marker (an erasure reference only when the erasure request really exists, a retention reference only when a retention execution really destroyed the key). A marker authorises a purge to delete key documents only when it carries a complete erasure reference and no field of a retention reference, or a complete retention reference (with a cutoff at or after the end of the period) and no field of an erasure reference. A marker with fields of both kinds, even partial, never authorises deletion.
 2. Rebuild the projection. This is the recovery the integration test below verifies:
 
 ```csharp
@@ -218,14 +220,14 @@ The query helpers treat `[EXPIRED]` like `[SHREDDED]`: the `MetadataJson` of an 
 
 `RetentionPolicyId` (`string?`, default `null`) is rejected with an `OptionsValidationException` at `AddEncinaAuditMarten` when it is empty or whitespace. Operators who run manual purges should set it to the identifier of the retention policy their organisation approved, so the marker names that policy (GDPR Art. 5(2)); the automatic and the manual purge both use it.
 
-A retention purge hard-deletes the key document, so the key cannot be restored except from a backup of the key documents. A marker written without any reference (before this change, or by a direct `DestroyKeysBeforeAsync(..., reference: null)` call) still fails with `KeyDestroyedWithoutErasureRecord` and pauses the shard. Operator resolution for that case is not available until the later change tracked as PR 2b of issue #2770.
+A retention purge hard-deletes the key document, also under a Marten soft-delete policy, so the key cannot be restored except from a backup of the key documents. The key provider never returns a key for a period with a destroyed marker, and a later purge hard-deletes key documents left in such a period only when the marker carries a complete erasure reference and no field of a retention reference, or a complete retention reference (whose own cutoff is at or after the end of the period) and no field of an erasure reference. The purge also removes soft-deleted key documents. A marker written without any reference (before this change, or by a direct `DestroyKeysBeforeAsync(..., reference: null)` call) still fails with `KeyDestroyedWithoutErasureRecord` and pauses the shard. Operator resolution for that case is not available until the later change tracked as PR 2b of issue #2770.
 
 For a marker with no reference you can today:
 
-- Restore the key document from a backup, when the destruction was a mistake or the data must stay readable.
+- Restore the key document from a backup, when the destruction was a mistake or the data must stay readable. The key provider never returns a key for a period that has a destroyed marker, so restoring the document is not enough: remove the destroyed marker of that period as well. A restored key left under a marker that authorises deletion is deleted by the next purge whose cutoff covers the period, and so is a restored key whose marker was removed.
 - Edit the destroyed marker document directly through a Marten session to add the confirmed reference, only when it is true: an erasure reference (request id, actor and a non-default request date) when an erasure request really exists for that period, or a retention reference (policy id, cutoff, execution time and actor) when a retention execution really destroyed the key. No Encina API does this yet. Do not add an erasure reference to the marker of a retention purge: that falsifies the erasure evidence. A marker must never carry both kinds; it then classifies as `Unrecorded` and the shard pauses.
 
-`DestroyKeysBeforeAsync` cannot attach a reference to a period that is already destroyed: its marker exists, so the period is skipped and the reference passed in the call is not recorded.
+`DestroyKeysBeforeAsync` cannot attach a reference to a period that is already destroyed: a call does not replace a marker it finds, so the reference passed in the call is not recorded. Two calls running at the same time for a period that has no marker yet can each write one, and the later save stands. If an existing marker authorises deletion (a complete erasure reference and no field of a retention reference, or a complete retention reference with a cutoff at or after the end of the period and no field of an erasure reference) and key documents are left in the period, a call whose cutoff is at or after the period end hard-deletes them and counts the period in its result. When the cutoff covers a period that still has key documents and its marker does not authorise deletion, the call skips the period and logs a warning with the period and the number of key documents.
 
 ### Limits today
 

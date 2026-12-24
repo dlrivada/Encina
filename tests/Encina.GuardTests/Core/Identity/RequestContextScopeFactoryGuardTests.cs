@@ -104,9 +104,13 @@ public sealed class RequestContextScopeFactoryGuardTests
     [Fact]
     public void Registration_NullArguments_Throw()
     {
-        Should.Throw<ArgumentNullException>(() => ((IServiceCollection)null!).AddEncinaServiceIdentity("job"));
+        // The configure delegate runs before Declare reaches the next call that would reject a null collection
+        // (AddEncinaRequestIdentity), so a missing own check surfaces as an InvalidOperationException here.
+        Should.Throw<ArgumentNullException>(() => ((IServiceCollection)null!).AddEncinaServiceIdentity(
+            "job", _ => throw new InvalidOperationException("Reached with a null service collection."))).ParamName.ShouldBe("services");
         Should.Throw<ArgumentException>(() => new ServiceCollection().AddEncinaServiceIdentity(null!));
-        Should.Throw<ArgumentNullException>(() => ((IServiceCollection)null!).AddBuiltInServiceIdentity("encina.x"));
+        Should.Throw<ArgumentNullException>(() => ((IServiceCollection)null!).AddBuiltInServiceIdentity(
+            "encina.x", _ => throw new InvalidOperationException("Reached with a null service collection."))).ParamName.ShouldBe("services");
     }
 
     [Fact]

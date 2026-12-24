@@ -60,7 +60,7 @@ public static class AttestationOptionsExtensions
     }
 
     /// <summary>
-    /// Configures the HTTP attestation provider (external endpoint, e.g., Sigstore/Rekor).
+    /// Configures the HTTP attestation provider (an external endpoint that implements the provider's JSON contract).
     /// </summary>
     public static AttestationOptions UseHttp(
         this AttestationOptions options,

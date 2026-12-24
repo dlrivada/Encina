@@ -162,8 +162,10 @@ public class DataResidencyPipelineBenchmarks
         string currentRegionCode)
     {
         var services = new ServiceCollection();
-        services.AddEncina(config =>
-            config.RegisterServicesFromAssemblyContaining<ResidencyBenchCommand>());
+        services.AddLogging();
+        // Handlers are registered explicitly below: scanning the assembly would pick up
+        // processors of other benchmarks that need services this collection does not register.
+        services.AddEncina();
 
         // Mock Marten repositories
         var policyReadRepo = Substitute.For<IReadModelRepository<ResidencyPolicyReadModel>>();
@@ -205,6 +207,7 @@ public class DataResidencyPipelineBenchmarks
 
         services.AddEncinaDataResidency(options =>
         {
+            options.DefaultRegion = RegionRegistry.DE;
             options.EnforcementMode = mode;
             options.AutoRegisterFromAttributes = false;
         });

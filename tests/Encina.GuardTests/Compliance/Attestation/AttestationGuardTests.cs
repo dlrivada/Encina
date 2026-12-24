@@ -125,7 +125,76 @@ public sealed class AttestationGuardTests
 
     #endregion
 
+    #region ReceiptDigest
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AttestationReceipt_ProofMetadata_RoundTripsThroughJson(bool hasMetadata)
+    {
+        var receipt = new AttestationReceipt
+        {
+            AttestationId = Guid.NewGuid(),
+            AuditRecordId = Guid.NewGuid(),
+            ContentHash = "hash",
+            Signature = "sig",
+            ProviderName = "Http",
+            AttestedAtUtc = DateTimeOffset.UnixEpoch,
+            ProofMetadata = hasMetadata
+                ? System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(
+                    new Dictionary<string, string> { ["transport"] = "http" })
+                : null
+        };
+
+        var read = System.Text.Json.JsonSerializer.Deserialize<AttestationReceipt>(
+            System.Text.Json.JsonSerializer.Serialize(receipt))!;
+
+        (read.ProofMetadata?.Count).ShouldBe(receipt.ProofMetadata?.Count);
+    }
+
+    [Fact]
+    public void ReceiptDigest_NullReceipt_Throws()
+    {
+        var act = () => ReceiptDigest.Compute(null!);
+
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("receipt");
+    }
+
+    [Fact]
+    public void ReceiptDigest_NullOptionalValues_ProducesADigest()
+    {
+        var digest = ReceiptDigest.Compute(
+            Guid.NewGuid(), contentHash: null, correlationId: null, DateTimeOffset.UnixEpoch,
+            providerName: null, expiresAtUtc: null);
+
+        digest.Length.ShouldBe(64);
+    }
+
+    #endregion
+
     #region HttpAttestationProvider
+
+    [Fact]
+    public async Task HttpProvider_VerifyWithoutVerifyEndpoint_FailsClosed()
+    {
+        var sut = new HttpAttestationProvider(
+            new HttpClient(),
+            new FakeTimeProvider(),
+            NullLogger<HttpAttestationProvider>.Instance,
+            Options.Create(new HttpAttestationOptions { AttestEndpointUrl = new Uri("https://example.com/attest") }));
+
+        var result = await sut.VerifyAsync(new AttestationReceipt
+        {
+            AttestationId = Guid.NewGuid(),
+            AuditRecordId = Guid.NewGuid(),
+            ContentHash = "hash",
+            Signature = "sig",
+            ProviderName = "Http",
+            AttestedAtUtc = DateTimeOffset.UnixEpoch
+        });
+
+        result.Match(v => v.IsValid, _ => true).ShouldBeFalse();
+    }
 
     [Fact]
     public void HttpProvider_NullHttpClient_Throws()

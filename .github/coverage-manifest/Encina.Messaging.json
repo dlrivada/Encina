@@ -1233,9 +1233,11 @@
       "defaultRule": "*Builder.cs",
       "reason": "Fluent builder with validation",
       "targets": {
+        "unit": 95,
         "guard": 75
       },
       "justifications": {
+        "unit": "Unit tests cover step registration, default names, completion, timeout and every build path (measured 100%).",
         "guard": "Guard tests reach the slip type, completion handler and timeout checks and the builds used by the runner guard tests (measured 78%)."
       }
     },
@@ -1247,10 +1249,12 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "guard": 50
+        "unit": 95,
+        "guard": 80
       },
       "justifications": {
-        "guard": "Guard tests reach the argument checks of AddStep, AddStepNext and InsertStep; itinerary reads and removals belong to unit tests (measured 52%)."
+        "unit": "Unit tests cover every itinerary change and its counting, alone and through a run (measured 98%).",
+        "guard": "Guard tests reach the argument checks of AddStep, AddStepNext and InsertStep and a run that adds, removes and clears steps (measured 83%)."
       }
     },
     "RoutingSlip/RoutingSlipErrorCodes.cs": {
@@ -1298,7 +1302,15 @@
         "guard"
       ],
       "defaultRule": "*Result.cs",
-      "reason": "Result type"
+      "reason": "Result type",
+      "targets": {
+        "unit": 95,
+        "guard": 75
+      },
+      "justifications": {
+        "unit": "Unit tests build results by hand and through runs, reaching the constructor and every property (measured 100%).",
+        "guard": "Guard tests reach the constructor and the properties that the runs they start read; the type has no argument checks (measured 78%)."
+      }
     },
     "RoutingSlip/RoutingSlipRunner.cs": {
       "defaultTests": [
@@ -1332,10 +1344,12 @@
       "defaultRule": "*Builder.cs",
       "reason": "Fluent builder with validation",
       "targets": {
-        "guard": 45
+        "unit": 95,
+        "guard": 60
       },
       "justifications": {
-        "guard": "Guard tests reach the Execute, Compensate and WithMetadata argument checks and the steps built by the runner guard tests (measured 47%)."
+        "unit": "Unit tests cover every Execute and Compensate overload, metadata and the closing methods with and without Execute (measured 95%).",
+        "guard": "Guard tests reach the Execute, Compensate, WithMetadata, OnCompletion and WithTimeout argument checks, default step names and the steps built by runs (measured 65%)."
       }
     },
     "RoutingSlip/RoutingSlipStepDefinition.cs": {

@@ -1,4 +1,3 @@
-using Encina.Compliance.BreachNotification;
 using Encina.Compliance.BreachNotification.Detection.Rules;
 
 namespace Encina.GuardTests.Compliance.BreachNotification;
@@ -8,15 +7,12 @@ namespace Encina.GuardTests.Compliance.BreachNotification;
 /// </summary>
 public class DetectionRuleMethodGuardTests
 {
-    private readonly IOptions<BreachNotificationOptions> _options =
-        Options.Create(new BreachNotificationOptions());
-
     #region UnauthorizedAccessRule.EvaluateAsync
 
     [Fact]
     public async Task UnauthorizedAccessRule_EvaluateAsync_NullSecurityEvent_ThrowsArgumentNullException()
     {
-        var rule = new UnauthorizedAccessRule(_options, NullLogger<UnauthorizedAccessRule>.Instance);
+        var rule = new UnauthorizedAccessRule(NullLogger<UnauthorizedAccessRule>.Instance);
 
         var act = async () => await rule.EvaluateAsync(null!);
 
@@ -31,7 +27,7 @@ public class DetectionRuleMethodGuardTests
     [Fact]
     public async Task MassDataExfiltrationRule_EvaluateAsync_NullSecurityEvent_ThrowsArgumentNullException()
     {
-        var rule = new MassDataExfiltrationRule(_options, NullLogger<MassDataExfiltrationRule>.Instance);
+        var rule = new MassDataExfiltrationRule(NullLogger<MassDataExfiltrationRule>.Instance);
 
         var act = async () => await rule.EvaluateAsync(null!);
 
@@ -61,7 +57,7 @@ public class DetectionRuleMethodGuardTests
     [Fact]
     public async Task AnomalousQueryPatternRule_EvaluateAsync_NullSecurityEvent_ThrowsArgumentNullException()
     {
-        var rule = new AnomalousQueryPatternRule(_options, NullLogger<AnomalousQueryPatternRule>.Instance);
+        var rule = new AnomalousQueryPatternRule(NullLogger<AnomalousQueryPatternRule>.Instance);
 
         var act = async () => await rule.EvaluateAsync(null!);
 
