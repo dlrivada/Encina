@@ -422,6 +422,42 @@ public class AIActCompliancePipelineBehaviorTests
     private readonly IAISystemRegistry _registryForReal = Substitute.For<IAISystemRegistry>();
     private readonly IAIActClassifier _classifierForReal = Substitute.For<IAIActClassifier>();
 
+    [Fact]
+    public async Task Handle_OversightAttributeWithoutSystemId_BlockMode_ShouldRefuseAndNotCallHandler()
+    {
+        // Arrange: the real validator resolves no system id, so its result does not ask for oversight
+        var behavior = CreateRealValidatorBehavior<OversightOnlyRequest>(AIActEnforcementMode.Block, registered: false);
+        var handlerCalls = 0;
+
+        // Act
+        var result = await behavior.Handle(
+            new OversightOnlyRequest(), RequestContext.CreateForTest(), CountingNext(() => handlerCalls++), CancellationToken.None);
+
+        // Assert
+        handlerCalls.ShouldBe(0);
+        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(AIActErrors.HumanOversightNotConfiguredCode);
+    }
+
+    [Fact]
+    public async Task Handle_OversightRequired_GateReturningNeitherSide_ShouldNotCallHandler()
+    {
+        // Arrange
+        SetupValidator(requiresOversight: true);
+        var behavior = CreateGatedBehavior(CreateGate(default));
+        var handlerCalls = 0;
+
+        // Act
+        var act = async () => await behavior.Handle(
+            new SampleHighRiskRequest(), RequestContext.CreateForTest(), CountingNext(() => handlerCalls++), CancellationToken.None);
+
+        // Assert
+        await Should.ThrowAsync<Exception>(act);
+        handlerCalls.ShouldBe(0);
+    }
+
+    [Encina.Compliance.AIAct.Attributes.RequireHumanOversight(Reason = "Needs review")]
+    private sealed record OversightOnlyRequest : IRequest<Unit>;
+
     private static RequestHandlerCallback<Unit> CountingNext(Action onCall) =>
         () =>
         {

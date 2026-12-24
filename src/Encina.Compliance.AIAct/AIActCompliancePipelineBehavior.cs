@@ -38,7 +38,8 @@ namespace Encina.Compliance.AIAct;
 /// </list>
 /// <para>
 /// <b>Human oversight (Art. 14):</b> when the compliance result has
-/// <see cref="AIActComplianceResult.RequiresHumanOversight"/>, <see cref="AIActEnforcementMode.Block"/> runs the
+/// <see cref="AIActComplianceResult.RequiresHumanOversight"/>, or the request type carries
+/// <see cref="RequireHumanOversightAttribute"/>, <see cref="AIActEnforcementMode.Block"/> runs the
 /// request only when the gate returns <c>Right</c>. With no gate registered it is refused with
 /// <see cref="AIActErrors.HumanOversightNotConfiguredCode"/>. The application opts out with
 /// <see cref="AIActOptions.AllowExecutionWithoutHumanOversight"/>. The opt-out, and
@@ -181,6 +182,13 @@ public sealed class AIActCompliancePipelineBehavior<TRequest, TResponse> : IPipe
             return blocked;
         }
 
+        // [RequireHumanOversight] holds the request even when the validator's result does not ask for it
+        // (no system id to resolve, or a failed review lookup).
+        if (attrInfo.RequireHumanOversight is not null)
+        {
+            compliance = compliance! with { RequiresHumanOversight = true };
+        }
+
         // Steps 7 and 8: Human oversight (Art. 14) and transparency (Art. 13, Art. 50) obligations
         LogObligations(compliance!, requestTypeName);
 
@@ -190,7 +198,8 @@ public sealed class AIActCompliancePipelineBehavior<TRequest, TResponse> : IPipe
                     request, context, attrInfo, compliance, check, cancellationToken)
                 .ConfigureAwait(false);
 
-            if (oversight.IsLeft)
+            // Only Right approves: a gate that returns neither side never lets the handler run.
+            if (!oversight.IsRight)
             {
                 return Left<EncinaError, TResponse>((EncinaError)oversight);
             }
