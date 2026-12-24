@@ -174,6 +174,8 @@
     <PackageReference Include="TUnit.Assertions" />
     <Compile Include="..\..\src\Encina.Testing.TUnit\TUnitEitherAssertions.cs" Link="Testing\TUnit\Linked\TUnitEitherAssertions.cs" />
     <ProjectReference Include="..\..\src\Encina.Testing.WireMock\Encina.Testing.WireMock.csproj" />
+    <!-- The Refit benchmark project is an executable, so its local stub endpoint and result helper are compiled in to be tested (#5626). -->
+    <Compile Include="..\Encina.BenchmarkTests\Encina.Refit.Benchmarks\BenchmarkSupport.cs" Link="Refit\Linked\BenchmarkSupport.cs" />
     <ProjectReference Include="..\Encina.TestInfrastructure\Encina.TestInfrastructure.csproj" />
 
     <!-- CDC -->
@@ -225,6 +227,11 @@
     <ProjectReference Include="..\..\src\Encina.Security.Secrets.AwsSecretsManager\Encina.Security.Secrets.AwsSecretsManager.csproj" />
     <ProjectReference Include="..\..\src\Encina.Security.Secrets.HashiCorpVault\Encina.Security.Secrets.HashiCorpVault.csproj" />
     <ProjectReference Include="..\..\src\Encina.Security.Secrets.GoogleCloudSecretManager\Encina.Security.Secrets.GoogleCloudSecretManager.csproj" />
+
+    <!-- Load-test harness: the scenario table is checked against the *LoadTests classes -->
+    <ProjectReference Include="..\Encina.LoadTests\Encina.LoadTests.csproj" />
+    <!-- NBomber harness (scenario router tests) -->
+    <ProjectReference Include="..\Encina.NBomber\Encina.NBomber.csproj" />
   </ItemGroup>
 
 </Project>

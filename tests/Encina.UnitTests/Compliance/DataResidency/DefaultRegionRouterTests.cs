@@ -90,12 +90,13 @@ public class DefaultRegionRouterTests
     }
 
     [Fact]
-    public async Task DetermineTargetRegionAsync_WhenDataCategoryIsNotSet_ShouldCheckThePolicyUnderTheRequestTypeName()
+    public async Task DetermineTargetRegionAsync_WhenDataCategoryIsNotSet_ShouldCheckThePolicyUnderTheRequestTypeFullName()
     {
         // Arrange
         SetCurrentRegion(RegionRegistry.US);
-        var error = DataResidencyErrors.PolicyNotFound(nameof(UncategorizedRequest));
-        SetAllowed(nameof(UncategorizedRequest), RegionRegistry.US, Left<EncinaError, bool>(error));
+        var category = typeof(UncategorizedRequest).FullName!;
+        var error = DataResidencyErrors.PolicyNotFound(category);
+        SetAllowed(category, RegionRegistry.US, Left<EncinaError, bool>(error));
 
         // Act
         var result = await _sut.DetermineTargetRegionAsync(new UncategorizedRequest());
@@ -233,9 +234,9 @@ public class DefaultRegionRouterTests
     [Fact]
     public async Task DetermineTargetRegionAsync_WhenARestrictedRequestIsHeldAsItsInterface_ShouldReturnRegionNotAllowed()
     {
-        // Arrange: neither attribute sets a category, so it is the runtime type name
+        // Arrange: neither attribute sets a category, so it is the runtime type full name
         SetCurrentRegion(RegionRegistry.US);
-        SetAllowed(nameof(InterfaceHeldRestrictedRequest), RegionRegistry.US, Right<EncinaError, bool>(false));
+        SetAllowed(typeof(InterfaceHeldRestrictedRequest).FullName!, RegionRegistry.US, Right<EncinaError, bool>(false));
         IRequest<int> request = new InterfaceHeldRestrictedRequest();
 
         // Act
@@ -244,6 +245,26 @@ public class DefaultRegionRouterTests
         // Assert
         ErrorCodeOf(result).ShouldBe(DataResidencyErrors.RegionNotAllowedCode);
         await _policyService.DidNotReceiveWithAnyArgs().GetAllowedRegionsAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task DetermineTargetRegionAsync_WhenTwoNestedTypesShareAShortName_ShouldCheckEachUnderItsOwnCategory()
+    {
+        // Arrange: the policy answer is the default for every category; what matters is the category asked for
+        SetCurrentRegion(RegionRegistry.DE);
+        _policyService.IsAllowedAsync(Arg.Any<string>(), Arg.Any<Region>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<Either<EncinaError, bool>>(Right<EncinaError, bool>(true)));
+
+        // Act
+        await _sut.DetermineTargetRegionAsync(new CreatePatient.Command());
+        await _sut.DetermineTargetRegionAsync(new ExportStats.Command());
+
+        // Assert
+        await _policyService.Received(1).IsAllowedAsync(
+            typeof(CreatePatient.Command).FullName!, RegionRegistry.DE, Arg.Any<CancellationToken>());
+        await _policyService.Received(1).IsAllowedAsync(
+            typeof(ExportStats.Command).FullName!, RegionRegistry.DE, Arg.Any<CancellationToken>());
+        typeof(CreatePatient.Command).FullName.ShouldNotBe(typeof(ExportStats.Command).FullName);
     }
 
     private void SetCurrentRegion(Region region) =>
@@ -284,4 +305,16 @@ public class DefaultRegionRouterTests
     [DataResidency("DE")]
     [NoCrossBorderTransfer]
     private sealed record InterfaceHeldRestrictedRequest : IRequest<int>;
+
+    private static class CreatePatient
+    {
+        [DataResidency("DE")]
+        internal sealed class Command;
+    }
+
+    private static class ExportStats
+    {
+        [DataResidency("US")]
+        internal sealed class Command;
+    }
 }

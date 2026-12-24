@@ -46,7 +46,8 @@ public interface IRabbitMQMessagePublisher
         where TMessage : class;
 
     /// <summary>
-    /// Performs a request/reply pattern.
+    /// Performs a request/reply pattern. Not implemented yet: the call always returns
+    /// the <c>RABBITMQ_RPC_NOT_IMPLEMENTED</c> error.
     /// </summary>
     /// <typeparam name="TRequest">The type of the request.</typeparam>
     /// <typeparam name="TResponse">The type of the response.</typeparam>

@@ -362,7 +362,6 @@ public sealed class BreachDeadlineMonitorServiceHostTests : IDisposable
         published.ShouldBe([first.Id.ToString()]);
         _logger.Entries.ShouldNotContain(e => e.Message.Contains("Failed to publish"));
         _logger.Entries.ShouldAllBe(e => !e.Message.Contains(SentinelMessage));
-        _ = second;
     }
 
     [Fact]
@@ -513,6 +512,18 @@ public sealed class BreachDeadlineMonitorServiceHostTests : IDisposable
 
         publish.TimedOut.ShouldBeTrue();
         publish.ErrorCode.ShouldBe("breach.answered_late");
+    }
+
+    [Fact]
+    public async Task WaitWithinBound_RightAnsweredAtTheBound_IsNotReportedAsAbandoned()
+    {
+        var call = Task.FromResult(Right<EncinaError, Unit>(Unit.Default));
+
+        // A zero bound is already reached, and the warning was delivered
+        var publish = await BreachDeadlineMonitorService.WaitWithinBoundAsync(call, TimeSpan.Zero, _time, CancellationToken.None);
+
+        publish.TimedOut.ShouldBeFalse();
+        publish.ErrorCode.ShouldBeNull();
     }
 
     [Fact]

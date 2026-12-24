@@ -132,12 +132,14 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
+        "unit": 90,
         "guard": 65,
         "property": 55,
         "contract": 18
       },
       "justifications": {
-        "guard": "Guard tests cover the null and invalid options checks and every invalid shard id branch of Generate(string); the clock-drift detection path is unit-tested, and the within-tolerance spin-wait and sequence-exhaustion wait are not covered by any flag today.",
+        "unit": "Unit tests cover generation, shard ids, clock drift beyond and within the tolerance with a scripted clock; only the sequence-exhaustion wait is left.",
+        "guard": "Guard tests cover the null and invalid options checks and every invalid shard id branch of Generate(string); the clock-drift detection path is unit-tested, the within-tolerance spin-wait is unit-tested and the sequence-exhaustion wait is not covered by any flag today.",
         "property": "Property tests generate many ids and check uniqueness, monotonic order and shard round-trip; clock-drift paths are unit-tested.",
         "contract": "Contract tests construct the generator and read StrategyName; Generate and every other branch are covered by unit, guard and property tests."
       }

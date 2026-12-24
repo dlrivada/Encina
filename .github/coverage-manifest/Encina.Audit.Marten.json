@@ -55,12 +55,12 @@
       "defaultRule": "*Provider.cs",
       "reason": "Provider implementation with mockeable deps",
       "targets": {
-        "unit": 86,
-        "guard": 18
+        "unit": 88,
+        "guard": 54
       },
       "justifications": {
-        "unit": "Unit tests cover key creation, rotation, destruction with and without a reference, cancellation and skipped periods; the remainder is rarely used lookup overloads and the catch block (measured 86%).",
-        "guard": "Guard tests assert argument validation and the invalid-reference result of DestroyKeysBeforeAsync only (measured 19%)."
+        "unit": "Unit tests run key creation, lookup, the period-end purge rule at every granularity and caller cancellation (measured 95.2%).",
+        "guard": "Guard tests assert argument validation, the invalid-reference result, a purge without reference that destroys a seeded period and a cancelled token (measured 60.3%)."
       }
     },
     "Crypto/ITemporalKeyProvider.cs": {
@@ -103,14 +103,14 @@
       "defaultRule": "*Provider.cs",
       "reason": "Provider implementation with mockeable deps",
       "targets": {
-        "unit": 23,
-        "guard": 10,
-        "integration": 83
+        "unit": 39,
+        "guard": 11,
+        "integration": 87
       },
       "justifications": {
-        "unit": "Unit tests mock IDocumentSession, so the Marten LINQ queries cannot run; they cover the marker builder, the period selector and the failure paths (measured 23%).",
-        "guard": "Guard tests assert constructor and argument checks only (measured 11%).",
-        "integration": "The Marten integration tests run key creation, lookup and destruction with, without and with an invalid erasure reference against PostgreSQL (measured 84%)."
+        "unit": "Unit tests mock IDocumentSession, so they cover only the marker builder, the period selector, the failure and cancellation paths (measured 40.0%).",
+        "guard": "Guard tests assert constructor, argument and invalid-reference checks, which do not reach the Marten queries (measured 11.5%).",
+        "integration": "The Marten integration tests run key creation, lookup, the period-end purge and caller cancellation against PostgreSQL (measured 87.9%)."
       }
     },
     "Crypto/RetentionReference.cs": {
@@ -179,7 +179,17 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 88,
+        "guard": 95,
+        "integration": 39
+      },
+      "justifications": {
+        "unit": "Unit tests run period formatting, parsing and the period-end computation, including the unrepresentable year 9999 (measured 88.5%).",
+        "guard": "Guard tests call the public formatting and parsing members with invalid and valid arguments (measured 95.1%).",
+        "integration": "The Marten integration tests reach only the period helpers that key creation and the purge call (measured 39.3%)."
+      }
     },
     "Diagnostics/MartenAuditActivitySource.cs": {
       "defaultTests": [
@@ -284,12 +294,12 @@
       "defaultRule": "*HealthCheck.cs",
       "reason": "Health check with mockeable service dependencies",
       "targets": {
-        "unit": 90,
+        "unit": 95,
         "guard": 95
       },
       "justifications": {
-        "unit": "Unit tests run the healthy and unhealthy paths (measured 95%).",
-        "guard": "Guard tests assert the constructor null check and run CheckHealthAsync for a missing key provider, no keys, a Left and a throwing provider (measured 95.2%)."
+        "unit": "Unit tests run the healthy, degraded, unhealthy and cancellation paths (measured 95.4%).",
+        "guard": "Guard tests assert the constructor null check, a cancelled token and CheckHealthAsync for a missing key provider, no keys, a Left and a throwing provider (measured 95.4%)."
       }
     },
     "MartenAuditErrors.cs": {
@@ -335,8 +345,8 @@
         "integration": 100
       },
       "justifications": {
-        "unit": "Unit tests cover null, named and blank policy ids (measured 100%).",
-        "guard": "Guard tests reach the internal validator through InternalsVisibleTo: null options throw and a null name validates (measured 100%).",
+        "unit": "Unit tests cover null, named and blank policy ids and purge intervals the timer cannot take (measured 100%).",
+        "guard": "Guard tests reach the internal validator through InternalsVisibleTo: null options throw, a null name validates, and the purge interval bounds are accepted or rejected (measured 100%).",
         "integration": "Every integration test builds the options through the validated registration (measured 100%)."
       }
     },
@@ -348,12 +358,12 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "unit": 40,
-        "guard": 25
+        "unit": 95,
+        "guard": 28
       },
       "justifications": {
-        "unit": "Unit tests run the purge cycle with a mocked store (measured 42%); the timer loop needs a running host.",
-        "guard": "Guard tests run the four constructor null checks and the valid construction (28.57% measured); the purge cycle is partly covered by the unit flag and the timer loop needs a running host."
+        "unit": "Host tests drive the retention service on a real host with a FakeTimeProvider: the cycle, a purge Left, a throwing store, a throwing scope disposal and a stop during a cycle (measured 96%).",
+        "guard": "Guard tests run the four constructor null checks and the valid construction (measured 28%); the purge cycle and the timer loop have no parameters to guard and are covered by the unit flag."
       }
     },
     "MartenOperationAuditStore.cs": {
@@ -365,14 +375,14 @@
       "defaultRule": "*Store.cs",
       "reason": "Abstract/base store with mockeable deps",
       "targets": {
-        "integration": 72,
-        "unit": 50,
-        "guard": 8
+        "integration": 78,
+        "unit": 64,
+        "guard": 10
       },
       "justifications": {
-        "integration": "The Marten integration tests run the store against real PostgreSQL through Testcontainers: every query, the stable-order paging, the duration filter and the user history (measured 73%); the uncovered lines are the crypto-shredded and failure paths.",
-        "unit": "Unit tests mock IDocumentSession, so the LINQ query chains (Query/Where/OrderBy/ToListAsync) cannot execute; they run only in the Marten integration tests (measured 51% operation / 43% read).",
-        "guard": "Guard tests assert only the constructor and argument null checks, which are 8% (operation) / 11% (read) of the file's lines."
+        "integration": "The Marten integration tests run the store against real PostgreSQL through Testcontainers: every query, stable-order paging, the duration filter, the user history and the retention purge (measured 78.9%).",
+        "unit": "Unit tests mock IDocumentSession, so the LINQ query chains run only in integration tests while the unit flag covers the helpers and the failure and cancellation paths (measured 68.3%).",
+        "guard": "Guard tests assert only the constructor and argument null checks (measured 10.6%)."
       }
     },
     "MartenReadAuditStore.cs": {
@@ -384,14 +394,14 @@
       "defaultRule": "*Store.cs",
       "reason": "Abstract/base store with mockeable deps",
       "targets": {
-        "integration": 66,
-        "unit": 43,
-        "guard": 10
+        "integration": 75,
+        "unit": 64,
+        "guard": 13
       },
       "justifications": {
-        "integration": "The Marten integration tests run the store against real PostgreSQL through Testcontainers: every query, the stable-order paging and the user history (measured 67%); the uncovered lines are the crypto-shredded and failure paths.",
-        "unit": "Unit tests mock IDocumentSession, so the LINQ query chains (Query/Where/OrderBy/ToListAsync) cannot execute; they run only in the Marten integration tests (measured 51% operation / 43% read).",
-        "guard": "Guard tests assert only the constructor and argument null checks, which are 8% (operation) / 11% (read) of the file's lines."
+        "integration": "The Marten integration tests run the store against real PostgreSQL through Testcontainers: every query, stable-order paging, the user history and the retention purge (measured 75.1%).",
+        "unit": "Unit tests mock IDocumentSession, so the LINQ query chains run only in integration tests while the unit flag covers the helpers and the failure and cancellation paths (measured 68.8%).",
+        "guard": "Guard tests assert only the constructor and argument null checks (measured 13.9%)."
       }
     },
     "Projections/OperationAuditEntryProjection.cs": {

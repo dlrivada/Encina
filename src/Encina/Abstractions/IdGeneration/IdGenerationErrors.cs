@@ -17,12 +17,23 @@ public static class IdGenerationErrors
     /// Creates an error indicating that the system clock moved backward.
     /// </summary>
     /// <param name="driftMilliseconds">The detected clock drift in milliseconds.</param>
-    /// <returns>An <see cref="EncinaError"/> with code <see cref="IdGenerationErrorCodes.ClockDriftDetected"/>.</returns>
-    public static EncinaError ClockDriftDetected(long driftMilliseconds)
+    /// <param name="toleranceMilliseconds">The drift the generator absorbs on its own, in milliseconds.</param>
+    /// <returns>
+    /// An <see cref="EncinaError"/> with code <see cref="IdGenerationErrorCodes.ClockDriftDetected"/> and category
+    /// <see cref="ErrorCategory.Unavailable"/>. Its details carry <see cref="EncinaErrorMetadataKeys.RetryAfter"/>,
+    /// the time until the drift is back within the tolerance (the drift minus the tolerance, never negative).
+    /// </returns>
+    public static EncinaError ClockDriftDetected(long driftMilliseconds, long toleranceMilliseconds)
         => EncinaErrors.Create(
             IdGenerationErrorCodes.ClockDriftDetected,
+            ErrorCategory.Unavailable,
             $"Clock drift detected: system clock moved backward by {driftMilliseconds}ms. " +
-            "Timestamp-based ID generation is unsafe until the clock catches up.");
+            "Timestamp-based ID generation is unsafe until the clock catches up.",
+            details: new Dictionary<string, object?>
+            {
+                [EncinaErrorMetadataKeys.RetryAfter] =
+                    TimeSpan.FromMilliseconds(Math.Max(0, driftMilliseconds - toleranceMilliseconds)),
+            });
 
     /// <summary>
     /// Creates an error indicating the per-time-unit sequence has been exhausted.
@@ -32,6 +43,7 @@ public static class IdGenerationErrors
     public static EncinaError SequenceExhausted(long maxSequence)
         => EncinaErrors.Create(
             IdGenerationErrorCodes.SequenceExhausted,
+            ErrorCategory.Unavailable,
             $"Sequence exhausted: exceeded maximum of {maxSequence} IDs in the current time unit. " +
             "Wait for the next time unit or increase sequence bit allocation.");
 
@@ -44,6 +56,7 @@ public static class IdGenerationErrors
     public static EncinaError InvalidShardId(string? shardId, string reason)
         => EncinaErrors.Create(
             IdGenerationErrorCodes.InvalidShardId,
+            ErrorCategory.Internal,
             $"Invalid shard ID '{shardId ?? "(null)"}': {reason}");
 
     /// <summary>
@@ -55,6 +68,7 @@ public static class IdGenerationErrors
     public static EncinaError IdParseFailure(string? value, string targetType)
         => EncinaErrors.Create(
             IdGenerationErrorCodes.IdParseFailure,
+            ErrorCategory.Validation,
             $"Failed to parse '{value ?? "(null)"}' as {targetType}.");
 
     /// <summary>
@@ -67,6 +81,7 @@ public static class IdGenerationErrors
     public static EncinaError IdParseFailure(string? value, string targetType, Exception exception)
         => EncinaErrors.Create(
             IdGenerationErrorCodes.IdParseFailure,
+            ErrorCategory.Validation,
             $"Failed to parse '{value ?? "(null)"}' as {targetType}: {exception.Message}",
             exception);
 }

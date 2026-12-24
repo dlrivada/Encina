@@ -2414,7 +2414,7 @@ Either<ValidationError, User> result = userSchema.Parse(input);
 - [Always-Valid Domain Model - Enterprise Craftsmanship](https://enterprisecraftsmanship.com/posts/always-valid-domain-model/)
 - [Zod - TypeScript-first schema validation](https://github.com/colinhacks/zod)
 - [FluentValidation Localization](https://docs.fluentvalidation.net/en/latest/localization.html)
-- [Rethinking MediatR Validation](https://goatreview.com/rethinking-mediatr-pipeline-validation-pattern/)
+- Rethinking MediatR Validation (site no longer available)
 
 ---
 
@@ -6054,7 +6054,7 @@ Basado en investigación exhaustiva de GDPR Articles 5-49, NIS2 Directive (EU 20
 - ✅ 7 Domain Events: `BreachDetected`, `BreachAssessed`, `BreachReportedToDPA`, `BreachNotifiedToSubjects`, `BreachPhasedReportAdded`, `BreachContained`, `BreachClosed`
 - ✅ `BreachProjection` — Marten inline projection → `BreachReadModel` (CQRS query-side)
 - ✅ `IBreachNotificationService` — CQRS service interface (7 commands + 5 queries) via `IAggregateRepository` + `IReadModelRepository`
-- ✅ `DefaultBreachNotificationService` — cache-aside pattern con `ICacheProvider`, 72-hour deadline tracking
+- ✅ `DefaultBreachNotificationService` — reads `BreachReadModel` directly (no caching), 72-hour deadline tracking
 - ✅ `IBreachDetector` con `DetectAsync` y `RegisterDetectionRule` para detección extensible (preservado)
 - ✅ `IBreachNotifier` con `NotifyAuthorityAsync` y `NotifyDataSubjectsAsync` (preservado)
 - ✅ `IBreachDetectionRule` con 4 reglas integradas: `UnauthorizedAccessRule`, `MassDataExfiltrationRule`, `PrivilegeEscalationRule`, `AnomalousQueryPatternRule` (preservado)

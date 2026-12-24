@@ -32,9 +32,12 @@ public class RestApiRequestHandlerBenchmarks
         });
         services.AddEncinaRefitClient<ITodoApi>(client =>
         {
-            client.BaseAddress = new Uri("https://jsonplaceholder.typicode.com");
+            client.BaseAddress = new Uri("http://todo-api.invalid");
             client.Timeout = TimeSpan.FromSeconds(30);
-        });
+        }).ConfigurePrimaryHttpMessageHandler(() => new StubTodoHandler());
+
+        // The open generic handler is not found by assembly scanning, so the closed one is registered explicitly.
+        services.AddTransient<IRequestHandler<GetTodoRequest, Todo>, RestApiRequestHandler<GetTodoRequest, ITodoApi, Todo>>();
 
         _serviceProvider = services.BuildServiceProvider();
         _Encina = _serviceProvider.GetRequiredService<IEncina>();
@@ -48,15 +51,12 @@ public class RestApiRequestHandlerBenchmarks
     }
 
     [Benchmark]
-    public async Task<Todo?> EncinaRefitCall()
+    public async Task<Todo> EncinaRefitCall()
     {
         var request = new GetTodoRequest(1);
         var result = await _Encina.Send(request);
 
-        return result.Match(
-            Right: todo => todo,
-            Left: _ => null
-        );
+        return BenchmarkResult.Unwrap(result);
     }
 
     [Benchmark]
@@ -77,10 +77,7 @@ public class RestApiRequestHandlerBenchmarks
             {
                 var request = new GetTodoRequest(id);
                 var result = await _Encina.Send(request);
-                return result.Match(
-                    Right: todo => todo,
-                    Left: _ => new Todo()
-                );
+                return BenchmarkResult.Unwrap(result);
             })
             .ToList();
 
@@ -106,7 +103,7 @@ public class RestApiRequestHandlerBenchmarks
         {
             var request = new GetTodoRequest(i);
             var result = await _Encina.Send(request);
-            result.IfRight(todo => todos.Add(todo));
+            todos.Add(BenchmarkResult.Unwrap(result));
         }
         return todos;
     }

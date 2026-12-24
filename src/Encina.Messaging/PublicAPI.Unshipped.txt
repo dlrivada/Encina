@@ -76,6 +76,7 @@ Encina.Messaging.Inbox.IIdempotentRequest
 Encina.Messaging.Inbox.IInboxMessageFactory
 Encina.Messaging.Inbox.IInboxMessageFactory.Create(string! messageId, string! requestType, System.DateTime receivedAtUtc, System.DateTime expiresAtUtc, Encina.Messaging.Inbox.InboxMetadata? metadata) -> Encina.Messaging.Inbox.IInboxMessage!
 Encina.Messaging.Inbox.InboxErrorCodes
+Encina.Messaging.Inbox.InboxMessageKey
 Encina.Messaging.Inbox.InboxMetadata
 Encina.Messaging.Inbox.InboxMetadata.CorrelationId.get -> string?
 Encina.Messaging.Inbox.InboxMetadata.CorrelationId.set -> void
@@ -97,6 +98,8 @@ const Encina.Messaging.Inbox.InboxErrorCodes.CachedError = "inbox.cached_error" 
 const Encina.Messaging.Inbox.InboxErrorCodes.DeserializationFailed = "inbox.deserialization_failed" -> string!
 const Encina.Messaging.Inbox.InboxErrorCodes.MaxRetriesExceeded = "inbox.max_retries_exceeded" -> string!
 const Encina.Messaging.Inbox.InboxErrorCodes.MissingMessageId = "inbox.missing_message_id" -> string!
+const Encina.Messaging.Inbox.InboxMessageKey.DefaultTenant = "default" -> string!
+static Encina.Messaging.Inbox.InboxMessageKey.Create(string! tenantId, System.Type! requestType, string! clientKey, string? userId = null) -> string!
 Encina.Messaging.Outbox.IHasNotifications
 Encina.Messaging.Outbox.IHasNotifications.GetNotifications() -> System.Collections.Generic.IEnumerable<Encina.INotification!>!
 Encina.Messaging.Outbox.IOutboxMessageFactory

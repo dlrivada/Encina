@@ -266,7 +266,8 @@ internal sealed class BreachDeadlineMonitorService : BackgroundService
     /// on the wait's tokens, so no application code runs on the timer, and the yield at the end keeps what
     /// follows (the next publish, the scope disposal) off the thread that ended the wait, the timer's or the
     /// stopping one.
-    /// A publish that completed around the bound is timed out and keeps the code of its <c>Left</c>.
+    /// A <c>Left</c> that completed around the bound is timed out and keeps its code; a <c>Right</c> is a
+    /// delivered warning, never an abandoned one.
     /// </summary>
     internal static async Task<BoundedPublish> WaitWithinBoundAsync(
         Task<Either<EncinaError, Unit>> call,
@@ -275,7 +276,6 @@ internal sealed class BreachDeadlineMonitorService : BackgroundService
         CancellationToken stoppingToken)
     {
         ArgumentNullException.ThrowIfNull(call);
-        ArgumentNullException.ThrowIfNull(timeProvider);
 
         using var timer = new CancellationTokenSource(bound, timeProvider);
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(timer.Token, stoppingToken);
@@ -283,11 +283,11 @@ internal sealed class BreachDeadlineMonitorService : BackgroundService
         try
         {
             var result = await call.WaitAsync(wait.Token).ConfigureAwait(false);
-            return new BoundedPublish(HasTimedOut(), ErrorCodeOf(result));
+            return Answered(result, HasTimedOut());
         }
         catch (OperationCanceledException) when (HasTimedOut())
         {
-            return new BoundedPublish(true, call.IsCompletedSuccessfully ? ErrorCodeOf(call.Result) : null);
+            return call.IsCompletedSuccessfully ? Answered(call.Result, timedOut: true) : new BoundedPublish(true, null);
         }
         finally
         {
@@ -298,6 +298,10 @@ internal sealed class BreachDeadlineMonitorService : BackgroundService
 
         bool HasTimedOut() => timer.IsCancellationRequested && !stoppingToken.IsCancellationRequested;
     }
+
+    // Only a Left can be late: a Right delivered the warning, so nothing was abandoned
+    private static BoundedPublish Answered(Either<EncinaError, Unit> result, bool timedOut)
+        => new(timedOut && result.IsLeft, ErrorCodeOf(result));
 
     private static string? ErrorCodeOf(Either<EncinaError, Unit> result)
     {

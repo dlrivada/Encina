@@ -24,8 +24,10 @@ public sealed class RedisDistributedLockAdditionalGuardTests
     [Fact]
     public void AddEncinaDistributedLockRedis_String_NullServices_Throws()
     {
+        // The connection string is also null: the next call (TryAddSingleton) would throw the same
+        // ArgumentNullException("services"), so only the later explicit check tells the member's own check apart.
         var ex = Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddEncinaDistributedLockRedis("localhost:6379"));
+            ((IServiceCollection)null!).AddEncinaDistributedLockRedis((string)null!));
         ex.ParamName.ShouldBe("services");
     }
 
@@ -51,7 +53,7 @@ public sealed class RedisDistributedLockAdditionalGuardTests
     public void AddEncinaDistributedLockRedis_StringWithConfigure_NullServices_Throws()
     {
         var ex = Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddEncinaDistributedLockRedis("localhost:6379", _ => { }));
+            ((IServiceCollection)null!).AddEncinaDistributedLockRedis((string)null!, null!));
         ex.ParamName.ShouldBe("services");
     }
 
@@ -85,7 +87,7 @@ public sealed class RedisDistributedLockAdditionalGuardTests
     public void AddEncinaDistributedLockRedis_Multiplexer_NullServices_Throws()
     {
         var ex = Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddEncinaDistributedLockRedis(Mux));
+            ((IServiceCollection)null!).AddEncinaDistributedLockRedis((IConnectionMultiplexer)null!));
         ex.ParamName.ShouldBe("services");
     }
 
@@ -103,7 +105,7 @@ public sealed class RedisDistributedLockAdditionalGuardTests
     public void AddEncinaDistributedLockRedis_MultiplexerWithConfigure_NullServices_Throws()
     {
         var ex = Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddEncinaDistributedLockRedis(Mux, _ => { }));
+            ((IServiceCollection)null!).AddEncinaDistributedLockRedis((IConnectionMultiplexer)null!, null!));
         ex.ParamName.ShouldBe("services");
     }
 
