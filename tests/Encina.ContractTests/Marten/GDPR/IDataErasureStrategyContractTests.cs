@@ -219,6 +219,34 @@ public sealed class IDataErasureStrategyContractTests : IDisposable
         forgotten.IfRight(f => f.ShouldBeFalse("Contract: no key is destroyed"));
     }
 
+    [Fact]
+    public async Task Contract_EraseField_TypeWithNoCryptoShreddedProperty_KeepsTheKeys()
+    {
+        await _keyProvider.GetOrCreateSubjectKeyAsync("subject-plain");
+
+        var sut = new CryptoShredErasureStrategy(
+            _keyProvider,
+            NullLogger<CryptoShredErasureStrategy>.Instance);
+
+        var result = await sut.EraseFieldAsync(new PersonalDataLocation
+        {
+            EntityType = typeof(string),
+            EntityId = "row-9",
+            SubjectId = "subject-plain",
+            Origin = PersonalDataOrigin.EventStore,
+            FieldName = "Name",
+            Category = PersonalDataCategory.Other,
+            IsErasable = true,
+            IsPortable = false,
+            HasLegalRetention = false
+        });
+
+        result.IsLeft.ShouldBeTrue("Contract: only [CryptoShredded] fields are erased by destroying keys");
+        var forgotten = await _keyProvider.IsSubjectForgottenAsync("subject-plain");
+        forgotten.IsRight.ShouldBeTrue();
+        forgotten.IfRight(f => f.ShouldBeFalse("Contract: no key is destroyed"));
+    }
+
     #endregion
 
     private sealed class ShreddedEvent
