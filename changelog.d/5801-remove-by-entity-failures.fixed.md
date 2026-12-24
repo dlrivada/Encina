@@ -1,0 +1,1 @@
+- `IDataLocationService.RemoveByEntityAsync` no longer reports success when a removal fails: it attempts every data location of the entity and returns the first failure (removals that succeeded stay applied) (#5801).
