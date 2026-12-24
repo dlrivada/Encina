@@ -296,7 +296,15 @@
         "guard"
       ],
       "defaultRule": "*HostedService.cs",
-      "reason": "Hosted service — StartAsync/StopAsync testable with mocks"
+      "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
+      "targets": {
+        "unit": 95,
+        "guard": 16
+      },
+      "justifications": {
+        "unit": "Unit tests drive attribute discovery, the fluent merge and every lookup and create outcome through a substituted policy service (measured 97.44%).",
+        "guard": "Guard tests reach the constructor, StopAsync and the nothing-to-register paths; discovery and seeding are private and StartAsync takes only a cancellation token (measured 16.24%)."
+      }
     },
     "RetentionEnforcementMode.cs": {
       "defaultTests": [
@@ -330,11 +338,11 @@
       "reason": "Static error factory methods",
       "targets": {
         "unit": 100,
-        "guard": 14
+        "guard": 17
       },
       "justifications": {
         "unit": "Unit tests call every error factory and read back code, category and status (measured 100%).",
-        "guard": "Guard tests cover the ThrowIfNull of HoldReleaseIncomplete and HoldPlacementIncomplete, the only factories that validate arguments (measured 14.51% in the Release build)."
+        "guard": "Guard tests cover the ThrowIfNull of HoldReleaseIncomplete and HoldPlacementIncomplete, the only factories that validate arguments (measured 17.54% in the Release build)."
       }
     },
     "RetentionFluentPolicyDescriptor.cs": {
@@ -351,7 +359,15 @@
         "guard"
       ],
       "defaultRule": "*HostedService.cs",
-      "reason": "Hosted service — StartAsync/StopAsync testable with mocks"
+      "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
+      "targets": {
+        "unit": 95,
+        "guard": 70
+      },
+      "justifications": {
+        "unit": "Unit tests drive creation, the existing-policy skip, every lookup failure, cancellation and create failures through a substituted policy service (measured 98%).",
+        "guard": "Guard tests reach the constructor, StopAsync, the empty-policy path and the cancelled-token path through the lookup and the create; the remaining lines are the success and failure outcomes, which the unit tests own (measured 72.73%)."
+      }
     },
     "RetentionMartenExtensions.cs": {
       "defaultTests": [
@@ -363,10 +379,19 @@
     },
     "RetentionOptions.cs": {
       "defaultTests": [
-        "unit"
+        "unit",
+        "guard"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO — defaults verification"
+      "reason": "Configuration POCO — defaults verification",
+      "targets": {
+        "unit": 100,
+        "guard": 85
+      },
+      "justifications": {
+        "unit": "Unit tests read every option, its default and the policy builder (measured 100%).",
+        "guard": "Guard tests reach the argument checks of AddPolicy and the builder setters (measured 91.30%)."
+      }
     },
     "RetentionOptionsValidator.cs": {
       "defaultTests": [
@@ -392,7 +417,15 @@
         "guard"
       ],
       "defaultRule": "*Extensions.cs",
-      "reason": "ServiceCollection extensions with conditional registration"
+      "reason": "ServiceCollection extensions with conditional registration",
+      "targets": {
+        "unit": 95,
+        "guard": 70
+      },
+      "justifications": {
+        "unit": "Unit tests cover every registration branch and the provider validation under each tenancy signal (measured 100%).",
+        "guard": "Guard tests reach the argument check and the default registrations (measured 75.56%)."
+      }
     },
     "Services/DefaultLegalHoldService.cs": {
       "defaultTests": [
@@ -418,12 +451,12 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "unit": 80,
-        "guard": 7
+        "unit": 83,
+        "guard": 12
       },
       "justifications": {
-        "unit": "Unit tests drive the commands and queries against substituted repositories; the uncovered lines are the catch blocks for infrastructure exceptions and invalid state transitions, and query lambdas that a substituted repository does not invoke.",
-        "guard": "The constructor null guards are the only argument checks of this service, so they are all that guard tests reach."
+        "unit": "Unit tests drive the commands, queries and tenant scoping against substituted repositories; the uncovered lines are the catch blocks for infrastructure exceptions and invalid state transitions (measured 85.88%).",
+        "guard": "Guard tests reach the constructor argument checks, which are the only argument checks of this service (measured 12.99%)."
       }
     },
     "Services/DefaultRetentionRecordService.cs": {
@@ -433,6 +466,22 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks"
+    },
+    "Services/RetentionTenantScope.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Tenant scoping rules of the policy service",
+      "targets": {
+        "unit": 100,
+        "guard": 27
+      },
+      "justifications": {
+        "unit": "Unit tests drive every scoping, refusal and opt-out path through the policy service (measured 100%).",
+        "guard": "Guard tests reach the constructor argument checks (measured 29.79%)."
+      }
     }
   }
 }

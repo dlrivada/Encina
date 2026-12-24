@@ -42,6 +42,10 @@ public interface IContentRouter
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
     /// Either an error or the routing result containing handler execution results.
+    /// A route condition that throws fails the call with
+    /// <see cref="ContentRouterErrorCodes.ConditionEvaluationFailed"/>: no later route or default route is used and no
+    /// handler runs. A condition that observes the cancellation of <paramref name="cancellationToken"/> returns
+    /// <see cref="ContentRouterErrorCodes.RouterCancelled"/> instead.
     /// </returns>
     ValueTask<Either<EncinaError, ContentRouterResult<TResult>>> RouteAsync<TMessage, TResult>(
         BuiltContentRouterDefinition<TMessage, TResult> definition,

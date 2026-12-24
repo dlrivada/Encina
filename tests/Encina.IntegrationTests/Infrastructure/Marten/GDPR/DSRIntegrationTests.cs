@@ -53,6 +53,8 @@ public sealed class DSRIntegrationTests : IDisposable
         {
             EntityType = typeof(DSRTestEvent),
             EntityId = subjectId,
+            SubjectId = subjectId,
+            Origin = PersonalDataOrigin.EventStore,
             FieldName = "Email",
             Category = PersonalDataCategory.Contact,
             IsErasable = true,
@@ -96,6 +98,8 @@ public sealed class DSRIntegrationTests : IDisposable
             {
                 EntityType = typeof(DSRTestEvent),
                 EntityId = subjectId,
+                SubjectId = subjectId,
+                Origin = PersonalDataOrigin.EventStore,
                 FieldName = "Email",
                 Category = PersonalDataCategory.Contact,
                 IsErasable = true,

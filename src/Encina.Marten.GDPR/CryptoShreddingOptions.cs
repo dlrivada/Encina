@@ -52,6 +52,8 @@ public sealed class CryptoShreddingOptions
     /// </para>
     /// <para>
     /// Turning it off is an explicit, logged opt-out (event 8462); misconfigured types then fail on first use.
+    /// It does not switch off the key store rule: the in-memory key store fails startup outside the Development
+    /// environment even when this is <c>false</c> (<see cref="CryptoShreddingConfigurationProblem.InMemoryKeyStoreOutsideDevelopment"/>).
     /// </para>
     /// </remarks>
     /// <value>Defaults to <c>true</c>.</value>
@@ -94,7 +96,8 @@ public sealed class CryptoShreddingOptions
     /// </para>
     /// <para>
     /// When <c>true</c>, uses <see cref="PostgreSqlSubjectKeyProvider"/> which persists keys
-    /// in Marten's PostgreSQL document store. <b>Required for production use.</b>
+    /// in Marten's PostgreSQL document store. <b>Required outside the Development environment:</b> with the
+    /// in-memory key store (<c>false</c>) the host fails startup there, with no switch to allow it.
     /// </para>
     /// </remarks>
     /// <value>Defaults to <c>false</c>.</value>

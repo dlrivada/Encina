@@ -32,6 +32,13 @@ namespace Encina.Refit;
 /// not copied.
 /// </para>
 /// <para>
+/// Every error also declares its <see cref="ErrorCategory"/> (ADR-062 R7): <see cref="ErrorCategory.UpstreamFailure"/>
+/// for a client or server status, an unreadable response and an unexpected exception, <see cref="ErrorCategory.Unavailable"/>
+/// for 429 and a network failure, <see cref="ErrorCategory.Timeout"/> for a timeout and status 408, and
+/// <see cref="ErrorCategory.Cancelled"/> for a caller cancellation. A parsed <c>Retry-After</c> is written under both
+/// <c>http.retry_after</c> and <see cref="EncinaErrorMetadataKeys.RetryAfter"/>, the key the HTTP hosts read.
+/// </para>
+/// <para>
 /// A failure that may already have been processed by the server (500, 502, 504, a timeout, a connection that
 /// broke after the request was sent) is still transient, and on a POST or PATCH it also carries
 /// <c>outbound.ambiguous</c>: retry layers do not retry it automatically unless the request opts in.
@@ -114,13 +121,13 @@ public sealed partial class RestApiRequestHandler<TRequest, TApiClient, TRespons
         {
             // Request was cancelled by caller
             LogRequestCancelled(requestType, apiClientType, correlationId);
-            outcome = Failure(EncinaErrorCodes.RequestCancelled, "API request was cancelled", transient: false);
+            outcome = Failure(EncinaErrorCodes.RequestCancelled, ErrorCategory.Cancelled, "API request was cancelled", transient: false);
         }
         catch (TaskCanceledException)
         {
             // Timeout (not cancelled by caller)
             LogRequestTimedOut(requestType, apiClientType, correlationId);
-            outcome = Failure(OutboundErrorCodes.Timeout, "API request timed out", transient: true, ambiguous: IsNonIdempotent(methodScope.Capture.Method));
+            outcome = Failure(OutboundErrorCodes.Timeout, ErrorCategory.Timeout, "API request timed out", transient: true, ambiguous: IsNonIdempotent(methodScope.Capture.Method));
         }
         catch (Exception ex)
         {
@@ -163,9 +170,10 @@ public sealed partial class RestApiRequestHandler<TRequest, TApiClient, TRespons
 
     private static Either<EncinaError, TResponse> FromStatusCode(int status, TimeSpan? retryAfter, HttpMethod? method)
     {
-        var (code, transient, ambiguousStatus) = ProfileOf(status);
+        var (code, category, transient, ambiguousStatus) = ProfileOf(status);
         return Failure(
             code,
+            category,
             $"API call failed with status {status} ({(HttpStatusCode)status})",
             transient,
             status,
@@ -173,21 +181,22 @@ public sealed partial class RestApiRequestHandler<TRequest, TApiClient, TRespons
             ambiguous: ambiguousStatus && IsNonIdempotent(method));
     }
 
-    // crap-exempt: single-question switch — the failure family of each HTTP status.
-    private static (string Code, bool Transient, bool AmbiguousStatus) ProfileOf(int status) => status switch
+    // crap-exempt: single-question switch — the failure family and error category (ADR-062 R7) of each HTTP status.
+    private static (string Code, ErrorCategory Category, bool Transient, bool AmbiguousStatus) ProfileOf(int status) => status switch
     {
-        >= 200 and < 300 => (OutboundErrorCodes.UnexpectedResponse, false, false),
-        429 => (OutboundErrorCodes.RateLimited, true, false),
-        408 => (OutboundErrorCodes.Timeout, true, false),
-        500 or 502 or 504 => (OutboundErrorCodes.ServerError, true, true),
-        >= 500 and <= 599 => (OutboundErrorCodes.ServerError, true, false),
-        _ => (OutboundErrorCodes.ClientError, false, false)
+        >= 200 and < 300 => (OutboundErrorCodes.UnexpectedResponse, ErrorCategory.UpstreamFailure, false, false),
+        429 => (OutboundErrorCodes.RateLimited, ErrorCategory.Unavailable, true, false),
+        408 => (OutboundErrorCodes.Timeout, ErrorCategory.Timeout, true, false),
+        500 or 502 or 504 => (OutboundErrorCodes.ServerError, ErrorCategory.UpstreamFailure, true, true),
+        >= 500 and <= 599 => (OutboundErrorCodes.ServerError, ErrorCategory.UpstreamFailure, true, false),
+        _ => (OutboundErrorCodes.ClientError, ErrorCategory.UpstreamFailure, false, false)
     };
 
     // A connection that never opened proves the request was not sent; any other network failure is ambiguous.
     private static Either<EncinaError, TResponse> FromNetworkFailure(HttpRequestError error, HttpMethod? method) =>
         Failure(
             OutboundErrorCodes.NetworkError,
+            ErrorCategory.Unavailable,
             "HTTP request failed",
             transient: true,
             ambiguous: error is not (HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError
@@ -196,8 +205,8 @@ public sealed partial class RestApiRequestHandler<TRequest, TApiClient, TRespons
 
     private static Either<EncinaError, TResponse> FromUnexpected(Exception exception, HttpMethod? method) =>
         exception is TimeoutException or IOException
-            ? Failure(OutboundErrorCodes.Unexpected, "Unexpected failure in API call", transient: true, ambiguous: IsNonIdempotent(method))
-            : Failure(OutboundErrorCodes.Unexpected, "Unexpected failure in API call", transient: false);
+            ? Failure(OutboundErrorCodes.Unexpected, ErrorCategory.UpstreamFailure, "Unexpected failure in API call", transient: true, ambiguous: IsNonIdempotent(method))
+            : Failure(OutboundErrorCodes.Unexpected, ErrorCategory.UpstreamFailure, "Unexpected failure in API call", transient: false);
 
     // Unknown method (a client registered without AddEncinaRefitClient) is treated as non-idempotent.
     private static bool IsNonIdempotent(HttpMethod? method) =>
@@ -205,6 +214,7 @@ public sealed partial class RestApiRequestHandler<TRequest, TApiClient, TRespons
 
     private static Either<EncinaError, TResponse> Failure(
         string code,
+        ErrorCategory category,
         string message,
         bool transient,
         int? status = null,
@@ -221,6 +231,9 @@ public sealed partial class RestApiRequestHandler<TRequest, TApiClient, TRespons
         if (retryAfter is { } delay)
         {
             details[OutboundErrorMetadataKeys.HttpRetryAfter] = delay;
+
+            // The general key the HTTP hosts read for the Retry-After header of a 429 or 503 answer (ErrorCategoryHttp).
+            details[EncinaErrorMetadataKeys.RetryAfter] = delay;
         }
 
         if (ambiguous)
@@ -228,7 +241,7 @@ public sealed partial class RestApiRequestHandler<TRequest, TApiClient, TRespons
             details[OutboundErrorMetadataKeys.Ambiguous] = true;
         }
 
-        return EncinaErrors.Create(code, message, details: details);
+        return EncinaErrors.Create(code, category: category, message: message, details: details);
     }
 
     #region Logging
