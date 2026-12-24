@@ -255,12 +255,14 @@ Encina only records `Excessive`; the controller judges repetition from the reque
 
 ## Multi-tenancy
 
-`DefaultDSRService` reads the ambient tenant from `IRequestContextAccessor.RequestContext.TenantId` and scopes every operation to it (#1963; background in [SPEC-002](../../docs/specifications/SPEC-002-eu-regulatory-readiness.md) DEC-006 and DEC-009):
+`DefaultDSRService` reads the ambient tenant from `IRequestContextAccessor.RequestContext.TenantId` and scopes the request-store and restriction operations below to it (#1963; background in [SPEC-002](../../docs/specifications/SPEC-002-eu-regulatory-readiness.md) DEC-006 and DEC-009):
 
 - The queries `GetRequestsBySubjectAsync`, `GetPendingRequestsAsync`, `GetOverdueRequestsAsync` and `HasActiveRestrictionAsync` filter `DSRRequestReadModel.TenantId` by the ambient tenant.
 - `GetRequestAsync` and the lifecycle commands (`VerifyIdentityAsync`, `StartProcessingAsync`, `CompleteRequestAsync`, `DenyRequestAsync`, `ExtendDeadlineAsync`, `ExpireRequestAsync`) treat another tenant's request as not found (`dsr.request_not_found`) and never change it.
-- `SubmitRequestAsync` records the request under the ambient tenant when `tenantId` is `null`, and refuses a `tenantId` that contradicts it with `dsr.tenant_required`. `HandleRestrictionAsync` records the restriction under the ambient tenant.
+- `SubmitRequestAsync` records the request under the ambient tenant when `tenantId` is `null`, and refuses a `tenantId` that contradicts it with `dsr.tenant_required`. `HandleRestrictionAsync` and `HandleObjectionAsync` record the request under the ambient tenant.
 - Cache keys are tenant-scoped: `dsr:tenant:{tenantId|-}:request:{id}` and `dsr:tenant:{tenantId|-}:restriction:{subjectId}` (`-` when there is no tenant).
+
+`HandleAccessAsync`, `HandleErasureAsync` and `HandlePortabilityAsync` are not scoped by the service: they neither check the ambient tenant nor pass it to the locator, the erasure executor or the portability exporter.
 
 `DataSubjectRightsOptions.RequireTenantContext` (`bool?`, default `null`) decides what happens when the ambient tenant is missing:
 
