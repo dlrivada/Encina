@@ -1,6 +1,7 @@
 using Encina.Cdc;
 using Encina.Cdc.Abstractions;
 using Encina.Cdc.Processing;
+using LanguageExt;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Encina.GuardTests.Cdc;
@@ -86,6 +87,46 @@ public sealed class CdcDispatcherGuardTests
         // Assert
         var ex = await Should.ThrowAsync<ArgumentNullException>(act);
         ex.ParamName.ShouldBe("changeEvent");
+    }
+
+    #endregion
+
+    #region DispatchAsync per-event scope
+
+    /// <summary>
+    /// Verifies that a mapped event whose scope cannot be created is reported as a Left, not thrown (#5226).
+    /// </summary>
+    [Fact]
+    public async Task DispatchAsync_ScopeCannotBeCreated_ShouldReturnLeft()
+    {
+        // Arrange: a provider with no IServiceScopeFactory
+        _configuration.WithTableMapping<object>("orders");
+        _configuration.AddHandler<object, ObjectHandler>();
+        var dispatcher = new CdcDispatcher(_serviceProvider, _logger, _configuration);
+        var changeEvent = new ChangeEvent(
+            "orders",
+            ChangeOperation.Insert,
+            null,
+            new object(),
+            new ChangeMetadata(Substitute.For<CdcPosition>(), DateTime.UnixEpoch, null, null, null));
+
+        // Act
+        var result = await dispatcher.DispatchAsync(changeEvent);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+    }
+
+    private sealed class ObjectHandler : IChangeEventHandler<object>
+    {
+        public ValueTask<Either<EncinaError, Unit>> HandleInsertAsync(object entity, ChangeContext context) =>
+            new(Prelude.Right<EncinaError, Unit>(Prelude.unit));
+
+        public ValueTask<Either<EncinaError, Unit>> HandleUpdateAsync(object before, object after, ChangeContext context) =>
+            new(Prelude.Right<EncinaError, Unit>(Prelude.unit));
+
+        public ValueTask<Either<EncinaError, Unit>> HandleDeleteAsync(object entity, ChangeContext context) =>
+            new(Prelude.Right<EncinaError, Unit>(Prelude.unit));
     }
 
     #endregion
