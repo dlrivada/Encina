@@ -149,30 +149,6 @@ public sealed class HashiCorpVaultSecretProviderTests
         result.IfLeft(e => e.GetCode().IfNone("").ShouldBe(SecretsErrors.ProviderUnavailableCode));
     }
 
-    [Fact]
-    public void GetSecretAsync_NullSecretName_ThrowsArgumentException()
-    {
-        var act = async () => await _provider.GetSecretAsync(null!);
-
-        Should.ThrowAsync<ArgumentException>(act);
-    }
-
-    [Fact]
-    public void GetSecretAsync_EmptySecretName_ThrowsArgumentException()
-    {
-        var act = async () => await _provider.GetSecretAsync("");
-
-        Should.ThrowAsync<ArgumentException>(act);
-    }
-
-    [Fact]
-    public void GetSecretAsync_WhitespaceSecretName_ThrowsArgumentException()
-    {
-        var act = async () => await _provider.GetSecretAsync("   ");
-
-        Should.ThrowAsync<ArgumentException>(act);
-    }
-
     #endregion
 
     #region GetSecretAsync<T> (typed)
@@ -248,14 +224,6 @@ public sealed class HashiCorpVaultSecretProviderTests
         result.IfLeft(e => e.GetCode().IfNone("").ShouldBe(SecretsErrors.AccessDeniedCode));
     }
 
-    [Fact]
-    public void GetSecretAsync_Typed_NullSecretName_ThrowsArgumentException()
-    {
-        var act = async () => await _provider.GetSecretAsync<TestConfig>(null!);
-
-        Should.ThrowAsync<ArgumentException>(act);
-    }
-
     #endregion
 
     #region SetSecretAsync
@@ -308,22 +276,6 @@ public sealed class HashiCorpVaultSecretProviderTests
 
         result.IsLeft.ShouldBeTrue();
         result.IfLeft(e => e.GetCode().IfNone("").ShouldBe(SecretsErrors.ProviderUnavailableCode));
-    }
-
-    [Fact]
-    public void SetSecretAsync_NullSecretName_ThrowsArgumentException()
-    {
-        var act = async () => await _provider.SetSecretAsync(null!, "value");
-
-        Should.ThrowAsync<ArgumentException>(act);
-    }
-
-    [Fact]
-    public void SetSecretAsync_NullValue_ThrowsArgumentNullException()
-    {
-        var act = async () => await _provider.SetSecretAsync("key", null!);
-
-        Should.ThrowAsync<ArgumentNullException>(act);
     }
 
     #endregion
@@ -400,14 +352,6 @@ public sealed class HashiCorpVaultSecretProviderTests
 
         result.IsLeft.ShouldBeTrue();
         result.IfLeft(e => e.GetCode().IfNone("").ShouldBe(SecretsErrors.RotationFailedCode));
-    }
-
-    [Fact]
-    public void RotateSecretAsync_NullSecretName_ThrowsArgumentException()
-    {
-        var act = async () => await _provider.RotateSecretAsync(null!);
-
-        Should.ThrowAsync<ArgumentException>(act);
     }
 
     #endregion

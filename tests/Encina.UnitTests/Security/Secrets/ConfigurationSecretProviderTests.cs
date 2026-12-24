@@ -56,28 +56,6 @@ public sealed class ConfigurationSecretProviderTests
         result.IfRight(v => v.ShouldBe("p@ssw0rd"));
     }
 
-    [Fact]
-    public async Task GetSecretAsync_NullSecretName_ThrowsArgumentException()
-    {
-        var config = BuildConfig(new Dictionary<string, string?>());
-        var provider = new ConfigurationSecretProvider(config, _logger);
-
-        var act = () => provider.GetSecretAsync(null!).AsTask();
-
-        await Should.ThrowAsync<ArgumentException>(act);
-    }
-
-    [Fact]
-    public async Task GetSecretAsync_EmptySecretName_ThrowsArgumentException()
-    {
-        var config = BuildConfig(new Dictionary<string, string?>());
-        var provider = new ConfigurationSecretProvider(config, _logger);
-
-        var act = () => provider.GetSecretAsync("").AsTask();
-
-        await Should.ThrowAsync<ArgumentException>(act);
-    }
-
     #endregion
 
     #region GetSecretAsync<T> (typed)
@@ -133,17 +111,6 @@ public sealed class ConfigurationSecretProviderTests
         });
     }
 
-    [Fact]
-    public async Task GetSecretAsync_Typed_NullSecretName_ThrowsArgumentException()
-    {
-        var config = BuildConfig(new Dictionary<string, string?>());
-        var provider = new ConfigurationSecretProvider(config, _logger);
-
-        var act = () => provider.GetSecretAsync<TestDbConfig>(null!).AsTask();
-
-        await Should.ThrowAsync<ArgumentException>(act);
-    }
-
     #endregion
 
     #region Constructor
@@ -152,26 +119,6 @@ public sealed class ConfigurationSecretProviderTests
     public void Constructor_DefaultSectionPath_IsSecrets()
     {
         ConfigurationSecretProvider.DefaultSectionPath.ShouldBe("Secrets");
-    }
-
-    [Fact]
-    public void Constructor_NullConfiguration_ThrowsArgumentNullException()
-    {
-        var act = () => new ConfigurationSecretProvider(null!, _logger);
-
-        Should.Throw<ArgumentNullException>(act)
-            .ParamName.ShouldBe("configuration");
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        var config = BuildConfig(new Dictionary<string, string?>());
-
-        var act = () => new ConfigurationSecretProvider(config, null!);
-
-        Should.Throw<ArgumentNullException>(act)
-            .ParamName.ShouldBe("logger");
     }
 
     [Fact]

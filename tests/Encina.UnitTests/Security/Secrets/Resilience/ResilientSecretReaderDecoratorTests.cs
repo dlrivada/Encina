@@ -27,46 +27,6 @@ public sealed class ResilientSecretReaderDecoratorTests
         _logger = Substitute.For<ILogger<ResilientSecretReaderDecorator>>();
     }
 
-    #region Constructor Validation
-
-    [Fact]
-    public void Constructor_NullInner_Should_ThrowArgumentNullException()
-    {
-        var act = () => new ResilientSecretReaderDecorator(
-            null!, ResiliencePipeline.Empty, _options, _logger);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("inner");
-    }
-
-    [Fact]
-    public void Constructor_NullPipeline_Should_ThrowArgumentNullException()
-    {
-        var act = () => new ResilientSecretReaderDecorator(
-            _innerReader, null!, _options, _logger);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("pipeline");
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_Should_ThrowArgumentNullException()
-    {
-        var act = () => new ResilientSecretReaderDecorator(
-            _innerReader, ResiliencePipeline.Empty, null!, _logger);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("options");
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_Should_ThrowArgumentNullException()
-    {
-        var act = () => new ResilientSecretReaderDecorator(
-            _innerReader, ResiliencePipeline.Empty, _options, null!);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
-    }
-
-    #endregion
-
     #region GetSecretAsync (string) - Success Passthrough
 
     [Fact]

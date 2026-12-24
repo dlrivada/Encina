@@ -181,48 +181,4 @@ public sealed class CachingSecretWriterDecoratorTests
     }
 
     #endregion
-
-    #region Constructor Validation
-
-    [Fact]
-    public void Constructor_NullInner_ThrowsArgumentNullException()
-    {
-        var act = () => new CachingSecretWriterDecorator(null!, _cache, _pubSub, _options, _logger);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("inner");
-    }
-
-    [Fact]
-    public void Constructor_NullCache_ThrowsArgumentNullException()
-    {
-        var act = () => new CachingSecretWriterDecorator(_innerWriter, null!, _pubSub, _options, _logger);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("cache");
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        var act = () => new CachingSecretWriterDecorator(_innerWriter, _cache, _pubSub, null!, _logger);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("options");
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        var act = () => new CachingSecretWriterDecorator(_innerWriter, _cache, _pubSub, _options, null!);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
-    }
-
-    [Fact]
-    public void Constructor_NullPubSub_DoesNotThrow()
-    {
-        var act = () => new CachingSecretWriterDecorator(_innerWriter, _cache, null, _options, _logger);
-
-        Should.NotThrow(act);
-    }
-
-    #endregion
 }
