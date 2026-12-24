@@ -391,4 +391,32 @@ internal static partial class DataResidencyLogMessages
         Level = LogLevel.Warning,
         Message = "Residency tenant context enforcement explicitly disabled (RequireTenantContext=false) while Encina.Tenancy is registered. A missing ambient tenant will query only tenantless residency policies instead of failing closed.")]
     internal static partial void ResidencyTenantEnforcementOptedOut(this ILogger logger);
+
+    /// <summary>A startup policy was not seeded because tenant isolation is required and startup has no tenant (#5326).</summary>
+    [LoggerMessage(
+        EventId = 8695,
+        Level = LogLevel.Warning,
+        Message = "Residency policy for data category '{DataCategory}' was not seeded at startup: tenant isolation is required and startup has no tenant. Create it for each tenant with IResidencyPolicyService.CreatePolicyAsync, passing the tenant id.")]
+    internal static partial void ResidencySeedingSkippedNoTenant(this ILogger logger, string dataCategory);
+
+    /// <summary>A startup policy could not be looked up or created (#5326).</summary>
+    [LoggerMessage(
+        EventId = 8696,
+        Level = LogLevel.Error,
+        Message = "Residency policy for data category '{DataCategory}' was not seeded at startup. ErrorCode={ErrorCode}")]
+    internal static partial void ResidencySeedingFailed(this ILogger logger, string dataCategory, string errorCode);
+
+    /// <summary>Seeding a startup policy threw (#5326).</summary>
+    [LoggerMessage(
+        EventId = 8697,
+        Level = LogLevel.Error,
+        Message = "Residency policy for data category '{DataCategory}' was not seeded at startup.")]
+    internal static partial void ResidencySeedingThrew(this ILogger logger, string dataCategory, Exception exception);
+
+    /// <summary>Startup seeding was skipped because the startup scope carries an ambient tenant (#5326).</summary>
+    [LoggerMessage(
+        EventId = 8698,
+        Level = LogLevel.Warning,
+        Message = "Residency startup seeding skipped: the startup scope carries an ambient tenant, and startup policies are tenantless. Create each tenant's policy with IResidencyPolicyService.CreatePolicyAsync, passing the tenant id.")]
+    internal static partial void ResidencySeedingSkippedAmbientTenant(this ILogger logger);
 }
