@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Collections.Concurrent;
 using Encina.Diagnostics;
 using Encina.DomainModeling;
 using Encina.DomainModeling.Auditing;
@@ -66,8 +67,13 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
     private readonly ILogger<AuditInterceptor> _logger;
     private readonly IAuditLogStore? _auditLogStore;
 
-    // Thread-local storage for pending audit entries (to capture before save, persist after)
+    // The interceptor instance is shared by every context but keeps no per-save state of its own except this set of
+    // context types already warned about. The pending entries live in a static AsyncLocal list (captured before the
+    // save, persisted after it): taking and clearing the list before the store is called fixes the re-entrancy of a
+    // store that saves through the same context (#2477), but the list is per async flow, not per context, so two
+    // contexts saving concurrently in the same flow would share it (tracked as a follow-up issue).
     private static readonly AsyncLocal<List<PendingAuditEntry>> PendingEntries = new();
+    private readonly ConcurrentDictionary<Type, byte> _warnedContextTypes = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AuditInterceptor"/> class.
@@ -107,9 +113,9 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
             PopulateAuditFields(eventData.Context);
         }
 
-        if (_options.LogChangesToStore && eventData.Context is not null)
+        if (ShouldCaptureForStore(eventData.Context))
         {
-            CaptureChangesForAuditLog(eventData.Context);
+            CaptureChangesForAuditLog(eventData.Context!);
         }
 
         return base.SavingChanges(eventData, result);
@@ -126,9 +132,9 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
             PopulateAuditFields(eventData.Context);
         }
 
-        if (_options.LogChangesToStore && eventData.Context is not null)
+        if (ShouldCaptureForStore(eventData.Context))
         {
-            CaptureChangesForAuditLog(eventData.Context);
+            CaptureChangesForAuditLog(eventData.Context!);
         }
 
         return base.SavingChangesAsync(eventData, result, cancellationToken);
@@ -418,8 +424,16 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
         return taken;
     }
 
+    // The changes are captured only when a store can be resolved: serializing every entity of every save for a
+    // store that does not exist would be wasted work.
+    private bool ShouldCaptureForStore(DbContext? context) =>
+        _options.LogChangesToStore && context is not null && ResolveStore(context) is not null;
+
     // The store is scoped and the interceptor is a singleton, so it is resolved per save from the provider of the
-    // scope the context was created in; a store passed to the constructor wins (#2477).
+    // scope the context was created in; a store passed to the constructor wins (#2477). A pooled or factory
+    // context takes its options from the root provider: a scoped store is never resolved from the root (it would
+    // be one long-lived store over a shared context), so nothing is persisted for it and a warning is logged once
+    // per context type (#5716 tracks making it work).
     private IAuditLogStore? ResolveStore(DbContext? context)
     {
         if (_auditLogStore is not null)
@@ -429,7 +443,36 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
 
         var provider = context?.GetService<IDbContextOptions>()
             .FindExtension<CoreOptionsExtension>()?.ApplicationServiceProvider ?? _serviceProvider;
-        return provider.GetService<IAuditLogStore>();
+        if (ReferenceEquals(provider, _serviceProvider))
+        {
+            WarnOnce(context, rootScope: true);
+            return null;
+        }
+
+        var store = provider.GetService<IAuditLogStore>();
+        if (store is null)
+        {
+            WarnOnce(context, rootScope: false);
+        }
+
+        return store;
+    }
+
+    private void WarnOnce(DbContext? context, bool rootScope)
+    {
+        if (context is null || !_warnedContextTypes.TryAdd(context.GetType(), 0))
+        {
+            return;
+        }
+
+        if (rootScope)
+        {
+            Log.AuditLogStoreUnavailableForRootScope(_logger, context.GetType());
+        }
+        else
+        {
+            Log.AuditLogStoreNotRegistered(_logger, context.GetType());
+        }
     }
 
     /// <summary>
@@ -530,4 +573,16 @@ internal static partial class Log
         Level = LogLevel.Error,
         Message = "Failed to persist audit entries to store")]
     public static partial void FailedToPersistAuditEntries(ILogger logger, Exception exception);
+
+    [LoggerMessage(
+        EventId = 20176,
+        Level = LogLevel.Warning,
+        Message = "Audit log store not used for {ContextType}: the context takes its options from the root provider (pooled or factory registration), so no audit log rows are written for it")]
+    public static partial void AuditLogStoreUnavailableForRootScope(ILogger logger, Type contextType);
+
+    [LoggerMessage(
+        EventId = 20177,
+        Level = LogLevel.Warning,
+        Message = "Audit log store not used for {ContextType}: LogChangesToStore is enabled but no IAuditLogStore is registered, so no audit log rows are written")]
+    public static partial void AuditLogStoreNotRegistered(ILogger logger, Type contextType);
 }

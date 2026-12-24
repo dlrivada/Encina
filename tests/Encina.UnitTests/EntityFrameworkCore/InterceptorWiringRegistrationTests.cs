@@ -233,6 +233,46 @@ public sealed class InterceptorWiringRegistrationTests : IDisposable
         ScalarLong("SELECT COUNT(*) FROM AuditLogs").ShouldBe(0);
     }
 
+    // Without scope validation nothing stops the root provider from building a scoped store: it must still never be
+    // used, because it would be one long-lived store over a context shared across threads (#5716).
+    [Theory]
+    [InlineData(ContextStyle.AddDbContextPool)]
+    [InlineData(ContextStyle.AddDbContextFactory)]
+    public async Task UseAuditing_RootProviderContextWithoutScopeValidation_NeverUsesTheScopedStore(ContextStyle style)
+    {
+        // Arrange
+        var services = NewServices();
+        if (style == ContextStyle.AddDbContextPool)
+        {
+            services.AddDbContextPool<WiringDbContext>(options => options.UseSqlite(_connection));
+        }
+        else
+        {
+            services.AddDbContextFactory<WiringDbContext>(options => options.UseSqlite(_connection));
+        }
+
+        services.AddEncinaEntityFrameworkCore<WiringDbContext>(config =>
+        {
+            config.UseAuditing = true;
+            config.UseAuditLogStore = true;
+            config.AuditingOptions.LogChangesToStore = true;
+        });
+        var recordingStore = Substitute.For<IAuditLogStore>();
+        services.AddScoped(_ => recordingStore);
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
+        using var scope = provider.CreateScope();
+        await using var lease = CreateContext(style, scope.ServiceProvider);
+        await lease.Context.Database.EnsureCreatedAsync();
+
+        // Act
+        lease.Context.AuditedDocs.Add(new AuditedDoc { Id = Guid.NewGuid(), Name = "root" });
+        await lease.Context.SaveChangesAsync();
+
+        // Assert
+        ScalarLong("SELECT COUNT(*) FROM AuditedDocs").ShouldBe(1);
+        recordingStore.ReceivedCalls().ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task UseAuditing_LogChangesToStoreWithoutAStore_SavesWithoutLogRows()
     {

@@ -1,6 +1,7 @@
 using Encina.EntityFrameworkCore;
 using Encina.EntityFrameworkCore.Auditing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace Encina.GuardTests.EntityFrameworkCore;
 
@@ -27,6 +28,7 @@ public sealed class DbContextInterceptorWiringGuardTests
 
         DbContextInterceptorWiring.Attach<GuardDbContext, AuditInterceptor>(services);
 
-        services.ShouldNotBeEmpty();
+        services.ShouldContain(descriptor =>
+            descriptor.ServiceType == typeof(IDbContextOptionsConfiguration<GuardDbContext>));
     }
 }
