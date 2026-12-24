@@ -595,6 +595,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      pull-requests: read
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -657,10 +658,13 @@ jobs:
 
       # #2896: closed-world inventory. Every src project has a coverage manifest, a benchmark and a load test
       # or a justification; .github/inventory/known-gaps.json lists the earlier gaps and can only shrink.
+      # #5523: --pr lets INV-7 read the maintainer label target-change-approved that approves a removal from the mutation scope.
       - name: Check the closed-world package inventory
         shell: pwsh
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
@@ -670,6 +674,7 @@ jobs:
           if ($env:BASE_SHA) {
             git fetch --no-tags --depth=1 origin $env:BASE_SHA
             $gate += @('--base-ref', $env:BASE_SHA)
+            if ($env:PR_NUMBER) { $gate += @('--pr', $env:PR_NUMBER) }
           }
           dotnet run --file .github/scripts/check-inventory.cs -- @gate
 
