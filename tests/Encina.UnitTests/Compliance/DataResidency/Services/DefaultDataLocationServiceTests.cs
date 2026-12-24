@@ -538,6 +538,41 @@ public class DefaultDataLocationServiceTenantScopeTests
     }
 
     [Fact]
+    public async Task RemoveByEntityAsync_FailedRemoval_IsLoggedByErrorCodeWithoutTenantOrEntityId()
+    {
+        const string tenant = "tenant-owner-7f3a91";
+        const string entity = "entity-sensitive-5d21c8";
+        var logger = new CapturingLogger();
+        var okId = await RegisterAsync(tenant, entity);
+        var failedId = await RegisterAsync(tenant, entity);
+        _failingSaves.Add(failedId);
+
+        var result = await CreateService(tenant, logger: logger).RemoveByEntityAsync(entity, "erasure", CancellationToken.None);
+
+        CodeOf(result).ShouldBe($"test.save_failed.{failedId}");
+        var failures = logger.Entries.Where(e => e.StartsWith("52350|", StringComparison.Ordinal)).ToList();
+        failures.Count.ShouldBe(1);
+        failures[0].ShouldContain($"test.save_failed.{failedId}");
+        failures[0].ShouldContain(failedId.ToString());
+        failures[0].ShouldNotContain(okId.ToString());
+        failures[0].ShouldNotContain(tenant);
+        failures[0].ShouldNotContain(entity);
+        logger.Entries.ShouldAllBe(e => !e.Contains(tenant, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task RemoveByEntityAsync_AllRemovalsSucceed_LogsNoFailure()
+    {
+        var logger = new CapturingLogger();
+        await RegisterAsync("tenant-a");
+
+        (await CreateService("tenant-a", logger: logger).RemoveByEntityAsync(EntityId, "erasure", CancellationToken.None))
+            .ShouldBeSuccess(count => count.ShouldBe(1));
+
+        logger.Entries.ShouldNotContain(e => e.StartsWith("52350|", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task EveryOperation_WhitespaceOnlyTenant_MultiTenantApplication_IsTreatedAsNoTenantAndFailsClosed()
     {
         var sut = CreateService("  ");
