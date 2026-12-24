@@ -390,6 +390,7 @@ All issues are reported at once. The host does not start; one `CryptoShreddingCo
 | `ProjectionSkipsSerializationErrors` | Marten's `Projections.Errors.SkipSerializationErrors` is `true` |
 | `ErasureStrategyBypassed` | The resolved `IDataErasureStrategy` is not the crypto-shredding router: a strategy was registered after `AddEncinaMartenGdpr` |
 | `PersonalDataLocatorBypassed` | More than one `IPersonalDataLocator` is registered and the resolved one (the last registration) is not a `CompositePersonalDataLocator` that reaches every registered locator type, nested composites included; the message and `ComponentType` list the full names of the types left out |
+| `InMemoryKeyStoreOutsideDevelopment` | `InMemorySubjectKeyProvider` is the resolved key store and the host environment is not Development (or no `IHostEnvironment` is registered); there is no switch to allow it, and the check runs even with `ValidateOnStartup = false` |
 
 Startup also logs warning 8478 when a subject-id property is itself marked `[PersonalData]` (use pseudonymous ids), and warning 8484 when the in-memory key store is in use in Development (outside Development it fails startup instead, see the in-memory key store note under the key providers table; that check also runs with `ValidateOnStartup = false`). With `ValidateOnStartup = false` the validator logs the opt-out at Warning (EventId 8462) and returns; misconfigured types then fail on first use and the installation check still runs on the first write.
 
