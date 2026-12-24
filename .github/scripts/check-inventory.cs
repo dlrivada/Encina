@@ -19,7 +19,8 @@
 // current directory that holds Encina.slnx. With --base-ref, a package that was required in the base
 // and is not required now, while its project still exists, fails INV-7 unless --pr names a pull
 // request that carries the maintainer label target-change-approved (read with `gh pr view`, failing
-// closed when it cannot be read).
+// closed when it cannot be read). The label approves only required -> excluded; a deferred or a deleted
+// entry still fails, and each approved removal is printed as "APPROVED by target-change-approved".
 //
 // Exit codes: 0 clean; 1 findings, or an input that cannot be read (never a vacuous pass); 2 invalid arguments.
 // Requires: .NET 10+ (C# 14 file-based app).
@@ -50,6 +51,12 @@ for (var i = 0; i < args.Length; i++)
         Console.Error.WriteLine($"Unknown or incomplete argument: {args[i]}");
         return 2;
     }
+}
+
+if (prArg is not null && !PrNumber.TryParse(prArg, out _))
+{
+    Console.Error.WriteLine($"--pr must be a pull request number (a positive integer), not '{prArg}'.");
+    return 2;
 }
 
 IRule[] rules = [new ManifestRule(), new OrphanManifestRule(), new ProjectlessDirectoryRule(), new BenchmarkRule(), new LoadTestRule(), new BaselineRule(), new MutationScopeRule()];
@@ -124,7 +131,7 @@ static Inventory Load(string root, string scanPath, string gapsPath, string? bas
         .Select(f => Path.GetFileNameWithoutExtension(f))
         .ToHashSet(StringComparer.Ordinal);
 
-    var tracked = Git(root, "ls-files", "--", "src").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    var tracked = Run("git", root, "ls-files", "--", "src").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     if (tracked.Length == 0) throw new InvalidOperationException("git tracks no file under src/.");
 
     var justifications = Files("tests/Encina.BenchmarkTests", "*.md")
@@ -145,9 +152,9 @@ static Inventory Load(string root, string scanPath, string gapsPath, string? bas
     List<Entry>? baseBaseline = null;
     if (baseRef is not null)
     {
-        Git(root, "rev-parse", "--verify", "--quiet", baseRef + "^{commit}");
-        if (Git(root, "ls-tree", "--name-only", baseRef, "--", BaselinePath).Trim().Length > 0)
-            baseBaseline = Gaps.Parse(Git(root, "show", $"{baseRef}:{BaselinePath}"));
+        Run("git", root, "rev-parse", "--verify", "--quiet", baseRef + "^{commit}");
+        if (Run("git", root, "ls-tree", "--name-only", baseRef, "--", BaselinePath).Trim().Length > 0)
+            baseBaseline = Gaps.Parse(Run("git", root, "show", $"{baseRef}:{BaselinePath}"));
         else
             Console.WriteLine($"No {BaselinePath} at {baseRef}: first landing, additions are not compared.");
     }
@@ -156,10 +163,10 @@ static Inventory Load(string root, string scanPath, string gapsPath, string? bas
     List<MutationEntry>? baseMutationScope = null;
     if (baseRef is not null)
     {
-        if (Git(root, "ls-tree", "--name-only", baseRef, "--", MutationScopePath).Trim().Length > 0)
-            baseMutationScope = MutationScopeRule.Parse(Git(root, "show", $"{baseRef}:{MutationScopePath}"));
+        if (Run("git", root, "ls-tree", "--name-only", baseRef, "--", MutationScopePath).Trim().Length > 0)
+            baseMutationScope = MutationScopeRule.Parse(Run("git", root, "show", $"{baseRef}:{MutationScopePath}"));
         else
-            Console.WriteLine($"No {MutationScopePath} at {baseRef}: first landing, additions are not compared.");
+            Console.WriteLine($"No {MutationScopePath} at {baseRef}: first landing, additions and removals are not compared.");
     }
 
     return new Inventory(projects, manifests, tracked, justifications, scan, baseline, baseBaseline, mutationScope, baseMutationScope,
@@ -170,13 +177,13 @@ static Inventory Load(string root, string scanPath, string gapsPath, string? bas
 // A failed lookup throws, so the gate fails closed (exit 1) instead of treating an unreadable label as absent.
 static bool HasApprovalLabel(string root, string pr)
 {
-    var json = Git2("gh", root, "pr", "view", pr, "--json", "labels");
+    var json = Run("gh", root, "pr", "view", pr, "--json", "labels");
     using var document = JsonDocument.Parse(json);
     return document.RootElement.GetProperty("labels").EnumerateArray()
         .Any(l => l.TryGetProperty("name", out var n) && n.GetString() == MutationScopeRule.ApprovalLabel);
 }
 
-static string Git2(string tool, string root, params string[] arguments)
+static string Run(string tool, string root, params string[] arguments)
 {
     var psi = new ProcessStartInfo(tool) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, WorkingDirectory = root };
     foreach (var a in arguments) psi.ArgumentList.Add(a);
@@ -187,21 +194,6 @@ static string Git2(string tool, string root, params string[] arguments)
     return process.ExitCode == 0
         ? output
         : throw new InvalidOperationException($"{tool} {string.Join(' ', arguments)} exited {process.ExitCode}: {error.Result.Trim()}");
-}
-
-static string Git(string root, params string[] arguments)
-{
-    var psi = new ProcessStartInfo("git") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-    psi.ArgumentList.Add("-C");
-    psi.ArgumentList.Add(root);
-    foreach (var a in arguments) psi.ArgumentList.Add(a);
-    using var process = Process.Start(psi) ?? throw new InvalidOperationException("git did not start.");
-    var error = process.StandardError.ReadToEndAsync();
-    var output = process.StandardOutput.ReadToEnd();
-    process.WaitForExit();
-    return process.ExitCode == 0
-        ? output
-        : throw new InvalidOperationException($"git {string.Join(' ', arguments)} exited {process.ExitCode}: {error.Result.Trim()}");
 }
 
 sealed record Finding(string Rule, string Subject, string Message);
@@ -543,10 +535,10 @@ sealed class MutationScopeRule : IRule
             : [];
         if (removals.Count == 0) yield break;
 
-        var unreadable = false;
+        string? unreadable = null;
         var approved = false;
         try { approved = inventory.ReadRemovalApproval?.Invoke() ?? false; }
-        catch (Exception ex) when (ReadErrors.IsReadError(ex)) { unreadable = true; }
+        catch (Exception ex) when (ReadErrors.IsReadError(ex)) { unreadable = ex.GetType().Name; }
 
         if (approved)
         {
@@ -555,9 +547,9 @@ sealed class MutationScopeRule : IRule
         }
 
         foreach (var removed in removals)
-            yield return new(Name, removed, unreadable
-                ? $"'{removed}' was required in the base and is no longer, and the label {ApprovalLabel} could not be read; failing closed (a removal needs the maintainer's reviewed approval, ADR-056)."
-                : $"'{removed}' was required in the base and is no longer; a removal from the mutation scope needs the maintainer's reviewed approval (label {ApprovalLabel}, ADR-056).");
+            yield return new(Name, removed, unreadable is not null
+                ? $"'{removed}' was required in the base and is no longer, and the label {ApprovalLabel} could not be read ({unreadable}); failing closed. Re-run the job to read it again (a removal needs the maintainer's reviewed approval, ADR-056)."
+                : $"'{removed}' was required in the base and is no longer; a removal from the mutation scope needs the maintainer's reviewed approval: the maintainer sets the label {ApprovalLabel}, then re-run the job (ADR-056). The label approves only a change to 'excluded'; a 'deferred' entry or a deleted entry still fails.");
     }
 
     public IEnumerable<Case> Cases()
@@ -594,8 +586,10 @@ sealed class MutationScopeRule : IRule
             decided with { MutationScope = Scope(new("Encina.A", Excluded, "no logic", 0)), BaseMutationScope = required, ReadRemovalApproval = () => false }, "Encina.A");
         yield return new("a removal whose label cannot be read fails closed",
             decided with { MutationScope = Scope(new("Encina.A", Excluded, "no logic", 0)), BaseMutationScope = required, ReadRemovalApproval = () => throw new InvalidOperationException("gh failed") }, "Encina.A");
-        yield return new("no removal never reads the label",
-            decided with { MutationScope = required, BaseMutationScope = required, ReadRemovalApproval = () => throw new InvalidOperationException("gh failed") });
+        yield return new("a required entry changed to deferred with the approval label present still fails",
+            decided with { BaseMutationScope = required, ReadRemovalApproval = () => true }, "Encina.A");
+        yield return new("a required entry deleted with the approval label present still fails",
+            decided with { MutationScope = [], BaseMutationScope = required, ReadRemovalApproval = () => true }, "Encina.A");
         yield return new("a removal without --pr is not approved",
             decided with { MutationScope = Scope(new("Encina.A", Excluded, "no logic", 0)), BaseMutationScope = required, ReadRemovalApproval = null }, "Encina.A");
         yield return new("a required entry of a project deleted from src may leave",
@@ -608,6 +602,15 @@ static class ReadErrors
 {
     public static bool IsReadError(Exception ex) =>
         ex is IOException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException or System.ComponentModel.Win32Exception;
+}
+
+// --pr must be a positive integer: it reaches `gh pr view` as an argument.
+static class PrNumber
+{
+    public static bool TryParse(string text, out int number)
+    {
+        return int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out number) && number > 0;
+    }
 }
 
 static class SelfTest
@@ -660,6 +663,24 @@ static class SelfTest
         sink = [];
         var refused = rule.Check(Clean() with { MutationScope = excluded, BaseMutationScope = required, ReadRemovalApproval = () => false, ApprovedRemovals = sink }).ToList();
         results.Add(("a refused removal is not recorded as approved", refused.Count == 1 && sink.Count == 0));
+
+        var calls = 0;
+        var untouched = rule.Check(Clean() with { MutationScope = required, BaseMutationScope = required, ReadRemovalApproval = () => { calls++; return true; } }).ToList();
+        results.Add(("no removal never reads the label", untouched.Count == 0 && calls == 0));
+
+        calls = 0;
+        var removed = rule.Check(Clean() with { MutationScope = excluded, BaseMutationScope = required, ReadRemovalApproval = () => { calls++; return false; } }).ToList();
+        results.Add(("a removal reads the label once", removed.Count == 1 && calls == 1
+            && removed[0].Message.Contains("re-run", StringComparison.OrdinalIgnoreCase)));
+
+        var unreadable = rule.Check(Clean() with { MutationScope = excluded, BaseMutationScope = required, ReadRemovalApproval = () => throw new InvalidOperationException("secret-detail") }).ToList();
+        results.Add(("an unreadable label names the exception type, never its message, and says to re-run the job",
+            unreadable.Count == 1 && unreadable[0].Message.Contains(nameof(InvalidOperationException), StringComparison.Ordinal)
+            && !unreadable[0].Message.Contains("secret-detail", StringComparison.Ordinal)
+            && unreadable[0].Message.Contains("re-run", StringComparison.OrdinalIgnoreCase)));
+
+        foreach (var (text, valid) in new (string, bool)[] { ("5821", true), ("1", true), ("0", false), ("-3", false), ("abc", false), ("12 3", false), ("", false), ("1.5", false) })
+            results.Add(($"--pr '{text}' is {(valid ? "accepted" : "rejected")}", PrNumber.TryParse(text, out _) == valid));
 
         return (results.Count, Report(results));
     }
