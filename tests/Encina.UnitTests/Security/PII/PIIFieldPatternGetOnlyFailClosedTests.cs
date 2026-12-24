@@ -1,4 +1,5 @@
 #pragma warning disable CA2012 // ValueTask instances used in test callbacks
+#pragma warning disable CA1822 // Get-only DTO members must stay instance members: the serializer only sees instance properties
 
 using Encina.Security.Audit;
 using Encina.Security.PII;

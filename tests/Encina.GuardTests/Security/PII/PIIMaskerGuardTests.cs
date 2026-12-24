@@ -1,7 +1,9 @@
+#pragma warning disable CA1822 // Get-only DTO members must stay instance members: the serializer only sees instance properties
+
+using System.Text.Json.Serialization;
 using Encina.Security.PII;
 using Encina.Security.PII.Abstractions;
 using Encina.Security.PII.Attributes;
-using System.Text.Json.Serialization;
 
 namespace Encina.GuardTests.Security.PII;
 
