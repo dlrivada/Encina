@@ -1663,6 +1663,15 @@ $orchestratorCases = @(
     foreach ($fileSpelling in '/f:', '/file:', '-file:') {
         , @('PowerShell', @{ command = "pwsh -NoProfile $fileSpelling$($ps1ScriptPath.SrcLiteral)" }, $work, $null, 2, "main session (#5518): pwsh $fileSpelling<script> writing src/: the inline script is found and denied")
     }
+    # Round 4: `--wd` is -wd, the options of the script are not options of pwsh, a typographic dash starts -Command too.
+    , @('PowerShell', @{ command = "pwsh -NoProfile --wd '$main\src' '$($ps1ScriptPath.WorkingDirectoryRel)'" }, $work, $null, 2, 'main session (#5518): --wd into src/ before a script with a relative target: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile --workingdirectory '$main\src' -File '$($ps1ScriptPath.WorkingDirectoryRel)'" }, $work, $null, 2, 'main session (#5518): --workingdirectory into src/ before -File with a relative target: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile --file '$($ps1ScriptPath.SrcLiteral)'" }, $work, $null, 2, 'main session (#5518): --file <script> writing src/: denied')
+    , @('PowerShell', @{ command = "pwsh /f:$($ps1ScriptPath.WorkingDirectoryRel) -wd '$work'" }, "$main\src", $null, 2, 'main session (#5518): /f:script followed by the script''s own -wd: the -wd is the script''s argument, the cwd under src/ is the base: denied')
+    , @('PowerShell', @{ command = "pwsh -File '$($ps1ScriptPath.WorkingDirectoryRel)' -wd '$work'" }, "$main\src", $null, 2, 'main session (#5518): -File script followed by the script''s own -wd: the cwd under src/ is the base: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile /f:" }, $work, $null, 2, 'main session (#5518): /f: with no script: denied (the script is unresolved)')
+    , @('PowerShell', @{ command = "pwsh $([char]0x2013)NoProfile $([char]0x2013)Command `"Set-Content '$main\src\x.cs' hi`"" }, $work, $null, 2, 'main session (#5518): -Command with an en dash writing src/: the wrapped command is read and denied')
+    , @('PowerShell', @{ command = "pwsh $([char]0x2014)c `"Set-Content '$main\src\x.cs' hi`"" }, $work, $null, 2, 'main session (#5518): an em-dash -c writing src/: denied')
     foreach ($infoOption in '--version', '--help', '-version', '-help') {
         , @('PowerShell', @{ command = "pwsh -NoProfile $infoOption" }, $work, $null, 0, "main session (#5518): pwsh -NoProfile $infoOption names no script: allowed")
     }

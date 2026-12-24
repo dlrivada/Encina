@@ -823,6 +823,47 @@
       "note": "A GUID is not a modelled name: a Replace turns it into a path into src, so the target stays unresolved and is denied."
     },
     {
+      "id": "g-5518-pwsh-double-dash-wd-deny",
+      "messageContains": ["which writes to src/ or tests/"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile --wd {repo}\\src {work}\\rel.ps1",
+      "cwd": "{work}",
+      "files": { "{work}\\rel.ps1": "Set-Content 'x.cs' 'y'\n" },
+      "expect": "deny",
+      "source": "#5518",
+      "pending": null,
+      "note": "--wd is -wd: the relative target resolves against src and is denied."
+    },
+    {
+      "id": "g-5518-pwsh-inline-file-then-script-wd-deny",
+      "messageContains": ["which writes to src/ or tests/"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh /f:{work}\\rel.ps1 -wd {work}",
+      "cwd": "{repo}\\src",
+      "files": { "{work}\\rel.ps1": "Set-Content 'x.cs' 'y'\n" },
+      "expect": "deny",
+      "source": "#5518",
+      "pending": null,
+      "note": "After an inline /f:script the -wd belongs to the script: the base stays the cwd under src and the relative target is denied."
+    },
+    {
+      "id": "g-5518-pwsh-typographic-dash-command-deny",
+      "messageContains": ["which"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh \u2013NoProfile \u2013Command \"Set-Content '{repo}\\src\\x.cs' hi\"",
+      "cwd": "{work}",
+      "expect": "deny",
+      "source": "#5518",
+      "pending": null,
+      "note": "pwsh reads an en dash as the dash of -Command: the wrapped command is read and its write to src is denied."
+    },
+    {
       "id": "g-5518-pwsh-prefixed-option-before-script-deny",
       "messageContains": ["which writes to src/ or tests/"],
       "hook": "guard-orchestrator-writes.ps1",

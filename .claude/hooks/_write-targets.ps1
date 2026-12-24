@@ -154,7 +154,7 @@ function Get-NamedArgument($Tokens, [int]$From, [string[]]$Names) {
         $t = $Tokens[$i]
         # pwsh accepts `/wd` for `-wd`; a `/` token only matches a name that is spelled with `/` (#5518).
         # pwsh also reads an en dash, an em dash or a horizontal bar (U+2013..U+2015) as the dash of an option.
-        $value = [string]$t.Value -replace '^[\u2013\u2014\u2015]', '-'
+        $value = [string]$t.Value -replace '^[\u2013\u2014\u2015]', '-' -replace '^--(?=[A-Za-z])', '-'
         if ($t.Quoted -or -not ($value.StartsWith('-') -or $value.StartsWith('/'))) { continue }
         $name = $value.ToLowerInvariant()
         $inline = $null
@@ -1513,7 +1513,16 @@ function Get-ShellWrites {
                 $scriptBase = if ($baseUnsure) { $null } else { $current }
                 # Only the host options before the script file count: what follows is handed to the script.
                 $fileAt = $tokens.Count
-                for ($fi = 0; $fi -lt $tokens.Count; $fi++) { if ([object]::ReferenceEquals($tokens[$fi], $fileToken)) { $fileAt = $fi; break } }
+                $fileFound = $false
+                for ($fi = 0; $fi -lt $tokens.Count; $fi++) { if ([object]::ReferenceEquals($tokens[$fi], $fileToken)) { $fileAt = $fi; $fileFound = $true; break } }
+                if (-not $fileFound) {
+                    # An inline script (`-File:x.ps1`, `/f:x.ps1`) is a token the scan built itself: the host options end after the
+                    # option token that carries it, not at the end of the line (what follows is the script's own arguments).
+                    for ($fi = $k + 1; $fi -lt $tokens.Count; $fi++) {
+                        $fv = [string]$tokens[$fi].Value -replace '^[\u2013\u2014\u2015]', '-' -replace '^--(?=[A-Za-z])', '-'
+                        if (-not $tokens[$fi].Quoted -and $fv -match '^(?i)[-/]f(i(l(e)?)?)?:') { $fileAt = $fi + 1; break }
+                    }
+                }
                 $hostTokens = @($tokens | Select-Object -First $fileAt)
                 $wdToken = Get-NamedArgument $hostTokens ($k + 1) @(foreach ($lead in '-', '/') { "${lead}wd"; foreach ($n in 2..16) { $lead + 'workingdirectory'.Substring(0, $n) } })
                 if ($null -ne $wdToken) { $scriptBase = Resolve-TargetPath $wdToken $current $Bash }

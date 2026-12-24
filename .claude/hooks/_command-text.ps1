@@ -580,7 +580,8 @@ function Get-WrappedCommand($Tokens) {
         $valueOptions = @('executionpolicy', 'workingdirectory', 'outputformat', 'inputformat', 'windowstyle', 'configurationname', 'configurationfile', 'settingsfile', 'custompipename')
         for ($j = $k + 1; $j -lt $Tokens.Count; $j++) {
             $t = $Tokens[$j]
-            $m = [regex]::Match($t.Value, '^(?:--?|/)(?<n>[A-Za-z]+)(?::(?<inline>.*))?$')
+            # pwsh reads an en dash, an em dash or a horizontal bar (U+2013..U+2015) as the dash of an option (#5518).
+            $m = [regex]::Match(([string]$t.Value -replace '^[\u2013\u2014\u2015]', '-'), '^(?:--?|/)(?<n>[A-Za-z]+)(?::(?<inline>.*))?$')
             if ($t.Quoted -or -not $m.Success) {
                 # powershell.exe runs its first positional argument as a command; pwsh runs it as a script file.
                 if ($name -ne 'powershell' -or $t.Value -eq '-') { return $null }
