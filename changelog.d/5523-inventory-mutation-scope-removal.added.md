@@ -1,0 +1,1 @@
+- Inventory gate rule INV-7 now fails a pull request that changes a required mutation-scope entry to excluded or deferred, or removes it, while its project exists; the maintainer label target-change-approved approves the removal (#5523).

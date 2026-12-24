@@ -11,12 +11,15 @@
 // Usage (from the repository root; the scan is produced first, the gate does not fork its heuristics):
 //   dotnet run --file .github/scripts/perf-coverage-scan.cs -- --output artifacts/inventory/benchmark-coverage.json
 //   dotnet run --file .github/scripts/check-inventory.cs -- --scan artifacts/inventory/benchmark-coverage.json \
-//     --known-gaps .github/inventory/known-gaps.json [--base-ref <git ref>] [--summary <file>] [--root <dir>]
+//     --known-gaps .github/inventory/known-gaps.json [--base-ref <git ref>] [--pr <number>] [--summary <file>] [--root <dir>]
 //   dotnet run --file .github/scripts/check-inventory.cs -- --self-test
 //
 // --base-ref compares the baseline with the one at that commit and fails on an added entry (a base
 // without the file is the first landing and passes). --root defaults to the nearest ancestor of the
-// current directory that holds Encina.slnx.
+// current directory that holds Encina.slnx. With --base-ref, a package that was required in the base
+// and is not required now, while its project still exists, fails INV-7 unless --pr names a pull
+// request that carries the maintainer label target-change-approved (read with `gh pr view`, failing
+// closed when it cannot be read).
 //
 // Exit codes: 0 clean; 1 findings, or an input that cannot be read (never a vacuous pass); 2 invalid arguments.
 // Requires: .NET 10+ (C# 14 file-based app).
@@ -29,7 +32,7 @@ using System.Text.RegularExpressions;
 const string BaselinePath = ".github/inventory/known-gaps.json";
 const string MutationScopePath = ".github/inventory/mutation-scope.json";
 
-string? rootArg = null, scanPath = null, gapsPath = null, baseRef = null, summaryPath = null;
+string? rootArg = null, scanPath = null, gapsPath = null, baseRef = null, summaryPath = null, prArg = null;
 var selfTest = false;
 
 for (var i = 0; i < args.Length; i++)
@@ -41,6 +44,7 @@ for (var i = 0; i < args.Length; i++)
     else if (args[i] == "--known-gaps" && hasValue) gapsPath = args[++i];
     else if (args[i] == "--base-ref" && hasValue) baseRef = args[++i];
     else if (args[i] == "--summary" && hasValue) summaryPath = args[++i];
+    else if (args[i] == "--pr" && hasValue) prArg = args[++i];
     else
     {
         Console.Error.WriteLine($"Unknown or incomplete argument: {args[i]}");
@@ -62,7 +66,7 @@ var root = Path.GetFullPath(rootArg ?? FindRoot(Directory.GetCurrentDirectory())
 Inventory inventory;
 try
 {
-    inventory = Load(root, Path.GetFullPath(scanPath), Path.GetFullPath(gapsPath), baseRef);
+    inventory = Load(root, Path.GetFullPath(scanPath), Path.GetFullPath(gapsPath), baseRef, prArg);
 }
 catch (Exception ex) when (ReadErrors.IsReadError(ex))
 {
@@ -99,7 +103,7 @@ static string FindRoot(string start)
     return start;
 }
 
-static Inventory Load(string root, string scanPath, string gapsPath, string? baseRef)
+static Inventory Load(string root, string scanPath, string gapsPath, string? baseRef, string? pr)
 {
     static bool IsBuildOutput(string relative) => relative.Split('/').Any(s => s is "bin" or "obj");
     IEnumerable<(string Relative, string Full)> Files(string folder, string pattern) =>
@@ -152,7 +156,31 @@ static Inventory Load(string root, string scanPath, string gapsPath, string? bas
             Console.WriteLine($"No {MutationScopePath} at {baseRef}: first landing, additions are not compared.");
     }
 
-    return new Inventory(projects, manifests, tracked, justifications, scan, baseline, baseBaseline, mutationScope, baseMutationScope);
+    return new Inventory(projects, manifests, tracked, justifications, scan, baseline, baseBaseline, mutationScope, baseMutationScope,
+        pr is not null && HasApprovalLabel(root, pr));
+}
+
+// The maintainer's label of the target ratchet (AGENTS.md section 9), read at run time like check-target-ratchet.cs.
+// A failed lookup throws, so the gate fails closed (exit 1) instead of treating an unreadable label as absent.
+static bool HasApprovalLabel(string root, string pr)
+{
+    var json = Git2("gh", root, "pr", "view", pr, "--json", "labels");
+    using var document = JsonDocument.Parse(json);
+    return document.RootElement.GetProperty("labels").EnumerateArray()
+        .Any(l => l.TryGetProperty("name", out var n) && n.GetString() == MutationScopeRule.ApprovalLabel);
+}
+
+static string Git2(string tool, string root, params string[] arguments)
+{
+    var psi = new ProcessStartInfo(tool) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, WorkingDirectory = root };
+    foreach (var a in arguments) psi.ArgumentList.Add(a);
+    using var process = Process.Start(psi) ?? throw new InvalidOperationException($"{tool} did not start.");
+    var error = process.StandardError.ReadToEndAsync();
+    var output = process.StandardOutput.ReadToEnd();
+    process.WaitForExit();
+    return process.ExitCode == 0
+        ? output
+        : throw new InvalidOperationException($"{tool} {string.Join(' ', arguments)} exited {process.ExitCode}: {error.Result.Trim()}");
 }
 
 static string Git(string root, params string[] arguments)
@@ -187,7 +215,8 @@ sealed record Inventory(
     IReadOnlyList<Entry> Baseline,
     IReadOnlyList<Entry>? BaseBaseline,
     IReadOnlyList<MutationEntry> MutationScope,
-    IReadOnlyList<MutationEntry>? BaseMutationScope);
+    IReadOnlyList<MutationEntry>? BaseMutationScope,
+    bool RemovalApproved = false);
 
 interface IRule
 {
@@ -451,6 +480,7 @@ sealed class MutationScopeRule : IRule
     public const string Required = "required";
     public const string Excluded = "excluded";
     public const string Deferred = "deferred";
+    public const string ApprovalLabel = "target-change-approved";
 
     public string Name => "INV-7";
 
@@ -497,6 +527,14 @@ sealed class MutationScopeRule : IRule
             if (!seen.Contains(project))
                 yield return new(Name, project, "no mutation-scope decision; add an entry to .github/inventory/mutation-scope.json (required or excluded with a reason, or deferred with an issue).");
         }
+
+        // ADR-056: the list only grows. A package deleted from src/ may leave it; any other removal needs the maintainer.
+        if (inventory.BaseMutationScope is { } baseEntries && !inventory.RemovalApproved)
+        {
+            foreach (var removed in baseEntries.Where(e => e.Decision == Required).Select(e => e.Package).Distinct(StringComparer.Ordinal)
+                .Where(p => inventory.Projects.Contains(p) && !inventory.MutationScope.Any(e => e.Package == p && e.Decision == Required)))
+                yield return new(Name, removed, $"'{removed}' was required in the base and is no longer; a removal from the mutation scope needs the maintainer's reviewed approval (label {ApprovalLabel}, ADR-056).");
+        }
     }
 
     public IEnumerable<Case> Cases()
@@ -520,7 +558,17 @@ sealed class MutationScopeRule : IRule
         yield return new("a required entry added to the base is allowed",
             decided with { MutationScope = Scope(new("Encina.A", Required, "mutated today", 0)), BaseMutationScope = [] });
         yield return new("a deferred entry that was required in the base is a new deferral",
-            decided with { BaseMutationScope = Scope(new("Encina.A", Required, "x", 0)) }, "Encina.A");
+            decided with { BaseMutationScope = Scope(new("Encina.A", Required, "x", 0)) }, "Encina.A", "Encina.A");
+
+        var required = Scope(new("Encina.A", Required, "mutated today", 0));
+        yield return new("a required entry still required in the base", decided with { MutationScope = required, BaseMutationScope = required });
+        yield return new("a required entry changed to excluded",
+            decided with { MutationScope = Scope(new("Encina.A", Excluded, "no logic", 0)), BaseMutationScope = required }, "Encina.A");
+        yield return new("a required entry removed while its project exists", decided with { MutationScope = [], BaseMutationScope = required }, "Encina.A", "Encina.A");
+        yield return new("a required entry changed to excluded with the approval label",
+            decided with { MutationScope = Scope(new("Encina.A", Excluded, "no logic", 0)), BaseMutationScope = required, RemovalApproved = true });
+        yield return new("a required entry of a project deleted from src may leave",
+            decided with { Projects = SelfTest.Set(), MutationScope = [], BaseMutationScope = required });
     }
 }
 
