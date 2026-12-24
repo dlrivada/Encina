@@ -91,8 +91,11 @@ public sealed record NIS2Incident
     /// </para>
     /// <para>
     /// A value that contradicts the tenant of the request context is refused with
-    /// <c>breach.tenant_mismatch</c>, and no breach is recorded. <see cref="Create"/> does not take
-    /// it: set it with a <c>with</c> expression.
+    /// <c>breach.tenant_mismatch</c>, and no breach is recorded. The comparison is exact and
+    /// case-sensitive, and the value is not trimmed or validated. With no tenant in the request
+    /// context it is stored as given, so set it only from trusted server-side data, never bound
+    /// from the request. <see cref="Create"/> does not take it: set it with a <c>with</c>
+    /// expression.
     /// </para>
     /// </remarks>
     public string? TenantId { get; init; }
