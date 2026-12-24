@@ -438,11 +438,15 @@ public static class ServiceCollectionExtensions
     {
         if (!config.UseAuditing && !config.UseSoftDelete) return;
 
-        // The last registration wins, like the keyed interceptors it describes.
+        // The expectations follow the interceptors that are effectively registered: a later call adds to the earlier
+        // ones (an audit interceptor attached by an earlier call is still attached), like the keyed interceptors.
+        var earlier = services
+            .LastOrDefault(static d => d.ServiceType == typeof(InterceptorWiringExpectations<TDbContext>))
+            ?.ImplementationInstance as InterceptorWiringExpectations<TDbContext>;
         services.Replace(ServiceDescriptor.Singleton(new InterceptorWiringExpectations<TDbContext>(
             config.UseAuditing,
             config.UseSoftDelete,
-            config.UseAuditing && config.AuditingOptions.LogChangesToStore)));
+            config.UseAuditing && config.AuditingOptions.LogChangesToStore).After(earlier)));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<
             Microsoft.Extensions.Hosting.IHostedService, InterceptorWiringStartupCheck<TDbContext>>());
     }

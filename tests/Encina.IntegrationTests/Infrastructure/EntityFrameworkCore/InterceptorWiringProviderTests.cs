@@ -12,7 +12,7 @@ namespace Encina.IntegrationTests.Infrastructure.EntityFrameworkCore;
 /// that keeps the row, and the audit columns are filled. The MySQL class skips with the rest of the EF Core MySQL
 /// suite until Pomelo ships EF Core 10 support (#2450).
 /// </summary>
-public abstract class InterceptorWiringProviderTestsBase
+public abstract class InterceptorWiringProviderTestsBase : IAsyncLifetime
 {
     private readonly IEFCoreFixture _fixture;
 
@@ -20,6 +20,18 @@ public abstract class InterceptorWiringProviderTestsBase
     {
         _fixture = fixture;
     }
+
+    // The collection owns the fixture's lifecycle; each test starts from a clean shared database. The MySQL fixture
+    // skips here, before anything else runs, until Pomelo ships EF Core 10 support (#2450).
+    public async ValueTask InitializeAsync()
+    {
+        await _fixture.EnsureSchemaCreatedAsync<WiredDbContext>();
+        await _fixture.ClearAllDataAsync();
+        await using var context = _fixture.CreateDbContext<WiredDbContext>();
+        await context.Orders.ExecuteDeleteAsync();
+    }
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     protected abstract void ConfigureProvider(DbContextOptionsBuilder options, string connectionString);
 
@@ -118,6 +130,10 @@ public abstract class InterceptorWiringProviderTestsBase
     public sealed class WiredDbContext(DbContextOptions<WiredDbContext> options) : DbContext(options)
     {
         public DbSet<WiredOrder> Orders => Set<WiredOrder>();
+
+        // A table of its own: the shared SQL Server base schema already creates "Orders" with other columns.
+        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+            modelBuilder.Entity<WiredOrder>().ToTable("InterceptorWiringOrders");
     }
 }
 

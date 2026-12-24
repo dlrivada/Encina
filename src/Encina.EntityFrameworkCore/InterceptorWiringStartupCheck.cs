@@ -19,7 +19,20 @@ namespace Encina.EntityFrameworkCore;
 /// <param name="SoftDelete">Whether <c>UseSoftDelete</c> is enabled.</param>
 /// <param name="LogChangesToStore">Whether <c>AuditingOptions.LogChangesToStore</c> is enabled.</param>
 internal sealed record InterceptorWiringExpectations<TDbContext>(bool Auditing, bool SoftDelete, bool LogChangesToStore)
-    where TDbContext : DbContext;
+    where TDbContext : DbContext
+{
+    /// <summary>
+    /// Adds these expectations to those of an earlier registration for the same context: an interceptor the earlier
+    /// call attached stays attached (a later call without it does not remove it), and when this call registers the
+    /// audit interceptor again its <c>LogChangesToStore</c> replaces the earlier one, like the keyed interceptor.
+    /// </summary>
+    /// <param name="earlier">The expectations of the earlier registration, or <c>null</c>.</param>
+    /// <returns>The effective expectations.</returns>
+    internal InterceptorWiringExpectations<TDbContext> After(InterceptorWiringExpectations<TDbContext>? earlier) =>
+        earlier is null
+            ? this
+            : new(Auditing || earlier.Auditing, SoftDelete || earlier.SoftDelete, Auditing ? LogChangesToStore : earlier.LogChangesToStore);
+}
 
 /// <summary>
 /// Fails the host start when an enabled option cannot work, instead of leaving it silently ignored (#5612): the
