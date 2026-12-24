@@ -1,0 +1,1 @@
+- `Encina.Marten`: `IProjectionManager.RebuildAsync` now applies handled events to the read models instead of returning `PROJECTION_REBUILD_FAILED` and leaving the projection `Faulted`. Later events of one stream within a batch see the changes the batch has queued (#1906).
