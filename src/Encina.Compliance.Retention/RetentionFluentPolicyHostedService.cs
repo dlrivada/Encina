@@ -104,9 +104,14 @@ internal sealed class RetentionFluentPolicyHostedService : IHostedService
                     cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
 
-            createResult.IfLeft(error => _logger.RetentionAutoRegistrationPolicyFailed(
-                descriptor.DataCategory,
-                error.GetCode().IfNone("encina.unknown")));
+            createResult.IfLeft(error =>
+            {
+                // The aggregate store reports a cancelled save as an error: it is the stop, not a failure.
+                cancellationToken.ThrowIfCancellationRequested();
+                _logger.RetentionAutoRegistrationPolicyFailed(
+                    descriptor.DataCategory,
+                    error.GetCode().IfNone("encina.unknown"));
+            });
 
             return createResult.IsRight;
         }

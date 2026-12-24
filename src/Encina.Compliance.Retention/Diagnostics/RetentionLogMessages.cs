@@ -224,7 +224,10 @@ internal static partial class RetentionLogMessages
         Message = "Failed to auto-register retention policy. DataCategory={DataCategory}")]
     internal static partial void RetentionAutoRegistrationPolicyFailed(this ILogger logger, string dataCategory, Exception exception);
 
-    /// <summary>Retention auto-registration failed to create policy because the store returned an error.</summary>
+    /// <summary>
+    /// Retention auto-registration skipped a policy because the lookup or the create returned an error result
+    /// (exceptions use event 8524).
+    /// </summary>
     [LoggerMessage(
         EventId = 8596,
         Level = LogLevel.Warning,

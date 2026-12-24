@@ -347,6 +347,46 @@ public sealed class RetentionAutoRegistrationHostedServiceTests
         logger.Collector.GetSnapshot().ShouldNotContain(r => r.Level == LogLevel.Warning);
     }
 
+    [Fact]
+    public async Task StartAsync_HostCancelsAndCreateReturnsError_PropagatesAndLogsNoFailure()
+    {
+        using var cts = new CancellationTokenSource();
+        var fluentDescriptor = new RetentionFluentPolicyDescriptor([
+            new RetentionPolicyDescriptor("create-cancel-category", TimeSpan.FromDays(30), true, "Reason", null)
+        ]);
+
+        _policyService.GetPolicyByCategoryAsync("create-cancel-category", cts.Token)
+            .Returns(Left<EncinaError, RetentionPolicyReadModel>(
+                RetentionErrors.NoPolicyForCategory("create-cancel-category")));
+
+#pragma warning disable CA2012 // NSubstitute mock setup for ValueTask-returning method
+        _policyService.CreatePolicyAsync(
+                Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<bool>(),
+                Arg.Any<RetentionPolicyType>(),
+                Arg.Any<string?>(), Arg.Any<string?>(),
+                Arg.Any<string?>(), Arg.Any<string?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                cts.Cancel();
+                return ValueTask.FromResult(Left<EncinaError, Guid>(
+                    RetentionErrors.StoreError("Create", "Cancelled")));
+            });
+#pragma warning restore CA2012
+
+        var logger = new FakeLogger<RetentionAutoRegistrationHostedService>();
+        var sut = new RetentionAutoRegistrationHostedService(
+            new RetentionAutoRegistrationDescriptor([]),
+            Options.Create(new RetentionOptions { AutoRegisterFromAttributes = false }),
+            CreateScopeFactory(),
+            logger,
+            fluentDescriptor);
+
+        await Should.ThrowAsync<OperationCanceledException>(() => sut.StartAsync(cts.Token));
+
+        logger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 8596);
+    }
+
     #endregion
 
     #region StartAsync - Fluent Policy Merge

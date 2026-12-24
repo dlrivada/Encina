@@ -220,9 +220,14 @@ internal sealed class RetentionAutoRegistrationHostedService : IHostedService
 
                 createResult.Match(
                     Right: _ => policiesCreated++,
-                    Left: error => _logger.RetentionAutoRegistrationPolicyFailed(
-                        discovered.DataCategory,
-                        error.GetCode().IfNone("encina.unknown")));
+                    Left: error =>
+                    {
+                        // The aggregate store reports a cancelled save as an error: it is the stop, not a failure.
+                        cancellationToken.ThrowIfCancellationRequested();
+                        _logger.RetentionAutoRegistrationPolicyFailed(
+                            discovered.DataCategory,
+                            error.GetCode().IfNone("encina.unknown"));
+                    });
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
