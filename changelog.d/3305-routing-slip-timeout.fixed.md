@@ -1,0 +1,2 @@
+- Routing slip timeouts are now enforced: a run is bounded by `WithTimeout`, or by `RoutingSlipOptions.DefaultTimeout` (30 minutes) when the slip sets none. When it elapses the runner cancels the token passed to the steps and the completion handler, compensates the completed steps and returns `routingslip.timeout`. Slips that ran longer than the default now time out (#3305).
+- `RoutingSlipOptions.DefaultTimeout` and `WithTimeout` reject values that are zero, negative or longer than about 49.7 days with `ArgumentOutOfRangeException` (#3305).
