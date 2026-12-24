@@ -131,7 +131,11 @@ public interface IRetentionPolicyService
     /// </summary>
     /// <param name="dataCategory">The data category to search for.</param>
     /// <param name="cancellationToken">Optional cancellation token.</param>
-    /// <returns>Either an error (including not-found) or the policy read model.</returns>
+    /// <returns>
+    /// Either an error or the policy read model. Only <see cref="RetentionErrors.NoPolicyForCategoryCode"/>
+    /// (<c>retention.no_policy_for_category</c>) means "no policy for this category"; any other error means
+    /// the lookup failed.
+    /// </returns>
     ValueTask<Either<EncinaError, RetentionPolicyReadModel>> GetPolicyByCategoryAsync(
         string dataCategory,
         CancellationToken cancellationToken = default);
