@@ -97,11 +97,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 84,
-        "guard": 10
+        "guard": 20
       },
       "justifications": {
-        "unit": "Unit tests drive the real loopback listener through 200, 400, 401, 405 and 503 responses and, in host tests, a dropped client, stop (idle and mid-body), port release and the start retry (measured 87.5%); the failed-accept path is uncovered, as it cannot be provoked with a real listener, and which response-failure fallbacks run depends on the platform's listener.",
-        "guard": "Only the constructor checks its arguments (measured 10.58%); the running listener is covered by the unit flag."
+        "unit": "Unit tests drive the real loopback listener through 200, 400, 401, 405 and 503 responses and, in host tests, a dropped client, stop (idle, mid-body and with a queued request, never answered 2xx), port release and the start retry (measured 84.68%); the failed-accept path is uncovered, as it cannot be provoked with a real listener, and which response-failure fallbacks run depends on the platform's listener.",
+        "guard": "Guard tests check the constructor's null arguments and that a listen URL HttpListener rejects (not http or https) fails the start with ArgumentException, which runs the start retry path (measured 20.16%); the running listener is covered by the unit flag."
       }
     },
     "Health/DebeziumCdcHealthCheck.cs": {
