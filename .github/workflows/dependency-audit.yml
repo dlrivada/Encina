@@ -1,0 +1,87 @@
+name: Dependency audit
+
+# #1451: daily audit of the packages Encina resolves, the fallback for a silent Dependabot. The app
+# (tools/ai/dependency-audit.cs) restores the solution (and the extras' generated solution) with the NuGetAudit warnings relaxed, reads
+# the SDK's `dotnet list package --vulnerable --include-transitive`, and writes the report. It only
+# detects and records: the job is read-only, never opens an issue (a session reads the red run and opens
+# a complete one), and never edits Directory.Packages.props or global.json.
+#
+# Exit codes of the app: 0 clean, 1 a finding at or above --fail-on (this workflow passes `low`; the
+# app's own default stays `high`), 2 a tool failure (a failure is never reported as clean). The job is
+# red on 1 and 2.
+# Why `low`: with NU* in WarningsAsErrors (Directory.Build.props:28) an advisory of any severity already
+# breaks the restore of main, and the audit relaxes NU1901 to NU1904 when it restores, so a finding of
+# any severity must make the run red; a green run in that case would be false.
+#
+# 23 4 * * *  daily, vulnerable packages
+# 23 5 * * 1  Mondays, adds the outdated table (Dependabot's own run time is not assumed finished)
+
+on:
+  schedule:
+    - cron: "23 4 * * *"
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      outdated:
+        description: "Also list the outdated packages"
+        type: boolean
+        default: false
+
+concurrency:
+  group: dependency-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The SDK comes from global.json, with no second place to edit. Check the installed version in the
+      # first run's log: global.json pins 11.0.100 and the other workflows use 11.0.x.
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      # Event values reach the script through env only, never interpolated into the script text. The
+      # Monday cron, or the dispatch input, adds the outdated table (--outdated). --extras (#5516) is always on:
+      # it also audits the projects outside the solution and the #:package references of file-based apps.
+      - name: Audit dependencies
+        shell: pwsh
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          OUTDATED_INPUT: ${{ github.event.inputs.outdated }}
+        run: |
+          $extra = @('--extras')
+          if ($env:SCHEDULE -eq '23 5 * * 1' -or $env:OUTDATED_INPUT -eq 'true') { $extra += '--outdated' }
+          dotnet run --file tools/ai/dependency-audit.cs -- --out artifacts/dependency-audit --fail-on low @extra
+          exit $LASTEXITCODE
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: dependency-audit
+          path: artifacts/dependency-audit/
+          if-no-files-found: warn
+          retention-days: 30
+
+      # The Markdown is escaped by the app (allow-listed ids, URLs built from the id), so it is safe here.
+      - name: Job summary
+        if: always()
+        shell: pwsh
+        run: |
+          $report = 'artifacts/dependency-audit/dependency-audit.md'
+          if (Test-Path $report) {
+            Get-Content -Raw $report | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          } else {
+            'The audit wrote no report: see the step log.' | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          }

@@ -1,7 +1,7 @@
 {
   "package": "Encina.Compliance.BreachNotification",
   "generated": "2026-03-27T12:05:17Z",
-  "totalFiles": 45,
+  "totalFiles": 46,
   "targets": {
     "contract": 15,
     "guard": 20,
@@ -32,7 +32,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 0,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "Interface with XML documentation only: no coverable lines.",
+        "guard": "Interface with XML documentation only: no coverable lines."
+      }
     },
     "Abstractions/IBreachNotifier.cs": {
       "defaultTests": [
@@ -113,7 +121,13 @@
         "unit"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO — defaults verification"
+      "reason": "Configuration POCO — defaults verification",
+      "targets": {
+        "unit": 100
+      },
+      "justifications": {
+        "unit": "The options are plain properties and the fluent rule registration, all reached by the unit tests of the module including the tenant requirement option (measured 100%)."
+      }
     },
     "BreachNotificationOptionsValidator.cs": {
       "defaultTests": [
@@ -186,7 +200,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 46,
+        "guard": 12
+      },
+      "justifications": {
+        "unit": "Unit tests reach only the static meter and counter initializers: no production code calls the activity helpers or the outcome recorders of this file, so the service and pipeline paths cannot reach them (measured 46.2%).",
+        "guard": "Guard tests call the three outcome recorders with a null activity, their valid input; no member of the file validates an argument, and the activity helpers have no production caller (measured 12.5%)."
+      }
     },
     "Diagnostics/BreachNotificationLogMessages.cs": {
       "defaultTests": [],
@@ -377,7 +399,31 @@
         "guard"
       ],
       "defaultRule": "*Extensions.cs",
-      "reason": "ServiceCollection extensions with conditional registration"
+      "reason": "ServiceCollection extensions with conditional registration",
+      "targets": {
+        "unit": 94,
+        "guard": 76
+      },
+      "justifications": {
+        "unit": "Unit tests run the registration with and without tenancy, the health check and the deadline monitor branches (measured 94.1%).",
+        "guard": "Guard tests call the registration with a null service collection and with default options, which runs the unconditional registrations; the conditional branches belong to unit tests (measured 76.4%)."
+      }
+    },
+    "Services/BreachTenantScope.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Tenant resolution rules of the breach service",
+      "targets": {
+        "guard": 91,
+        "unit": 100
+      },
+      "justifications": {
+        "guard": "Guard tests reach the constructor null checks and the accept and refuse paths of the tenant resolution; only the logged opt-out branch is left to unit tests (measured 91.2%).",
+        "unit": "Unit tests drive every branch: agreeing, contradicting, missing and opted-out tenants (measured 100%)."
+      }
     },
     "Services/DefaultBreachNotificationService.cs": {
       "defaultTests": [
@@ -387,12 +433,12 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "guard": 3,
-        "unit": 93
+        "guard": 15,
+        "unit": 96
       },
       "justifications": {
-        "guard": "Guard tests can only reach the constructor null guards: the command and query methods validate no argument themselves (the aggregate does), so the happy and error paths belong to unit tests (measured 3.9%).",
-        "unit": "Unit tests drive each of the six transitions against substituted repositories (success with cache invalidation, save Left, rejected command, and load and save exceptions) (measured 93%); uncovered are GetBreachesByTenantAsync, the service-error catches of RecordBreach and GetBreach, and query predicates that a substituted read-model repository never invokes."
+        "guard": "Guard tests reach the constructor null checks and record one breach with a null tenant; the other operations validate no argument themselves (the aggregate does), so their paths belong to unit tests (measured 15.1%).",
+        "unit": "Unit tests drive each of the six transitions against substituted repositories (success, save Left, rejected command, and load and save exceptions), the reads and their service-error paths (measured 96.8%); uncovered are the service-error catch of RecordBreach and query predicates that a substituted read-model repository never invokes."
       }
     }
   }

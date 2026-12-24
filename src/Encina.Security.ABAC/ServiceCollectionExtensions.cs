@@ -47,7 +47,7 @@ public static class ServiceCollectionExtensions
     /// <item><description><see cref="ObligationExecutor"/> (Scoped)</description></item>
     /// <item><description><see cref="ABACPipelineBehavior{TRequest, TResponse}"/> (Transient, added with <c>TryAddEnumerable</c>)</description></item>
     /// <item><description>The request identity model (<see cref="RequestIdentityServiceCollectionExtensions.AddEncinaRequestIdentity"/>): the PEP reads the caller from <see cref="IRequestContext.Identity"/></description></item>
-    /// <item><description>A startup check that logs Warning 9085 once when the final options set <see cref="ABACEnforcementMode.Disabled"/></description></item>
+    /// <item><description>A startup check that logs Warning 51635 once when the final options set <see cref="ABACEnforcementMode.Disabled"/></description></item>
     /// <item><description><see cref="ABACDecisionAuditHealthState"/> (Singleton): the outcome of the last decision audit write, read by <see cref="Health.ABACHealthCheck"/></description></item>
     /// <item><description><see cref="IABACDecisionRecorder"/> → <see cref="AuditStoreABACDecisionRecorder"/> (Singleton) and <see cref="IABACDecisionAuditReader"/> (Scoped): both resolve the application's <c>IOperationAuditStore</c> per call and stay idle until <see cref="ABACDecisionAuditOptions.Enabled"/> is set</description></item>
     /// <item><description>An options validator that checks the decision audit bounds when the application starts</description></item>
@@ -131,7 +131,7 @@ public static class ServiceCollectionExtensions
         // service identity, even when the host wires only Encina.Security.ABAC (idempotent).
         services.AddEncinaRequestIdentity();
 
-        // Warning 9085 once at startup when the final options disable enforcement.
+        // Warning 51635 once at startup when the final options disable enforcement.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, ABACEnforcementModeStartupCheck>());
 
         // ── Decision audit (always registered, idle until DecisionAudit.Enabled) ──

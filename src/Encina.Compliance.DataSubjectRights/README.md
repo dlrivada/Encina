@@ -3,7 +3,7 @@
 [![NuGet](https://img.shields.io/nuget/v/Encina.Compliance.DataSubjectRights.svg)](https://www.nuget.org/packages/Encina.Compliance.DataSubjectRights/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
 
-GDPR Data Subject Rights management for Encina. Provides declarative processing restriction enforcement at the CQRS pipeline level with full request lifecycle management via Marten event sourcing, data access/export/erasure orchestration, and compliance health checks. Implements GDPR Articles 12, 15-22.
+GDPR Data Subject Rights management for Encina. Provides declarative processing restriction enforcement at the CQRS pipeline level with full request lifecycle management via Marten event sourcing, data access/export/erasure orchestration, and compliance health checks. Covers GDPR Articles 12 and 15-22; rectification (Article 16) stays with the application.
 
 ## Features
 
@@ -18,7 +18,7 @@ GDPR Data Subject Rights management for Encina. Provides declarative processing 
 - **Data Erasure Orchestration** -- `IDataErasureExecutor` with an `IDataErasureStrategy` that your application must register (the default fails closed and erases nothing) and Article 17(3) exemptions
 - **Data Portability Exports** -- `IDataPortabilityExporter` with built-in JSON, CSV, and XML format writers
 - **Audit Trail via Event Stream** -- Full audit history inherent in the Marten event stream (no separate audit store needed)
-- **Domain Notifications** -- `DataErasedNotification`, `DataRectifiedNotification`, `ProcessingRestrictedNotification`, `RestrictionLiftedNotification`
+- **Domain Notifications** -- `DataErasedNotification`, `DataRectifiedNotification` (not published by the default service), `ProcessingRestrictedNotification`, `RestrictionLiftedNotification`
 - **Railway Oriented Programming** -- All operations return `Either<EncinaError, T>`, no exceptions
 - **Cache-Aside Pattern** -- `ICacheProvider` integration with fire-and-forget invalidation
 - **Marten Projections** -- `DSRRequestProjection` transforms events to `DSRRequestReadModel` for efficient querying
@@ -145,6 +145,17 @@ var pending = await dsrService.GetPendingRequestsAsync();
 var overdue = await dsrService.GetOverdueRequestsAsync();
 ```
 
+### 7. Rectification (Article 16) and Objection (Article 21)
+
+With the default `IDSRService` (breaking changes, pre-1.0):
+
+- `HandleRectificationAsync` returns `Left` with `dsr.rectification_not_configured`. It rectifies nothing, stores no request and publishes no `DataRectifiedNotification`. The package has no rectification abstraction: change the data in your own store and notify recipients (Article 19).
+- `HandleObjectionAsync` persists a DSR request (right `Objection`, status `Received`, purpose and reason in the request details) under the ambient tenant, and returns `Left` if the store fails or a required tenant context is missing. Your application accepts or rejects it. Persisting the objection does not stop or restrict processing.
+  - `HandleObjectionAsync` returns `Left` with `dsr.invalid_request` when the subject or the processing purpose is null, empty or whitespace, before anything is persisted. The rejection is logged as a failed DSR request with the error code only.
+  - The reason is optional: an objection to direct marketing needs no grounds (GDPR Art. 21(2-3)). A null, empty or whitespace reason is accepted and recorded in the request details as "no reason stated".
+  - Do not also call `SubmitRequestAsync` for the same objection: it would create a second request. To get the request id, call `GetRequestsBySubjectAsync`.
+  - The objection reason is stored in clear in the event, the read model and the cache. There is no erasure path for it today, so do not put personal data you cannot keep there.
+
 ## Data Subject Rights
 
 | Right | Enum Value | GDPR Article | Description |
@@ -156,7 +167,7 @@ var overdue = await dsrService.GetOverdueRequestsAsync();
 | Portability | `DataSubjectRight.Portability` | Art. 20 | Receive data in machine-readable format |
 | Objection | `DataSubjectRight.Objection` | Art. 21 | Object to processing based on legitimate interests |
 | Automated Decision-Making | `DataSubjectRight.AutomatedDecisionMaking` | Art. 22 | Right not to be subject to automated decisions |
-| Notification | `DataSubjectRight.Notification` | Art. 19 | Notify third parties of rectification/erasure/restriction |
+| Notification | `DataSubjectRight.Notification` | Art. 19 | Notify third parties of rectification/erasure/restriction (the default service notifies nothing for rectification) |
 
 ## Request Lifecycle
 
@@ -284,7 +295,8 @@ Two components follow the same rule:
 | `dsr.locator_failed` | Personal data locator encountered an error |
 | `dsr.service_error` | DSR service operation failed |
 | `dsr.event_history_unavailable` | Event history retrieval not yet available via Marten |
-| `dsr.rectification_failed` | Data rectification operation failed (Article 16) |
+| `dsr.rectification_failed` | Data rectification operation failed (Article 16); not returned by the default service |
+| `dsr.rectification_not_configured` | The default `HandleRectificationAsync` rectifies nothing (`DSRErrors.RectificationNotConfiguredCode`) |
 | `dsr.objection_rejected` | Objection rejected due to compelling legitimate grounds (Article 21) |
 | `dsr.invalid_request` | The DSR request is invalid |
 | `dsr.rejection_reason_not_enabled` | The refusal reason is draft law and `EnableOmnibusArticle12RefusalGrounds` is off |
@@ -369,13 +381,13 @@ This package implements key GDPR requirements:
 | **12(3)** | Respond within one month, extendable by 2 months | `DefaultDeadlineDays`, `MaxExtensionDays`, `DSRRequestStatus.Extended` |
 | **12(6)** | Verify identity before processing | `VerifyIdentityAsync`, `DSRRequestStatus.IdentityVerified` |
 | **15** | Right of access to personal data | `IDSRService.HandleAccessAsync`, `AccessResponse` |
-| **16** | Right to rectification | `IDSRService.HandleRectificationAsync` |
+| **16** | Right to rectification | Not implemented: `IDSRService.HandleRectificationAsync` refuses; the application rectifies |
 | **17** | Right to erasure (right to be forgotten) | `IDataErasureExecutor`, `IDataErasureStrategy`, `ErasureExemption` |
 | **17(3)** | Exemptions from erasure | `ErasureExemption` enum, `PersonalDataAttribute.LegalRetention` |
 | **18** | Right to restriction of processing | `ProcessingRestrictionPipelineBehavior`, `[RestrictProcessing]` |
-| **19** | Notification obligation to third parties | `DataSubjectRight.Notification`, notification publishing |
+| **19** | Notification obligation to third parties | `DataSubjectRight.Notification`, notification publishing (not for rectification) |
 | **20** | Right to data portability | `IDataPortabilityExporter`, JSON/CSV/XML `IExportFormatWriter` |
-| **21** | Right to object | `IDSRService.HandleObjectionAsync` |
+| **21** | Right to object | `IDSRService.HandleObjectionAsync` records the objection; the decision and its enforcement stay with the application |
 | **22** | Automated individual decision-making | `DataSubjectRight.AutomatedDecisionMaking` |
 
 ## License

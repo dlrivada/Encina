@@ -18,14 +18,26 @@ This project provides comprehensive load testing scenarios for five categories:
 
 ### Database Load Tests
 
-```bash
-# Run all database features for a provider
-dotnet run --project tests/Encina.NBomber -- \
-    --scenario db-uow \
-    --provider efcore-sqlserver \
-    --feature UnitOfWork \
-    --duration 00:01:00
-```
+The database runner is not wired into the harness yet. `db-uow`, `db-tenancy` and `db-readwrite` are not in the scenario table below, so they exit with code 2 as unknown scenarios until a follow-up change adds the runner. The profiles `tests/Encina.LoadTests/profiles/nbomber.database-uow.json`, `nbomber.database-tenancy.json` and `nbomber.database-readwrite.json` name those `db-*` scenarios, so `--profile` with one of them, or the `--nbomber` alias of `run-load-harness` (for example `--nbomber database-uow`), also exits with code 2 until then. The database steps of `.github/workflows/load-tests.yml` have `continue-on-error: true`: the three steps exit with code 2, their `outcome` is `failure` but their `conclusion` is `success`, so the run and the job stay green until `continue-on-error` is dropped from those steps (#2048). The `--provider` and `--feature` options are parsed but no scenario uses them today; the change that adds the runner also removes `--feature`.
+
+### Scenario table
+
+`--scenario` is resolved through one closed table (`ScenarioRouter`). The names are exact: there are no aliases and no prefixed names such as `msg-inmemory`, `cache-redis`, `lock-sqlserver`, `broker-kafka` or `db-all`.
+
+| Scenario | Workload |
+|----------|----------|
+| `send-burst` | `send_flow` ping workload (default when `--scenario` is omitted) |
+| `mixed-traffic` | `send_flow` and `publish_flow` ping workload; `publish_flow` runs only when the publish rate (`--publish-rate`) is above 0 |
+| `idgen-snowflake`, `idgen-ulid`, `idgen-uuidv7`, `idgen-shardprefixed`, `idgen-all` | ID generation |
+| `messaging` | Messaging; the feature comes from `--messaging-feature` |
+| `caching` | Caching; the provider comes from `--caching-provider` |
+| `locking` | Distributed locking; the provider comes from `--locking-provider` |
+| `brokers` | Message brokers; the provider comes from `--broker-provider` |
+
+Exit codes:
+
+- An unknown name prints `Unknown scenario '<x>'. Known scenarios: <list>.` to stderr and exits with code 2.
+- A run whose dispatch builds zero scenarios exits with code 1.
 
 ### Messaging Load Tests
 
@@ -97,7 +109,7 @@ dotnet run --project tests/Encina.NBomber -- \
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `--scenario` | Scenario category | Required |
+| `--scenario` | A name from the scenario table above | `send-burst` |
 | `--duration` | Test duration in `HH:MM:SS` format | `00:01:00` |
 
 ### Database Options

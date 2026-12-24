@@ -43,6 +43,12 @@ public static class PrivacyByDesignErrors
     /// <summary>Error code when a requested purpose definition is not found in the registry.</summary>
     public const string PurposeNotFoundCode = "pbd.purpose_not_found";
 
+    /// <summary>
+    /// Error code when a purpose declared by a request type is not in the registry: a deployment
+    /// failure (a lost or mistyped registration), not a missing runtime entity.
+    /// </summary>
+    public const string PurposeNotRegisteredCode = "pbd.purpose_not_registered";
+
     /// <summary>Error code when a duplicate purpose name conflicts within the same module scope.</summary>
     public const string DuplicatePurposeCode = "pbd.duplicate_purpose";
 
@@ -195,6 +201,31 @@ public static class PrivacyByDesignErrors
             message: moduleId is not null
                 ? $"Purpose '{purposeName}' not found in module '{moduleId}' or global scope."
                 : $"Purpose '{purposeName}' not found in global scope.",
+            details: new Dictionary<string, object?>
+            {
+                ["purposeName"] = purposeName,
+                ["moduleId"] = moduleId,
+                [MetadataKeyStage] = MetadataKeyStage
+            });
+
+    /// <summary>
+    /// Creates an error when a purpose declared by a request type is not in the registry.
+    /// </summary>
+    /// <param name="purposeName">The declared purpose name that is not registered.</param>
+    /// <param name="moduleId">The module scope that was searched, or <see langword="null"/> for global.</param>
+    /// <returns>An error indicating the declared purpose is not registered.</returns>
+    /// <remarks>
+    /// The category is <see cref="ErrorCategory.Internal"/> (ADR-062 R1): the purpose is a configuration
+    /// entry the caller does not address by an id, so a missing one is a deployment failure and must not
+    /// look like a missing resource (404) to an idempotent client.
+    /// </remarks>
+    public static EncinaError PurposeNotRegistered(string purposeName, string? moduleId = null) =>
+        EncinaErrors.Create(
+            code: PurposeNotRegisteredCode,
+            category: ErrorCategory.Internal,
+            message: moduleId is not null
+                ? $"Declared purpose '{purposeName}' is not registered in module '{moduleId}' or global scope."
+                : $"Declared purpose '{purposeName}' is not registered in global scope.",
             details: new Dictionary<string, object?>
             {
                 ["purposeName"] = purposeName,

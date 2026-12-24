@@ -9,376 +9,376 @@ namespace Encina.Security.ABAC.Diagnostics;
 /// <remarks>
 /// Uses compile-time source generation for zero-allocation logging when the
 /// log level is not enabled. Each method corresponds to a specific ABAC event.
-/// EventIds are in the 9000-9099 range reserved for ABAC diagnostics.
+/// EventIds are in the 51550-51649 range reserved for ABAC diagnostics.
 /// </remarks>
 internal static partial class ABACLogMessages
 {
-    // ── Pipeline Messages (9000-9009) ───────────────────────────────
+    // ── Pipeline Messages (51550-51559) ─────────────────────────────
 
     [LoggerMessage(
-        EventId = 9000,
+        EventId = 51550,
         Level = LogLevel.Debug,
         Message = "ABAC evaluation starting for {RequestType} ({PolicyCount} policy, {ConditionCount} condition attributes)")]
     internal static partial void EvaluationStarting(
         ILogger logger, string requestType, int policyCount, int conditionCount);
 
     [LoggerMessage(
-        EventId = 9001,
+        EventId = 51551,
         Level = LogLevel.Debug,
         Message = "PDP decision for {RequestType}: {Effect} (policy: {PolicyId}, duration: {DurationMs:F2}ms)")]
     internal static partial void PdpDecisionReceived(
         ILogger logger, string requestType, string effect, string? policyId, double durationMs);
 
     [LoggerMessage(
-        EventId = 9002,
+        EventId = 51552,
         Level = LogLevel.Debug,
         Message = "ABAC: Permit for {RequestType}")]
     internal static partial void EvaluationPermitted(
         ILogger logger, string requestType);
 
     [LoggerMessage(
-        EventId = 9003,
+        EventId = 51553,
         Level = LogLevel.Debug,
         Message = "ABAC enforcement: denied {RequestType}")]
     internal static partial void EnforcementDenied(
         ILogger logger, string requestType);
 
     [LoggerMessage(
-        EventId = 9004,
+        EventId = 51554,
         Level = LogLevel.Warning,
         Message = "ABAC enforcement in Warn mode - would deny {RequestType}: {ErrorCode}. Allowing request to proceed")]
     internal static partial void EnforcementWarnMode(
         ILogger logger, string requestType, string errorCode);
 
     [LoggerMessage(
-        EventId = 9005,
+        EventId = 51555,
         Level = LogLevel.Warning,
         Message = "Permit obligations failed for {RequestType}. Overriding to Deny per XACML 7.18: {ErrorCode}")]
     internal static partial void PermitObligationsFailed(
         ILogger logger, string requestType, string errorCode);
 
     [LoggerMessage(
-        EventId = 9006,
+        EventId = 51556,
         Level = LogLevel.Warning,
         Message = "ABAC denial {ErrorCode} for {RequestType} was overridden by an emergency elevation {ElevationId}. Allowing request to proceed")]
     internal static partial void EnforcementElevated(
         ILogger logger, string requestType, string errorCode, Guid elevationId);
 
     [LoggerMessage(
-        EventId = 9008,
+        EventId = 51558,
         Level = LogLevel.Warning,
         Message = "ABAC: Indeterminate for {RequestType}: {Reason}")]
     internal static partial void EvaluationIndeterminate(
         ILogger logger, string requestType, string reason);
 
     [LoggerMessage(
-        EventId = 9009,
+        EventId = 51559,
         Level = LogLevel.Error,
         Message = "ABAC evaluation failed for {RequestType} after {DurationMs:F2}ms")]
     internal static partial void EvaluationFailed(
         ILogger logger, Exception exception, string requestType, double durationMs);
 
-    // ── Obligation Messages (9010-9019) ─────────────────────────────
+    // ── Obligation Messages (51560-51569) ───────────────────────────
 
     [LoggerMessage(
-        EventId = 9010,
+        EventId = 51560,
         Level = LogLevel.Error,
         Message = "No handler registered for mandatory obligation {ObligationId}. Access denied per XACML 7.18")]
     internal static partial void ObligationNoHandler(
         ILogger logger, string obligationId);
 
     [LoggerMessage(
-        EventId = 9011,
+        EventId = 51561,
         Level = LogLevel.Error,
         Message = "Obligation handler for {ObligationId} failed: {ErrorCode}. Access denied per XACML 7.18")]
     internal static partial void ObligationHandlerFailed(
         ILogger logger, string obligationId, string errorCode);
 
     [LoggerMessage(
-        EventId = 9012,
+        EventId = 51562,
         Level = LogLevel.Debug,
         Message = "Obligation {ObligationId} executed successfully")]
     internal static partial void ObligationExecuted(
         ILogger logger, string obligationId);
 
     [LoggerMessage(
-        EventId = 9013,
+        EventId = 51563,
         Level = LogLevel.Debug,
         Message = "{Count} obligation(s) executed successfully")]
     internal static partial void AllObligationsExecuted(
         ILogger logger, int count);
 
     [LoggerMessage(
-        EventId = 9014,
+        EventId = 51564,
         Level = LogLevel.Warning,
         Message = "OnDeny obligation failed for {RequestType}: {ErrorCode}")]
     internal static partial void OnDenyObligationFailed(
         ILogger logger, string requestType, string errorCode);
 
     [LoggerMessage(
-        EventId = 9015,
+        EventId = 51565,
         Level = LogLevel.Debug,
         Message = "OnDeny obligations executed for {RequestType}")]
     internal static partial void OnDenyObligationsExecuted(
         ILogger logger, string requestType);
 
-    // ── Advice Messages (9020-9029) ─────────────────────────────────
+    // ── Advice Messages (51570-51579) ───────────────────────────────
 
     [LoggerMessage(
-        EventId = 9020,
+        EventId = 51570,
         Level = LogLevel.Debug,
         Message = "No handler registered for advice {AdviceId}. Skipping (advice is best-effort)")]
     internal static partial void AdviceNoHandler(
         ILogger logger, string adviceId);
 
     [LoggerMessage(
-        EventId = 9021,
+        EventId = 51571,
         Level = LogLevel.Warning,
         Message = "Advice handler for {AdviceId} failed: {ErrorCode}. Continuing (advice is best-effort)")]
     internal static partial void AdviceHandlerFailed(
         ILogger logger, string adviceId, string errorCode);
 
     [LoggerMessage(
-        EventId = 9022,
+        EventId = 51572,
         Level = LogLevel.Debug,
         Message = "Advice {AdviceId} executed successfully")]
     internal static partial void AdviceExecuted(
         ILogger logger, string adviceId);
 
-    // ── PAP Store Messages (9030-9040) ────────────────────────────────
+    // ── PAP Store Messages (51580-51590) ──────────────────────────────
 
     [LoggerMessage(
-        EventId = 9030,
+        EventId = 51580,
         Level = LogLevel.Debug,
         Message = "PAP loading {EntityType} from persistent store")]
     internal static partial void PapLoadStarting(
         ILogger logger, string entityType);
 
     [LoggerMessage(
-        EventId = 9031,
+        EventId = 51581,
         Level = LogLevel.Debug,
         Message = "PAP loaded {Count} {EntityType} from persistent store ({DurationMs:F2}ms)")]
     internal static partial void PapLoadCompleted(
         ILogger logger, int count, string entityType, double durationMs);
 
     [LoggerMessage(
-        EventId = 9032,
+        EventId = 51582,
         Level = LogLevel.Debug,
         Message = "PAP saving {EntityType} '{EntityId}' to persistent store")]
     internal static partial void PapSaveStarting(
         ILogger logger, string entityType, string entityId);
 
     [LoggerMessage(
-        EventId = 9033,
+        EventId = 51583,
         Level = LogLevel.Debug,
         Message = "PAP saved {EntityType} '{EntityId}' to persistent store ({DurationMs:F2}ms)")]
     internal static partial void PapSaveCompleted(
         ILogger logger, string entityType, string entityId, double durationMs);
 
     [LoggerMessage(
-        EventId = 9034,
+        EventId = 51584,
         Level = LogLevel.Debug,
         Message = "PAP deleting {EntityType} '{EntityId}' from persistent store")]
     internal static partial void PapDeleteStarting(
         ILogger logger, string entityType, string entityId);
 
     [LoggerMessage(
-        EventId = 9035,
+        EventId = 51585,
         Level = LogLevel.Debug,
         Message = "PAP deleted {EntityType} '{EntityId}' from persistent store ({DurationMs:F2}ms)")]
     internal static partial void PapDeleteCompleted(
         ILogger logger, string entityType, string entityId, double durationMs);
 
     [LoggerMessage(
-        EventId = 9038,
+        EventId = 51588,
         Level = LogLevel.Debug,
         Message = "PAP serialized {EntityType} to JSON ({JsonSize} bytes, {DurationMs:F2}ms)")]
     internal static partial void PapSerializeCompleted(
         ILogger logger, string entityType, int jsonSize, double durationMs);
 
     [LoggerMessage(
-        EventId = 9039,
+        EventId = 51589,
         Level = LogLevel.Information,
         Message = "Persistent PAP store connectivity verified ({PolicySetCount} policy sets, {PolicyCount} standalone policies)")]
     internal static partial void PapStoreConnectivityVerified(
         ILogger logger, int policySetCount, int policyCount);
 
-    // ── XACML XML Serialization Messages (9050-9059) ─────────────────
+    // ── XACML XML Serialization Messages (51600-51609) ───────────────
 
     [LoggerMessage(
-        EventId = 9050,
+        EventId = 51600,
         Level = LogLevel.Debug,
         Message = "XACML XML serialization completed for {EntityType} '{EntityId}' ({XmlSizeBytes} bytes, {DurationMs:F2}ms)")]
     internal static partial void XacmlXmlSerializationCompleted(
         ILogger logger, string entityType, string entityId, long xmlSizeBytes, double durationMs);
 
     [LoggerMessage(
-        EventId = 9051,
+        EventId = 51601,
         Level = LogLevel.Debug,
         Message = "XACML XML deserialization completed for {EntityType} '{EntityId}' ({DurationMs:F2}ms)")]
     internal static partial void XacmlXmlDeserializationCompleted(
         ILogger logger, string entityType, string entityId, double durationMs);
 
     [LoggerMessage(
-        EventId = 9052,
+        EventId = 51602,
         Level = LogLevel.Warning,
         Message = "XACML XML deserialization failed for {EntityType}: {Reason}")]
     internal static partial void XacmlXmlDeserializationFailed(
         ILogger logger, string entityType, string reason);
 
     [LoggerMessage(
-        EventId = 9053,
+        EventId = 51603,
         Level = LogLevel.Information,
         Message = "XACML document has no Encina extensions for {EntityType} '{EntityId}'. Applying defaults (IsEnabled=true, Priority=0)")]
     internal static partial void XacmlXmlExtensionsMissing(
         ILogger logger, string entityType, string entityId);
 
     [LoggerMessage(
-        EventId = 9054,
+        EventId = 51604,
         Level = LogLevel.Warning,
         Message = "Unknown XACML function URN '{FunctionUrn}' encountered during deserialization. Passing through as-is")]
     internal static partial void XacmlXmlUnknownFunction(
         ILogger logger, string functionUrn);
 
     [LoggerMessage(
-        EventId = 9055,
+        EventId = 51605,
         Level = LogLevel.Debug,
         Message = "Unknown XACML expression element '{ElementName}' encountered. Treating as string AttributeValue")]
     internal static partial void XacmlXmlUnknownElement(
         ILogger logger, string elementName);
 
-    // ── Required Policy, Condition and Handler Messages (9072-9078) ──
-    // Event IDs: 9072-9078 (see EventIdRanges.SecurityABAC). Codes and exception types only,
+    // ── Required Policy, Condition and Handler Messages (51622-51628) ──
+    // Event IDs: 51622-51628 (see EventIdRanges.SecurityABAC). Codes and exception types only,
     // never an error or exception message.
 
     [LoggerMessage(
-        EventId = 9072,
+        EventId = 51622,
         Level = LogLevel.Warning,
         Message = "Lookup of required policy {PolicyId} failed: {ErrorCode}. The policy is Indeterminate")]
     internal static partial void RequiredPolicyLookupFailed(
         ILogger logger, string policyId, string errorCode);
 
     [LoggerMessage(
-        EventId = 9073,
+        EventId = 51623,
         Level = LogLevel.Error,
         Message = "Unexpected error while evaluating required policy {PolicyId}. The policy is Indeterminate")]
     internal static partial void RequiredPolicyEvaluationFailed(
         ILogger logger, Exception exception, string policyId);
 
     [LoggerMessage(
-        EventId = 9074,
+        EventId = 51624,
         Level = LogLevel.Warning,
         Message = "Required policy {PolicyId} for {RequestType} is not a top-level policy set or standalone policy in the policy store. The request is denied in Block mode and proceeds in Warn mode")]
     internal static partial void RequiredPolicyNotFound(
         ILogger logger, string policyId, string requestType);
 
     [LoggerMessage(
-        EventId = 9075,
+        EventId = 51625,
         Level = LogLevel.Debug,
         Message = "Condition {ConditionIndex} for {RequestType} evaluated to false. Access denied")]
     internal static partial void ConditionNotMet(
         ILogger logger, int conditionIndex, string requestType);
 
     [LoggerMessage(
-        EventId = 9076,
+        EventId = 51626,
         Level = LogLevel.Warning,
         Message = "Condition {ConditionIndex} for {RequestType} could not be compiled: {ErrorCode}. The condition is Indeterminate")]
     internal static partial void ConditionCompilationFailed(
         ILogger logger, int conditionIndex, string requestType, string errorCode);
 
     [LoggerMessage(
-        EventId = 9077,
+        EventId = 51627,
         Level = LogLevel.Warning,
         Message = "Condition {ConditionIndex} for {RequestType} failed during evaluation. The condition is Indeterminate")]
     internal static partial void ConditionEvaluationFailed(
         ILogger logger, Exception exception, int conditionIndex, string requestType);
 
     [LoggerMessage(
-        EventId = 9078,
+        EventId = 51628,
         Level = LogLevel.Error,
         Message = "Handler for obligation or advice {ObligationId} threw an exception")]
     internal static partial void ObligationHandlerThrew(
         ILogger logger, Exception exception, string obligationId);
 
-    // ── Enforcement Disabled (9085) ──────────────────────────────────
-    // Event ID 9085 (see EventIdRanges.SecurityABAC) is the "Enforcement Disabled" id of the
+    // ── Enforcement Disabled (51635) ─────────────────────────────────
+    // Event ID 51635 (see EventIdRanges.SecurityABAC) is the "Enforcement Disabled" id of the
     // decision audit trail (#751), allocated by #1705: it is logged once at startup when the
     // final options disable enforcement; #751 adds its once-per-request-type call to this method.
 
     [LoggerMessage(
-        EventId = 9085,
+        EventId = 51635,
         Level = LogLevel.Warning,
         Message = "ABAC enforcement is disabled (EnforcementMode = Disabled): requests with [RequirePolicy] or [RequireCondition] run without any ABAC evaluation")]
     internal static partial void EnforcementDisabled(ILogger logger);
 
-    // ── Fail-Closed Messages (9091-9093) ─────────────────────────────
-    // Event IDs: 9091-9093 (see EventIdRanges.SecurityABAC; 9079-9089 belong to the
+    // ── Fail-Closed Messages (51641-51643) ───────────────────────────
+    // Event IDs: 51641-51643 (see EventIdRanges.SecurityABAC; 51629-51639 belong to the
     // decision audit trail of #751). Codes and exception types only, never a user identifier,
     // an error message or an exception message (#1676).
 
     [LoggerMessage(
-        EventId = 9091,
+        EventId = 51641,
         Level = LogLevel.Warning,
         Message = "ABAC denied {RequestType}: the request has no authenticated caller ({ErrorCode}). The request is denied in every enforcement mode")]
     internal static partial void UnauthenticatedCaller(
         ILogger logger, string requestType, string errorCode);
 
     [LoggerMessage(
-        EventId = 9092,
+        EventId = 51642,
         Level = LogLevel.Warning,
         Message = "Retrieval of the {Source} from the policy administration point failed: {ErrorCode}. The decision is Indeterminate")]
     internal static partial void PolicyRetrievalFailed(
         ILogger logger, string source, string errorCode);
 
     [LoggerMessage(
-        EventId = 9093,
+        EventId = 51643,
         Level = LogLevel.Error,
         Message = "Unexpected error while evaluating the policy store. The decision is Indeterminate")]
     internal static partial void StoreEvaluationFailed(
         ILogger logger, Exception exception);
 
-    // ── Decision Audit (9079-9089) ───────────────────────────────────
-    // Event IDs: 9079-9089 (see EventIdRanges.SecurityABAC), the block reserved for the decision
-    // audit trail of #751; 9084, 9086 and 9087 are the startup check. Codes and exception types
+    // ── Decision Audit (51629-51639) ─────────────────────────────────
+    // Event IDs: 51629-51639 (see EventIdRanges.SecurityABAC), the block reserved for the decision
+    // audit trail of #751; 51634, 51636 and 51637 are the startup check. Codes and exception types
     // only: never a subject, a tenant, an attribute value, an error message or an exception message.
 
     [LoggerMessage(
-        EventId = 9079,
+        EventId = 51629,
         Level = LogLevel.Debug,
         Message = "ABAC decision for {RequestType} recorded: outcome {EnforcedOutcome}, reason {ReasonCode}")]
     internal static partial void DecisionRecorded(
         ILogger logger, string requestType, string enforcedOutcome, string reasonCode);
 
     [LoggerMessage(
-        EventId = 9080,
+        EventId = 51630,
         Level = LogLevel.Error,
         Message = "The ABAC decision for {RequestType} could not be recorded ({FailureCode}). The request is denied (FailClosed)")]
     internal static partial void DecisionAuditFailedAccessDenied(
         ILogger logger, string requestType, string failureCode);
 
     [LoggerMessage(
-        EventId = 9081,
+        EventId = 51631,
         Level = LogLevel.Warning,
         Message = "The ABAC decision for {RequestType} could not be recorded ({FailureCode}). The request proceeds (BestEffort)")]
     internal static partial void DecisionAuditFailedProceeding(
         ILogger logger, string requestType, string failureCode);
 
     [LoggerMessage(
-        EventId = 9082,
+        EventId = 51632,
         Level = LogLevel.Error,
         Message = "The ABAC decision for {RequestType}, which was denied, could not be recorded ({FailureCode}). The denial stands")]
     internal static partial void DecisionAuditFailedForDeniedRequest(
         ILogger logger, string requestType, string failureCode);
 
     [LoggerMessage(
-        EventId = 9083,
+        EventId = 51633,
         Level = LogLevel.Error,
         Message = "The decision recorder threw while recording the ABAC decision for {RequestType}")]
     internal static partial void DecisionRecorderThrew(
         ILogger logger, Exception exception, string requestType);
 
     [LoggerMessage(
-        EventId = 9088,
+        EventId = 51638,
         Level = LogLevel.Debug,
         Message = "The evaluation trace of the ABAC decision for {RequestType} reached the limit of {MaxTraceEntries} entries and is truncated")]
     internal static partial void EvaluationTraceTruncated(
@@ -386,10 +386,10 @@ internal static partial class ABACLogMessages
 
     /// <summary>
     /// The write of a decision record failed or timed out, but the entry with its decision id was
-    /// found committed, so the record counts as written (Event IDs 9079-9089, see EventIdRanges.SecurityABAC).
+    /// found committed, so the record counts as written (Event IDs 51629-51639, see EventIdRanges.SecurityABAC).
     /// </summary>
     [LoggerMessage(
-        EventId = 9089,
+        EventId = 51639,
         Level = LogLevel.Debug,
         Message = "The write of ABAC decision {DecisionId} reported a failure ({FailureCode}) but the entry is stored; the record counts as written")]
     internal static partial void DecisionAlreadyStored(
@@ -397,30 +397,30 @@ internal static partial class ABACLogMessages
 
     /// <summary>
     /// The decision audit runs in <c>BestEffort</c>: a request proceeds when its record cannot be
-    /// written (startup check, Event ID 9084, see EventIdRanges.SecurityABAC).
+    /// written (startup check, Event ID 51634, see EventIdRanges.SecurityABAC).
     /// </summary>
     [LoggerMessage(
-        EventId = 9084,
+        EventId = 51634,
         Level = LogLevel.Warning,
         Message = "The ABAC decision audit runs in BestEffort mode: a request proceeds even when its decision record cannot be written, so the trail may be incomplete")]
     internal static partial void DecisionAuditBestEffort(ILogger logger);
 
     /// <summary>
     /// The decision audit writes to the in-memory operation audit store, which loses the trail on
-    /// restart (startup check, Event ID 9086, see EventIdRanges.SecurityABAC).
+    /// restart (startup check, Event ID 51636, see EventIdRanges.SecurityABAC).
     /// </summary>
     [LoggerMessage(
-        EventId = 9086,
+        EventId = 51636,
         Level = LogLevel.Warning,
         Message = "The ABAC decision audit writes to InMemoryOperationAuditStore: the trail is lost when the process stops. Register a persistent IOperationAuditStore for production")]
     internal static partial void DecisionAuditInMemoryStore(ILogger logger);
 
     /// <summary>
     /// The decision audit is enabled but no <c>IOperationAuditStore</c> is registered: the application
-    /// fails to start (startup check, Event ID 9087, see EventIdRanges.SecurityABAC).
+    /// fails to start (startup check, Event ID 51637, see EventIdRanges.SecurityABAC).
     /// </summary>
     [LoggerMessage(
-        EventId = 9087,
+        EventId = 51637,
         Level = LogLevel.Critical,
         Message = "The ABAC decision audit is enabled but no IOperationAuditStore is registered. Register one (for example through a provider package) or disable DecisionAudit")]
     internal static partial void DecisionAuditStoreMissing(ILogger logger);
@@ -428,10 +428,10 @@ internal static partial class ABACLogMessages
     /// <summary>
     /// A stored decision audit entry could not be read back; the query fails with
     /// <c>abac.decision_audit_record_unreadable</c>. The exception arrives redacted (type and stack
-    /// trace only) (Event ID 9098, see EventIdRanges.SecurityABAC).
+    /// trace only) (Event ID 51648, see EventIdRanges.SecurityABAC).
     /// </summary>
     [LoggerMessage(
-        EventId = 9098,
+        EventId = 51648,
         Level = LogLevel.Error,
         Message = "A stored ABAC decision audit entry could not be read; the query fails")]
     internal static partial void DecisionAuditRecordUnreadable(ILogger logger, Exception exception);
@@ -439,10 +439,10 @@ internal static partial class ABACLogMessages
     /// <summary>
     /// The write of a decision record failed and the look-up that would confirm a committed entry
     /// failed too (a store error code or an exception type, never a message), so the write stays
-    /// unconfirmed (Event ID 9099, see EventIdRanges.SecurityABAC).
+    /// unconfirmed (Event ID 51649, see EventIdRanges.SecurityABAC).
     /// </summary>
     [LoggerMessage(
-        EventId = 9099,
+        EventId = 51649,
         Level = LogLevel.Debug,
         Message = "The write of ABAC decision {DecisionId} failed ({FailureCode}) and the look-up that would confirm it failed too ({LookupFailure}); the write stays unconfirmed")]
     internal static partial void DecisionStoredCheckFailed(

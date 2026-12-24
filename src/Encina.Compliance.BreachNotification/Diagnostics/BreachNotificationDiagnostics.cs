@@ -23,7 +23,7 @@ namespace Encina.Compliance.BreachNotification.Diagnostics;
 /// <para>
 /// The breach notification module uses Marten event sourcing for aggregate persistence.
 /// Audit trail data is derived from the event stream rather than a separate store.
-/// Cache-aside pattern is used for read model queries via <c>ICacheProvider</c>.
+/// Read model queries are never cached, so a read reflects the latest projected state.
 /// </para>
 /// </remarks>
 internal static class BreachNotificationDiagnostics
@@ -62,9 +62,6 @@ internal static class BreachNotificationDiagnostics
 
     /// <summary>The reason a check or operation failed.</summary>
     internal const string TagFailureReason = "breach.failure_reason";
-
-    /// <summary>The cache key used for a cache-aside lookup.</summary>
-    internal const string TagCacheKey = "breach.cache_key";
 
     /// <summary>The name of the service operation being executed.</summary>
     internal const string TagOperationName = "breach.operation";
@@ -126,20 +123,6 @@ internal static class BreachNotificationDiagnostics
     internal static readonly Counter<long> BreachesClosedTotal =
         Meter.CreateCounter<long>("breach.closed.total",
             description: "Total number of breaches closed.");
-
-    /// <summary>
-    /// Total cache hits for breach read model queries.
-    /// </summary>
-    internal static readonly Counter<long> CacheHitsTotal =
-        Meter.CreateCounter<long>("breach.cache.hits.total",
-            description: "Total cache hits for breach read model queries.");
-
-    /// <summary>
-    /// Total cache misses for breach read model queries.
-    /// </summary>
-    internal static readonly Counter<long> CacheMissesTotal =
-        Meter.CreateCounter<long>("breach.cache.misses.total",
-            description: "Total cache misses for breach read model queries.");
 
     /// <summary>
     /// Total aggregate load operations from the event store.
