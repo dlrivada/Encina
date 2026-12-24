@@ -164,29 +164,6 @@ public sealed class InterceptorWiringRegistrationTests : IDisposable
     }
 
     [Fact]
-    public async Task StartupCheck_LogChangesToStore_IsRejectedUntilTheAuditLogWriteLands()
-    {
-        // Arrange
-        var services = NewServices();
-        services.AddDbContext<WiringDbContext>(options => options.UseSqlite(_connection));
-        services.AddEncinaEntityFrameworkCore<WiringDbContext>(config =>
-        {
-            config.UseAuditing = true;
-            config.UseAuditLogStore = true;
-            config.AuditingOptions.LogChangesToStore = true;
-        });
-        using var provider = Build(services);
-
-        // Act
-        var check = provider.GetServices<Microsoft.Extensions.Hosting.IHostedService>().Single();
-        var failure = await Should.ThrowAsync<InvalidOperationException>(() => check.StartAsync(CancellationToken.None));
-
-        // Assert
-        failure.Message.ShouldContain("LogChangesToStore");
-        failure.Message.ShouldContain("2477");
-    }
-
-    [Fact]
     public async Task StartupCheck_EveryEnabledOptionWired_Passes()
     {
         // Arrange
