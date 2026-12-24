@@ -1622,12 +1622,12 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "unit": 90,
-        "guard": 35
+        "unit": 98,
+        "guard": 48
       },
       "justifications": {
-        "unit": "Unit tests run every strategy, timeout, cancellation and failure path through the real runner, including the derived category of quorum_not_reached and all_scatters_failed (measured 91%).",
-        "guard": "Guard tests reach the constructor and ExecuteAsync argument checks (measured 39%)."
+        "unit": "Unit tests run every strategy, timeout, cancellation and failure path through the real runner, including a handler's and gather's own cancellation versus cancellation through the received token (measured 99.6%).",
+        "guard": "Guard tests reach the constructor and ExecuteAsync argument checks and the success path of a fan-out; the strategy, cancellation and failure branches are unit territory (measured 48.6%)."
       }
     },
     "Scheduling/CompiledExpressionScheduledMessageDispatcher.cs": {
