@@ -322,7 +322,7 @@ Encina does not look up separate keys per tenant in the key provider; the `ITena
 
 | `RequireTenant` | Behavior without a tenant |
 |-----------------|---------------------------|
-| `null` (default) | Fails closed when `Encina.Tenancy` is registered (an `ITenantProvider` service exists); allowed when tenancy is not registered |
+| `null` (default) | Fails closed when `MultiTenancyMarker` is registered (`AddEncinaTenancy` does it; an application that resolves tenants itself registers it with `services.AddSingleton<MultiTenancyMarker>()`); allowed when it is not registered |
 | `true` | Always fails closed |
 | `false` | Explicit opt-out: allowed even in a multi-tenant application; the encryptor logs a warning once, when it is first created (a lazy singleton, so on first resolution) |
 
@@ -424,7 +424,7 @@ All operations return `Either<EncinaError, T>` following Railway Oriented Progra
 | `encryption.key_not_found` | Key ID not found in provider | `keyId` |
 | `encryption.encryption_failed` | The AES-GCM primitive throws while encrypting | `keyId`, `stage` |
 | `encryption.invalid_ciphertext` | Serialized value cannot be parsed, or decryption fails for any reason tied to the stored value or the key (wrong-sized nonce or tag, tag that fails verification, tampered ciphertext, mismatched associated data, wrong key). Always the same generic error, so it is not a decryption oracle | `propertyName` (never the key id) |
-| `encryption.tenant_required` | A tenant is required (`RequireTenant` is `true`, or `null` with `Encina.Tenancy` registered) and the context has no tenant | `stage` |
+| `encryption.tenant_required` | A tenant is required (`RequireTenant` is `true`, or `null` with `MultiTenancyMarker` registered) and the context has no tenant | `stage` |
 | `encryption.reserved_purpose` | A field uses the reserved purpose `Encina.Messaging.Payload.v1` | |
 | `encryption.algorithm_not_supported` | Unknown encryption algorithm | `algorithm` |
 | `encryption.key_rotation_failed` | Key rotation operation fails | (exception details) |
@@ -457,7 +457,7 @@ services.AddEncinaEncryption(options =>
     options.FailOnDecryptionError = true;
 
     // Deny encryption and decryption without a tenant
-    // (default: null = auto-detect, required when Encina.Tenancy is registered;
+    // (default: null = auto-detect, required when MultiTenancyMarker is registered;
     // true = always required; false = explicit opt-out)
     options.RequireTenant = null;
 
