@@ -228,7 +228,17 @@
         "guard"
       ],
       "defaultRule": "*Extensions.cs",
-      "reason": "ServiceCollection extensions with conditional registration"
+      "reason": "ServiceCollection extensions with conditional registration",
+      "targets": {
+        "unit": 100,
+        "guard": 20,
+        "integration": 100
+      },
+      "justifications": {
+        "unit": "The unit test registers the aggregates and the data location projection and resolves them (5 of 5 lines, measured 100%).",
+        "guard": "The guard test reaches only the null-argument check of the extension (measured 20%).",
+        "integration": "The integration test builds the provider with ValidateOnBuild and ValidateScopes through the real registration (measured 100%)."
+      }
     },
     "DataResidencyOptions.cs": {
       "defaultTests": [
@@ -503,7 +513,21 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 11,
+        "contract": 65,
+        "property": 44,
+        "integration": 61
+      },
+      "justifications": {
+        "unit": "Tenant scoping, fail-closed, cache, mismatch and every command and query path are driven through mocked repositories (measured 100%).",
+        "guard": "Guard tests reach only the constructor null checks; the operations take no checked reference parameters beyond strings (measured 11.2%).",
+        "contract": "The tenant-isolation contract drives the read operations and the by-id commands of the interface (measured 65.7%).",
+        "property": "The tenant-isolation property drives the reads and the by-id operations over generated tenants; the registration path is not part of the invariant (measured 44.2%).",
+        "integration": "Real Marten and PostgreSQL drive registration, the four queries, RemoveByEntity and the fail-closed path; the other by-id commands are covered by unit tests (measured 61.4%)."
+      }
     },
     "Services/DefaultResidencyPolicyService.cs": {
       "defaultTests": [
