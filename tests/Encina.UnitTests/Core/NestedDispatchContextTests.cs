@@ -577,8 +577,9 @@ public sealed class NestedDispatchContextTests
         repeated.ShouldBeSuccess().ShouldBe(1);
         counters["outer"].ShouldBe(1);
         counters["a"].ShouldBe(1);
-        inbox.IsMessageProcessed("order-1").ShouldBeTrue();
-        inbox.GetAddedMessages().ShouldHaveSingleItem().MessageId.ShouldBe("order-1");
+        var storedKey = InboxMessageKey.Create("tenant-1", typeof(InboxOuter), "order-1", "user-1");
+        inbox.IsMessageProcessed(storedKey).ShouldBeTrue();
+        inbox.GetAddedMessages().ShouldHaveSingleItem().MessageId.ShouldBe(storedKey);
     }
 
     [Fact]
@@ -608,7 +609,7 @@ public sealed class NestedDispatchContextTests
         var counters = provider.GetRequiredService<Counters>();
         counters["outer"].ShouldBe(2);
         counters["a"].ShouldBe(1);
-        inbox.IsMessageProcessed("child-1").ShouldBeTrue();
+        inbox.IsMessageProcessed(InboxMessageKey.Create("tenant-1", typeof(InboxInner), "child-1", "user-1")).ShouldBeTrue();
     }
 
     [Fact]

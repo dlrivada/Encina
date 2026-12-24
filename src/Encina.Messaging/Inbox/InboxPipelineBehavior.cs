@@ -80,10 +80,13 @@ public sealed class InboxPipelineBehavior<TRequest, TResponse> : IPipelineBehavi
         }
 
         // Process through orchestrator
+        // Gates tolerate a context with no identity (IRequestContext.Identity); it is anonymous.
+        var identity = context.Identity ?? RequestIdentity.Anonymous;
         var metadata = new InboxMetadata
         {
             CorrelationId = context.CorrelationId,
-            UserId = context.UserId,
+            UserId = identity.UserId,
+            IdentityKind = identity.Kind,
             TenantId = context.TenantId,
             Timestamp = context.Timestamp
         };
