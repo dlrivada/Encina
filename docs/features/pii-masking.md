@@ -322,6 +322,7 @@ flowchart LR
 - A decorated property whose JSON node is an object or an array (for example through a property-level `[JsonConverter]`) fails whatever its value and regardless of the declared type of the call, including `MaskObject<object>`.
 - Accepted cost: an unlocated decorated property whose copy holds a non-empty default (for example from an initializer) also fails, because it cannot be told from a leak. This is also new behavior: before, such a copy was returned without masking and without an error.
 - A decorated member of a base class that a derived class hides with `new` is masked as its own member: the serializer writes both members, possibly under different JSON names.
+- A member that hides a decorated member of the same name (declared with `new`, at any distance up the hierarchy) and carries no masking attribute of its own inherits the treatment of the hidden member. When it cannot be masked (for example it is not a `string`), masking fails with `InvalidOperationException`. An attribute on the hiding member itself wins over the inherited one.
 - A type with decorated members that applies to the context and is serialized by its own type-level `JsonConverter` (not through the object contract) makes masking fail with `InvalidOperationException`, because its members cannot be located in the JSON.
 
 A computed member under a class-level `[PII]`, `[SensitiveData]` or `[MaskInLogs]` fails closed in the same way.
