@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Text.RegularExpressions;
 using Encina.Caching;
 using Encina.EntityFrameworkCore.Caching;
 using Encina.Testing.Identity;
@@ -300,6 +301,29 @@ public class DefaultQueryCacheKeyGeneratorTests
 
         // Assert
         result.EntityTypes.Count.ShouldBe(2);
+    }
+
+    #endregion
+
+    #region Regex Timeout Tests (#5507)
+
+    [Fact]
+    public void Generate_WhenTableExtractionTimesOut_LetsTheExceptionThrough()
+    {
+        var command = CreateMockCommand(SqlTableExtractorTests.PathologicalSql());
+        var context = CreateMockDbContext("Orders", "Customers");
+
+        Should.Throw<RegexMatchTimeoutException>(() => _sut.Generate(command, context));
+    }
+
+    [Fact]
+    public void Generate_WithRequestContext_WhenTableExtractionTimesOut_LetsTheExceptionThrough()
+    {
+        var command = CreateMockCommand(SqlTableExtractorTests.PathologicalSql());
+        var context = CreateMockDbContext("Orders", "Customers");
+
+        Should.Throw<RegexMatchTimeoutException>(
+            () => _sut.Generate(command, context, CreateRequestContext(tenantId: "tenant-a")));
     }
 
     #endregion

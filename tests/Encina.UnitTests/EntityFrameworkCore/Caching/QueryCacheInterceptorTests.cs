@@ -405,6 +405,80 @@ public class QueryCacheInterceptorTests
 
     #endregion
 
+    #region Regex Timeout Bypass Tests (#5507)
+
+    [Fact]
+    public void ReaderExecuting_WhenKeyGenerationTimesOut_RunsTheQueryUncached_AndLogs20106()
+    {
+        var logger = new Microsoft.Extensions.Logging.Testing.FakeLogger<QueryCacheInterceptor>();
+        var interceptor = new QueryCacheInterceptor(_cacheProvider, _keyGenerator, CreateOptions(), _serviceProvider, logger);
+        var command = Substitute.For<DbCommand>();
+        var eventData = CreateCommandEventData(Substitute.For<DbContext>());
+        ArrangeKeyGenerationTimeout();
+
+        InterceptionResult<DbDataReader> result = default;
+        Should.NotThrow(() => result = interceptor.ReaderExecuting(command, eventData, default));
+        interceptor.ReaderExecuted(command, null!, Substitute.For<DbDataReader>());
+
+        result.HasResult.ShouldBeFalse();
+        _cacheProvider.ReceivedCalls().ShouldBeEmpty();
+        var entry = logger.Collector.GetSnapshot().Single();
+        entry.Id.Id.ShouldBe(20106);
+        entry.Level.ShouldBe(LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task ReaderExecutingAsync_WhenKeyGenerationTimesOut_RunsTheQueryUncached_AndLogs20106()
+    {
+        var logger = new Microsoft.Extensions.Logging.Testing.FakeLogger<QueryCacheInterceptor>();
+        var interceptor = new QueryCacheInterceptor(_cacheProvider, _keyGenerator, CreateOptions(), _serviceProvider, logger);
+        var command = Substitute.For<DbCommand>();
+        var eventData = CreateCommandEventData(Substitute.For<DbContext>());
+        ArrangeKeyGenerationTimeout();
+
+        InterceptionResult<DbDataReader> result = default;
+        await Should.NotThrowAsync(async () =>
+            result = await interceptor.ReaderExecutingAsync(command, eventData, default));
+        await interceptor.ReaderExecutedAsync(command, null!, Substitute.For<DbDataReader>());
+
+        result.HasResult.ShouldBeFalse();
+        _cacheProvider.ReceivedCalls().ShouldBeEmpty();
+        var entry = logger.Collector.GetSnapshot().Single();
+        entry.Id.Id.ShouldBe(20106);
+        entry.Level.ShouldBe(LogLevel.Warning);
+    }
+
+    [Fact]
+    public void ReaderExecuting_WithTheDefaultGeneratorAndUnparsableSql_NeverTouchesTheCache()
+    {
+        var generator = new DefaultQueryCacheKeyGenerator(Options.Create(new QueryCacheOptions()));
+        var interceptor = new QueryCacheInterceptor(_cacheProvider, generator, CreateOptions(), _serviceProvider, _logger);
+        var command = Substitute.For<DbCommand>();
+        command.CommandText.Returns(SqlTableExtractorTests.PathologicalSql());
+        var eventData = CreateCommandEventData(Substitute.For<DbContext>());
+
+        Should.NotThrow(() => interceptor.ReaderExecuting(command, eventData, default));
+
+        _cacheProvider.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ReaderExecuting_WhenKeyGenerationFailsForAnotherReason_StillThrows()
+    {
+        var interceptor = CreateInterceptor();
+        _keyGenerator.Generate(Arg.Any<DbCommand>(), Arg.Any<DbContext>())
+            .Returns(_ => throw new InvalidOperationException("broken generator"));
+
+        Should.Throw<InvalidOperationException>(() => interceptor.ReaderExecuting(
+            Substitute.For<DbCommand>(), CreateCommandEventData(Substitute.For<DbContext>()), default));
+    }
+
+    private void ArrangeKeyGenerationTimeout() =>
+        _keyGenerator.Generate(Arg.Any<DbCommand>(), Arg.Any<DbContext>())
+            .Returns(_ => throw new System.Text.RegularExpressions.RegexMatchTimeoutException());
+
+    #endregion
+
     #region SaveChanges Invalidation Tests
 
     [Fact]
