@@ -175,6 +175,32 @@ public sealed class InterceptorWiringRegistrationTests : IDisposable
     }
 
     [Fact]
+    public async Task UseAuditingAndSoftDelete_WithTheAuditLogStore_AsyncSaveWritesOneLogRowPerChange()
+    {
+        // Arrange: two save interceptors make EF Core run them through its composite interceptor, which is async
+        var services = NewServices();
+        services.AddDbContext<WiringDbContext>(options => options.UseSqlite(_connection));
+        services.AddEncinaEntityFrameworkCore<WiringDbContext>(config =>
+        {
+            config.UseAuditing = true;
+            config.UseSoftDelete = true;
+            config.UseAuditLogStore = true;
+            config.AuditingOptions.LogChangesToStore = true;
+        });
+        using var provider = Build(services);
+        using var scope = provider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<WiringDbContext>();
+        await context.Database.EnsureCreatedAsync();
+
+        // Act
+        context.AuditedDocs.Add(new AuditedDoc { Id = Guid.NewGuid(), Name = "logged" });
+        await context.SaveChangesAsync();
+
+        // Assert
+        ScalarLong("SELECT COUNT(*) FROM AuditLogs").ShouldBe(1);
+    }
+
+    [Fact]
     public void UseAuditing_SynchronousSaveWithAFailingStore_KeepsTheSavedRowAndLogsTheFailure()
     {
         // Arrange
