@@ -2,7 +2,10 @@ using Encina.Compliance.AIAct;
 using Encina.Compliance.AIAct.Abstractions;
 using Encina.Compliance.AIAct.Model;
 using LanguageExt;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Shouldly;
@@ -103,7 +106,155 @@ public class AIActCompliancePipelineBehaviorTests
         // Assert
         handlerCalls.ShouldBe(0);
         result.IsLeft.ShouldBeTrue();
-        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe("aiact.human_oversight_not_configured");
+        var error = (EncinaError)result;
+        error.GetCode().IfNone(string.Empty).ShouldBe(AIActErrors.HumanOversightNotConfiguredCode);
+        error.GetCategory().ShouldBe(ErrorCategory.Forbidden);
+    }
+
+    [Fact]
+    public async Task Handle_OversightRequired_OptOut_ShouldCallHandlerAndLogWarning()
+    {
+        // Arrange
+        SetupValidator(requiresOversight: true);
+        var logger = new FakeLogger<AIActCompliancePipelineBehavior<SampleHighRiskRequest, Unit>>();
+        var gate = Substitute.For<IHumanOversightGate>();
+        var behavior = CreateGatedBehavior(gate, logger, o => o.AllowExecutionWithoutHumanOversight = true);
+        var handlerCalls = 0;
+
+        // Act
+        var result = await behavior.Handle(
+            new SampleHighRiskRequest(), RequestContext.CreateForTest(), CountingNext(() => handlerCalls++), CancellationToken.None);
+
+        // Assert
+        result.IsRight.ShouldBeTrue();
+        handlerCalls.ShouldBe(1);
+        ShouldHaveWarnedOversightNotEnforced(logger);
+        gate.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Handle_OversightRequired_WarnMode_ShouldCallHandlerAndLogWarning()
+    {
+        // Arrange
+        SetupValidator(requiresOversight: true);
+        var logger = new FakeLogger<AIActCompliancePipelineBehavior<SampleHighRiskRequest, Unit>>();
+        var behavior = CreateGatedBehavior(null, logger, o => o.EnforcementMode = AIActEnforcementMode.Warn);
+        var handlerCalls = 0;
+
+        // Act
+        var result = await behavior.Handle(
+            new SampleHighRiskRequest(), RequestContext.CreateForTest(), CountingNext(() => handlerCalls++), CancellationToken.None);
+
+        // Assert
+        result.IsRight.ShouldBeTrue();
+        handlerCalls.ShouldBe(1);
+        ShouldHaveWarnedOversightNotEnforced(logger);
+    }
+
+    [Fact]
+    public async Task Handle_OversightRequired_DisabledMode_ShouldCallHandlerWithoutGate()
+    {
+        // Arrange
+        SetupValidator(requiresOversight: true);
+        var gate = Substitute.For<IHumanOversightGate>();
+        var behavior = CreateGatedBehavior(gate, configure: o => o.EnforcementMode = AIActEnforcementMode.Disabled);
+        var handlerCalls = 0;
+
+        // Act
+        var result = await behavior.Handle(
+            new SampleHighRiskRequest(), RequestContext.CreateForTest(), CountingNext(() => handlerCalls++), CancellationToken.None);
+
+        // Assert
+        result.IsRight.ShouldBeTrue();
+        handlerCalls.ShouldBe(1);
+        gate.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Handle_OversightRequired_ApprovingGate_ShouldCallHandlerWithRequestContext()
+    {
+        // Arrange
+        SetupValidator(requiresOversight: true);
+        HumanOversightGateContext? seen = null;
+        var gate = CreateGate(Right<EncinaError, Unit>(Unit.Default), c => seen = c);
+        var behavior = CreateGatedBehavior(gate);
+        var request = new SampleHighRiskRequest();
+        var context = RequestContext.CreateForTest();
+        var handlerCalls = 0;
+
+        // Act
+        var result = await behavior.Handle(request, context, CountingNext(() => handlerCalls++), CancellationToken.None);
+
+        // Assert
+        result.IsRight.ShouldBeTrue();
+        handlerCalls.ShouldBe(1);
+        seen.ShouldNotBeNull();
+        seen.Request.ShouldBeSameAs(request);
+        seen.SystemId.ShouldBe("test-system");
+        seen.RequestTypeName.ShouldBe(typeof(SampleHighRiskRequest).FullName);
+        seen.CorrelationId.ShouldBe(context.CorrelationId);
+    }
+
+    [Fact]
+    public async Task Handle_OversightRequired_DenyingGate_ShouldRefuseWithGateError()
+    {
+        // Arrange
+        SetupValidator(requiresOversight: true);
+        var denial = EncinaErrors.Create(
+            code: "test.review_rejected", message: "Rejected", category: ErrorCategory.Forbidden);
+        var behavior = CreateGatedBehavior(CreateGate(Left<EncinaError, Unit>(denial)));
+        var handlerCalls = 0;
+
+        // Act
+        var result = await behavior.Handle(
+            new SampleHighRiskRequest(), RequestContext.CreateForTest(), CountingNext(() => handlerCalls++), CancellationToken.None);
+
+        // Assert
+        handlerCalls.ShouldBe(0);
+        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe("test.review_rejected");
+    }
+
+    [Fact]
+    public async Task Handle_TransparencyRequired_ShouldStayInformational()
+    {
+        // Arrange
+        SetupValidator(requiresTransparency: true);
+        var behavior = CreateHighRiskBehavior();
+        var handlerCalls = 0;
+
+        // Act
+        var result = await behavior.Handle(
+            new SampleHighRiskRequest(), RequestContext.CreateForTest(), CountingNext(() => handlerCalls++), CancellationToken.None);
+
+        // Assert
+        result.IsRight.ShouldBeTrue();
+        handlerCalls.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AddEncinaAIAct_BehaviorResolvesWithAndWithoutGate(bool registerGate)
+    {
+        // Arrange
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddEncinaAIAct(o => o.AutoRegisterFromAttributes = false);
+        if (registerGate)
+        {
+            services.AddScoped(_ => CreateGate(Right<EncinaError, Unit>(Unit.Default)));
+        }
+
+        await using var provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        await using var scope = provider.CreateAsyncScope();
+
+        // Act
+        var behaviors = scope.ServiceProvider.GetServices<IPipelineBehavior<SampleHighRiskRequest, Unit>>().ToList();
+
+        // Assert
+        behaviors.ShouldHaveSingleItem().ShouldBeOfType<AIActCompliancePipelineBehavior<SampleHighRiskRequest, Unit>>();
+        (scope.ServiceProvider.GetService<IHumanOversightGate>() is not null).ShouldBe(registerGate);
     }
 
     // -- Violations in Block mode --
@@ -308,6 +459,40 @@ public class AIActCompliancePipelineBehaviorTests
             realValidator, Options.Create(options),
             new NullLogger<AIActCompliancePipelineBehavior<TRequest, Unit>>());
     }
+
+    private static IHumanOversightGate CreateGate(
+        Either<EncinaError, Unit> outcome, Action<HumanOversightGateContext>? onCall = null)
+    {
+        var gate = Substitute.For<IHumanOversightGate>();
+#pragma warning disable CA2012 // NSubstitute internally manages ValueTask lifecycle
+        gate.EnsureApprovedAsync(Arg.Any<HumanOversightGateContext>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                onCall?.Invoke(call.Arg<HumanOversightGateContext>());
+                return ValueTask.FromResult(outcome);
+            });
+#pragma warning restore CA2012
+        return gate;
+    }
+
+    private AIActCompliancePipelineBehavior<SampleHighRiskRequest, Unit> CreateGatedBehavior(
+        IHumanOversightGate? gate,
+        ILogger<AIActCompliancePipelineBehavior<SampleHighRiskRequest, Unit>>? logger = null,
+        Action<AIActOptions>? configure = null)
+    {
+        var options = new AIActOptions();
+        configure?.Invoke(options);
+        return new AIActCompliancePipelineBehavior<SampleHighRiskRequest, Unit>(
+            _validator, Options.Create(options),
+            logger ?? new NullLogger<AIActCompliancePipelineBehavior<SampleHighRiskRequest, Unit>>(), gate);
+    }
+
+    private static void ShouldHaveWarnedOversightNotEnforced(
+        FakeLogger<AIActCompliancePipelineBehavior<SampleHighRiskRequest, Unit>> logger) =>
+        logger.Collector.GetSnapshot().ShouldContain(r =>
+            r.Level == LogLevel.Warning
+            && r.Id.Id == 9507
+            && r.Message.Contains(AIActErrors.HumanOversightRequiredCode, StringComparison.Ordinal));
 
     private static RequestHandlerCallback<Unit> Next(Unit value) =>
         () => ValueTask.FromResult<Either<EncinaError, Unit>>(value);
