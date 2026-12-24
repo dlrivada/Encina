@@ -1649,6 +1649,23 @@ $orchestratorCases = @(
     , @('PowerShell', @{ command = "pwsh -NoProfile -exec Bypass '$($reviewerFixturePath['selftest-safe.ps1'])' -SelfTest" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): -exec Bypass before a safe self-test: allowed', 'adversarial-reviewer')
     , @('PowerShell', @{ command = "pwsh -NoProfile -nosuchoption '$($ps1ScriptPath.SrcLiteral)'" }, $work, $null, 2, 'main session (#5518): an option the hook does not know before the script: denied (fails closed)')
     , @('PowerShell', @{ command = "pwsh -no '$($ps1ScriptPath.SrcLiteral)'" }, $work, $null, 2, 'main session (#5518): an ambiguous option prefix (-no) before the script: denied (fails closed)')
+    # A first positional that is not a .ps1 and may be an option or a script the hook cannot read fails closed: quoted, a
+    # variable, a dash that is not ASCII (pwsh reads U+2013..U+2015 as a dash), a value option, `--version`, `/f:script`.
+    foreach ($firstWord in @(
+            @("'-NoProfile'", 'a quoted option'),
+            @("-nop `"-File`"", 'a quoted -File'),
+            @('-nop $opt', 'a variable'),
+            @("$([char]0x2013)NoProfile", 'an en-dash option'),
+            @("$([char]0x2014)File", 'an em-dash -File'),
+            @('-EncodedArguments x', '-EncodedArguments with its value'))) {
+        , @('PowerShell', @{ command = "pwsh $($firstWord[0]) '$($ps1ScriptPath.SrcLiteral)'" }, $work, $null, 2, "main session (#5518): pwsh $($firstWord[1]) before a script that writes src/: denied")
+    }
+    foreach ($fileSpelling in '/f:', '/file:', '-file:') {
+        , @('PowerShell', @{ command = "pwsh -NoProfile $fileSpelling$($ps1ScriptPath.SrcLiteral)" }, $work, $null, 2, "main session (#5518): pwsh $fileSpelling<script> writing src/: the inline script is found and denied")
+    }
+    foreach ($infoOption in '--version', '--help', '-version', '-help') {
+        , @('PowerShell', @{ command = "pwsh -NoProfile $infoOption" }, $work, $null, 0, "main session (#5518): pwsh -NoProfile $infoOption names no script: allowed")
+    }
     , @('PowerShell', @{ command = "pwsh -NoProfile -nosuchoption '$($reviewerFixturePath['selftest-safe.ps1'])'" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): an unknown option before a safe script: denied, naming the literal-path way out', 'adversarial-reviewer', 'cannot resolve')
     , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['guid-loose.ps1'])'" }, "$main\src", $null, 2, 'main session (#5518): a loose GUID name launched from a cwd under src/ is denied (the target is unresolved and the cwd is src/)')
     # An environment change that names the env: drive, whichever cmdlet, before a script that reads $env: (the old rule).

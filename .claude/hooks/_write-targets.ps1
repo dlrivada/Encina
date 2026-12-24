@@ -153,11 +153,13 @@ function Get-NamedArgument($Tokens, [int]$From, [string[]]$Names) {
     for ($i = $From; $i -lt $Tokens.Count; $i++) {
         $t = $Tokens[$i]
         # pwsh accepts `/wd` for `-wd`; a `/` token only matches a name that is spelled with `/` (#5518).
-        if ($t.Quoted -or -not ($t.Value.StartsWith('-') -or $t.Value.StartsWith('/'))) { continue }
-        $name = $t.Value.ToLowerInvariant()
+        # pwsh also reads an en dash, an em dash or a horizontal bar (U+2013..U+2015) as the dash of an option.
+        $value = [string]$t.Value -replace '^[\u2013\u2014\u2015]', '-'
+        if ($t.Quoted -or -not ($value.StartsWith('-') -or $value.StartsWith('/'))) { continue }
+        $name = $value.ToLowerInvariant()
         $inline = $null
         $colon = $name.IndexOf(':')
-        if ($colon -gt 0) { $inline = New-CommandToken $t.Value.Substring($colon + 1) $t.Quoted $t.Dynamic $t.Subexpression $t.Bash; $name = $name.Substring(0, $colon) }
+        if ($colon -gt 0) { $inline = New-CommandToken $value.Substring($colon + 1) $t.Quoted $t.Dynamic $t.Subexpression $t.Bash; $name = $name.Substring(0, $colon) }
         foreach ($n in $Names) {
             if ($name -eq $n -or ($name.Length -ge 5 -and $n.StartsWith($name))) {
                 if ($null -ne $inline) { return $inline }
@@ -336,7 +338,8 @@ function Test-ScriptWritesAreSafe {
         switch ($key) {
             'psscriptroot' { if ([string]::IsNullOrEmpty($ScriptFull)) { return $null }; return (SwR @([IO.Path]::GetDirectoryName($ScriptFull))) }
             'pscommandpath' { if ([string]::IsNullOrEmpty($ScriptFull)) { return $null }; return (SwR @($ScriptFull)) }
-            'home' { return (SwR @(Get-HomeDirectory)) }            'pwd' { if (SwBaseKnown) { return (SwR @($Base)) }; return $null }
+            'home' { return (SwR @(Get-HomeDirectory)) }
+            'pwd' { if (SwBaseKnown) { return (SwR @($Base)) }; return $null }
             'null' { return (SwR @('')) }
             'true' { return (SwR @('True')) }
             'false' { return (SwR @('False')) }
@@ -1453,13 +1456,14 @@ function Get-ShellWrites {
             }
         }
         elseif ($name -in 'pwsh', 'powershell', 'pwsh-preview') {
-            $fileToken = Get-NamedArgument $tokens ($k + 1) @('-file', '-f', '-fi', '-fil')
+            $fileToken = Get-NamedArgument $tokens ($k + 1) @('-file', '-f', '-fi', '-fil', '/file', '/f', '/fi', '/fil')
             # -Command / -CommandWithArgs / -EncodedCommand by any prefix (`-co`, `-comm`, `-enc`), as pwsh accepts them.
             $hasCommandSwitch = $false
             for ($ci = $k + 1; $ci -lt $tokens.Count; $ci++) {
                 $ct = $tokens[$ci]
-                if ($ct.Quoted -or -not $ct.Value.StartsWith('-')) { continue }
-                $cn = $ct.Value.Substring(1).ToLowerInvariant()
+                $ctValue = [string]$ct.Value -replace '^[\u2013\u2014\u2015]', '-'
+                if ($ct.Quoted -or -not $ctValue.StartsWith('-')) { continue }
+                $cn = $ctValue.Substring(1).ToLowerInvariant()
                 $cc = $cn.IndexOf(':'); if ($cc -ge 0) { $cn = $cn.Substring(0, $cc) }
                 if ($cn.Length -ge 1 -and ('command'.StartsWith($cn) -or ($cn.Length -ge 2 -and ('commandwithargs'.StartsWith($cn) -or 'encodedcommand'.StartsWith($cn))) -or $cn -in 'cwa', 'ec', 'e')) { $hasCommandSwitch = $true; break }
             }
@@ -1468,17 +1472,20 @@ function Get-ShellWrites {
                 # take one). pwsh accepts an option by any unique prefix, with `-` or `/`, and as `-opt:value` (#5518). An
                 # option that is not one of pwsh's, or an ambiguous prefix, cannot be skipped safely: the script that follows
                 # it is then reported as unresolved (the call is denied), never silently left out of the analysis.
-                $valueOptions = 'configurationname', 'custompipename', 'executionpolicy', 'inputformat', 'outputformat', 'settingsfile', 'version', 'windowstyle', 'workingdirectory'
-                $switchOptions = 'command', 'commandwithargs', 'encodedcommand', 'encodedarguments', 'file', 'help', 'interactive', 'login', 'mta', 'noexit', 'nologo', 'noninteractive', 'noprofile', 'noprofileloadtime', 'sshservermode', 'sta'
+                $valueOptions = 'configurationname', 'custompipename', 'encodedarguments', 'executionpolicy', 'inputformat', 'outputformat', 'settingsfile', 'version', 'windowstyle', 'workingdirectory'
+                $switchOptions = 'command', 'commandwithargs', 'encodedcommand', 'file', 'help', 'interactive', 'login', 'mta', 'noexit', 'nologo', 'noninteractive', 'noprofile', 'noprofileloadtime', 'sshservermode', 'sta'
                 $optionAliases = @{ ep = 'executionpolicy'; wd = 'workingdirectory'; w = 'windowstyle'; 'if' = 'inputformat'; of = 'outputformat'; f = 'file'; c = 'command'; ec = 'encodedcommand'; config = 'configurationname'; settings = 'settingsfile'; l = 'login'; i = 'interactive'; h = 'help'; '?' = 'help'; nop = 'noprofile'; nol = 'nologo'; noni = 'noninteractive'; v = 'version' }
                 $badOption = $null
                 for ($pi = $k + 1; $pi -lt $tokens.Count; $pi++) {
                     $pt = $tokens[$pi]
-                    $isOption = -not $pt.Quoted -and ($pt.Value -match '^-' -or $pt.Value -match '^/[A-Za-z?][\w?]*(:.*)?$')
+                    # The dash may be an en dash, an em dash or a horizontal bar, and may be doubled (`--version`).
+                    $ptValue = [string]$pt.Value -replace '^[\u2013\u2014\u2015]', '-'
+                    $isOption = -not $pt.Quoted -and -not $pt.Dynamic -and ($ptValue -match '^-' -or $ptValue -match '^/[A-Za-z?][\w?]*(:.*)?$')
                     if ($isOption) {
-                        $optName = $pt.Value.Substring(1).ToLowerInvariant()
+                        $optName = $ptValue.Substring(1).TrimStart('-').ToLowerInvariant()
                         $inlineValue = $optName.Contains(':')
-                        if ($inlineValue) { $optName = $optName.Substring(0, $optName.IndexOf(':')) }
+                        $inlineText = $null
+                        if ($inlineValue) { $inlineText = $ptValue.Substring($ptValue.IndexOf(':') + 1); $optName = $optName.Substring(0, $optName.IndexOf(':')) }
                         $resolved = $optionAliases[$optName]
                         if ($null -eq $resolved) {
                             $candidates = @(($valueOptions + $switchOptions) | Where-Object { $_.StartsWith($optName) })
@@ -1486,10 +1493,15 @@ function Get-ShellWrites {
                             elseif ($optName.Length -ge 1 -and $candidates.Count -eq 1) { $resolved = $candidates[0] }
                         }
                         if ($null -eq $resolved) { $badOption = $pt; break }
+                        # `/f:x.ps1`, `/file:x.ps1`: the inline value is the script.
+                        if ($resolved -eq 'file' -and $inlineValue) { $fileToken = New-CommandToken $inlineText $false $false $false $Bash; break }
                         if ($resolved -in $valueOptions -and -not $inlineValue) { $pi++ }
                         continue
                     }
-                    if ($pt.Value -match '(?i)\.ps1$') { $fileToken = $pt }
+                    if ($pt.Value -match '(?i)\.ps1$') { $fileToken = $pt; break }
+                    # A first positional that is not a .ps1 and may still be an option or a script path the hook cannot read
+                    # (quoted, a variable, or starting with a dash): the script behind it is not seen, so fail closed.
+                    if ($pt.Quoted -or $pt.Dynamic -or $pt.Subexpression -or $ptValue -match '^-') { $badOption = $pt }
                     break
                 }
                 if ($null -eq $fileToken -and $null -ne $badOption) {
