@@ -29,7 +29,9 @@ public static class ServiceCollectionExtensions
     /// <list type="bullet">
     /// <item><see cref="CryptoShreddingOptions"/> — Configured via the provided action, validated at first access</item>
     /// <item><see cref="ISubjectKeyProvider"/> → <see cref="InMemorySubjectKeyProvider"/> or
-    /// <see cref="PostgreSqlSubjectKeyProvider"/> (based on <see cref="CryptoShreddingOptions.UsePostgreSqlKeyStore"/>)</item>
+    /// <see cref="PostgreSqlSubjectKeyProvider"/> (based on <see cref="CryptoShreddingOptions.UsePostgreSqlKeyStore"/>);
+    /// the in-memory store requires the Development environment: elsewhere the host fails at startup, with no switch
+    /// to allow it. A store wrapped in a decorator is not detected</item>
     /// <item><see cref="IForgottenSubjectHandler"/> → <see cref="DefaultForgottenSubjectHandler"/> (Singleton, using TryAdd)</item>
     /// <item><see cref="IDataErasureStrategy"/> → an internal router: locations of the Marten locator go to
     /// <see cref="CryptoShredErasureStrategy"/>, every other location to the strategy registered before this call</item>
