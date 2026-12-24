@@ -20,6 +20,11 @@ namespace Encina.Compliance.AIAct.Abstractions;
 /// does not run.
 /// </para>
 /// <para>
+/// <see cref="HumanOversightGateContext"/> carries no tenant or user: a gate that binds an approval to them
+/// takes them from <see cref="IRequestContextAccessor"/>. A later pipeline behavior or the handler can still
+/// fail after a single-use approval has been spent.
+/// </para>
+/// <para>
 /// Register it with the lifetime it needs, for example
 /// <c>services.AddScoped&lt;IHumanOversightGate, MyOversightGate&gt;()</c>.
 /// </para>

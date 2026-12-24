@@ -109,6 +109,32 @@ public class AIActCompliancePipelineBehaviorTests
         var error = (EncinaError)result;
         error.GetCode().IfNone(string.Empty).ShouldBe(AIActErrors.HumanOversightNotConfiguredCode);
         error.GetCategory().ShouldBe(ErrorCategory.Forbidden);
+        var details = error.GetDetails();
+        details["requestType"].ShouldBe(typeof(SampleHighRiskRequest).FullName);
+        details["systemId"].ShouldBe("test-system");
+        details["requirement"].ShouldBe("article_14_human_oversight");
+    }
+
+    [Fact]
+    public async Task Handle_OversightRequired_GateThrows_ShouldNotCallHandler()
+    {
+        // Arrange
+        SetupValidator(requiresOversight: true);
+        var gate = Substitute.For<IHumanOversightGate>();
+#pragma warning disable CA2012 // NSubstitute internally manages ValueTask lifecycle
+        gate.EnsureApprovedAsync(Arg.Any<HumanOversightGateContext>(), Arg.Any<CancellationToken>())
+            .Returns<ValueTask<Either<EncinaError, Unit>>>(_ => throw new InvalidOperationException("gate down"));
+#pragma warning restore CA2012
+        var behavior = CreateGatedBehavior(gate);
+        var handlerCalls = 0;
+
+        // Act
+        var act = async () => await behavior.Handle(
+            new SampleHighRiskRequest(), RequestContext.CreateForTest(), CountingNext(() => handlerCalls++), CancellationToken.None);
+
+        // Assert
+        await Should.ThrowAsync<InvalidOperationException>(act);
+        handlerCalls.ShouldBe(0);
     }
 
     [Fact]
@@ -455,7 +481,7 @@ public class AIActCompliancePipelineBehaviorTests
         handlerCalls.ShouldBe(0);
     }
 
-    [Encina.Compliance.AIAct.Attributes.RequireHumanOversight(Reason = "Needs review")]
+    [global::Encina.Compliance.AIAct.Attributes.RequireHumanOversight(Reason = "Needs review")]
     private sealed record OversightOnlyRequest : IRequest<Unit>;
 
     private static RequestHandlerCallback<Unit> CountingNext(Action onCall) =>
