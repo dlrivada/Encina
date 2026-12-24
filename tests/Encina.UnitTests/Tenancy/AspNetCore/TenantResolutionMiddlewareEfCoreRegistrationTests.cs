@@ -65,21 +65,30 @@ public sealed class TenantResolutionMiddlewareEfCoreRegistrationTests
         });
         var pipeline = app.Build();
 
-        await using var scope = provider.CreateAsyncScope();
-        var context = new DefaultHttpContext
+        async Task<int> SendAsync(string tenantId)
         {
-            RequestServices = scope.ServiceProvider,
-            User = new ClaimsPrincipal(new ClaimsIdentity(
-                [new Claim(ClaimTenantResolver.DefaultClaimType, "unknown")], "test"))
-        };
-        context.Response.Body = new MemoryStream();
+            await using var scope = provider.CreateAsyncScope();
+            var context = new DefaultHttpContext
+            {
+                RequestServices = scope.ServiceProvider,
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                    [new Claim(ClaimTenantResolver.DefaultClaimType, tenantId)], "test"))
+            };
+            context.Response.Body = new MemoryStream();
+            await pipeline(context);
+            return context.Response.StatusCode;
+        }
 
         // Act
-        await pipeline(context);
+        var unknownStatus = await SendAsync("unknown");
+        var nextCalledForUnknown = nextCalled;
+        var knownStatus = await SendAsync("known");
 
         // Assert
-        context.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
-        nextCalled.ShouldBeFalse();
+        unknownStatus.ShouldBe(StatusCodes.Status400BadRequest);
+        nextCalledForUnknown.ShouldBeFalse();
+        knownStatus.ShouldBe(StatusCodes.Status200OK);
+        nextCalled.ShouldBeTrue();
     }
 
     private sealed class MiddlewareDbContext(DbContextOptions<MiddlewareDbContext> options) : DbContext(options);

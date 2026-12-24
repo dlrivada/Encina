@@ -1,4 +1,5 @@
 using Encina.EntityFrameworkCore;
+using Encina.EntityFrameworkCore.Tenancy;
 using Encina.Tenancy;
 
 using Microsoft.EntityFrameworkCore;
@@ -72,6 +73,51 @@ public sealed class EfCoreTenancyOptionsRegistrationTests
             () => resolved.Tenants.Select(t => t.TenantId).ShouldBe([TenantId]));
         stored.ShouldNotBeNull();
         stored.Name.ShouldBe("Tenant One");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetConnectionStringAsync_TenantWithoutDedicatedDatabase_ReturnsConfiguredDefaultConnectionString(bool tenancyFirst)
+    {
+        // Arrange
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddDbContext<RegistrationDbContext>(options => options.UseInMemoryDatabase("EfCoreTenancyOptions"));
+
+        void AddTenancy() => services.AddEncinaTenancy(options =>
+        {
+            options.DefaultConnectionString = "Host=app-default";
+            options.Tenants.Add(new TenantInfo(TenantId, "Tenant One", TenantIsolationStrategy.SharedSchema));
+        });
+
+        void AddEntityFrameworkCore() =>
+            services.AddEncinaEntityFrameworkCore<RegistrationDbContext>(config => config.UseTenancy = true);
+
+        if (tenancyFirst)
+        {
+            AddTenancy();
+            AddEntityFrameworkCore();
+        }
+        else
+        {
+            AddEntityFrameworkCore();
+            AddTenancy();
+        }
+
+        await using var provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        await using var scope = provider.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<IRequestContextAccessor>().RequestContext =
+            global::Encina.RequestContext.CreateAnonymousAt(DateTimeOffset.UnixEpoch, "correlation").WithTenantId(TenantId);
+        var factory = scope.ServiceProvider.GetRequiredService<TenantDbContextFactory<RegistrationDbContext>>();
+
+        // Act
+        var result = await factory.GetConnectionStringAsync();
+
+        // Assert
+        result.Match(Right: value => value, Left: error => $"Left: {error.GetCode()}")
+            .ShouldBe("Host=app-default");
     }
 
     [Fact]
