@@ -70,6 +70,11 @@ public sealed record TemporalKeyInfo
 }
 
 /// <summary>Writes a <see cref="TemporalKeyInfo"/> without its key material and refuses to read one.</summary>
+/// <remarks>
+/// The property names, the enum as a string and the date format are fixed on purpose: the shape never changes
+/// with <see cref="JsonSerializerOptions"/>, so no naming policy, no converter list and no option can make this
+/// type write its key material.
+/// </remarks>
 internal sealed class TemporalKeyInfoJsonConverter : JsonConverter<TemporalKeyInfo>
 {
     public override TemporalKeyInfo Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
