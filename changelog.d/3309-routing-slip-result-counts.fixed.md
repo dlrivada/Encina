@@ -1,0 +1,1 @@
+- `RoutingSlipResult.StepsAdded` and `StepsRemoved` are now exact: additions and removals are counted where they happen, so a step that adds and removes steps no longer cancels them out (#3309).

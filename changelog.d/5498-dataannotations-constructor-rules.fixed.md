@@ -1,0 +1,4 @@
+- `Encina.DataAnnotations` now applies validation attributes declared on the parameters of non-public constructors, such as a private `[JsonConstructor]` constructor or an internal base record constructor.
+- A rule on a constructor parameter now applies to every property of that name, and properties hidden by a `new` property are validated too, including their own rules and nested objects.
+- A rule that cannot be evaluated on a value is now a validation error instead of an exception.
+- A constructor-parameter rule that property names differing only in case would leave off a property is now a validation error.

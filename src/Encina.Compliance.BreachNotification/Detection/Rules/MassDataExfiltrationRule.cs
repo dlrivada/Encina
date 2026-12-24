@@ -1,7 +1,6 @@
 using Encina.Compliance.BreachNotification.Model;
 using LanguageExt;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using static LanguageExt.Prelude;
 
 namespace Encina.Compliance.BreachNotification.Detection.Rules;
@@ -14,32 +13,24 @@ namespace Encina.Compliance.BreachNotification.Detection.Rules;
 /// <para>
 /// This rule identifies large-volume data access patterns that may indicate data
 /// exfiltration: bulk exports, mass data downloads, or unauthorized data transfers.
-/// It triggers on any data exfiltration security event, as the event itself has been
-/// classified as a potential exfiltration by the upstream security infrastructure.
 /// </para>
 /// <para>
-/// The threshold from <see cref="BreachNotificationOptions.DataExfiltrationThresholdMB"/>
-/// can be referenced by upstream systems for pre-filtering. This rule evaluates all
-/// submitted data exfiltration events as potential breach indicators.
+/// Every submitted event of this type is reported as a potential breach to evaluate.
+/// Pre-filtering belongs to the system that sees all the events and decides which to submit;
+/// GDPR Art. 4(12) sets no minimum volume or number of occurrences for a personal data breach.
 /// </para>
 /// </remarks>
 public sealed class MassDataExfiltrationRule : IBreachDetectionRule
 {
-    private readonly BreachNotificationOptions _options;
     private readonly ILogger<MassDataExfiltrationRule> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MassDataExfiltrationRule"/> class.
     /// </summary>
-    /// <param name="options">Configuration options containing the detection threshold.</param>
     /// <param name="logger">Logger for diagnostic messages.</param>
-    public MassDataExfiltrationRule(
-        IOptions<BreachNotificationOptions> options,
-        ILogger<MassDataExfiltrationRule> logger)
+    public MassDataExfiltrationRule(ILogger<MassDataExfiltrationRule> logger)
     {
-        ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(logger);
-        _options = options.Value;
         _logger = logger;
     }
 

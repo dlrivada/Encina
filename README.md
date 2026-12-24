@@ -443,8 +443,8 @@ Provider-agnostic tamper-evident audit attestation — cryptographic proof that 
 services.AddEncinaAttestation(options =>
 {
     options.UseHashChain();       // Self-hosted hash chain
-    // options.UseHttp(http =>    // External (Sigstore/Rekor, custom)
-    //     http.AttestEndpointUrl = new Uri("https://rekor.sigstore.dev/api/v1/log/entries"));
+    // options.UseHttp(http =>    // External endpoint implementing the provider's JSON contract
+    //     http.AttestEndpointUrl = new Uri("https://attest.example.com/attest"));
 });
 ```
 

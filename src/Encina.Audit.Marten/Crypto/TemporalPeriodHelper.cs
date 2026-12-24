@@ -46,14 +46,18 @@ public static class TemporalPeriodHelper
     /// // Returns: "2026-Q1"
     /// </code>
     /// </example>
-    public static string GetPeriod(DateTimeOffset timestamp, TemporalKeyGranularity granularity) =>
-        granularity switch
+    public static string GetPeriod(DateTimeOffset timestamp, TemporalKeyGranularity granularity)
+    {
+        // The period of the instant in UTC, as purge cutoffs are UTC instants (issue #5559).
+        var utc = timestamp.UtcDateTime;
+        return granularity switch
         {
-            TemporalKeyGranularity.Monthly => timestamp.ToString("yyyy-MM", CultureInfo.InvariantCulture),
-            TemporalKeyGranularity.Quarterly => $"{timestamp.Year}-Q{GetQuarter(timestamp.Month)}",
-            TemporalKeyGranularity.Yearly => timestamp.Year.ToString(CultureInfo.InvariantCulture),
+            TemporalKeyGranularity.Monthly => utc.ToString("yyyy-MM", CultureInfo.InvariantCulture),
+            TemporalKeyGranularity.Quarterly => $"{utc.Year}-Q{GetQuarter(utc.Month)}",
+            TemporalKeyGranularity.Yearly => utc.Year.ToString(CultureInfo.InvariantCulture),
             _ => throw new ArgumentOutOfRangeException(nameof(granularity), granularity, "Invalid temporal key granularity.")
         };
+    }
 
     /// <summary>
     /// Computes the period identifier for a given <see cref="DateTime"/> and granularity.
@@ -146,66 +150,79 @@ public static class TemporalPeriodHelper
         switch (granularity)
         {
             case TemporalKeyGranularity.Monthly:
-                if (DateTimeOffset.TryParseExact(
+                return DateTimeOffset.TryParseExact(
                     period, "yyyy-MM", CultureInfo.InvariantCulture,
                     DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
-                    out periodStart))
-                {
-                    return true;
-                }
-                return false;
+                    out periodStart);
 
             case TemporalKeyGranularity.Quarterly:
-                // Expected format: "yyyy-QN"
-                if (period.Length >= 6 &&
-                    period[4] == '-' &&
-                    period[5] == 'Q' &&
-                    int.TryParse(period.AsSpan(0, 4), out var qYear) &&
-                    period.Length >= 7 &&
-                    int.TryParse(period.AsSpan(6), out var quarter) &&
-                    quarter is >= 1 and <= 4)
-                {
-                    var month = (quarter - 1) * 3 + 1;
-                    periodStart = new DateTimeOffset(qYear, month, 1, 0, 0, 0, TimeSpan.Zero);
-                    return true;
-                }
-                return false;
+                return TryParseQuarter(period, out periodStart);
 
             case TemporalKeyGranularity.Yearly:
-                if (int.TryParse(period, out var year) && year is >= 1 and <= 9999)
-                {
-                    periodStart = new DateTimeOffset(year, 1, 1, 0, 0, 0, TimeSpan.Zero);
-                    return true;
-                }
-                return false;
+                return TryParseYear(period, out periodStart);
 
             default:
                 return false;
         }
     }
 
-    /// <summary>
-    /// Attempts to compute the exclusive end of a period: the start of the next one. A retention purge destroys a
-    /// period only when this instant is at or before its cutoff.
-    /// </summary>
-    /// <returns>
-    /// <c>false</c> when the period string cannot be parsed or the period starts in year 9999: every period of that
-    /// year is rejected, so that none of their ends has to be computed past the representable range.
-    /// </returns>
-    internal static bool TryParsePeriodEnd(
-        string period,
-        TemporalKeyGranularity granularity,
-        out DateTimeOffset periodEnd)
+    /// <summary>Parses the <c>"yyyy-QN"</c> format. The year is written without padding.</summary>
+    private static bool TryParseQuarter(string period, out DateTimeOffset periodStart)
     {
-        periodEnd = default;
+        periodStart = default;
+        var separator = period.IndexOf("-Q", StringComparison.Ordinal);
 
-        if (!TryParsePeriodToDate(period, granularity, out var start) || start.Year == DateTimeOffset.MaxValue.Year)
+        if (separator < 1
+            || !TryParseCalendarYear(period.AsSpan(0, separator), out var year)
+            || !int.TryParse(period.AsSpan(separator + 2), out var quarter)
+            || quarter is < 1 or > 4)
         {
             return false;
         }
 
-        periodEnd = AdvancePeriod(start, granularity);
+        periodStart = new DateTimeOffset(year, (quarter - 1) * 3 + 1, 1, 0, 0, 0, TimeSpan.Zero);
         return true;
+    }
+
+    private static bool TryParseYear(string period, out DateTimeOffset periodStart)
+    {
+        periodStart = default;
+
+        if (!TryParseCalendarYear(period, out var year))
+        {
+            return false;
+        }
+
+        periodStart = new DateTimeOffset(year, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        return true;
+    }
+
+    private static bool TryParseCalendarYear(ReadOnlySpan<char> text, out int year) =>
+        int.TryParse(text, out year) && year is >= 1 and <= 9999;
+
+    /// <summary>
+    /// Attempts to compute the exclusive end of a period: the start of the next one. A retention purge destroys a
+    /// period only when this instant is at or before its cutoff. The granularity is read from the period's own
+    /// format, so periods written under an earlier granularity setting are still recognised.
+    /// </summary>
+    /// <returns>
+    /// <c>false</c> when the period string has none of the formats of <see cref="GetPeriod(DateTimeOffset, TemporalKeyGranularity)"/>
+    /// or the period starts in year 9999: every period of that year is rejected, so that none of their ends has to be
+    /// computed past the representable range.
+    /// </returns>
+    internal static bool TryParsePeriodEnd(string period, out DateTimeOffset periodEnd)
+    {
+        foreach (var granularity in Enum.GetValues<TemporalKeyGranularity>())
+        {
+            if (TryParsePeriodToDate(period, granularity, out var start) && start.Year != DateTimeOffset.MaxValue.Year)
+            {
+                periodEnd = AdvancePeriod(start, granularity);
+                return true;
+            }
+        }
+
+        periodEnd = default;
+        return false;
     }
 
     /// <summary>
@@ -216,14 +233,17 @@ public static class TemporalPeriodHelper
     /// <summary>
     /// Gets the start of the period containing the given timestamp.
     /// </summary>
-    private static DateTimeOffset GetPeriodStart(DateTimeOffset timestamp, TemporalKeyGranularity granularity) =>
-        granularity switch
+    private static DateTimeOffset GetPeriodStart(DateTimeOffset timestamp, TemporalKeyGranularity granularity)
+    {
+        var utc = timestamp.UtcDateTime;
+        return granularity switch
         {
-            TemporalKeyGranularity.Monthly => new DateTimeOffset(timestamp.Year, timestamp.Month, 1, 0, 0, 0, TimeSpan.Zero),
-            TemporalKeyGranularity.Quarterly => new DateTimeOffset(timestamp.Year, (GetQuarter(timestamp.Month) - 1) * 3 + 1, 1, 0, 0, 0, TimeSpan.Zero),
-            TemporalKeyGranularity.Yearly => new DateTimeOffset(timestamp.Year, 1, 1, 0, 0, 0, TimeSpan.Zero),
+            TemporalKeyGranularity.Monthly => new DateTimeOffset(utc.Year, utc.Month, 1, 0, 0, 0, TimeSpan.Zero),
+            TemporalKeyGranularity.Quarterly => new DateTimeOffset(utc.Year, (GetQuarter(utc.Month) - 1) * 3 + 1, 1, 0, 0, 0, TimeSpan.Zero),
+            TemporalKeyGranularity.Yearly => new DateTimeOffset(utc.Year, 1, 1, 0, 0, 0, TimeSpan.Zero),
             _ => throw new ArgumentOutOfRangeException(nameof(granularity), granularity, "Invalid temporal key granularity.")
         };
+    }
 
     /// <summary>
     /// Advances a timestamp to the start of the next period.
