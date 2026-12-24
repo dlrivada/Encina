@@ -1,6 +1,6 @@
-using System.Text.Json;
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using Encina.Diagnostics;
 using Encina.DomainModeling;
 using Encina.DomainModeling.Auditing;
