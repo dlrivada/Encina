@@ -260,7 +260,6 @@ jobs:
           dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj --configuration Release -- \
             --scenario db-uow \
             --provider ${{ matrix.provider }} \
-            --feature UnitOfWork \
             --duration 00:01:00
 
       - name: Run database load tests - Tenancy (${{ matrix.provider }})
@@ -268,7 +267,6 @@ jobs:
           dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj --configuration Release -- \
             --scenario db-tenancy \
             --provider ${{ matrix.provider }} \
-            --feature Tenancy \
             --duration 00:01:00
 
       - name: Run database load tests - ReadWrite (${{ matrix.provider }})
@@ -276,7 +274,6 @@ jobs:
           dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj --configuration Release -- \
             --scenario db-readwrite \
             --provider ${{ matrix.provider }} \
-            --feature ReadWrite \
             --duration 00:01:00
 
       - name: Summarize database load test results
