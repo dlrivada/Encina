@@ -38,6 +38,9 @@ concurrency:
 jobs:
   publish-data:
     name: Compute benchmarks dashboard data
+    # Only data measured by this repository's own runs is published: a workflow_run
+    # from a pull request or a fork is ignored.
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.event != 'pull_request' && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # contents: write is for the perf-raw archive and dashboard-data pushes only.
