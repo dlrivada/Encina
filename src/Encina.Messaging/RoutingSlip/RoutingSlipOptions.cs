@@ -15,7 +15,9 @@ public sealed class RoutingSlipOptions
     /// <remarks>
     /// The bound covers the steps and the completion handler of one run, not the compensations.
     /// When it elapses the runner cancels the token passed to them, so they must honour it, and
-    /// returns a <c>Left</c> with <see cref="RoutingSlipErrorCodes.Timeout"/>.
+    /// returns a <c>Left</c> with <see cref="RoutingSlipErrorCodes.Timeout"/>. A completion handler
+    /// that ignores its token and finishes after the bound keeps its effects, while the steps are
+    /// compensated.
     /// </remarks>
     /// <value>Defaults to 30 minutes.</value>
     /// <exception cref="ArgumentOutOfRangeException">

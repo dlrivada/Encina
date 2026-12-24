@@ -140,7 +140,8 @@ public sealed class RoutingSlipBuilder<TData>
     /// <returns>This builder for fluent chaining.</returns>
     /// <remarks>
     /// The steps and the completion handler must honour the token they receive: the runner cancels
-    /// it when the timeout elapses, but cannot abort code that ignores it.
+    /// it when the timeout elapses, but cannot abort code that ignores it. A completion handler that
+    /// finishes after the timeout in that way keeps its effects, while the steps are compensated.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="timeout"/> is zero, negative or longer than a timer supports (about 49.7 days).

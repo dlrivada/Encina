@@ -102,8 +102,9 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         var progress = new StepProgress<TData>(initialData);
 
         var timeout = definition.Timeout ?? _options.DefaultTimeout;
-        using var expiry = new CancellationTokenSource(timeout, _timeProvider);
+        using var expiry = new CancellationTokenSource();
         using var run = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, expiry.Token);
+        using var timer = StartExpiryTimer(expiry, routingSlipId, timeout);
         var bound = new RunBound(timeout, expiry.Token, cancellationToken);
 
         try
@@ -141,6 +142,32 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
             return await CompensateInterruptedAsync(context, bound, ex).ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    /// Cancels <paramref name="expiry"/> when the time bound elapses. The callbacks that steps and
+    /// the completion handler registered on their token run inside this timer callback, which must
+    /// never throw: with the system clock an exception there ends the process.
+    /// </summary>
+    private ITimer StartExpiryTimer(CancellationTokenSource expiry, Guid routingSlipId, TimeSpan timeout) =>
+        _timeProvider.CreateTimer(
+            _ =>
+            {
+                try
+                {
+                    expiry.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // The run ended while the timer was firing: nothing is left to cancel.
+                }
+                catch (Exception ex)
+                {
+                    RoutingSlipLog.ExpiryCallbackFailed(_logger, routingSlipId, ex.GetBaseException().GetType().Name, ex.ForLogging());
+                }
+            },
+            state: null,
+            timeout,
+            Timeout.InfiniteTimeSpan);
 
     /// <summary>
     /// Compensates a run that an exception ended: a cancellation asked by the caller, the expiry of
@@ -185,8 +212,8 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
     {
         if (definition.OnCompletion is not null)
         {
-            // Nothing new starts after the bound; a caller cancellation still reaches the handler as its token.
-            bound.ThrowIfExpired();
+            // Nothing new starts after the bound, whether or not the caller also cancelled.
+            bound.ThrowIfElapsed();
 
             RoutingSlipLog.CompletionHandlerExecuting(_logger, context.RoutingSlipId);
             await definition.OnCompletion(data, context, runToken).ConfigureAwait(false);
@@ -194,7 +221,7 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         }
 
         // Work that ignored its token and finished late is still a run that overran its bound.
-        bound.ThrowIfExpired();
+        bound.ThrowIfElapsed();
     }
 
     /// <summary>
@@ -345,9 +372,13 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
     {
         public bool Expired => Expiry.IsCancellationRequested && !Caller.IsCancellationRequested;
 
-        public void ThrowIfExpired()
+        /// <summary>
+        /// Ends the run once the bound elapsed, even when the caller cancelled too: whoever handles
+        /// the exception decides which of the two is reported.
+        /// </summary>
+        public void ThrowIfElapsed()
         {
-            if (Expired)
+            if (Expiry.IsCancellationRequested)
             {
                 throw new OperationCanceledException(Expiry);
             }
@@ -604,4 +635,10 @@ internal static partial class RoutingSlipLog
         Level = LogLevel.Warning,
         Message = "Routing slip {RoutingSlipId} timed out after {Timeout}")]
     public static partial void TimedOut(ILogger logger, Guid routingSlipId, TimeSpan timeout);
+
+    [LoggerMessage(
+        EventId = 11732,
+        Level = LogLevel.Error,
+        Message = "Routing slip {RoutingSlipId}: a cancellation callback threw when the time bound elapsed: {ExceptionType}")]
+    public static partial void ExpiryCallbackFailed(ILogger logger, Guid routingSlipId, string exceptionType, Exception exception);
 }
