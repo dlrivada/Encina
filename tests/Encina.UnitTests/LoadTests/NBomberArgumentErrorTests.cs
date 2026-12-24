@@ -96,11 +96,105 @@ public sealed class NBomberArgumentErrorTests
     }
 
     [Fact]
-    public void FeatureOption_StaysAccepted_BecauseTheWorkflowStillPassesItWithTheDatabaseScenarios()
+    public void FeatureOption_IsRejected_BecauseTheScenarioNameCarriesTheFeature()
     {
         var options = NbomberOptions.Parse(["--scenario", "db-uow", "--provider", "ado-mysql", "--feature", "UnitOfWork"]);
 
+        options.ArgumentErrors.ShouldContain(error => error.Contains("--feature", StringComparison.Ordinal));
+        options.ArgumentErrors.ShouldAllBe(error => !error.Contains("UnitOfWork", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void EveryHarnessInvocationOfTheWorkflow_IsAcceptedByTheStrictParser()
+    {
+        // A workflow step that starts failing with exit 2 must be caught here, not in a nightly run.
+        var invocations = ReadWorkflowHarnessInvocations();
+
+        invocations.Count.ShouldBeGreaterThan(5);
+        foreach (var arguments in invocations)
+        {
+            var options = NbomberOptions.Parse(arguments);
+
+            options.ArgumentErrors.ShouldBeEmpty($"arguments: {string.Join(' ', arguments)}");
+        }
+    }
+
+    [Fact]
+    public void ProfileForwardedByRunLoadHarness_IsAcceptedByTheStrictParser()
+    {
+        // run-load-harness.cs inserts "--profile <path>" first and forwards the remaining options as they are.
+        var path = Path.Combine(FindRepositoryRoot(), "tests", "Encina.LoadTests", "profiles", "nbomber.send-burst.json");
+
+        var options = NbomberOptions.Parse(["--profile", path, "--duration", "00:00:30"]);
+
         options.ArgumentErrors.ShouldBeEmpty();
+    }
+
+    // The values of workflow expressions (${{ matrix.provider }}) are not known here: a valid sample per option.
+    private static readonly Dictionary<string, string> PlaceholderValues = new(StringComparer.Ordinal)
+    {
+        ["--provider"] = "ado-sqlserver",
+        ["--caching-provider"] = "memory",
+        ["--locking-provider"] = "inmemory",
+        ["--broker-provider"] = "rabbitmq"
+    };
+
+    private static List<string[]> ReadWorkflowHarnessInvocations()
+    {
+        var lines = File.ReadAllLines(Path.Combine(FindRepositoryRoot(), ".github", "workflows", "load-tests.yml"));
+        var invocations = new List<string[]>();
+
+        for (var i = 0; i < lines.Length; i++)
+        {
+            const string separator = "Encina.NBomber.csproj";
+            var start = lines[i].IndexOf(separator, StringComparison.Ordinal);
+            if (start < 0 || !lines[i].Contains("dotnet run", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var text = new System.Text.StringBuilder(lines[i][(start + separator.Length)..]);
+            var line = lines[i];
+            while (line.TrimEnd().EndsWith('\\') && i + 1 < lines.Length)
+            {
+                line = lines[++i];
+                text.Append(' ').Append(line.TrimEnd().TrimEnd('\\'));
+            }
+
+            var tokens = System.Text.RegularExpressions.Regex
+                .Replace(text.ToString(), @"\$\{\{.*?\}\}", "${{expr}}")
+                .Replace("\\", " ", StringComparison.Ordinal)
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var marker = Array.IndexOf(tokens, "--");
+            var arguments = tokens.Skip(marker + 1).ToList();
+            for (var t = 1; t < arguments.Count; t++)
+            {
+                if (arguments[t].StartsWith("${{", StringComparison.Ordinal))
+                {
+                    arguments[t] = PlaceholderValues.GetValueOrDefault(arguments[t - 1], "x");
+                }
+            }
+
+            invocations.Add(arguments.ToArray());
+        }
+
+        return invocations;
+    }
+
+    private static string FindRepositoryRoot()
+    {
+        var current = new DirectoryInfo(AppContext.BaseDirectory);
+        while (current is not null)
+        {
+            if (File.Exists(Path.Combine(current.FullName, ".github", "workflows", "load-tests.yml")))
+            {
+                return current.FullName;
+            }
+
+            current = current.Parent;
+        }
+
+        throw new InvalidOperationException("Could not find .github/workflows/load-tests.yml above the test binaries.");
     }
 
     [Fact]

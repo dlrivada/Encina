@@ -366,7 +366,7 @@ internal sealed class NbomberOptions
     private static readonly System.Collections.Generic.HashSet<string> KnownFlags = new(StringComparer.Ordinal)
     {
         "--profile", "--scenario", "--duration", "--warmup", "--send-rate", "--publish-rate",
-        "--reporting-interval", "--output", "--provider", "--feature", "--messaging-feature",
+        "--reporting-interval", "--output", "--provider", "--messaging-feature",
         "--caching-feature", "--caching-provider", "--locking-feature", "--locking-provider",
         "--broker-feature", "--broker-provider", "--idgen-feature"
     };
@@ -545,9 +545,6 @@ internal sealed class NbomberOptions
                     break;
                 case "--idgen-feature" when TryReadValue(args, ref index, out var idGenFeature):
                     overrides[current] = idGenFeature;
-                    break;
-                case "--feature" when TryReadValue(args, ref index, out _):
-                    // Redundant with the db-* scenario name; still passed by load-tests.yml, so accepted and ignored.
                     break;
                 default:
                     // Names only, never the argument itself: a stray value may be a secret.
