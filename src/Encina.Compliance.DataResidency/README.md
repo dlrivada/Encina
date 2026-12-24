@@ -46,7 +46,7 @@ services.AddEncinaDataResidency(options =>
 });
 ```
 
-If you store the residency aggregates in Marten, also call `services.AddDataResidencyAggregates()`. It registers both aggregate repositories and the `ResidencyPolicyProjection` read model, which the policy lookup reads. The data location projection (`DataLocationProjection`) is not registered yet; it is registered with issue #5329. Without the projection the policy lookup finds nothing, and the startup seeding services fail to start if the projection infrastructure is missing.
+If you store the residency aggregates in Marten, also call `services.AddDataResidencyAggregates()`. It registers both aggregate repositories, the `ResidencyPolicyProjection` and `DataLocationProjection` projections, and their read models (`ResidencyPolicyReadModel`, `DataLocationReadModel`), which the policy and data location lookups read. Without the projections the lookups find nothing, and the startup seeding services fail to start if the projection infrastructure is missing.
 
 > **Warning**: while inline projections are enabled (`ProjectionOptions.UseInlineProjections`, the default) the read model stays in step with the event streams. With `UseInlineProjections = false` the read model is not written, so the policy lookup finds nothing and every start adds another policy. Rebuild the read model through `IProjectionManager`.
 
@@ -98,7 +98,7 @@ services.AddEncinaDataResidency(options =>
 
 #### Startup policies in multi-tenant applications
 
-Policy queries are scoped to the ambient tenant. With `RequireTenantContext` left at `null` (the default), a missing tenant fails closed when `Encina.Tenancy` is registered.
+Policy queries and data locations are scoped to the ambient tenant (`IRequestContextAccessor`): queries filter by it, an operation by location id on another tenant's location reports `residency.location_not_found`, and a new location is recorded under the ambient tenant (an explicit tenant that contradicts it is refused with `residency.tenant_mismatch`). With `RequireTenantContext` left at `null` (the default), a missing tenant (a whitespace-only tenant counts as none) fails closed with `residency.tenant_required` when `Encina.Tenancy` is registered.
 
 At startup, a policy declared with `AddPolicy` or `[DataResidency]` is created only when the lookup answers `residency.policy_not_found`; any other error creates nothing. Startup has no tenant, so when tenant context is required nothing is seeded, and a warning (EventId 8695) is logged for each category. Startup policies are tenantless, so when the startup scope carries an ambient tenant (an `IRequestContextAccessor` with a `TenantId`), nothing is seeded either, and a warning (EventId 8698) is logged once. Create each tenant's policy yourself and pass `tenantId` explicitly (it is not taken from the ambient tenant):
 
@@ -227,7 +227,7 @@ regionResult.Match(
 | `BlockNonCompliantTransfers` | `bool` | `true` | Deny transfers without adequate legal basis |
 | `AddHealthCheck` | `bool` | `false` | Register health check with `IHealthChecksBuilder` |
 | `AutoRegisterFromAttributes` | `bool` | `true` | Scan assemblies for `[DataResidency]` at startup |
-| `RequireTenantContext` | `bool?` | `null` | Fail policy queries closed without a tenant; `null` (auto-detect) means only when `Encina.Tenancy` is registered, `true` always, `false` never (logged as a warning; startup policies are created without a tenant and tenant requests do not see them) |
+| `RequireTenantContext` | `bool?` | `null` | Fail policy and data location operations closed without a tenant (`residency.tenant_required`); `null` (auto-detect) means only when `Encina.Tenancy` is registered, `true` always, `false` never (logged as a warning; only tenantless policies and locations are seen, and startup policies are created without a tenant so tenant requests do not see them) |
 | `AssembliesToScan` | `List<Assembly>` | `[]` | Assemblies to scan for `[DataResidency]` attributes |
 | `AdditionalAdequateRegions` | `List<Region>` | `[]` | Custom regions to treat as having adequacy decisions |
 
