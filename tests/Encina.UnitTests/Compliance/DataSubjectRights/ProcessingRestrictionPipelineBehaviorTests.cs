@@ -424,7 +424,7 @@ public class ProcessingRestrictionPipelineBehaviorTests
     }
 
     [Fact]
-    public async Task Handle_StoreError_ShouldFailOpenAndCallNext()
+    public async Task Handle_StoreError_BlockMode_FailsClosedWithStoreErrorCode()
     {
         var storeError = EncinaErrors.Create("store.error", "DB unavailable");
 
@@ -434,13 +434,79 @@ public class ProcessingRestrictionPipelineBehaviorTests
             .Returns(Left<EncinaError, bool>(storeError));
 
         var behavior = CreateBehavior<PersonalDataCommand>();
-        var command = new PersonalDataCommand("subject-1");
-        var next = NextStep();
 
-        var result = await behavior.Handle(command, _context, next, CancellationToken.None);
+        var result = await behavior.Handle(new PersonalDataCommand("subject-1"), _context, NextStep(), CancellationToken.None);
+
+        result.IsLeft.ShouldBeTrue();
+        result.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe(DSRErrors.StoreErrorCode));
+        _nextStepCalled.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Handle_StoreException_BlockMode_FailsClosedWithStoreErrorCode()
+    {
+        _extractor.ExtractSubjectId(Arg.Any<PersonalDataCommand>(), Arg.Any<IRequestContext>())
+            .Returns("subject-1");
+        _dsrService.HasActiveRestrictionAsync("subject-1", Arg.Any<CancellationToken>())
+            .Throws(new InvalidOperationException("connection reset"));
+
+        var behavior = CreateBehavior<PersonalDataCommand>();
+
+        var result = await behavior.Handle(new PersonalDataCommand("subject-1"), _context, NextStep(), CancellationToken.None);
+
+        result.IsLeft.ShouldBeTrue();
+        result.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe(DSRErrors.StoreErrorCode));
+        _nextStepCalled.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(DSREnforcementMode.Warn)]
+    [InlineData(DSREnforcementMode.Disabled)]
+    public async Task Handle_StoreError_NonBlockModes_ProceedAndCallNext(DSREnforcementMode mode)
+    {
+        _extractor.ExtractSubjectId(Arg.Any<PersonalDataCommand>(), Arg.Any<IRequestContext>())
+            .Returns("subject-1");
+        _dsrService.HasActiveRestrictionAsync("subject-1", Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, bool>(EncinaErrors.Create("store.error", "DB unavailable")));
+
+        var behavior = CreateBehavior<PersonalDataCommand>(mode);
+
+        var result = await behavior.Handle(new PersonalDataCommand("subject-1"), _context, NextStep(), CancellationToken.None);
 
         result.IsRight.ShouldBeTrue();
         _nextStepCalled.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Handle_StoreException_WarnMode_ProceedsAndCallsNext()
+    {
+        _extractor.ExtractSubjectId(Arg.Any<PersonalDataCommand>(), Arg.Any<IRequestContext>())
+            .Returns("subject-1");
+        _dsrService.HasActiveRestrictionAsync("subject-1", Arg.Any<CancellationToken>())
+            .Throws(new InvalidOperationException("connection reset"));
+
+        var behavior = CreateBehavior<PersonalDataCommand>(DSREnforcementMode.Warn);
+
+        var result = await behavior.Handle(new PersonalDataCommand("subject-1"), _context, NextStep(), CancellationToken.None);
+
+        result.IsRight.ShouldBeTrue();
+        _nextStepCalled.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Handle_LookupCancelledByCaller_PropagatesCancellation()
+    {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        _extractor.ExtractSubjectId(Arg.Any<PersonalDataCommand>(), Arg.Any<IRequestContext>())
+            .Returns("subject-1");
+        _dsrService.HasActiveRestrictionAsync("subject-1", Arg.Any<CancellationToken>())
+            .Throws(new OperationCanceledException(cts.Token));
+
+        var behavior = CreateBehavior<PersonalDataCommand>();
+
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
+            await behavior.Handle(new PersonalDataCommand("subject-1"), _context, NextStep(), cts.Token));
     }
 
     [Fact]
