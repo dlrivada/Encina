@@ -63,6 +63,8 @@ services.AddEncinaAuditMarten(options =>
 | `ExpiredPlaceholder` | `[EXPIRED]` | Placeholder for PII whose key was destroyed by a retention execution (retention reference) |
 | `AddHealthCheck` | `false` | Register health check |
 
+A temporal key lives until its whole period is past the retention cutoff: a period is destroyed only when its end is at or before the cutoff, so a key can outlive `RetentionPeriod` by up to one period plus the wait for the next successful purge. For a strict maximum, subtract one period and the purge interval from `RetentionPeriod` and make sure purges run on schedule; monthly granularity keeps the period small.
+
 ## How Crypto-Shredding Works
 
 1. **Record**: PII fields encrypted with temporal key for the entry's month/quarter/year

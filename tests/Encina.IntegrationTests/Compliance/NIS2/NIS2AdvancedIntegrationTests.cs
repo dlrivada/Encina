@@ -1,17 +1,23 @@
 #pragma warning disable CA2012 // Use ValueTasks correctly (NSubstitute Returns with ValueTask)
 
 using Encina.Caching;
+using Encina.Compliance.BreachNotification;
 using Encina.Compliance.BreachNotification.Abstractions;
 using Encina.Compliance.BreachNotification.Model;
 using Encina.Compliance.NIS2;
 using Encina.Compliance.NIS2.Abstractions;
 using Encina.Compliance.NIS2.Model;
+using Encina.IntegrationTests.Infrastructure.Marten.Fixtures;
+using Encina.Marten;
 using Encina.Security.Encryption.Abstractions;
 using Encina.Testing.Fakes.Providers;
 
 using LanguageExt;
 
+using Marten;
+
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -32,9 +38,17 @@ namespace Encina.IntegrationTests.Compliance.NIS2;
 /// and encryption infrastructure verification via <see cref="IKeyProvider"/>.
 /// All tests use real DI wiring — no mocks for the NIS2 services themselves.
 /// </summary>
+[Collection(MartenCollection.Name)]
 [Trait("Category", "Integration")]
 public sealed class NIS2AdvancedIntegrationTests
 {
+    private readonly MartenFixture _marten;
+
+    public NIS2AdvancedIntegrationTests(MartenFixture marten)
+    {
+        _marten = marten;
+    }
+
     private static NIS2Options CreateFullyCompliantOptions() => new()
     {
         EntityType = NIS2EntityType.Essential,
@@ -395,31 +409,76 @@ public sealed class NIS2AdvancedIntegrationTests
     }
 
     [Fact]
-    public async Task ReportIncidentAsync_WithoutBreachService_StillSucceeds()
+    public void ResolveIncidentHandler_WithoutBreachService_Throws()
     {
         // Arrange — no IBreachNotificationService registered
         var provider = BuildProvider();
 
         using var scope = provider.CreateScope();
-        var handler = scope.ServiceProvider.GetRequiredService<INIS2IncidentHandler>();
 
-        var incident = NIS2Incident.Create(
-            "Minor incident",
-            NIS2IncidentSeverity.Low,
-            DateTimeOffset.UtcNow,
-            isSignificant: false,
-            ["service-b"],
-            "Low-priority alert");
-
-        // Act
-        var result = await handler.ReportIncidentAsync(incident);
-
-        // Assert — succeeds without breach forwarding
-        result.IsRight.ShouldBeTrue();
+        // Act & Assert — NIS2 requires BreachNotification (ADR-050)
+        Should.Throw<InvalidOperationException>(
+                () => scope.ServiceProvider.GetRequiredService<INIS2IncidentHandler>())
+            .Message.ShouldContain("AddBreachNotificationAggregates");
     }
 
     [Fact]
-    public async Task ReportIncidentAsync_BreachServiceFails_StillReportsSuccessfully()
+    public async Task ReportIncidentAsync_WithMartenBreachNotification_StoresTheIncidentAsABreach()
+    {
+        // Arrange — the real breach service on PostgreSQL through Marten
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(_marten.Store!);
+        services.AddScoped(sp => sp.GetRequiredService<IDocumentStore>().LightweightSession());
+        services.AddEncinaMarten();
+        services.AddEncinaBreachNotification(o => o.AddHealthCheck = false);
+        services.AddBreachNotificationAggregates();
+        services.AddScoped<IRequestContext>(_ => RequestContext.CreateForTest());
+        services.AddEncinaNIS2(o =>
+        {
+            o.Sector = NIS2Sector.DigitalInfrastructure;
+            o.CompetentAuthority = "csirt@test.eu";
+            o.EnforceEncryption = false;
+        });
+
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateOnBuild = true,
+            ValidateScopes = true
+        });
+        foreach (var hosted in provider.GetServices<IHostedService>())
+        {
+            await hosted.StartAsync(CancellationToken.None);
+        }
+
+        var incident = NIS2Incident.Create(
+            "Stored incident",
+            NIS2IncidentSeverity.High,
+            DateTimeOffset.UtcNow,
+            isSignificant: true,
+            ["service-a"],
+            "Stored as a breach");
+
+        // Act
+        using (var scope = provider.CreateScope())
+        {
+            var handler = scope.ServiceProvider.GetRequiredService<INIS2IncidentHandler>();
+            var result = await handler.ReportIncidentAsync(incident);
+            result.IsRight.ShouldBeTrue(result.Match(
+                _ => string.Empty,
+                error => $"{error.GetCode().IfNone("unknown")}: {error.Message} {error.Exception.Match(e => e.ToString(), () => string.Empty)}"));
+        }
+
+        // Assert — the breach was persisted and projected
+        using var queryScope = provider.CreateScope();
+        var breachService = queryScope.ServiceProvider.GetRequiredService<IBreachNotificationService>();
+        var breaches = (await breachService.GetBreachesByStatusAsync(BreachStatus.Detected))
+            .Match(list => list, error => throw new InvalidOperationException(error.GetCode().IfNone("unknown")));
+        breaches.ShouldContain(b => b.Description.Contains(incident.Id.ToString(), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ReportIncidentAsync_BreachServiceFails_FailsTheReport()
     {
         // Arrange — breach service that throws
         var breachService = Substitute.For<IBreachNotificationService>();
@@ -448,11 +507,13 @@ public sealed class NIS2AdvancedIntegrationTests
             ["service-c"],
             "Service failure");
 
-        // Act — should succeed despite breach service failure (resilience catches it)
+        // Act — an incident that was not recorded is not reported as success
         var result = await handler.ReportIncidentAsync(incident);
 
         // Assert
-        result.IsRight.ShouldBeTrue();
+        result.IsLeft.ShouldBeTrue();
+        result.Match(_ => string.Empty, error => error.GetCode().IfNone(string.Empty))
+            .ShouldBe(NIS2Errors.IncidentReportFailedCode);
     }
 
     #endregion

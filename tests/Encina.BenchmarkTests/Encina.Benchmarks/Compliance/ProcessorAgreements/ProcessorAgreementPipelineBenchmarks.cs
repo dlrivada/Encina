@@ -145,16 +145,16 @@ public class ProcessorAgreementPipelineBenchmarks
         var services = new ServiceCollection();
         services.AddLogging();
 
+        // Handlers are registered explicitly below: scanning the assembly would pick up
+        // processors of other benchmarks that need services this collection does not register.
+        services.AddEncina();
+
         if (useNoAttributeCommand)
         {
-            services.AddEncina(config =>
-                config.RegisterServicesFromAssemblyContaining<NoPipelineBenchCommand>());
             services.AddScoped<IRequestHandler<NoPipelineBenchCommand, int>, NoPipelineBenchHandler>();
         }
         else
         {
-            services.AddEncina(config =>
-                config.RegisterServicesFromAssemblyContaining<PipelineBenchCommand>());
             services.AddScoped<IRequestHandler<PipelineBenchCommand, int>, PipelineBenchHandler>();
         }
 
