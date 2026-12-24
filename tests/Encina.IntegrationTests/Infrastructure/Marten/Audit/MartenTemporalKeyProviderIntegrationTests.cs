@@ -165,25 +165,29 @@ public sealed class MartenTemporalKeyProviderIntegrationTests : IAsyncLifetime
     [Fact]
     public async Task DestroyKeysBeforeAsync_CancelledDuringTheSecondMarkerQuery_StagesAndLogsNothing()
     {
-        using var store = await CreateStoreAsync();
-        await using var session = store.LightweightSession();
-        var logger = new FakeLogger<MartenTemporalKeyProvider>();
-        var sut = new MartenTemporalKeyProvider(session, TimeProvider.System, logger);
-        (await sut.GetOrCreateKeyAsync("2020-01")).IsRight.ShouldBeTrue();
-        (await sut.GetOrCreateKeyAsync("2020-02")).IsRight.ShouldBeTrue();
-
+        // The destruction runs in a session of its own, so the query logger is registered on the store.
         using var cts = new CancellationTokenSource();
+        var armed = false;
         var markerQueries = 0;
         var queryLogger = Substitute.For<IMartenSessionLogger>();
         queryLogger.When(l => l.OnBeforeExecute(Arg.Any<NpgsqlCommand>())).Do(call =>
         {
-            if (call.Arg<NpgsqlCommand>().CommandText.Contains("temporalkeydestroyedmarker", StringComparison.OrdinalIgnoreCase)
+            if (armed
+                && call.Arg<NpgsqlCommand>().CommandText.Contains("temporalkeydestroyedmarker", StringComparison.OrdinalIgnoreCase)
                 && ++markerQueries == 2)
             {
                 cts.Cancel();
             }
         });
-        session.Logger = queryLogger;
+        var martenLogger = Substitute.For<IMartenLogger>();
+        martenLogger.StartSession(Arg.Any<IQuerySession>()).Returns(queryLogger);
+        using var store = await CreateStoreAsync(options => options.Logger(martenLogger));
+        await using var session = store.LightweightSession();
+        var logger = new FakeLogger<MartenTemporalKeyProvider>();
+        var sut = new MartenTemporalKeyProvider(session, TimeProvider.System, logger);
+        (await sut.GetOrCreateKeyAsync("2020-01")).IsRight.ShouldBeTrue();
+        (await sut.GetOrCreateKeyAsync("2020-02")).IsRight.ShouldBeTrue();
+        armed = true;
 
         await Should.ThrowAsync<OperationCanceledException>(async () => await sut.DestroyKeysBeforeAsync(
             new DateTime(2020, 3, 1, 0, 0, 0, DateTimeKind.Utc),
@@ -202,17 +206,15 @@ public sealed class MartenTemporalKeyProviderIntegrationTests : IAsyncLifetime
     [Fact]
     public async Task DestroyKeysBeforeAsync_WhenTheSaveFails_LogsNoDestruction()
     {
-        using var store = await CreateStoreAsync();
         var listener = Substitute.For<IDocumentSessionListener>();
+        using var store = await CreateStoreAsync(options => options.Listeners.Add(listener));
         await using var seeding = store.LightweightSession();
         var seeder = new MartenTemporalKeyProvider(
             seeding, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
         (await seeder.GetOrCreateKeyAsync("2020-01")).IsRight.ShouldBeTrue();
         listener.BeforeSaveChangesAsync(Arg.Any<IDocumentSession>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("save failed"));
-        var options = new SessionOptions();
-        options.Listeners.Add(listener);
-        await using var session = store.LightweightSession(options);
+        await using var session = store.LightweightSession();
         var logger = new FakeLogger<MartenTemporalKeyProvider>();
         var sut = new MartenTemporalKeyProvider(session, TimeProvider.System, logger);
 
@@ -224,12 +226,13 @@ public sealed class MartenTemporalKeyProviderIntegrationTests : IAsyncLifetime
         (await seeder.GetKeyAsync("2020-01")).IsRight.ShouldBeTrue();
     }
 
-    private async Task<DocumentStore> CreateStoreAsync()
+    private async Task<DocumentStore> CreateStoreAsync(Action<StoreOptions> configure)
     {
         var store = DocumentStore.For(options =>
         {
             options.Connection(_fixture.ConnectionString);
             options.DatabaseSchemaName = $"audit_keys_{Guid.NewGuid():N}"[..40];
+            configure(options);
         });
         await store.Storage.ApplyAllConfiguredChangesToDatabaseAsync();
         return store;

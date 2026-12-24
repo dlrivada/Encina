@@ -157,9 +157,8 @@ services.AddEncinaBreachNotification(options =>
 | `EnableDeadlineMonitoring` | `bool` | `false` | Enable background deadline monitoring service |
 | `DeadlineCheckInterval` | `TimeSpan` | `15 min` | Interval between deadline monitoring checks |
 | `AddHealthCheck` | `bool` | `false` | Register health check |
-| `UnauthorizedAccessThreshold` | `int` | `5` | Threshold for built-in unauthorized access rule |
-| `DataExfiltrationThresholdMB` | `int` | `100` | Threshold (MB) for built-in exfiltration rule |
-| `AnomalousQueryThreshold` | `int` | `1000` | Threshold for built-in anomalous query rule |
+
+The built-in rules have no thresholds: every submitted security event of a rule's type is reported as a potential breach to evaluate. Filtering belongs to the system that sees all the events and decides which to submit (GDPR Art. 4(12) sets no minimum number).
 
 ## Error Codes
 

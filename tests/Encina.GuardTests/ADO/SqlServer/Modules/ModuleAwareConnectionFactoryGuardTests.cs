@@ -82,22 +82,11 @@ public class ModuleAwareConnectionFactoryGuardTests
     }
 
     [Fact]
-    public void CreateConnection_NonDevelopmentMode_ReturnUnwrappedConnection()
+    public void ModuleIsolationOptions_NonDevelopmentStrategy_IsRefusedBeforeTheFactoryExists()
     {
-        // Arrange
-        var innerConnection = Substitute.For<IDbConnection>();
-        Func<IDbConnection> factory = () => innerConnection;
-        var moduleContext = Substitute.For<IModuleExecutionContext>();
-        var schemaRegistry = Substitute.For<IModuleSchemaRegistry>();
-        var options = new ModuleIsolationOptions { Strategy = ModuleIsolationStrategy.SchemaWithPermissions };
-
-        var sut = new ModuleAwareConnectionFactory(factory, moduleContext, schemaRegistry, options);
-
-        // Act
-        var connection = sut.CreateConnection();
-
-        // Assert
-        connection.ShouldBe(innerConnection, "Non-development mode should return unwrapped connection");
+        // Act & Assert
+        Should.Throw<InvalidOperationException>(() =>
+            new ModuleIsolationOptions { Strategy = ModuleIsolationStrategy.SchemaWithPermissions });
     }
 
     [Fact]

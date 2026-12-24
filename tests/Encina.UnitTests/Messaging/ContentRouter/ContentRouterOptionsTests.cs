@@ -83,6 +83,30 @@ public sealed class ContentRouterOptionsTests
         options.MaxDegreeOfParallelism.ShouldBe(8);
     }
 
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    [InlineData(64)]
+    public void MaxDegreeOfParallelism_AcceptsUnlimitedAndPositiveValues(int value)
+    {
+        var options = new ContentRouterOptions { MaxDegreeOfParallelism = value };
+
+        options.MaxDegreeOfParallelism.ShouldBe(value);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-2)]
+    public void MaxDegreeOfParallelism_RejectsZeroAndValuesBelowMinusOne(int value)
+    {
+        var options = new ContentRouterOptions();
+
+        var exception = Should.Throw<ArgumentOutOfRangeException>(() => options.MaxDegreeOfParallelism = value);
+
+        exception.ParamName.ShouldBe("MaxDegreeOfParallelism");
+        options.MaxDegreeOfParallelism.ShouldBe(Environment.ProcessorCount);
+    }
+
     [Fact]
     public void CanSetAllProperties()
     {

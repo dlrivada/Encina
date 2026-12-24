@@ -171,7 +171,7 @@ internal static partial class MartenAuditLog
         string period);
 
     // ========================================================================
-    // Key management and retention service (11330-11337)
+    // Key management and retention service (11330-11338)
     // ========================================================================
 
     /// <summary>Retention service started.</summary>
@@ -247,6 +247,20 @@ internal static partial class MartenAuditLog
     internal static partial void RetentionPurgeReturnedError(
         ILogger logger,
         string errorCode);
+
+    /// <summary>
+    /// A purge skipped a period that still has key documents, because its destroyed marker does not authorise
+    /// deleting them.
+    /// </summary>
+    /// <remarks>Event ID 11338, in <c>EventIdRanges.AuditMarten</c> (11300-11349).</remarks>
+    [LoggerMessage(
+        EventId = 11338,
+        Level = LogLevel.Warning,
+        Message = "Skipped temporal keys of period {Period}: its destroyed marker does not authorise deleting the {KeyDocumentsKept} key document(s) left in it")]
+    internal static partial void TemporalKeyDeletionSkipped(
+        ILogger logger,
+        string period,
+        int keyDocumentsKept);
 
     // ========================================================================
     // Startup validation (11340-11342)

@@ -44,6 +44,14 @@ public interface INIS2IncidentHandler
     /// persisted to the breach notification event stream.
     /// </para>
     /// <para>
+    /// The breach is recorded under <see cref="NIS2Incident.TenantId"/> when it is set, otherwise
+    /// under the tenant of the request context. A tenant that contradicts the context returns
+    /// <c>breach.tenant_mismatch</c> and records nothing. An incident with no tenant from either
+    /// source is recorded without one. The comparison is exact and case-sensitive, with no trimming
+    /// or validation, and with no tenant in the context the incident's value is stored as given: set
+    /// it only from trusted server-side data, never bound from the request.
+    /// </para>
+    /// <para>
     /// The write is not retried: each attempt creates a new breach. After a success, an error or a
     /// cancellation the breach can be missing from the read model, and then it gets no 72-hour
     /// warning (#2162, #5411). When in doubt, report the incident again: a duplicate breach is better

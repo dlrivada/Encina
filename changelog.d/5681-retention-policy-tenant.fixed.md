@@ -1,0 +1,1 @@
+- **Retention policy reads and writes follow the tenant of the request.** With multi-tenancy in use, a policy operation without a tenant returns `tenancy.tenant_required`, and a tenant without its own policy for a category gets `retention.no_policy_for_category` instead of the configured default period; the explicit opt-out is logged.

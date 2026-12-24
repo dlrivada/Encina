@@ -5,6 +5,7 @@ using Encina.Messaging.Encryption;
 using Encina.Messaging.Encryption.Model;
 using Encina.Security.Encryption;
 using Encina.Security.Encryption.Abstractions;
+using Encina.Security.Encryption.Algorithms;
 using LanguageExt;
 using Shouldly;
 using static LanguageExt.Prelude;
@@ -171,5 +172,101 @@ public class DefaultMessageEncryptionProviderTests
         var act = async () => await _provider.DecryptAsync(payload, null!);
 
         (await Should.ThrowAsync<ArgumentNullException>(act)).ParamName.ShouldBe("context");
+    }
+
+    // #5266: through the real field encryptor the message tenant derives the payload key.
+    private static DefaultMessageEncryptionProvider CreateRealProvider()
+    {
+        var keys = new InMemoryKeyProvider();
+        var key = new byte[32];
+        System.Security.Cryptography.RandomNumberGenerator.Fill(key);
+        keys.AddKey("k1", key);
+        keys.SetCurrentKey("k1");
+        return new DefaultMessageEncryptionProvider(new AesGcmFieldEncryptor(keys), keys);
+    }
+
+    [Fact]
+    public async Task DecryptAsync_RealEncryptor_PayloadOfTenantAUnderTenantB_ReturnsLeft()
+    {
+        var provider = CreateRealProvider();
+        var payload = (await provider.EncryptAsync(new byte[] { 1, 2, 3 }, new MessageEncryptionContext { TenantId = "a" }))
+            .Match(Right: p => p, Left: _ => null!);
+
+        var result = await provider.DecryptAsync(payload, new MessageEncryptionContext { TenantId = "b" });
+
+        result.IsLeft.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("User.Email")]
+    public async Task DecryptAsync_RealEncryptor_PayloadIsNotDecryptableAsAField(string? fieldPurpose)
+    {
+        var keys = NewKeys();
+        var encryptor = new AesGcmFieldEncryptor(keys);
+        var provider = new DefaultMessageEncryptionProvider(encryptor, keys);
+        var payload = (await provider.EncryptAsync(new byte[] { 1, 2, 3 }, new MessageEncryptionContext { TenantId = "a" }))
+            .Match(Right: p => p, Left: _ => null!);
+        var asValue = new EncryptedValue
+        {
+            Ciphertext = payload.Ciphertext,
+            KeyId = payload.KeyId,
+            Algorithm = EncryptionAlgorithm.Aes256Gcm,
+            Nonce = payload.Nonce,
+            Tag = payload.Tag
+        };
+
+        var result = await encryptor.DecryptBytesAsync(asValue, new EncryptionContext { TenantId = "a", Purpose = fieldPurpose });
+
+        result.IsLeft.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("User.Email")]
+    public async Task DecryptAsync_RealEncryptor_FieldIsNotDecryptableAsAPayload(string? fieldPurpose)
+    {
+        var keys = NewKeys();
+        var encryptor = new AesGcmFieldEncryptor(keys);
+        var provider = new DefaultMessageEncryptionProvider(encryptor, keys);
+        var field = (await encryptor.EncryptBytesAsync(
+                new byte[] { 1, 2, 3 }, new EncryptionContext { TenantId = "a", Purpose = fieldPurpose }))
+            .Match(Right: v => v, Left: _ => default);
+        field.Ciphertext.IsDefault.ShouldBeFalse("the field encryption itself must succeed");
+        var asPayload = new EncryptedPayload
+        {
+            Ciphertext = field.Ciphertext,
+            KeyId = field.KeyId,
+            Algorithm = "AES-256-GCM",
+            Nonce = field.Nonce,
+            Tag = field.Tag,
+            Version = 1
+        };
+
+        var result = await provider.DecryptAsync(asPayload, new MessageEncryptionContext { TenantId = "a" });
+
+        result.IsLeft.ShouldBeTrue();
+    }
+
+    private static InMemoryKeyProvider NewKeys()
+    {
+        var keys = new InMemoryKeyProvider();
+        var key = new byte[32];
+        System.Security.Cryptography.RandomNumberGenerator.Fill(key);
+        keys.AddKey("k1", key);
+        keys.SetCurrentKey("k1");
+        return keys;
+    }
+
+    [Fact]
+    public async Task DecryptAsync_RealEncryptor_PayloadOfTenantAUnderTenantA_RoundTrips()
+    {
+        var provider = CreateRealProvider();
+        var payload = (await provider.EncryptAsync(new byte[] { 1, 2, 3 }, new MessageEncryptionContext { TenantId = "a" }))
+            .Match(Right: p => p, Left: _ => null!);
+
+        var result = await provider.DecryptAsync(payload, new MessageEncryptionContext { TenantId = "a" });
+
+        result.Match(Right: b => b.ToArray(), Left: _ => []).ShouldBe(new byte[] { 1, 2, 3 });
     }
 }

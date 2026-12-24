@@ -37,6 +37,8 @@ public class HardDeleteErasureStrategyTests
         {
             EntityType = typeof(object),
             EntityId = "entity-1",
+            SubjectId = "subject-1",
+            Origin = PersonalDataOrigin.ApplicationStore,
             FieldName = "Email",
             Category = PersonalDataCategory.Contact,
             IsErasable = true,
@@ -79,6 +81,8 @@ public class HardDeleteErasureStrategyTests
                     {
                         EntityType = typeof(object),
                         EntityId = "entity-1",
+                        SubjectId = "subject-1",
+                        Origin = PersonalDataOrigin.ApplicationStore,
                         FieldName = "Email",
                         Category = PersonalDataCategory.Contact,
                         IsErasable = true,
@@ -121,6 +125,8 @@ public class HardDeleteErasureStrategyTests
         {
             EntityType = typeof(object),
             EntityId = "entity-1",
+            SubjectId = "subject-1",
+            Origin = PersonalDataOrigin.ApplicationStore,
             FieldName = "Email",
             Category = PersonalDataCategory.Contact,
             IsErasable = true,

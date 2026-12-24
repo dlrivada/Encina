@@ -31,7 +31,9 @@ public sealed class RetentionReferenceGuardTests
     public async Task Marten_SessionFailure_ReturnsLeftInsteadOfThrowing()
     {
         var session = Substitute.For<IDocumentSession>();
-        session.When(s => s.Query<TemporalKeyDocument>()).Do(_ => throw new InvalidOperationException("database down"));
+        var own = Substitute.For<IDocumentSession>();
+        session.DocumentStore.LightweightSession(Arg.Any<string>()).Returns(own);
+        own.When(s => s.Query<TemporalKeyDocument>()).Do(_ => throw new InvalidOperationException("database down"));
         var sut = new MartenTemporalKeyProvider(
             session, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
 
@@ -39,6 +41,7 @@ public sealed class RetentionReferenceGuardTests
             DateTime.UtcNow, TemporalKeyGranularity.Monthly, new RetentionReference("p", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "system"));
 
         result.IsLeft.ShouldBeTrue();
+        own.Received(1).Query<TemporalKeyDocument>();
     }
 
     [Fact]
