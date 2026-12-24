@@ -69,9 +69,7 @@ internal sealed class InterceptorWiringStartupCheck<TDbContext>(
         try
         {
             using var scope = services.CreateScope();
-            var core = scope.ServiceProvider.GetService<DbContextOptions<TDbContext>>()?.FindExtension<CoreOptionsExtension>();
-            var maps = !expectations.LogChangesToStore || MapsAuditLog(scope.ServiceProvider);
-            return new Inspection(core?.Interceptors?.ToList() ?? [], ReferenceEquals(core?.ApplicationServiceProvider, services), maps);
+            return Describe(scope.ServiceProvider);
         }
         catch (Exception ex)
         {
@@ -79,6 +77,17 @@ internal sealed class InterceptorWiringStartupCheck<TDbContext>(
             return null;
         }
     }
+
+    private Inspection Describe(IServiceProvider scopedServices)
+    {
+        var core = scopedServices.GetService<DbContextOptions<TDbContext>>()?.FindExtension<CoreOptionsExtension>();
+        return new Inspection(
+            InterceptorsOf(core),
+            ReferenceEquals(core?.ApplicationServiceProvider, services),
+            !expectations.LogChangesToStore || MapsAuditLog(scopedServices));
+    }
+
+    private static List<IInterceptor> InterceptorsOf(CoreOptionsExtension? core) => core?.Interceptors?.ToList() ?? [];
 
     private static bool MapsAuditLog(IServiceProvider scopedServices) =>
         scopedServices.GetService<TDbContext>()?.Model.FindEntityType(typeof(AuditLogEntryEntity)) is not null;
