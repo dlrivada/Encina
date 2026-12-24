@@ -1,4 +1,6 @@
 using System.Collections.Frozen;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Encina.Compliance.Attestation.Model;
 
@@ -43,6 +45,7 @@ public sealed record AttestationReceipt
     /// <remarks>
     /// Backed by <see cref="FrozenDictionary{TKey,TValue}"/> to prevent mutation via cast.
     /// </remarks>
+    [JsonConverter(typeof(ProofMetadataJsonConverter))]
     public FrozenDictionary<string, string>? ProofMetadata { get; init; }
 
     /// <summary>
@@ -55,4 +58,21 @@ public sealed record AttestationReceipt
     /// Null means the attestation does not expire.
     /// </summary>
     public DateTimeOffset? ExpiresAtUtc { get; init; }
+}
+
+/// <summary>
+/// Lets <see cref="AttestationReceipt.ProofMetadata"/> round-trip through System.Text.Json,
+/// which writes a <see cref="FrozenDictionary{TKey,TValue}"/> but cannot create one when reading.
+/// </summary>
+internal sealed class ProofMetadataJsonConverter : JsonConverter<FrozenDictionary<string, string>>
+{
+    /// <inheritdoc />
+    public override FrozenDictionary<string, string>? Read(
+        ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        JsonSerializer.Deserialize<Dictionary<string, string>>(ref reader, options)?.ToFrozenDictionary();
+
+    /// <inheritdoc />
+    public override void Write(
+        Utf8JsonWriter writer, FrozenDictionary<string, string> value, JsonSerializerOptions options) =>
+        JsonSerializer.Serialize<IReadOnlyDictionary<string, string>>(writer, value, options);
 }

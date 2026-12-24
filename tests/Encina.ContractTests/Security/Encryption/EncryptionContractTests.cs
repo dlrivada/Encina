@@ -1,7 +1,10 @@
 using System.Collections.Immutable;
 using System.Reflection;
+using System.Security.Cryptography;
 using Encina.Security.Encryption;
 using Encina.Security.Encryption.Abstractions;
+using Encina.Security.Encryption.Algorithms;
+using Microsoft.Extensions.Options;
 
 namespace Encina.ContractTests.Security.Encryption;
 
@@ -361,10 +364,10 @@ public sealed class EncryptionContractTests
             .ToList();
 
         // Assert
-        constants.Count.ShouldBe(5,
-            "EncryptionErrors must define exactly 5 error code constants: " +
+        constants.Count.ShouldBe(7,
+            "EncryptionErrors must define exactly 7 error code constants: " +
             "KeyNotFoundCode, EncryptionFailedCode, InvalidCiphertextCode, " +
-            "AlgorithmNotSupportedCode, KeyRotationFailedCode");
+            "AlgorithmNotSupportedCode, KeyRotationFailedCode, TenantRequiredCode, ReservedPurposeCode");
 
         var names = constants.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
         names.ShouldContain(nameof(EncryptionErrors.KeyNotFoundCode));
@@ -372,6 +375,18 @@ public sealed class EncryptionContractTests
         names.ShouldContain(nameof(EncryptionErrors.InvalidCiphertextCode));
         names.ShouldContain(nameof(EncryptionErrors.AlgorithmNotSupportedCode));
         names.ShouldContain(nameof(EncryptionErrors.KeyRotationFailedCode));
+        names.ShouldContain(nameof(EncryptionErrors.TenantRequiredCode));
+        names.ShouldContain(nameof(EncryptionErrors.ReservedPurposeCode));
+    }
+
+    [Fact]
+    public void ReservedPurpose_ShouldCarry_ReservedPurposeCode()
+    {
+        var error = EncryptionErrors.ReservedPurpose();
+
+        error.GetCode().IfNone(string.Empty).ShouldBe("encryption.reserved_purpose");
+        error.GetCode().IfNone(string.Empty).ShouldBe(EncryptionErrors.ReservedPurposeCode);
+        error.Message.ShouldNotBeNullOrWhiteSpace();
     }
 
     [Fact]
@@ -396,6 +411,16 @@ public sealed class EncryptionContractTests
             (value!.StartsWith(expectedPrefix, StringComparison.Ordinal)).ShouldBeTrue(
                 $"Error code '{constant.Name}' = '{value}' must start with '{expectedPrefix}'");
         }
+    }
+
+    [Fact]
+    public void TenantRequired_ShouldCarry_TenantRequiredCodeAndInvalidRequestCategory()
+    {
+        var error = EncryptionErrors.TenantRequired();
+
+        error.GetCode().IfNone(string.Empty).ShouldBe("encryption.tenant_required");
+        error.GetCode().IfNone(string.Empty).ShouldBe(EncryptionErrors.TenantRequiredCode);
+        error.Message.ShouldNotBeNullOrWhiteSpace();
     }
 
     #endregion
@@ -513,6 +538,53 @@ public sealed class EncryptionContractTests
         options.EnableTracing.ShouldBeFalse();
         options.EnableMetrics.ShouldBeFalse();
         options.AddHealthCheck.ShouldBeFalse();
+        options.RequireTenant.ShouldBeNull();
+    }
+
+    #endregion
+
+    #region Tenant and Purpose Behavior
+
+    private static AesGcmFieldEncryptor CreateEncryptor(bool? requireTenant)
+    {
+        var keys = new InMemoryKeyProvider();
+        var key = new byte[32];
+        RandomNumberGenerator.Fill(key);
+        keys.AddKey("contract-key", key);
+        keys.SetCurrentKey("contract-key");
+        return new AesGcmFieldEncryptor(keys, Options.Create(new EncryptionOptions { RequireTenant = requireTenant }));
+    }
+
+    private static string CodeOf<T>(LanguageExt.Either<EncinaError, T> result) =>
+        result.Match(Right: _ => "", Left: e => e.GetCode().IfNone(""));
+
+    [Fact]
+    public async Task FieldEncryptor_RequireTenant_DeniesEncryptionAndDecryptionWithoutTenant()
+    {
+        var strict = CreateEncryptor(requireTenant: true);
+        var open = CreateEncryptor(requireTenant: false);
+        var withoutTenant = new EncryptionContext { Purpose = "p" };
+
+        var encryptedWithoutTenant = await strict.EncryptStringAsync("hello", withoutTenant);
+        var stored = await open.EncryptStringAsync("hello", withoutTenant);
+        stored.IsRight.ShouldBeTrue();
+        var decryptedWithoutTenant = await strict.DecryptStringAsync(
+            stored.Match(Right: v => v, Left: _ => default), withoutTenant);
+        var encryptedWithTenant = await strict.EncryptStringAsync("hello", new EncryptionContext { TenantId = "tenant-1", Purpose = "p" });
+
+        CodeOf(encryptedWithoutTenant).ShouldBe(EncryptionErrors.TenantRequiredCode);
+        CodeOf(decryptedWithoutTenant).ShouldBe(EncryptionErrors.TenantRequiredCode);
+        encryptedWithTenant.IsRight.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task FieldEncryptor_ReservedMessagePurpose_IsRejectedOnAField()
+    {
+        var reserved = new EncryptionContext { TenantId = "tenant-1", Purpose = "Encina.Messaging.Payload.v1" };
+
+        var result = await CreateEncryptor(requireTenant: false).EncryptBytesAsync(new byte[] { 1 }, reserved);
+
+        CodeOf(result).ShouldBe(EncryptionErrors.ReservedPurposeCode);
     }
 
     #endregion

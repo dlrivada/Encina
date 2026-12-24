@@ -11,7 +11,7 @@ namespace Encina.NBomber.Scenarios.Database;
 public interface IDatabaseProviderFactory : IAsyncDisposable
 {
     /// <summary>
-    /// Gets the unique provider name (e.g., "ado-postgresql", "dapper-sqlite", "efcore-sqlserver", "mongodb").
+    /// Gets the unique provider name (e.g., "ado-postgresql", "dapper-mysql", "efcore-sqlserver", "mongodb").
     /// </summary>
     string ProviderName { get; }
 

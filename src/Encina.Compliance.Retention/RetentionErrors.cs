@@ -85,6 +85,25 @@ public static class RetentionErrors
     /// <summary>Error code when event history retrieval is not yet available.</summary>
     public const string EventHistoryUnavailableCode = "retention.event_history_unavailable";
 
+    /// <summary>Error code when the tenant passed by the caller contradicts the tenant of the request.</summary>
+    public const string TenantMismatchCode = "retention.tenant_mismatch";
+
+    // --- Tenant errors ---
+
+    /// <summary>
+    /// Creates an error when the tenant passed by the caller contradicts the tenant of the request.
+    /// </summary>
+    /// <returns>An error indicating a tenant conflict.</returns>
+    public static EncinaError TenantMismatch() =>
+        EncinaErrors.Create(
+            code: TenantMismatchCode,
+            category: ErrorCategory.Forbidden,
+            message: "The specified tenant does not match the tenant of the request. Access denied.",
+            details: new Dictionary<string, object?>
+            {
+                [MetadataKeyStage] = MetadataKeyStage
+            });
+
     // --- Policy errors ---
 
     /// <summary>
@@ -395,6 +414,24 @@ public static class RetentionErrors
             category: ErrorCategory.Internal,
             message: $"No retention policy is defined for data category '{dataCategory}'. "
                 + "Per Article 5(1)(e), explicit retention periods should be established for all data categories.",
+            details: new Dictionary<string, object?>
+            {
+                [MetadataKeyDataCategory] = dataCategory,
+                [MetadataKeyStage] = MetadataKeyStage,
+                ["requirement"] = "article_5_1_e_storage_limitation"
+            });
+
+    /// <summary>
+    /// Creates the <see cref="NoPolicyForCategoryCode"/> error of a tenant that has no policy of its own
+    /// for the data category.
+    /// </summary>
+    /// <param name="dataCategory">The data category with no retention policy for the current tenant.</param>
+    /// <returns>An error indicating no policy for the category applies to the current tenant.</returns>
+    internal static EncinaError NoPolicyForCategoryInTenant(string dataCategory) =>
+        EncinaErrors.Create(
+            code: NoPolicyForCategoryCode,
+            category: ErrorCategory.Internal,
+            message: $"No retention policy for data category '{dataCategory}' applies to the current tenant.",
             details: new Dictionary<string, object?>
             {
                 [MetadataKeyDataCategory] = dataCategory,
