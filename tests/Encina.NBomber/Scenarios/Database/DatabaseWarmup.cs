@@ -20,7 +20,19 @@ public static class DatabaseWarmup
     {
         Console.WriteLine($"Initializing provider: {providerName}...");
 
-        var factory = DatabaseProviderRegistry.Create(providerName);
+        return await InitializeProviderAsync(DatabaseProviderRegistry.Create(providerName), providerName, seedData, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Initializes an already created provider factory; when initialization fails the factory (and its container) is disposed.
+    /// </summary>
+    internal static async Task<DatabaseScenarioContext> InitializeProviderAsync(
+        IDatabaseProviderFactory factory,
+        string providerName,
+        bool seedData,
+        CancellationToken cancellationToken)
+    {
         try
         {
             await factory.InitializeAsync(cancellationToken).ConfigureAwait(false);

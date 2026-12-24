@@ -1,5 +1,6 @@
 using Encina.NBomber;
 using Encina.NBomber.Scenarios.Database;
+using Encina.Tenancy;
 
 namespace Encina.UnitTests.LoadTests;
 
@@ -169,17 +170,89 @@ public sealed class NBomberScenarioRoutingTests
     }
 
     [Theory]
-    [InlineData(DatabaseType.SqlServer, "TenantId", "OBJECT_ID")]
-    [InlineData(DatabaseType.PostgreSQL, "tenant_id", "IF NOT EXISTS")]
-    [InlineData(DatabaseType.MySQL, "TenantId", "IF NOT EXISTS")]
-    public void TenantTable_IsCreatedIdempotently_WithTheColumnsTheInsertUses(DatabaseType type, string column, string guard)
+    [InlineData(DatabaseType.SqlServer, "TenantId", "EntityId", "CreatedAt", "OBJECT_ID")]
+    [InlineData(DatabaseType.PostgreSQL, "tenant_id", "entity_id", "created_at", "IF NOT EXISTS")]
+    [InlineData(DatabaseType.MySQL, "TenantId", "EntityId", "CreatedAt", "IF NOT EXISTS")]
+    public void TenantTable_IsCreatedIdempotently_WithTheThreeColumnsTheInsertUses(
+        DatabaseType type, string tenant, string entity, string created, string guard)
     {
         var sql = DatabaseSchema.GetCreateTenantTableSql(type);
 
         sql.ShouldNotBeNull();
         sql.ShouldContain("load_test_tenants");
-        sql.ShouldContain(column);
+        sql.ShouldContain(tenant);
+        sql.ShouldContain(entity);
+        sql.ShouldContain(created);
         sql.ShouldContain(guard);
+    }
+
+    [Theory]
+    [InlineData(DatabaseType.SqlServer, "(TenantId)", "sys.indexes")]
+    [InlineData(DatabaseType.PostgreSQL, "(tenant_id)", "IF NOT EXISTS")]
+    [InlineData(DatabaseType.MySQL, "(TenantId)", "CREATE INDEX")]
+    public void TenantIndex_CoversTheTenantColumn_OfEachEngine(DatabaseType type, string column, string fragment)
+    {
+        var sql = DatabaseSchema.GetCreateTenantIndexSql(type);
+
+        sql.ShouldNotBeNull();
+        sql.ShouldContain("load_test_tenants");
+        sql.ShouldContain(column);
+        sql.ShouldContain(fragment);
+    }
+
+    [Fact]
+    public void OnlyMySql_NeedsAnExistenceProbeForTheIndex()
+    {
+        DatabaseSchema.GetTenantIndexExistsSql(DatabaseType.MySQL)!.ShouldContain("information_schema.statistics");
+        DatabaseSchema.GetTenantIndexExistsSql(DatabaseType.PostgreSQL).ShouldBeNull();
+        DatabaseSchema.GetTenantIndexExistsSql(DatabaseType.SqlServer).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task EnsureAsync_RunsTheTableAndTheIndexStatements_ThroughTheProviderConnection()
+    {
+        var factory = new FakeProviderFactory(DatabaseType.PostgreSQL);
+
+        await DatabaseSchema.EnsureAsync(factory, CancellationToken.None);
+
+        factory.ExecutedSql.Count.ShouldBe(2);
+        factory.ExecutedSql[0].ShouldBe(DatabaseSchema.GetCreateTenantTableSql(DatabaseType.PostgreSQL));
+        factory.ExecutedSql[1].ShouldBe(DatabaseSchema.GetCreateTenantIndexSql(DatabaseType.PostgreSQL));
+    }
+
+    [Fact]
+    public async Task EnsureAsync_ForMongoDb_RunsNothing()
+    {
+        var factory = new FakeProviderFactory(DatabaseType.MongoDB);
+
+        await DatabaseSchema.EnsureAsync(factory, CancellationToken.None);
+
+        factory.ExecutedSql.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task InitializeProvider_CreatesTheSchema_AfterTheFactoryInitialised()
+    {
+        var factory = new FakeProviderFactory(DatabaseType.PostgreSQL);
+
+        var context = await DatabaseWarmup.InitializeProviderAsync(factory, "fake", seedData: false, CancellationToken.None);
+
+        context.ProviderName.ShouldBe("fake");
+        factory.ExecutedSql.ShouldContain(DatabaseSchema.GetCreateTenantTableSql(DatabaseType.PostgreSQL)!);
+        factory.Disposed.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InitializeProvider_WhenItFailsAfterTheFactoryWasCreated_DisposesTheFactory(bool failInInitialize)
+    {
+        var factory = new FakeProviderFactory(DatabaseType.PostgreSQL) { FailInitialize = failInInitialize, FailSql = !failInInitialize };
+
+        await Should.ThrowAsync<InvalidOperationException>(
+            () => DatabaseWarmup.InitializeProviderAsync(factory, "fake", seedData: false, CancellationToken.None));
+
+        factory.Disposed.ShouldBeTrue();
     }
 
     [Fact]
@@ -189,12 +262,18 @@ public sealed class NBomberScenarioRoutingTests
     }
 
     [Theory]
-    [InlineData(0, 1)]
-    [InlineData(-1, 1)]
-    [InlineData(5, 0)]
-    public void RunStats_WithNoSuccessfulRequest_FailTheRun(int ok, int expected)
+    [InlineData("0", 1)]
+    [InlineData("-1", 1)]
+    [InlineData("5", 0)]
+    [InlineData("5,0", 1)]
+    [InlineData("0,5", 1)]
+    [InlineData("5,7", 0)]
+    [InlineData("", 1)]
+    public void RunStats_WhenAnyScenarioHasNoSuccessfulRequest_FailTheRun(string okCounts, int expected)
     {
-        ScenarioRouter.ExitCodeForRunStats(ok).ShouldBe(expected);
+        var counts = okCounts.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse);
+
+        ScenarioRouter.ExitCodeForRunStats(counts).ShouldBe(expected);
     }
 
     [Fact]
@@ -368,5 +447,122 @@ public sealed class NBomberScenarioRoutingTests
 
         throw new InvalidOperationException(
             $"Could not find {WorkflowRelativePath} above {AppContext.BaseDirectory}.");
+    }
+
+    private sealed class FakeProviderFactory(DatabaseType databaseType) : IDatabaseProviderFactory
+    {
+        public List<string> ExecutedSql { get; } = [];
+
+        public bool Disposed { get; private set; }
+
+        public bool FailInitialize { get; init; }
+
+        public bool FailSql { get; init; }
+
+        public string ProviderName => "fake";
+
+        public ProviderCategory Category => ProviderCategory.ADO;
+
+        public DatabaseType DatabaseType => databaseType;
+
+        public bool SupportsReadWriteSeparation => true;
+
+        public string ConnectionString => "Host=h;Password=s3cret";
+
+        public Task InitializeAsync(CancellationToken cancellationToken = default)
+            => FailInitialize ? Task.FromException(new InvalidOperationException("init")) : Task.CompletedTask;
+
+        public System.Data.IDbConnection CreateConnection() => new FakeConnection(this);
+
+        public object? CreateUnitOfWork() => null;
+
+        public ITenantProvider CreateTenantProvider() => throw new NotSupportedException();
+
+        public object? CreateReadWriteSelector() => null;
+
+        public Task ClearDataAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public ValueTask DisposeAsync()
+        {
+            Disposed = true;
+            return ValueTask.CompletedTask;
+        }
+
+        private sealed class FakeConnection(FakeProviderFactory owner) : System.Data.Common.DbConnection
+        {
+            [System.Diagnostics.CodeAnalysis.AllowNull]
+            public override string ConnectionString { get; set; } = string.Empty;
+
+            public override string Database => "fake";
+
+            public override string DataSource => "fake";
+
+            public override string ServerVersion => "0";
+
+            public override System.Data.ConnectionState State => System.Data.ConnectionState.Open;
+
+            public override void ChangeDatabase(string databaseName)
+            {
+            }
+
+            public override void Close()
+            {
+            }
+
+            public override void Open()
+            {
+            }
+
+            protected override System.Data.Common.DbTransaction BeginDbTransaction(System.Data.IsolationLevel isolationLevel)
+                => throw new NotSupportedException();
+
+            protected override System.Data.Common.DbCommand CreateDbCommand() => new FakeCommand(owner, this);
+        }
+
+        private sealed class FakeCommand(FakeProviderFactory owner, System.Data.Common.DbConnection connection) : System.Data.Common.DbCommand
+        {
+            [System.Diagnostics.CodeAnalysis.AllowNull]
+            public override string CommandText { get; set; } = string.Empty;
+
+            public override int CommandTimeout { get; set; }
+
+            public override System.Data.CommandType CommandType { get; set; }
+
+            public override bool DesignTimeVisible { get; set; }
+
+            public override System.Data.UpdateRowSource UpdatedRowSource { get; set; }
+
+            protected override System.Data.Common.DbConnection? DbConnection { get; set; } = connection;
+
+            protected override System.Data.Common.DbParameterCollection DbParameterCollection => throw new NotSupportedException();
+
+            protected override System.Data.Common.DbTransaction? DbTransaction { get; set; }
+
+            public override void Cancel()
+            {
+            }
+
+            public override int ExecuteNonQuery()
+            {
+                if (owner.FailSql)
+                {
+                    throw new InvalidOperationException("sql");
+                }
+
+                owner.ExecutedSql.Add(CommandText);
+                return 0;
+            }
+
+            public override object? ExecuteScalar() => 0L;
+
+            public override void Prepare()
+            {
+            }
+
+            protected override System.Data.Common.DbParameter CreateDbParameter() => throw new NotSupportedException();
+
+            protected override System.Data.Common.DbDataReader ExecuteDbDataReader(System.Data.CommandBehavior behavior)
+                => throw new NotSupportedException();
+        }
     }
 }

@@ -83,16 +83,6 @@ public static class DatabaseProviderRegistry
     }
 
     /// <summary>
-    /// Validates that all provider names in the list are recognized.
-    /// </summary>
-    /// <param name="providerNames">List of provider names to validate.</param>
-    /// <returns>True if all providers are valid; otherwise, false.</returns>
-    public static bool ValidateProviders(IEnumerable<string> providerNames)
-    {
-        return providerNames.All(name => _factories.ContainsKey(name));
-    }
-
-    /// <summary>
     /// Gets provider names matching a category filter.
     /// </summary>
     /// <param name="category">The provider category to filter by.</param>

@@ -146,13 +146,15 @@ Console.WriteLine("NBomber run completed.");
 
 ArtifactWriter.WriteArtifacts(reportDirectory, options);
 
-var okRequests = nodeStats.ScenarioStats.Sum(s => s.Ok.Request.Count);
 if (scenarioFamily == ScenarioFamily.Database
-    && ScenarioRouter.ExitCodeForRunStats(okRequests) != 0)
+    && ScenarioRouter.ExitCodeForRunStats(nodeStats.ScenarioStats.Select(s => s.Ok.Request.Count)) != 0)
 {
-    // Every database operation failed: the run measured nothing, so it is not a green run (counts only).
-    var failedRequests = nodeStats.ScenarioStats.Sum(s => s.Fail.Request.Count);
-    Console.Error.WriteLine($"Scenario '{options.Scenario}' measured nothing: {okRequests} successful and {failedRequests} failed requests.");
+    // A scenario with no successful request measured nothing: the run is not green (names and counts only).
+    foreach (var stats in nodeStats.ScenarioStats.Where(s => s.Ok.Request.Count <= 0))
+    {
+        Console.Error.WriteLine($"Scenario '{stats.ScenarioName}' measured nothing: {stats.Ok.Request.Count} successful and {stats.Fail.Request.Count} failed requests.");
+    }
+
     return ScenarioRouter.NoScenariosExitCode;
 }
 
