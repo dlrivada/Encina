@@ -626,14 +626,7 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
             return false;
         }
 
-        // A node that is not a JSON value (a converter writing an object or an array) cannot be masked here,
-        // whatever type the copy is deserialized as.
-        if (jsonObj[propertyName] is not (null or JsonValue))
-        {
-            throw new InvalidOperationException(
-                $"PII property '{prop.Property.Name}' of type '{type.Name}' is marked "
-                + $"[{DescribeAttribute(prop)}] but is serialized as a JSON {jsonObj[propertyName]!.GetValueKind()}, not a value, so it cannot be masked.");
-        }
+        EnsureValueNode(jsonObj[propertyName], type, prop);
 
         var originalValue = ReadStringValue(jsonObj, propertyName);
         if (string.IsNullOrEmpty(originalValue))
@@ -651,6 +644,20 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
         }
 
         return true;
+    }
+
+    // A node that is not a JSON value (a converter writing an object or an array) cannot be masked here,
+    // whatever type the copy is deserialized as.
+    private static void EnsureValueNode(JsonNode? node, Type type, PropertyMaskingMetadata prop)
+    {
+        if (node is null or JsonValue)
+        {
+            return;
+        }
+
+        throw new InvalidOperationException(
+            $"PII property '{prop.Property.Name}' of type '{type.Name}' is marked "
+            + $"[{DescribeAttribute(prop)}] but is serialized as a JSON {node.GetValueKind()}, not a value, so it cannot be masked.");
     }
 
     private static string? ReadStringValue(JsonObject jsonObj, string key) =>

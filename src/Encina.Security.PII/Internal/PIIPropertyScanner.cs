@@ -80,18 +80,23 @@ internal static class PIIPropertyScanner
 
         for (var baseType = type.BaseType; baseType is not null; baseType = baseType.BaseType)
         {
-            foreach (var hidden in baseType.GetProperties(
-                BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
-            {
-                var getter = hidden.GetMethod?.GetBaseDefinition();
-                if (getter is not null && overridden.Add(getter))
-                {
-                    members.Add(hidden);
-                }
-            }
+            AddHiddenMembers(baseType, members, overridden);
         }
 
         return members;
+    }
+
+    private static void AddHiddenMembers(Type baseType, List<PropertyInfo> members, HashSet<MethodInfo> overridden)
+    {
+        foreach (var hidden in baseType.GetProperties(
+            BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+        {
+            var getter = hidden.GetMethod?.GetBaseDefinition();
+            if (getter is not null && overridden.Add(getter))
+            {
+                members.Add(hidden);
+            }
+        }
     }
 
     private static PropertyMaskingMetadata? ResolveProperty(
