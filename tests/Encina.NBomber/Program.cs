@@ -369,6 +369,12 @@ internal sealed class NbomberOptions
     public string? ProfilePath { get; private set; }
 
     /// <summary>
+    /// Gets the command line errors found by <see cref="Parse"/> (unknown option, option without its value).
+    /// They name options only, never values, which may be secrets.
+    /// </summary>
+    public List<string> ArgumentErrors { get; } = [];
+
+    /// <summary>
     /// Database providers to test (comma-separated, e.g., "efcore-postgresql,dapper-mysql").
     /// </summary>
     public string? Providers { get; set; }
