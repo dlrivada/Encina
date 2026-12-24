@@ -12,7 +12,7 @@ namespace Encina.Messaging.Inbox;
 /// <para>
 /// <b>Key Properties</b>:
 /// <list type="bullet">
-/// <item><description><b>MessageId</b>: Unique identifier (typically from IdempotencyKey)</description></item>
+/// <item><description><b>MessageId</b>: Composed idempotency key (64 lower-case hexadecimal characters)</description></item>
 /// <item><description><b>Response</b>: Cached response for duplicate requests</description></item>
 /// <item><description><b>ExpiresAtUtc</b>: When to clean up old messages</description></item>
 /// </list>
@@ -24,8 +24,8 @@ public interface IInboxMessage
     /// Gets or sets the unique message identifier.
     /// </summary>
     /// <remarks>
-    /// This is typically the IdempotencyKey from the request context.
-    /// Can be any string format (GUID, UUID, correlation ID, etc.).
+    /// This is the composed key built by the <c>InboxOrchestrator</c> from the request IdempotencyKey,
+    /// the tenant, the request type and, for a user identity, the user: 64 lower-case hexadecimal characters.
     /// </remarks>
     string MessageId { get; set; }
 
