@@ -127,11 +127,48 @@ public sealed class SoftDeleteInterceptor : SaveChangesInterceptor
             MarkSoftDeleted(entry, nowUtc, identity.UserId);
         }
 
+        RestoreOwnedDependents(context, deletedEntries);
+
         if (_options.LogSoftDeletes && deletedEntries.Count > 0)
         {
             Log.SoftDeleteConverted(_logger, deletedEntries.Count, identity.Kind);
         }
     }
+
+    // The owned types of a soft-deleted aggregate are deleted with it by EF Core, which would erase their columns
+    // (or fail on a required one) while the owner row stays: they return to their previous state and are soft-deleted
+    // with their owner. Nested owned types follow their owner in turn. Entities of OTHER types that EF Core cascades
+    // to are not touched (documented in docs/features/soft-delete.md).
+    private static void RestoreOwnedDependents(DbContext context, List<EntityEntry> softDeletedOwners)
+    {
+        var restored = new HashSet<object>(softDeletedOwners.Select(static e => e.Entity), ReferenceEqualityComparer.Instance);
+        var ownedDeleted = context.ChangeTracker.Entries()
+            .Where(static e => e.State == EntityState.Deleted && e.Metadata.IsOwned())
+            .ToList();
+
+        bool progressed;
+        do
+        {
+            progressed = false;
+            foreach (var dependent in ownedDeleted.Where(d => d.State == EntityState.Deleted && IsOwnedByAny(context, d.Entity, restored)))
+            {
+                dependent.State = EntityState.Unchanged;
+                restored.Add(dependent.Entity);
+                progressed = true;
+            }
+        }
+        while (progressed);
+    }
+
+    private static bool IsOwnedByAny(DbContext context, object dependent, HashSet<object> owners) =>
+        context.ChangeTracker.Entries()
+            .Where(o => owners.Contains(o.Entity))
+            .Any(o => o.Navigations.Any(n => HoldsDependent(n, dependent)));
+
+    private static bool HoldsDependent(NavigationEntry navigation, object dependent) =>
+        navigation.Metadata.TargetEntityType.IsOwned()
+        && (ReferenceEquals(navigation.CurrentValue, dependent)
+            || (navigation.CurrentValue is IEnumerable<object> items && items.Contains(dependent)));
 
     // Sets the soft-delete fields and turns the physical delete into an update.
     private void MarkSoftDeleted(EntityEntry entry, DateTime nowUtc, string? userId)
