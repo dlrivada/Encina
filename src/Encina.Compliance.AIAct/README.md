@@ -113,7 +113,7 @@ services.AddEncinaAIAct(options =>
 
 - **OpenTelemetry**: ActivitySource `Encina.Compliance.AIAct` with tracing for pipeline, classification, and compliance evaluation
 - **Metrics**: Meter `Encina.Compliance.AIAct` with counters and histograms
-- **Structured Logging**: EventId 9500-9599 via `[LoggerMessage]` source generator
+- **Structured Logging**: EventId 9500-9599 via `LoggerMessage.Define`
 - **Health Check**: `AIActHealthCheck` verifying registry population, service registration, and enforcement mode
 
 ## Error Codes
