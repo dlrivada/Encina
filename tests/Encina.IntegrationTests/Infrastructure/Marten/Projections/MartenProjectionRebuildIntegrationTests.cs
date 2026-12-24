@@ -20,7 +20,7 @@ namespace Encina.IntegrationTests.Infrastructure.Marten.Projections;
 public sealed class MartenProjectionRebuildIntegrationTests : IAsyncLifetime
 {
     private readonly MartenFixture _fixture;
-    private IDocumentStore? _store;
+    private DocumentStore? _store;
     private ServiceProvider? _provider;
 
     public MartenProjectionRebuildIntegrationTests(MartenFixture fixture)
