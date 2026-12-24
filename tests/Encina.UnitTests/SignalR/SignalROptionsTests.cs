@@ -20,6 +20,14 @@ public sealed class SignalROptionsTests
         options.JsonSerializerOptions.ShouldBeNull();
     }
 
+    // Regression for #3366: the option was documented as protecting the hub and nothing read it.
+    // A removed member can only be asserted absent through reflection.
+    [Fact]
+    public void Options_HaveNoUnreadAuthorizationPolicyMember()
+    {
+        typeof(SignalROptions).GetProperty("AuthorizationPolicy").ShouldBeNull();
+    }
+
     [Fact]
     public void EnableNotificationBroadcast_CanBeSet()
     {
