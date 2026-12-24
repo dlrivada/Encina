@@ -25,6 +25,12 @@ namespace Encina.Compliance.AIAct.Abstractions;
 /// fail after a single-use approval has been spent.
 /// </para>
 /// <para>
+/// <b>Warning:</b> do not base the decision on <see cref="IHumanOversightEnforcer.HasHumanApprovalAsync"/>. The
+/// default enforcer returns <c>true</c> when a decision with that ID exists, without reading its outcome (a
+/// rejection counts too), and the method takes only the decision ID, so it does not bind the decision to the
+/// system or to the request.
+/// </para>
+/// <para>
 /// Register it with the lifetime it needs, for example
 /// <c>services.AddScoped&lt;IHumanOversightGate, MyOversightGate&gt;()</c>.
 /// </para>

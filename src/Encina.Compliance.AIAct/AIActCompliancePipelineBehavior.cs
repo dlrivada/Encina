@@ -46,6 +46,12 @@ namespace Encina.Compliance.AIAct;
 /// with <see cref="AIActErrors.HumanOversightRequiredCode"/>.
 /// </para>
 /// <para>
+/// <b>Known limitation (issue #5408):</b> the default validator treats a <c>Left</c> from
+/// <see cref="IHumanOversightEnforcer.RequiresHumanReviewAsync{TRequest}"/> (a custom enforcer) as "review not
+/// required". Until that is fixed, such a failed lookup does not stop the request when the system is not high risk
+/// and the request type does not carry <see cref="RequireHumanOversightAttribute"/>.
+/// </para>
+/// <para>
 /// <b>Transparency (Art. 13, Art. 50) is informational:</b> it is a disclosure duty at the point of interaction,
 /// not a precondition of the operation, so it is logged and never refuses a request.
 /// </para>
