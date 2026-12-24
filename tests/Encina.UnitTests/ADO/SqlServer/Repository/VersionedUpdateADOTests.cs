@@ -45,6 +45,7 @@ public sealed class VersionedUpdateADOTests : IAsyncLifetime
 
         var services = new ServiceCollection();
         services.AddSingleton(CreateMapping());
+        services.AddSingleton(CreatePlainMapping());
         _accessor = new DbTransactionAccessor(_connection, NullLogger<DbTransactionAccessor>.Instance);
         _unitOfWork = new UnitOfWorkADO(_accessor, services.BuildServiceProvider());
     }
@@ -225,9 +226,150 @@ public sealed class VersionedUpdateADOTests : IAsyncLifetime
         second.Version.ShouldBe(3);
     }
 
+    [Theory]
+    [MemberData(nameof(Repositories))]
+    public async Task UpdateRangeAsync_OneStatementReportsTwoRows_StillReportsTheRejectedEntity(string kind)
+    {
+        var inflated = CreateEntity();
+        var rejected = CreateEntity();
+        _command.ExecuteNonQuery().Returns(2, 0);
+
+        var result = await CreateRepository(kind).UpdateRangeAsync([inflated, rejected]);
+
+        CodeOf(result).ShouldBe(RepositoryErrors.ConcurrencyConflictErrorCode);
+        rejected.Version.ShouldBe(3);
+    }
+
+    [Theory]
+    [MemberData(nameof(Repositories))]
+    public async Task UpdateRangeAsync_Empty_ReturnsRightWithoutCommands(string kind)
+    {
+        var result = await CreateRepository(kind).UpdateRangeAsync([]);
+
+        result.IsRight.ShouldBeTrue();
+        _connection.DidNotReceive().CreateCommand();
+    }
+
+    #endregion
+
+    #region Tenant filter
+
+    [Fact]
+    public async Task TenantRepository_VersionedConflict_FiltersUpdateAndExistsCheckByTenant()
+    {
+        var statements = CaptureStatements();
+        _command.ExecuteNonQuery().Returns(0);
+        _command.ExecuteScalar().Returns(1);
+
+        await CreateRepository("tenant").UpdateAsync(CreateEntity());
+
+        statements.Count.ShouldBe(2);
+        statements.ShouldAllBe(sql => sql.Contains("[TenantId] = @TenantId"));
+        _parameters.Count(parameter => parameter.ParameterName == "@TenantId" && Equals(parameter.Value, Tenant))
+            .ShouldBeGreaterThanOrEqualTo(2);
+    }
+
+    [Fact]
+    public async Task TenantRepository_VersionedBatch_FiltersByTenant()
+    {
+        var statements = CaptureStatements();
+        _command.ExecuteNonQuery().Returns(1);
+
+        await CreateRepository("tenant").UpdateRangeAsync([CreateEntity()]);
+
+        statements.ShouldHaveSingleItem().ShouldContain("[TenantId] = @TenantId");
+    }
+
+    #endregion
+
+    #region Non-versioned entities
+
+    [Theory]
+    [MemberData(nameof(Repositories))]
+    public async Task UpdateAsync_NonVersioned_ReturnsRightOrNotFound(string kind)
+    {
+        var repository = CreatePlainRepository(kind);
+        _command.ExecuteNonQuery().Returns(1, 0);
+
+        (await repository.UpdateAsync(CreatePlain())).IsRight.ShouldBeTrue();
+        CodeOf(await repository.UpdateAsync(CreatePlain())).ShouldBe(RepositoryErrors.NotFoundErrorCode);
+    }
+
+    [Theory]
+    [MemberData(nameof(Repositories))]
+    public async Task UpdateRangeAsync_NonVersioned_RunsOneStatementPerEntity(string kind)
+    {
+        _command.ExecuteNonQuery().Returns(1);
+
+        var result = await CreatePlainRepository(kind).UpdateRangeAsync([CreatePlain(), CreatePlain()]);
+
+        result.IsRight.ShouldBeTrue();
+        _command.Received(2).ExecuteNonQuery();
+    }
+
     #endregion
 
     #region Helpers
+
+    private List<string> CaptureStatements()
+    {
+        var statements = new List<string>();
+        _command.When(command => command.CommandText = Arg.Any<string>())
+            .Do(call => statements.Add(call.Arg<string>()));
+        return statements;
+    }
+
+    private static PlainUnitItem CreatePlain() => new() { Id = Guid.NewGuid(), TenantId = Tenant, Name = "item" };
+
+    private IFunctionalRepository<PlainUnitItem, Guid> CreatePlainRepository(string kind)
+    {
+        if (kind == "functional")
+        {
+            return new FunctionalRepositoryADO<PlainUnitItem, Guid>(_connection, CreatePlainMapping());
+        }
+
+        if (kind == "unitofwork")
+        {
+            return _unitOfWork.Repository<PlainUnitItem, Guid>();
+        }
+
+        var tenantProvider = Substitute.For<ITenantProvider>();
+        tenantProvider.GetCurrentTenantId().Returns(Tenant);
+        var mapping = new TenantEntityMappingBuilder<PlainUnitItem, Guid>()
+            .ToTable("PlainUnitItems")
+            .HasId(e => e.Id)
+            .HasTenantId(e => e.TenantId)
+            .MapProperty(e => e.Name, "Name")
+            .Build()
+            .ShouldBeSuccess();
+
+        return new TenantAwareFunctionalRepositoryADO<PlainUnitItem, Guid>(
+            _connection, mapping, tenantProvider, new ADOTenancyOptions());
+    }
+
+    private static IEntityMapping<PlainUnitItem, Guid> CreatePlainMapping() =>
+        new EntityMappingBuilder<PlainUnitItem, Guid>()
+            .ToTable("PlainUnitItems")
+            .HasId(e => e.Id)
+            .MapProperty(e => e.TenantId, "TenantId")
+            .MapProperty(e => e.Name, "Name")
+            .Build()
+            .ShouldBeSuccess();
+
+    /// <summary>
+    /// Entity without a version, used by the non-versioned paths.
+    /// </summary>
+    public sealed class PlainUnitItem
+    {
+        /// <summary>Gets or sets the identifier.</summary>
+        public Guid Id { get; set; }
+
+        /// <summary>Gets or sets the tenant identifier.</summary>
+        public string TenantId { get; set; } = string.Empty;
+
+        /// <summary>Gets or sets the name.</summary>
+        public string Name { get; set; } = string.Empty;
+    }
 
     private static string CodeOf<T>(Either<EncinaError, T> result) =>
         ((EncinaError)result).GetCode().IfNone(string.Empty);

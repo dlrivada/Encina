@@ -38,6 +38,8 @@ public class VersionedUpdateADOIntegrationTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
+        await _fixture.ClearAllDataAsync();
+
         using var schemaConnection = (SqlConnection)_fixture.CreateConnection();
         await using (var command = new SqlCommand(
             """
@@ -76,7 +78,7 @@ public class VersionedUpdateADOIntegrationTests : IAsyncLifetime
     [MemberData(nameof(Repositories))]
     public async Task UpdateAsync_RepeatedAfterConflict_ReturnsConflictAndKeepsTheOtherWritersChange(string kind)
     {
-        var repository = CreateRepository(kind);
+        var repository = await CreateRepositoryAsync(kind);
         var id = await InsertAsync(repository);
         var a = await LoadAsync(repository, id);
         var b = await LoadAsync(repository, id);
@@ -101,7 +103,7 @@ public class VersionedUpdateADOIntegrationTests : IAsyncLifetime
     [MemberData(nameof(Repositories))]
     public async Task UpdateRangeAsync_RepeatedAfterConflict_KeepsTheOtherWritersChangeAndOnlyAppliedEntitiesAdvance(string kind)
     {
-        var repository = CreateRepository(kind);
+        var repository = await CreateRepositoryAsync(kind);
         var conflictedId = await InsertAsync(repository);
         var freshId = await InsertAsync(repository);
         var stale = await LoadAsync(repository, conflictedId);
@@ -140,6 +142,17 @@ public class VersionedUpdateADOIntegrationTests : IAsyncLifetime
         (await repository.GetByIdAsync(id)).Match(
             Right: item => item,
             Left: error => throw new ShouldAssertException($"Load failed: {error.GetCode()}"));
+
+    // The unit of work cases run inside a transaction, so "applied" is checked inside it on a real database.
+    private async Task<IFunctionalRepository<VersionedAdoItem, Guid>> CreateRepositoryAsync(string kind)
+    {
+        if (kind == "unitofwork")
+        {
+            (await _unitOfWork.BeginTransactionAsync()).IsRight.ShouldBeTrue();
+        }
+
+        return CreateRepository(kind);
+    }
 
     private IFunctionalRepository<VersionedAdoItem, Guid> CreateRepository(string kind) => kind switch
     {

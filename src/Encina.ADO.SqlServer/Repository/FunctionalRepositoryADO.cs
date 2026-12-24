@@ -656,26 +656,9 @@ public sealed class FunctionalRepositoryADO<TEntity, TId> : IFunctionalRepositor
 
             await EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
 
-            if (hasVersionedEntities)
-            {
-                // Handle versioned entities with optimistic concurrency
-                return await UpdateVersionedRangeAsync(entityList, cancellationToken).ConfigureAwait(false);
-            }
-
-            // Non-versioned entities - use standard update
-            foreach (var entity in entityList)
-            {
-                using var command = _connection.CreateCommand();
-                command.CommandText = _updateSql;
-                AddEntityParameters(command, entity, forInsert: false);
-
-                var id = _mapping.GetId(entity);
-                AddParameter(command, "@Id", id);
-
-                await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false);
-            }
-
-            return Right<EncinaError, Unit>(Unit.Default);
+            return hasVersionedEntities
+                ? await UpdateVersionedRangeAsync(entityList, cancellationToken).ConfigureAwait(false)
+                : await UpdateNonVersionedRangeAsync(entityList, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -801,7 +784,7 @@ public sealed class FunctionalRepositoryADO<TEntity, TId> : IFunctionalRepositor
         CancellationToken cancellationToken)
     {
         var versionedSql = BuildVersionedUpdateSql();
-        var totalUpdated = 0;
+        var applied = 0;
 
         foreach (var entity in entityList)
         {
@@ -812,23 +795,39 @@ public sealed class FunctionalRepositoryADO<TEntity, TId> : IFunctionalRepositor
                 AddVersionedEntityParameters(command, entity, versionedEntity);
                 AddParameter(command, "@Id", _mapping.GetId(entity));
 
-                var rowsAffected = await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false);
-                totalUpdated += rowsAffected;
-
-                if (rowsAffected > 0)
+                if (await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false) > 0)
                 {
                     versionedEntity.Version++;
+                    applied++;
                 }
             }
         }
 
-        // Check for concurrency conflicts
-        if (totalUpdated < entityList.Count)
+        // Check for concurrency conflicts: count the entities applied, so one statement that reports several rows
+        // cannot hide another that was rejected.
+        if (applied < entityList.Count)
         {
-            var conflictCount = entityList.Count - totalUpdated;
+            var conflictCount = entityList.Count - applied;
             return Left<EncinaError, Unit>(
                 RepositoryErrors.ConcurrencyConflict<TEntity>(
                     new InvalidOperationException($"{conflictCount} entities had version conflicts")));
+        }
+
+        return Right<EncinaError, Unit>(Unit.Default);
+    }
+
+    private async Task<Either<EncinaError, Unit>> UpdateNonVersionedRangeAsync(
+        List<TEntity> entityList,
+        CancellationToken cancellationToken)
+    {
+        foreach (var entity in entityList)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = _updateSql;
+            AddEntityParameters(command, entity, forInsert: false);
+            AddParameter(command, "@Id", _mapping.GetId(entity));
+
+            await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false);
         }
 
         return Right<EncinaError, Unit>(Unit.Default);

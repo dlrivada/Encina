@@ -557,52 +557,13 @@ public sealed class TenantAwareFunctionalRepositoryADO<TEntity, TId> : IFunction
 
             await EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
 
-            var (tenantFilter, tenantId) = GetTenantFilter();
+            var tenant = GetTenantFilter();
             var id = _mapping.GetId(entity);
-            int rowsAffected;
 
             // Handle versioned entities for optimistic concurrency
-            if (entity is IVersionedEntity versionedEntity)
-            {
-                return await UpdateVersionedAsync(entity, versionedEntity, id, cancellationToken).ConfigureAwait(false);
-            }
-
-            // Non-versioned entity - use standard update
-            if (!string.IsNullOrEmpty(tenantFilter) && _mapping.IsTenantEntity)
-            {
-                var sql = $"{_updateSql} AND {tenantFilter}";
-
-                using var command = _connection.CreateCommand();
-                command.CommandText = sql;
-                AddEntityParameters(command, entity, forInsert: false);
-                AddParameter(command, "@Id", id);
-                AddParameter(command, "@TenantId", tenantId!);
-
-                rowsAffected = await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false);
-
-                if (rowsAffected == 0)
-                {
-                    return Left<EncinaError, TEntity>(RepositoryErrors.NotFound<TEntity, TId>(id));
-                }
-
-                return Right<EncinaError, TEntity>(entity);
-            }
-            else
-            {
-                using var command = _connection.CreateCommand();
-                command.CommandText = _updateSql;
-                AddEntityParameters(command, entity, forInsert: false);
-                AddParameter(command, "@Id", id);
-
-                rowsAffected = await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false);
-
-                if (rowsAffected == 0)
-                {
-                    return Left<EncinaError, TEntity>(RepositoryErrors.NotFound<TEntity, TId>(id));
-                }
-
-                return Right<EncinaError, TEntity>(entity);
-            }
+            return entity is IVersionedEntity versionedEntity
+                ? await UpdateVersionedAsync(entity, versionedEntity, id, tenant, cancellationToken).ConfigureAwait(false)
+                : await UpdateNonVersionedAsync(entity, id, tenant, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -752,37 +713,11 @@ public sealed class TenantAwareFunctionalRepositoryADO<TEntity, TId> : IFunction
         {
             await EnsureConnectionOpenAsync(cancellationToken).ConfigureAwait(false);
 
-            var (tenantFilter, tenantId) = GetTenantFilter();
+            var tenant = GetTenantFilter();
 
-            if (hasVersionedEntities)
-            {
-                // Handle versioned entities with optimistic concurrency
-                return await UpdateVersionedRangeAsync(entityList, cancellationToken).ConfigureAwait(false);
-            }
-
-            // Non-versioned entities - use standard update
-            foreach (var entity in entityList)
-            {
-                using var command = _connection.CreateCommand();
-
-                if (!string.IsNullOrEmpty(tenantFilter) && _mapping.IsTenantEntity)
-                {
-                    command.CommandText = $"{_updateSql} AND {tenantFilter}";
-                    AddEntityParameters(command, entity, forInsert: false);
-                    AddParameter(command, "@Id", _mapping.GetId(entity));
-                    AddParameter(command, "@TenantId", tenantId!);
-                }
-                else
-                {
-                    command.CommandText = _updateSql;
-                    AddEntityParameters(command, entity, forInsert: false);
-                    AddParameter(command, "@Id", _mapping.GetId(entity));
-                }
-
-                await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false);
-            }
-
-            return Right<EncinaError, Unit>(Unit.Default);
+            return hasVersionedEntities
+                ? await UpdateVersionedRangeAsync(entityList, tenant, cancellationToken).ConfigureAwait(false)
+                : await UpdateNonVersionedRangeAsync(entityList, tenant, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -1000,9 +935,10 @@ public sealed class TenantAwareFunctionalRepositoryADO<TEntity, TId> : IFunction
         TEntity entity,
         IVersionedEntity versionedEntity,
         TId id,
+        (string filter, string? tenantId) tenant,
         CancellationToken cancellationToken)
     {
-        var (tenantFilter, tenantId) = GetTenantFilter();
+        var (tenantFilter, tenantId) = tenant;
 
         using var command = _connection.CreateCommand();
         command.CommandText = WithTenantFilter(BuildVersionedUpdateSql(), tenantFilter);
@@ -1034,11 +970,12 @@ public sealed class TenantAwareFunctionalRepositoryADO<TEntity, TId> : IFunction
     // One statement per entity: each entity advances only if its own statement affected a row (#5659).
     private async Task<Either<EncinaError, Unit>> UpdateVersionedRangeAsync(
         List<TEntity> entityList,
+        (string filter, string? tenantId) tenant,
         CancellationToken cancellationToken)
     {
-        var (tenantFilter, tenantId) = GetTenantFilter();
+        var (tenantFilter, tenantId) = tenant;
         var versionedSql = WithTenantFilter(BuildVersionedUpdateSql(), tenantFilter);
-        var totalUpdated = 0;
+        var applied = 0;
 
         foreach (var entity in entityList)
         {
@@ -1050,26 +987,63 @@ public sealed class TenantAwareFunctionalRepositoryADO<TEntity, TId> : IFunction
                 AddParameter(command, "@Id", _mapping.GetId(entity));
                 AddTenantParameter(command, tenantId);
 
-                var rowsAffected = await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false);
-                totalUpdated += rowsAffected;
-
-                if (rowsAffected > 0)
+                if (await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false) > 0)
                 {
                     versionedEntity.Version++;
+                    applied++;
                 }
             }
         }
 
-        // Check for concurrency conflicts
-        if (totalUpdated < entityList.Count)
+        // Check for concurrency conflicts: count the entities applied, so one statement that reports several rows
+        // cannot hide another that was rejected.
+        if (applied < entityList.Count)
         {
-            var conflictCount = entityList.Count - totalUpdated;
+            var conflictCount = entityList.Count - applied;
             return Left<EncinaError, Unit>(
                 RepositoryErrors.ConcurrencyConflict<TEntity>(
                     new InvalidOperationException($"{conflictCount} entities had version conflicts")));
         }
 
         return Right<EncinaError, Unit>(Unit.Default);
+    }
+
+    private async Task<Either<EncinaError, TEntity>> UpdateNonVersionedAsync(
+        TEntity entity,
+        TId id,
+        (string filter, string? tenantId) tenant,
+        CancellationToken cancellationToken)
+    {
+        using var command = _connection.CreateCommand();
+        PrepareNonVersionedUpdate(command, entity, id, tenant);
+
+        return await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false) == 0
+            ? Left<EncinaError, TEntity>(RepositoryErrors.NotFound<TEntity, TId>(id))
+            : Right<EncinaError, TEntity>(entity);
+    }
+
+    private async Task<Either<EncinaError, Unit>> UpdateNonVersionedRangeAsync(
+        List<TEntity> entityList,
+        (string filter, string? tenantId) tenant,
+        CancellationToken cancellationToken)
+    {
+        foreach (var entity in entityList)
+        {
+            using var command = _connection.CreateCommand();
+            PrepareNonVersionedUpdate(command, entity, _mapping.GetId(entity), tenant);
+
+            await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false);
+        }
+
+        return Right<EncinaError, Unit>(Unit.Default);
+    }
+
+    private void PrepareNonVersionedUpdate(IDbCommand command, TEntity entity, TId id, (string filter, string? tenantId) tenant)
+    {
+        command.CommandText = WithTenantFilter(_updateSql, tenant.filter);
+        AddEntityParameters(command, entity, forInsert: false);
+        AddParameter(command, "@Id", id);
+        AddTenantParameter(command, tenant.tenantId);
     }
 
     private string WithTenantFilter(string sql, string? tenantFilter) =>
