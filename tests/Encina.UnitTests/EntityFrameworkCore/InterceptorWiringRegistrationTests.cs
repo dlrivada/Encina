@@ -281,7 +281,7 @@ public sealed class InterceptorWiringRegistrationTests : IDisposable
         await context.SaveChangesAsync();
 
         // Assert: the first owner keeps its value, the removal for the second owner still happened
-        ScalarLong("SELECT COUNT(*) FROM OwnedDoc_Others").ShouldBe(1);
+        ScalarLong("SELECT COUNT(*) FROM OwnedDocs_Others").ShouldBe(1);
         ScalarLong("SELECT IsDeleted FROM OwnedDocs WHERE IsDeleted = 1").ShouldBe(1);
     }
 
@@ -487,7 +487,11 @@ public sealed class InterceptorWiringRegistrationTests : IDisposable
         {
             modelBuilder.ApplyConfiguration(new AuditLogEntryEntityConfiguration());
             modelBuilder.Entity<OwnedDoc>().OwnsOne(doc => doc.Home);
-            modelBuilder.Entity<OwnedDoc>().OwnsMany(doc => doc.Others);
+            modelBuilder.Entity<OwnedDoc>().OwnsMany(doc => doc.Others, owned =>
+            {
+                owned.Property<int>("Id");
+                owned.HasKey("Id");
+            });
         }
     }
 
