@@ -1,7 +1,7 @@
 {
   "package": "Encina.Compliance.AIAct",
   "generated": "2026-03-27T12:05:17Z",
-  "totalFiles": 44,
+  "totalFiles": 46,
   "targets": {
     "contract": 15,
     "guard": 20,
@@ -9,6 +9,22 @@
     "unit": 70
   },
   "files": {
+    "Abstractions/HumanOversightGateContext.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Data record with a redacting ToString",
+      "targets": {
+        "unit": 80,
+        "guard": 95
+      },
+      "justifications": {
+        "unit": "Measured 83.3% unit line coverage; the pipeline tests build the context with every property, and ToString is asserted by the guard tests.",
+        "guard": "Measured 100% guard line coverage; the guard tests build the context and assert that ToString omits the request."
+      }
+    },
     "Abstractions/IAIActClassifier.cs": {
       "defaultTests": [],
       "defaultRule": "^I[A-Z].*\\.cs$",
@@ -42,6 +58,11 @@
       "reason": "Interfaces have no implementation to test"
     },
     "Abstractions/IHumanOversightEnforcer.cs": {
+      "defaultTests": [],
+      "defaultRule": "^I[A-Z].*\\.cs$",
+      "reason": "Interfaces have no implementation to test"
+    },
+    "Abstractions/IHumanOversightGate.cs": {
       "defaultTests": [],
       "defaultRule": "^I[A-Z].*\\.cs$",
       "reason": "Interfaces have no implementation to test"
@@ -84,13 +105,13 @@
       "reason": "Mediator pipeline with mockeable next delegate",
       "targets": {
         "unit": 97,
-        "guard": 8,
+        "guard": 60,
         "contract": 95
       },
       "justifications": {
-        "unit": "Unit tests drive Handle through the disabled, no-attribute, compliant, violation (Block and Warn), prohibited-practice and validator-error paths, covering nearly every line.",
-        "guard": "Measured about 8.9% in a full-project run; guard tests cover the constructor null checks and the request null check in Handle, and the remaining lines are pipeline logic that guard tests do not reach.",
-        "contract": "Measured 97.7% contract line coverage; contract tests drive passthrough, disabled, compliant, Block and Warn violations, prohibited practices and validator errors against the real registry, classifier and validator."
+        "unit": "Measured 98.8% unit line coverage; unit tests drive Handle through the disabled, no-attribute, compliant, violation, prohibited-practice, validator-error and human-oversight gate paths.",
+        "guard": "Measured 64.8% guard line coverage; guard tests cover the constructor, request and context null checks and the refusal without a registered gate, and the remaining branches are pipeline logic covered by the unit and contract flags.",
+        "contract": "Measured 98.8% contract line coverage; contract tests drive passthrough, disabled, compliant, violation, prohibited, validator-error, gate-decision and opt-out paths against the real registry, classifier and validator."
       }
     },
     "AIActErrors.cs": {
@@ -101,11 +122,11 @@
       "reason": "Static error factory methods",
       "targets": {
         "unit": 100,
-        "guard": 28
+        "guard": 36
       },
       "justifications": {
         "unit": "Every error factory has a unit test that asserts its code and metadata.",
-        "guard": "Guard tests reach the innerError null check of ValidatorError and the happy path of ProhibitedUse (measured 28.4% in Release); the other error factories are covered by the unit tests."
+        "guard": "Measured 38.3% guard line coverage in Release; guard tests reach the innerError null check of ValidatorError, ProhibitedUse and HumanOversightNotConfigured, and the other factories are covered by the unit tests."
       }
     },
     "AIActOptions.cs": {
@@ -115,9 +136,11 @@
       "defaultRule": "*Options.cs",
       "reason": "Configuration POCO — defaults verification",
       "targets": {
+        "unit": 100,
         "guard": 95
       },
       "justifications": {
+        "unit": "Measured 100% unit line coverage; the pipeline tests construct the options with every property initializer.",
         "guard": "Measured 100% guard line coverage; the guard tests run the property initializer lines by constructing the options class."
       }
     },
@@ -262,11 +285,11 @@
       "reason": "Source-generated [LoggerMessage] delegates",
       "targets": {
         "unit": 98,
-        "guard": 80
+        "guard": 85
       },
       "justifications": {
         "unit": "The pipeline unit tests reach nearly every log delegate through the disabled, skipped, passed, blocked and prohibited paths.",
-        "guard": "A guard test writes the compliance-check-started entry through an enabled logger (measured 84.6%); the remaining delegates are covered by the pipeline unit tests."
+        "guard": "Measured 89.7% guard line coverage through the guard tests of the pipeline behavior and the log entries they write; the remaining delegates are covered by the unit tests."
       }
     },
     "Health/AIActHealthCheck.cs": {
