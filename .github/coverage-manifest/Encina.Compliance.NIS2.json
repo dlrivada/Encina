@@ -113,7 +113,7 @@
       "justifications": {
         "unit": "The handler runs with a mocked breach service and fake time, so the forwarding success, failure, timeout and cancellation paths are reachable.",
         "guard": "Guard tests check the arguments of the handler methods and run each one with valid arguments; failure and cancellation behaviour is owned by the unit tests.",
-        "integration": "The integration tests forward a real incident through Marten on PostgreSQL and a failing one through a substitute breach service."
+        "integration": "The integration tests forward incidents through Marten on PostgreSQL, including the incident and context tenant cases, and a failing one through a substitute breach service."
       }
     },
     "DefaultSupplyChainSecurityValidator.cs": {
@@ -269,7 +269,17 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 50,
+        "integration": 40
+      },
+      "justifications": {
+        "unit": "Unit tests construct incidents, set the tenant and read every computed deadline.",
+        "guard": "The record checks no argument; the guard tests of the Create factory reach the factory and the members they read, not every member.",
+        "integration": "The integration tests create incidents, set the tenant and forward them; the deadline members are read by the unit tests."
+      }
     },
     "Model/NIS2IncidentSeverity.cs": {
       "defaultTests": [
