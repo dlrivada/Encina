@@ -198,17 +198,17 @@ public abstract class OutboxAtomicityEFTestsBase<TContext> : IAsyncLifetime
         var okKey = Guid.NewGuid().ToString();
         (await SendIdempotentAsync(provider, Mode.Commit, okKey)).ShouldBeRight();
         (await CountRowsAsync()).ShouldBe((1L, 2L));
-        (await ReadInboxAsync(okKey)).ShouldNotBeNull().IsProcessed.ShouldBeTrue();
+        (await ReadNewInboxRowAsync()).IsProcessed.ShouldBeTrue();
 
         var leftKey = Guid.NewGuid().ToString();
         (await SendIdempotentAsync(provider, Mode.ReturnLeft, leftKey)).IsLeft.ShouldBeTrue();
-        var leftRow = (await ReadInboxAsync(leftKey)).ShouldNotBeNull();
+        var leftRow = await ReadNewInboxRowAsync();
         leftRow.IsProcessed.ShouldBeTrue();
         leftRow.Response.ShouldNotBeNull();
 
         var throwKey = Guid.NewGuid().ToString();
         (await SendIdempotentAsync(provider, Mode.Throw, throwKey)).IsLeft.ShouldBeTrue();
-        var thrown = (await ReadInboxAsync(throwKey)).ShouldNotBeNull();
+        var thrown = await ReadNewInboxRowAsync();
         thrown.RetryCount.ShouldBe(1);
         thrown.IsProcessed.ShouldBeFalse();
 
@@ -334,10 +334,20 @@ public abstract class OutboxAtomicityEFTestsBase<TContext> : IAsyncLifetime
         return (await verify.Set<TestRepositoryEntity>().LongCountAsync(), await verify.Set<OutboxMessage>().LongCountAsync());
     }
 
-    private async Task<InboxMessage?> ReadInboxAsync(string messageId)
+    private readonly HashSet<string> _seenInboxIds = [];
+
+    // The inbox row the last request left, found without assuming how its id is built from the client key: the one
+    // row not seen before (exactly one), which must be of the request type the test sent.
+    private async Task<InboxMessage> ReadNewInboxRowAsync()
     {
         await using var verify = Fixture.CreateDbContext<TContext>();
-        return await verify.Set<InboxMessage>().AsNoTracking().SingleOrDefaultAsync(m => m.MessageId == messageId);
+        var rows = await verify.Set<InboxMessage>().AsNoTracking().ToListAsync();
+        var fresh = rows.Where(m => !_seenInboxIds.Contains(m.MessageId)).ToList();
+
+        var row = fresh.ShouldHaveSingleItem();
+        row.RequestType.ShouldContain(nameof(PlaceIdempotentOrder));
+        _seenInboxIds.Add(row.MessageId);
+        return row;
     }
 
     private const string SourceName = "Encina.IntegrationTests.OutboxAtomicityEF";

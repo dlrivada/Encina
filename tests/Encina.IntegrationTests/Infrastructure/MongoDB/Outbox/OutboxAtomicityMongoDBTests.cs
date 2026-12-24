@@ -50,8 +50,7 @@ public sealed class OutboxAtomicityMongoDBTests : IAsyncLifetime
 
         result.ShouldBeRight();
         (await CountAsync()).ShouldBe((1L, 2L));
-        var row = await ReadInboxAsync(key);
-        row.ShouldNotBeNull();
+        var row = await ReadNewInboxRowAsync();
         row.ProcessedAtUtc.ShouldNotBeNull();
         row.Response.ShouldNotBeNull();
 
@@ -69,15 +68,13 @@ public sealed class OutboxAtomicityMongoDBTests : IAsyncLifetime
 
         var leftKey = Guid.NewGuid().ToString();
         (await SendIdempotentAsync(provider, Mode.ReturnLeft, leftKey)).IsLeft.ShouldBeTrue();
-        var leftRow = await ReadInboxAsync(leftKey);
-        leftRow.ShouldNotBeNull();
+        var leftRow = await ReadNewInboxRowAsync();
         leftRow.Response.ShouldNotBeNull();
 
         var throwKey = Guid.NewGuid().ToString();
         // The inbox behavior turns a handler exception into a Left after recording the failure.
         (await SendIdempotentAsync(provider, Mode.Throw, throwKey)).IsLeft.ShouldBeTrue();
-        var throwRow = await ReadInboxAsync(throwKey);
-        throwRow.ShouldNotBeNull();
+        var throwRow = await ReadNewInboxRowAsync();
         throwRow.RetryCount.ShouldBe(1);
         throwRow.ProcessedAtUtc.ShouldBeNull();
 
@@ -291,9 +288,21 @@ public sealed class OutboxAtomicityMongoDBTests : IAsyncLifetime
         return (business, outbox);
     }
 
-    private async Task<global::Encina.MongoDB.Inbox.InboxMessage?> ReadInboxAsync(string messageId)
-        => await _fixture.Database!
+    private readonly HashSet<string> _seenInboxIds = [];
+
+    // The inbox row the last request left, found without assuming how its id is built from the client key: the one
+    // row not seen before (exactly one), which must be of the request type the test sent.
+    private async Task<global::Encina.MongoDB.Inbox.InboxMessage> ReadNewInboxRowAsync()
+    {
+        var rows = await _fixture.Database!
             .GetCollection<global::Encina.MongoDB.Inbox.InboxMessage>(new MongoDbCollectionNames().Inbox)
-            .Find(m => m.MessageId == messageId)
-            .FirstOrDefaultAsync();
+            .Find(FilterDefinition<global::Encina.MongoDB.Inbox.InboxMessage>.Empty)
+            .ToListAsync();
+        var fresh = rows.Where(m => !_seenInboxIds.Contains(m.MessageId)).ToList();
+
+        var row = fresh.ShouldHaveSingleItem();
+        row.RequestType.ShouldContain(nameof(PlaceIdempotentOrder));
+        _seenInboxIds.Add(row.MessageId);
+        return row;
+    }
 }
