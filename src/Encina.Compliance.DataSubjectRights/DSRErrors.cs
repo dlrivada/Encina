@@ -66,8 +66,8 @@ public static class DSRErrors
     public const string LocationOriginNotEventStoreCode = "dsr.location_origin_not_event_store";
 
     /// <summary>
-    /// Error code when crypto-shredding was asked to erase an event-store location whose entity type has no
-    /// <c>[CryptoShredded]</c> field, so no key was destroyed.
+    /// Error code when crypto-shredding was asked to erase an event-store location whose entity type neither
+    /// declares nor reaches a <c>[CryptoShredded]</c> property, so no key was destroyed.
     /// </summary>
     public const string LocationNotCryptoShreddedCode = "dsr.location_not_crypto_shredded";
 
@@ -312,8 +312,8 @@ public static class DSRErrors
             });
 
     /// <summary>
-    /// Creates an error when crypto-shredding was asked to erase an event-store location whose entity type has no
-    /// <c>[CryptoShredded]</c> field, so no key was destroyed.
+    /// Creates an error when crypto-shredding was asked to erase an event-store location whose entity type neither
+    /// declares nor reaches a <c>[CryptoShredded]</c> property, so no key was destroyed.
     /// </summary>
     /// <returns>An error telling the locator which fields it may report as event-store fields.</returns>
     public static EncinaError LocationNotCryptoShredded() =>
