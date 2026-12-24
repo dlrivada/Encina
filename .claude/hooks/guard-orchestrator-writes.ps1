@@ -656,13 +656,17 @@ try {
             }
             # $env:NAME in the script resolves from the hook's own environment; a launching command that changes the
             # environment (or the script itself, which the analysis treats as opaque) makes that value unreliable.
-            if ($null -ne $analysis -and $analysis.Verdict -eq 'Safe' -and $candidate -match '(?i)\$env:|GetEnvironmentVariable' -and $command -match '(?i)\$\{?env:\w+\}?\s*(?:[-+*/.%]|\?\?)?=|SetEnvironmentVariable|\bset-item\b|\bsi\b[^\r\n]*env:|\bsetx?\s+\w+=') {
+            # One pattern for both rules: an assignment to $env:X or ${env:X} (also `+=`, `??=`), SetEnvironmentVariable, the
+            # Environment class, Set-Item, `set X=`, and any reference to the env: drive (`Remove-Item env:TEMP`,
+            # `Set-Content env:TMP`, `Set-Location env:`, a splat naming 'env:TMP'); `$tmp`/`$temp` variables are not it.
+            $envTouch = '(?i)\$\{?env:\w+\}?\s*(?:[-+*/.%]|\?\?)?=|SetEnvironmentVariable|\bEnvironment\]?::|\bset-item\b|(?<![\w$\\/.-])\{?env:|\bsetx?\s+\w+='
+            if ($null -ne $analysis -and $analysis.Verdict -eq 'Safe' -and $candidate -match '(?i)\$env:|GetEnvironmentVariable' -and $command -match $envTouch) {
                 Write-Block "runs '$($s.Full)' ($($s.Kind)), which reads an environment variable that the launching command changes, so the hook cannot resolve its write targets$note"
             }
             # [IO.Path]::GetTempPath() resolves from the hook's own environment as well (TMP, TEMP, TMPDIR), so a script
             # that writes under it is Safe only while the launching command leaves the environment alone: any mention of
             # the env: drive or $env:, of those names or of the Environment class denies it (#5518).
-            if ($null -ne $analysis -and $analysis.Verdict -eq 'Safe' -and $candidate -match '(?i)GetTempPath|GetTempFileName' -and $command -match '(?i)(?<![\w\\/.-])\$?\{?env:|(?<![\w\\/.-])(TMP|TEMP|TMPDIR)(?![\w\\/.-])|\bEnvironment\]?::|\bset-item\b|SetEnvironmentVariable') {
+            if ($null -ne $analysis -and $analysis.Verdict -eq 'Safe' -and $candidate -match '(?i)GetTempPath|GetTempFileName' -and $command -match "(?:$envTouch)|(?i:(?<![\w`$\\/.-])(?:TMP|TEMP|TMPDIR)(?![\w\\/.-]))") {
                 Write-Block "runs '$($s.Full)' ($($s.Kind)), which writes under the temp folder, while the launching command touches the environment (TEMP, TMP, TMPDIR, the env: drive or an environment setter) that decides where that folder is, so the hook cannot resolve its write targets$note"
             }
             if ((Test-ScriptHasWriteApi $candidate) -and (Test-ScriptReferencesPath $candidate $guardedTokens) -and ($null -eq $analysis -or $analysis.Verdict -ne 'Safe')) {

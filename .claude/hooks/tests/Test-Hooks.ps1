@@ -785,6 +785,14 @@ $reviewerFixtures = [ordered]@{
     'selftest.cs'             = "var dir = Path.GetTempPath();`nFile.WriteAllText(Path.Combine(dir, `"fixture.txt`"), `"src/Encina/X.cs tests/Encina.UnitTests/Y.cs`");`n"
     'plain.cs'                = "var dir = Path.GetTempPath();`nFile.WriteAllText(Path.Combine(dir, `"fixture.txt`"), `"x`");`n"
     'writes-main-src.ps1'     = "Set-Content -Path '$main\src\Encina\X.cs' -Value 'y'`n"
+    # The real shape of the repository self-tests: a fresh folder under the temp root named with a GUID or the process id.
+    'selftest-guid.ps1'       = "param([switch]`$SelfTest)`n# src/ and tests/ are only named here`n`$root = Join-Path ([IO.Path]::GetTempPath()) (`"x-`" + [guid]::NewGuid().ToString('N'))`nNew-Item -ItemType Directory -Path `$root | Out-Null`nSet-Content -Path (Join-Path `$root 'a.txt') -Value 'src/ tests/'`n"
+    'selftest-pid.ps1'        = "param([switch]`$SelfTest)`n# src/ and tests/ are only named here`n`$root = Join-Path ([IO.Path]::GetTempPath()) `"selftest-`$PID`"`nSet-Content -Path (Join-Path `$root 'a.txt') -Value 'src/ tests/'`n"
+    # A GUID name keeps the folder it is joined to: under src/ it is a write to src/, also after a `..\`.
+    'guid-under-src.ps1'      = "Set-Content -Path (Join-Path '$main\src' ([guid]::NewGuid().ToString('N'))) -Value 'y'`n"
+    'guid-dotdot-src.ps1'     = "Set-Content -Path (Join-Path '$main\artifacts' ('..\src\' + [guid]::NewGuid())) -Value 'y'`n"
+    'guid-loose.ps1'          = "Set-Content -Path ([guid]::NewGuid().ToString()) -Value 'y'`n"
+    'env-read.ps1'            = "# src/ and tests/ are only named here`nSet-Content -Path (Join-Path `$env:TEMP 'a.txt') -Value 'x'`n"
 }
 $reviewerFixturePath = @{}
 foreach ($name in $reviewerFixtures.Keys) {
@@ -1622,6 +1630,26 @@ $orchestratorCases = @(
     foreach ($envScript in 'env-braced.ps1', 'env-setcontent.ps1', 'env-splat.ps1', 'env-null-coalesce.ps1') {
         , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath[$envScript])'" }, $work, $null, 2, "main session (#5518): $envScript redirects the temp folder inside the script: denied")
         , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath[$envScript])'" }, $work, 'r1', 2, "adversarial-reviewer (#5518): $envScript redirects the temp folder inside the script: denied", 'adversarial-reviewer')
+    }
+    # Review of the minimal design: variables named $tmp/$temp are not the TMP/TEMP environment variables.
+    , @('PowerShell', @{ command = "`$tmp = '$reviewerScratchDir'; pwsh -NoProfile -File `"`$tmp\selftest-safe.ps1`" -SelfTest" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): a launch through a $tmp variable is not a change of the environment: allowed', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "`$temp = '$reviewerScratchDir'; pwsh -NoProfile -File `"`$temp\selftest-safe.ps1`" -SelfTest" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): a launch through a $temp variable is not a change of the environment: allowed', 'adversarial-reviewer')
+    # The real shape of the self-tests: a GUID or process id name under GetTempPath resolves under temp.
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-guid.ps1'])' -SelfTest" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): a self-test whose folder is named with [guid]::NewGuid() under GetTempPath: allowed', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-guid.ps1'])' -SelfTest" }, $work, $null, 0, 'main session (#5518): the same GUID-named self-test: allowed')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-pid.ps1'])' -SelfTest" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): a self-test whose folder is named with $PID under GetTempPath: allowed', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['guid-under-src.ps1'])'" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): a GUID-named file under src/ is a write to src/: denied', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['guid-dotdot-src.ps1'])'" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): artifacts\..\src\<guid> is a write to src/: denied', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['guid-loose.ps1'])'" }, $main, $null, 0, 'main session (#5518): a loose GUID name is a relative file in the checkout root: allowed (docs/ rule, not src/)')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['guid-loose.ps1'])'" }, "$main\src", $null, 2, 'main session (#5518): a loose GUID name launched from a cwd under src/ is a write to src/: denied')
+    # An environment change that names the env: drive, whichever cmdlet, before a script that reads $env: (the old rule).
+    foreach ($envCommand in @("Remove-Item env:TEMP", "Set-Content env:TEMP '$main\src'", "New-Item env:TEMP -Value '$main\src' -Force", "Set-ItemProperty -Path env:TEMP -Name Value -Value '$main\src'")) {
+        , @('PowerShell', @{ command = "$envCommand; pwsh -NoProfile -File '$($reviewerFixturePath['env-read.ps1'])'" }, $work, $null, 2, "main session (#5518): '$envCommand' before a script that reads `$env:TEMP: denied")
+    }
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['env-read.ps1'])'" }, $work, $null, 0, 'main session (#5518): the same script with the environment untouched: allowed')
+    # The positional spelling `pwsh -wo <dir> script.ps1` (no -File) tracks the prefix too.
+    foreach ($wdSpelling in '-wo', '-wor', '/wd', '/wo') {
+        , @('PowerShell', @{ command = "pwsh -NoProfile $wdSpelling '$main\src' '$($ps1ScriptPath.WorkingDirectoryRel)'" }, $work, $null, 2, "main session (#5518): positional script after $wdSpelling into src/: denied")
     }
     # The cwd tracker follows every prefix of -WorkingDirectory (pwsh accepts them) and the `/` spelling.
     foreach ($wdSpelling in '-wd', '-wo', '-work', '-WorkingDirectory', '/wd', '/work') {

@@ -337,6 +337,8 @@ function Test-ScriptWritesAreSafe {
             'psscriptroot' { if ([string]::IsNullOrEmpty($ScriptFull)) { return $null }; return (SwR @([IO.Path]::GetDirectoryName($ScriptFull))) }
             'pscommandpath' { if ([string]::IsNullOrEmpty($ScriptFull)) { return $null }; return (SwR @($ScriptFull)) }
             'home' { return (SwR @(Get-HomeDirectory)) }
+            # The process id: digits only, no separator (a stand-in like the GUID of [guid]::NewGuid()).
+            'pid' { return (SwR @('424242')) }
             'pwd' { if (SwBaseKnown) { return (SwR @($Base)) }; return $null }
             'null' { return (SwR @('')) }
             'true' { return (SwR @('True')) }
@@ -401,6 +403,10 @@ function Test-ScriptWritesAreSafe {
         # zero-argument call (`[IO.Path]::GetTempPath()`) would resolve (#5518).
         $argAsts = @($Ast.Arguments | Where-Object { $null -ne $_ })
         $type = SwTypeName $Ast.Expression
+        # A fresh GUID is a name of hex digits (and dashes) with no separator and no dot, so as a stand-in it keeps every path
+        # it joins where the literal part puts it: `Join-Path $temp ('x-' + [guid]::NewGuid().ToString('N'))` is a child of
+        # `$temp`, `Join-Path src [guid]::NewGuid()` a child of src (#5518).
+        if ($Ast.Static -and $type -eq 'guid' -and $member -eq 'newguid' -and $argAsts.Count -eq 0) { return (SwR @('00000000000000000000000000000000')) }
         if ($Ast.Static -and $type -in 'io.path', 'path') {
             $values = @(foreach ($a in $argAsts) { $r = SwEval $a; if ($null -eq $r) { return $null }; , @($r.V) })
             if ($member -in 'combine', 'join') {
@@ -444,7 +450,7 @@ function Test-ScriptWritesAreSafe {
             $constants = @(foreach ($a in $argAsts) { $c = SwConst $a; if ($null -eq $c) { return $null }; $c })
             $out = foreach ($v in $receiver.V) {
                 switch ($member) {
-                    'tostring' { if ($constants.Count -eq 0) { $v } else { return $null } }
+                    'tostring' { if ($constants.Count -eq 0) { $v } elseif ($constants.Count -eq 1 -and ([string]$constants[0]) -match '^(?i)[NDBPX]$' -and $v -ceq '00000000000000000000000000000000') { $v } else { return $null } }
                     'trim' { if ($constants.Count -eq 0) { $v.Trim() } else { $v.Trim(([string]$constants[0]).ToCharArray()) } }
                     'trimend' { if ($constants.Count -eq 0) { $v.TrimEnd() } else { $v.TrimEnd(([string]$constants[0]).ToCharArray()) } }
                     'trimstart' { if ($constants.Count -eq 0) { $v.TrimStart() } else { $v.TrimStart(([string]$constants[0]).ToCharArray()) } }
@@ -709,7 +715,7 @@ function Test-ScriptWritesAreSafe {
         # variable holding the path or a line continuation cannot hide it. Short aliases (sc, sp, ac) are not counted, since
         # they match ordinary words; the full cmdlet names and `si`/`ni`/`ri` are.
         if ($Text -match '(?i)SetEnvironmentVariable|\$\{?env:\w+\}?\s*(?:[-+*/.%]|\?\?)?=|\[(?:System\.)?Environment\]::\w*Set\w*' -or
-            ($Text -match '(?i)(?<![\w$])\{?env:' -and $Text -match '(?i)(?<![\w.-])(Set-Item|si|New-Item|ni|Set-Variable|sv|New-Variable|nv|Set-Content|Add-Content|Set-ItemProperty|New-ItemProperty|Clear-Item|Remove-Item|ri|Rename-Item|Copy-Item|Move-Item)(?![\w-])')) { $opaque.Add('a script that changes the environment') }
+            ($Text -match '(?i)(?<![\w$])\{?env:' -and $Text -match '(?i)(?<![\w$.-])(Set-Item|si|New-Item|ni|Set-Variable|sv|New-Variable|nv|Set-Content|Add-Content|Set-ItemProperty|New-ItemProperty|Clear-Item|Remove-Item|ri|Rename-Item|Copy-Item|Move-Item)(?![\w-])')) { $opaque.Add('a script that changes the environment') }
         # A function that shadows a command the analysis models (Join-Path) makes its value rules wrong.
         if ($functions.ContainsKey('join-path')) { $opaque.Add('a function named Join-Path') }
         if ($functions.Keys | Where-Object { $_ -in $aliases.Keys -or $_ -in $specs.Keys }) { $opaque.Add('a function that shadows a cmdlet') }
@@ -1468,8 +1474,10 @@ function Get-ShellWrites {
                 # `pwsh [options] script.ps1`: the first positional argument is the script (skip values of the options that take one).
                 for ($pi = $k + 1; $pi -lt $tokens.Count; $pi++) {
                     $pt = $tokens[$pi]
-                    if (-not $pt.Quoted -and $pt.Value.StartsWith('-')) {
-                        if ($pt.Value -match '^(?i)-(workingdirectory|wd|executionpolicy|ep|configurationname|config|custompipename|settingsfile|settings|inputformat|if|outputformat|of|windowstyle|w)$') { $pi++ }
+                    # -WorkingDirectory is accepted by any prefix (`-wo`, `-work`) and in the `/wd` spelling, and takes a value (#5518).
+                    if (-not $pt.Quoted -and ($pt.Value.StartsWith('-') -or $pt.Value -match '^(?i)/(wd|wo[a-z]*)$')) {
+                        $optName = $pt.Value.Substring(1).ToLowerInvariant()
+                        if ($optName -match '^(workingdirectory|wd|executionpolicy|ep|configurationname|config|custompipename|settingsfile|settings|inputformat|if|outputformat|of|windowstyle|w)$' -or ($optName.Length -ge 2 -and 'workingdirectory'.StartsWith($optName))) { $pi++ }
                         continue
                     }
                     if ($pt.Value -match '(?i)\.ps1$') { $fileToken = $pt }
