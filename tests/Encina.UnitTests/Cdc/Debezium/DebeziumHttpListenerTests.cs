@@ -16,6 +16,35 @@ public sealed class DebeziumHttpListenerTests
 {
     private const string Path = "/debezium";
 
+    [Theory]
+    [InlineData(1, 2)]
+    [InlineData(2, 4)]
+    [InlineData(3, 8)]
+    public void GetRetryDelay_DoublesPerFailedAttempt(int retryCount, int expectedSeconds)
+    {
+        DebeziumHttpListener.GetRetryDelay(TimeSpan.FromSeconds(2), retryCount)
+            .ShouldBe(TimeSpan.FromSeconds(expectedSeconds));
+    }
+
+    [Theory]
+    [InlineData(20)]
+    [InlineData(1_000)]
+    [InlineData(int.MaxValue)]
+    public void GetRetryDelay_LargeAttemptCount_IsCappedWithoutOverflow(int retryCount)
+    {
+        var delay = DebeziumHttpListener.GetRetryDelay(TimeSpan.FromSeconds(2), retryCount);
+
+        delay.ShouldBe(DebeziumHttpListener.MaxRetryBackoff);
+    }
+
+    [Fact]
+    public void GetRetryDelay_BaseDelayLongerThanTheCap_KeepsTheBaseDelay()
+    {
+        var baseDelay = DebeziumHttpListener.MaxRetryBackoff * 3;
+
+        DebeziumHttpListener.GetRetryDelay(baseDelay, 50).ShouldBe(baseDelay);
+    }
+
     [Fact]
     public async Task Post_ValidJson_Returns200AndWritesEventToChannel()
     {

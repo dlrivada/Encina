@@ -32,6 +32,9 @@ internal sealed class DebeziumHttpListener : BackgroundService
     /// <summary>How long a stop waits for each request the listener still holds before it closes.</summary>
     private static readonly TimeSpan UnservedRequestWait = TimeSpan.FromMilliseconds(100);
 
+    /// <summary>The longest pause between two start attempts, unless the configured retry delay is longer.</summary>
+    internal static readonly TimeSpan MaxRetryBackoff = TimeSpan.FromMinutes(5);
+
     private readonly DebeziumCdcOptions _options;
     private readonly ChannelWriter<JsonElement> _channelWriter;
     private readonly ILogger<DebeziumHttpListener> _logger;
@@ -266,11 +269,24 @@ internal sealed class DebeziumHttpListener : BackgroundService
                     throw;
                 }
 
-                var delay = _options.ListenerRetryDelay * Math.Pow(2, retryCount - 1);
+                var delay = GetRetryDelay(_options.ListenerRetryDelay, retryCount);
                 DebeziumCdcLog.ListenerRetrying(_logger, retryCount, _options.MaxListenerRetries, delay);
                 await Task.Delay(delay, stoppingToken).ConfigureAwait(false);
             }
         }
+    }
+
+    /// <summary>
+    /// The pause before start attempt <paramref name="retryCount"/> + 1: <paramref name="baseDelay"/> doubled per
+    /// failed attempt, capped at <see cref="MaxRetryBackoff"/> (or at <paramref name="baseDelay"/> when that is
+    /// longer), so a large attempt count can neither overflow <see cref="TimeSpan"/> nor exceed what
+    /// <see cref="Task.Delay(TimeSpan, CancellationToken)"/> accepts.
+    /// </summary>
+    internal static TimeSpan GetRetryDelay(TimeSpan baseDelay, int retryCount)
+    {
+        var cap = Math.Max(baseDelay.TotalMilliseconds, MaxRetryBackoff.TotalMilliseconds);
+        var grown = baseDelay.TotalMilliseconds * Math.Pow(2, Math.Max(retryCount - 1, 0));
+        return TimeSpan.FromMilliseconds(Math.Min(grown, cap));
     }
 
     private async Task HandleRequestAsync(HttpListenerContext context, CancellationToken cancellationToken)
@@ -297,7 +313,9 @@ internal sealed class DebeziumHttpListener : BackgroundService
 
         // Read and parse the event
         using var reader = new StreamReader(request.InputStream, request.ContentEncoding);
-        var body = await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
+        // The request stream checks the token only between reads: a client that goes silent mid-body would
+        // otherwise hold the stop until the host's shutdown limit, and the unserved requests would never be drained.
+        var body = await reader.ReadToEndAsync(cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
 
         return string.IsNullOrWhiteSpace(body) ? 400 : EnqueueEvent(body);
     }

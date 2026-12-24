@@ -74,7 +74,7 @@ public sealed class DebeziumHttpListenerHostTests
         using var tcp = new TcpClient { SendBufferSize = BodyChunk.Length };
         var stream = await StartSlowBodyAsync(tcp, sut.Port);
 
-        await StopWhileReadingBodyAsync(sut, stream);
+        await StopWhileReadingBodyAsync(sut);
 
         sut.Service.ExecuteTask!.IsCompletedSuccessfully.ShouldBeTrue();
 
@@ -91,7 +91,7 @@ public sealed class DebeziumHttpListenerHostTests
     {
         await using var sut = await HostHarness.StartAsync();
         using var slow = new TcpClient { SendBufferSize = BodyChunk.Length };
-        var slowStream = await StartSlowBodyAsync(slow, sut.Port);
+        await StartSlowBodyAsync(slow, sut.Port);
 
         // The loop is busy with the slow body, so this complete request waits in the listener's queue.
         using var queued = new TcpClient();
@@ -101,14 +101,24 @@ public sealed class DebeziumHttpListenerHostTests
         var request = $"POST {Path}/ HTTP/1.1\r\nHost: 127.0.0.1:{sut.Port}\r\nContent-Type: application/json\r\nContent-Length: {body.Length}\r\n\r\n{body}";
         await queuedStream.WriteAsync(Encoding.ASCII.GetBytes(request)).AsTask().WaitAsync(Bound);
 
-        // The listener exposes no signal for "request queued"; parsing a few bytes on loopback takes far less than this.
+        // HttpListener exposes no signal for "request queued"; parsing a few bytes on loopback takes far less than this.
+        // The managed listener's own answer below tells whether the request was queued in time.
         await Task.Delay(TimeSpan.FromMilliseconds(500));
 
-        await StopWhileReadingBodyAsync(sut, slowStream);
+        await StopWhileReadingBodyAsync(sut);
 
-        // Closing the managed listener answers the requests it still holds; the queued event was never stored.
+        // Closing the managed listener answers the requests it still holds; the queued event was not accepted.
         var answer = await ReadAnswerAsync(queuedStream);
         IsSuccessStatusLine(answer).ShouldBeFalse($"the queued request was answered with: {answer}");
+        if (!OperatingSystem.IsWindows())
+        {
+            // Only a request the stop drained gets 503; an empty answer means it never reached the queue, which
+            // would prove nothing. (http.sys on Windows resets an aborted request, so there the answer is empty.)
+            answer.ShouldStartWith(
+                "HTTP/1.1 503",
+                customMessage: $"the queued request did not reach the listener's queue within 500 ms, so this run proves nothing; answer: '{answer}'");
+        }
+
         sut.Channel.Reader.TryRead(out _).ShouldBeFalse();
     }
 
@@ -140,12 +150,16 @@ public sealed class DebeziumHttpListenerHostTests
         return stream;
     }
 
-    private static async Task StopWhileReadingBodyAsync(HostHarness sut, NetworkStream slowStream)
+    /// <summary>
+    /// Stops the service while the slow client stays silent in the middle of its body, so the pending body read
+    /// must end on the stopping token alone. When it does not, <c>StopAsync</c> gives up after <see cref="Bound"/>
+    /// and the service task is still running.
+    /// </summary>
+    private static async Task StopWhileReadingBodyAsync(HostHarness sut)
     {
         using var cts = new CancellationTokenSource(Bound);
-        var stop = sut.Service.StopAsync(cts.Token); // cancels the stopping token before it returns
-        await SendIgnoringAbortAsync(slowStream, BodyChunk); // completes a pending read, so the next one sees the token
-        await stop;
+        await sut.Service.StopAsync(cts.Token);
+        sut.Service.ExecuteTask!.IsCompleted.ShouldBeTrue("the stop waited for a client that went silent mid-body");
     }
 
     [Fact]
@@ -213,19 +227,6 @@ public sealed class DebeziumHttpListenerHostTests
         finally
         {
             await service.StopAsync(CancellationToken.None);
-        }
-    }
-
-    /// <summary>Writes to a connection the listener may already have aborted.</summary>
-    private static async Task SendIgnoringAbortAsync(NetworkStream stream, byte[] bytes)
-    {
-        try
-        {
-            await stream.WriteAsync(bytes).AsTask().WaitAsync(Bound);
-        }
-        catch (IOException)
-        {
-            // The listener already dropped the connection.
         }
     }
 
