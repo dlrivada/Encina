@@ -3,6 +3,8 @@ using System.Security.Cryptography;
 using System.Text;
 using Encina.Security.Encryption.Abstractions;
 using LanguageExt;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using static LanguageExt.Prelude;
 
 namespace Encina.Security.Encryption.Algorithms;
@@ -24,6 +26,11 @@ namespace Encina.Security.Encryption.Algorithms;
 /// <para>
 /// Keys are obtained from the injected <see cref="IKeyProvider"/>. If the
 /// <see cref="EncryptionContext.KeyId"/> is <c>null</c>, the current active key is used.
+/// The provider key is a master key: the key that encrypts a value is derived from it with
+/// HKDF-SHA256 per <see cref="EncryptionContext.TenantId"/> and <see cref="EncryptionContext.Purpose"/>,
+/// so an envelope cannot be decrypted under another tenant or purpose. When
+/// <see cref="EncryptionOptions.RequireTenant"/> is <c>true</c> (or unset while the
+/// <see cref="MultiTenancyMarker"/> is registered), a missing tenant is denied.
 /// </para>
 /// <para>
 /// Thread-safe: all operations are stateless and use new <see cref="AesGcm"/> instances
@@ -56,16 +63,38 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
     /// </summary>
     private const int KeySizeInBytes = 32;
 
+    /// <summary>
+    /// Version label of the HKDF <c>info</c> encoding. A change to the encoding changes the label,
+    /// so keys of two encodings can never collide.
+    /// </summary>
+    private const string KeyDerivationLabel = "Encina.Security.Encryption.FieldKey.v1";
+
     private readonly IKeyProvider _keyProvider;
     private readonly Action<byte[]> _fillNonce;
+    private readonly bool _requireTenant;
+    private readonly ILogger? _logger;
+    private int _messageWithoutTenantLogged;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AesGcmFieldEncryptor"/> class.
     /// </summary>
     /// <param name="keyProvider">The key provider used to retrieve encryption keys.</param>
+    /// <param name="options">
+    /// The encryption options; when <c>null</c>, <see cref="EncryptionOptions.RequireTenant"/> is not set.
+    /// </param>
+    /// <param name="multiTenancy">
+    /// The container signal that multi-tenancy is enabled (<see cref="MultiTenancyMarker"/>); when present,
+    /// <see cref="EncryptionOptions.RequireTenant"/> defaults to <c>true</c>. A marker is used instead of the
+    /// tenant provider because the provider is scoped and this encryptor is a singleton.
+    /// </param>
+    /// <param name="logger">The logger for the tenant opt-outs; optional.</param>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="keyProvider"/> is null.</exception>
-    public AesGcmFieldEncryptor(IKeyProvider keyProvider)
-        : this(keyProvider, fillNonce: null)
+    public AesGcmFieldEncryptor(
+        IKeyProvider keyProvider,
+        IOptions<EncryptionOptions>? options = null,
+        MultiTenancyMarker? multiTenancy = null,
+        ILogger<AesGcmFieldEncryptor>? logger = null)
+        : this(keyProvider, fillNonce: null, options, multiTenancy, logger)
     {
     }
 
@@ -75,10 +104,31 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
     /// </summary>
     /// <param name="keyProvider">The key provider used to retrieve encryption keys.</param>
     /// <param name="fillNonce">Fills the nonce buffer; defaults to <see cref="RandomNumberGenerator.Fill(Span{byte})"/>.</param>
-    internal AesGcmFieldEncryptor(IKeyProvider keyProvider, Action<byte[]>? fillNonce)
+    /// <param name="options">The encryption options; when <c>null</c>, <see cref="EncryptionOptions.RequireTenant"/> is not set.</param>
+    /// <param name="multiTenancy">The container signal that multi-tenancy is enabled; optional.</param>
+    /// <param name="logger">The logger for the tenant opt-outs; optional.</param>
+    internal AesGcmFieldEncryptor(
+        IKeyProvider keyProvider,
+        Action<byte[]>? fillNonce,
+        IOptions<EncryptionOptions>? options = null,
+        MultiTenancyMarker? multiTenancy = null,
+        ILogger? logger = null)
     {
         _keyProvider = keyProvider ?? throw new ArgumentNullException(nameof(keyProvider));
         _fillNonce = fillNonce ?? (static nonce => RandomNumberGenerator.Fill(nonce));
+        _logger = logger;
+
+        var multiTenant = multiTenancy is not null;
+        var configured = options?.Value.RequireTenant;
+        _requireTenant = configured ?? multiTenant;
+
+        // An explicit opt-out in a multi-tenant application is never silent (SPEC-002 DEC-006).
+        if (configured == false && multiTenant)
+        {
+            _logger?.LogWarning(
+                "Encryption tenant enforcement explicitly disabled (RequireTenant=false) while multi-tenancy is enabled (MultiTenancyMarker registered). "
+                + "A value without a tenant will be encrypted and decrypted instead of failing closed.");
+        }
     }
 
     /// <inheritdoc />
@@ -137,6 +187,12 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
         EncryptionContext context,
         CancellationToken cancellationToken)
     {
+        // Fail closed: a reserved purpose or a missing mandatory tenant never encrypts.
+        if (CheckContext(context) is { } contextError)
+        {
+            return Left<EncinaError, EncryptedValue>(contextError);
+        }
+
         // Resolve key ID
         var keyIdResult = await ResolveKeyIdAsync(context, cancellationToken).ConfigureAwait(false);
         if (keyIdResult.IsLeft)
@@ -163,6 +219,15 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
                 EncryptionErrors.KeyNotFound(keyId));
         }
 
+        return EncryptWithKey(key, keyId, plaintext, context);
+    }
+
+    private Either<EncinaError, EncryptedValue> EncryptWithKey(
+        byte[] key,
+        string keyId,
+        byte[] plaintext,
+        EncryptionContext context)
+    {
         try
         {
             // Generate cryptographic nonce
@@ -177,8 +242,16 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
                 ? null
                 : context.AssociatedData.AsSpan();
 
-            using var aesGcm = new AesGcm(key, TagSizeInBytes);
-            aesGcm.Encrypt(nonce, plaintext, ciphertext, tag, associatedData);
+            var fieldKey = DeriveFieldKey(key, context);
+            try
+            {
+                using var aesGcm = new AesGcm(fieldKey, TagSizeInBytes);
+                aesGcm.Encrypt(nonce, plaintext, ciphertext, tag, associatedData);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(fieldKey);
+            }
 
             var result = new EncryptedValue
             {
@@ -206,6 +279,11 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
         EncryptionContext context,
         CancellationToken cancellationToken)
     {
+        if (CheckContext(context) is { } contextError)
+        {
+            return Left<EncinaError, byte[]>(contextError);
+        }
+
         var validationError = ValidateEncryptedValue(encryptedValue);
         if (validationError is { } invalid)
         {
@@ -231,6 +309,47 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
         }
 
         return DecryptWithKey(key, encryptedValue, context);
+    }
+
+    /// <summary>
+    /// Checks the context before any key is read: the message payload purpose is reserved for message
+    /// payloads, and a missing tenant is denied when a tenant is required, except for a message payload,
+    /// which carries no tenant until #1164 and is allowed through a warning logged once.
+    /// </summary>
+    private EncinaError? CheckContext(EncryptionContext context)
+    {
+        if (UsesReservedPurposeOnAField(context))
+        {
+            return EncryptionErrors.ReservedPurpose();
+        }
+
+        return CheckTenant(context);
+    }
+
+    private static bool UsesReservedPurposeOnAField(EncryptionContext context) =>
+        !context.IsMessagePayload &&
+        string.Equals(context.Purpose, EncryptionContext.MessagePayloadPurpose, StringComparison.Ordinal);
+
+    private EncinaError? CheckTenant(EncryptionContext context)
+    {
+        if (!_requireTenant || !string.IsNullOrWhiteSpace(context.TenantId))
+        {
+            return null;
+        }
+
+        if (!context.IsMessagePayload)
+        {
+            return EncryptionErrors.TenantRequired();
+        }
+
+        if (Interlocked.Exchange(ref _messageWithoutTenantLogged, 1) == 0)
+        {
+            _logger?.LogWarning(
+                "A message payload is encrypted without a tenant although a tenant is required: the message pipeline "
+                + "carries no tenant yet (#1164), so the payload key is not tenant-scoped.");
+        }
+
+        return null;
     }
 
     private static EncinaError? ValidateEncryptedValue(EncryptedValue encryptedValue)
@@ -273,13 +392,21 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
                 ? null
                 : context.AssociatedData.AsSpan();
 
-            using var aesGcm = new AesGcm(key, TagSizeInBytes);
-            aesGcm.Decrypt(
-                encryptedValue.Nonce.AsSpan(),
-                encryptedValue.Ciphertext.AsSpan(),
-                encryptedValue.Tag.AsSpan(),
-                plaintext,
-                associatedData);
+            var fieldKey = DeriveFieldKey(key, context);
+            try
+            {
+                using var aesGcm = new AesGcm(fieldKey, TagSizeInBytes);
+                aesGcm.Decrypt(
+                    encryptedValue.Nonce.AsSpan(),
+                    encryptedValue.Ciphertext.AsSpan(),
+                    encryptedValue.Tag.AsSpan(),
+                    plaintext,
+                    associatedData);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(fieldKey);
+            }
 
             return Right<EncinaError, byte[]>(plaintext);
         }
@@ -289,6 +416,52 @@ internal sealed class AesGcmFieldEncryptor : IFieldEncryptor
             // by design: one generic error with no key id and no exception, so callers get no oracle.
             return Left<EncinaError, byte[]>(EncryptionErrors.InvalidCiphertext());
         }
+    }
+
+    /// <summary>
+    /// Derives the AES-256 key of one tenant and purpose from the master key with HKDF-SHA256.
+    /// </summary>
+    /// <remarks>
+    /// The HKDF <c>info</c> is the version label followed by the tenant and the purpose, each as a
+    /// presence byte (0 = absent, 1 = present) and, when present, a 4-byte big-endian length and
+    /// the UTF-8 bytes. A <c>null</c> or blank tenant is absent; a <c>null</c> purpose is absent and
+    /// differs from an empty one. The unambiguous encoding makes two different pairs never share an
+    /// <c>info</c>, so they never share a key.
+    /// </remarks>
+    internal static byte[] DeriveFieldKey(byte[] masterKey, EncryptionContext context)
+    {
+        var info = BuildKeyInfo(context.TenantId, context.Purpose);
+        return HKDF.DeriveKey(HashAlgorithmName.SHA256, masterKey, KeySizeInBytes, salt: [], info: info);
+    }
+
+    private static byte[] BuildKeyInfo(string? tenantId, string? purpose)
+    {
+        using var stream = new MemoryStream();
+        WriteField(stream, KeyDerivationLabel);
+        WriteOptionalField(stream, string.IsNullOrWhiteSpace(tenantId) ? null : tenantId);
+        WriteOptionalField(stream, purpose);
+        return stream.ToArray();
+    }
+
+    private static void WriteOptionalField(MemoryStream stream, string? value)
+    {
+        if (value is null)
+        {
+            stream.WriteByte(0);
+            return;
+        }
+
+        stream.WriteByte(1);
+        WriteField(stream, value);
+    }
+
+    private static void WriteField(MemoryStream stream, string value)
+    {
+        var bytes = Encoding.UTF8.GetBytes(value);
+        Span<byte> length = stackalloc byte[sizeof(int)];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(length, bytes.Length);
+        stream.Write(length);
+        stream.Write(bytes);
     }
 
     /// <summary>
