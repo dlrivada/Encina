@@ -3,8 +3,8 @@
 using Encina.Caching;
 using Encina.Compliance.DataResidency;
 using Encina.Compliance.DataResidency.Abstractions;
-using Encina.Compliance.DataResidency.Attributes;
 using Encina.Compliance.DataResidency.Aggregates;
+using Encina.Compliance.DataResidency.Attributes;
 using Encina.Compliance.DataResidency.Model;
 using Encina.Compliance.DataResidency.ReadModels;
 using Encina.Compliance.DataResidency.Services;
