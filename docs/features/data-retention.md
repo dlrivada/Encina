@@ -61,7 +61,7 @@ Encina.Compliance.Retention provides attribute-based retention tracking and auto
 | **Declarative** | Retention requirements live with the response types, not scattered across services |
 | **Transport-agnostic** | Same retention tracking for HTTP, message queue, gRPC, and serverless |
 | **Automated enforcement** | Background service periodically identifies and deletes expired data |
-| **Legal hold support** | Litigation holds suspend deletion per Article 17(3)(e) |
+| **Legal hold support** | Litigation holds suspend deletion per Article 17(3)(e), within the limit stated in [How Legal Holds Work](#how-legal-holds-work) |
 | **Auditable** | Every retention action is recorded with timestamps, actors, and compliance metadata |
 
 ---
@@ -196,7 +196,7 @@ services.AddEncinaRetention(options =>
 ```csharp
 var holdManager = serviceProvider.GetRequiredService<ILegalHoldManager>();
 
-// Apply a legal hold to prevent deletion during litigation
+// Apply a legal hold for pending litigation
 var hold = LegalHold.Create(
     entityId: "invoice-12345",
     reason: "Pending tax audit for fiscal year 2024",
@@ -263,7 +263,7 @@ Active → Expired → Deleted
 | `Active` | Data is within its retention period and must not be deleted |
 | `Expired` | Retention period has elapsed; data is eligible for deletion |
 | `Deleted` | Data has been successfully deleted by the enforcement process |
-| `UnderLegalHold` | A legal hold suspends deletion regardless of expiration (Article 17(3)(e)) |
+| `UnderLegalHold` | The record is under a legal hold and is not selected for erasure, regardless of expiration (Article 17(3)(e)) |
 
 ### Creating Retention Records
 
@@ -418,6 +418,8 @@ When a hold is **released**:
 
 Multiple holds can exist for the same entity. The status remains `UnderLegalHold` until all holds are released.
 
+The enforcement cycle checks for an active hold on the entity before erasing, and does not erase when it finds one or cannot determine whether one exists. A hold placed after the last check, while an erasure of that entity is already under way, is not guaranteed to stop it; [#5773](https://github.com/dlrivada/Encina/issues/5773) tracks that guarantee.
+
 `ILegalHoldService.LiftHoldAsync` never reports a release it did not complete (#1161):
 
 - If whether another hold still applies cannot be determined, no record is released (fail closed): the call returns `retention.hold_release_incomplete` and logs EventId 8589.
@@ -426,7 +428,7 @@ Multiple holds can exist for the same entity. The status remains `UnderLegalHold
 - A record that an earlier call already released counts as released, even when a stale read model still lists it as held: `IRetentionRecordService.ReleaseRecordAsync` checks the event-sourced record and returns `Right` without writing when it is no longer under hold (EventId 8593). Every `RetentionRecordReleased` event carries the id of the hold being lifted.
 - `releasedByUserId` is required on every call, retries included: an empty value returns `retention.invalid_parameter` and nothing is lifted or released.
 
-A record that is not released stays `UnderLegalHold`, so the enforcement cycle does not erase it.
+A record that is not released stays `UnderLegalHold`, so the enforcement cycle does not select it for erasure.
 
 ---
 
@@ -442,7 +444,7 @@ Each enforcement cycle:
 
 1. Queries `IRetentionRecordService.GetExpiredRecordsAsync`: `Active` records past their expiry, plus `Expired` records left over by an earlier cycle whose erasure or deletion failed
 2. For each record, checks `ILegalHoldService.HasActiveHoldsAsync`. A held entity is marked `UnderLegalHold` and not erased. If the hold status cannot be determined, the record is skipped, logged and counted as failed (fail closed) and retried on the next cycle
-3. Otherwise moves the record `Active → Expired`, re-checks `HasActiveHoldsAsync` right before erasing (a hold found now marks the record `UnderLegalHold` and nothing is erased; a failed lookup fails closed), asks `IRetentionDataEraser` to erase the record's data category for the record's entity (and nothing else: the entity's other categories keep their own periods) and, only after a successful erasure, moves it `Expired → Deleted`. Any failed step is logged and counted in `retention.records.failed.total`, never as a deletion; the record stays `Expired` and the next cycle retries it. An exception inside one record's processing, including a cancellation that does not come from the service's own stopping token (for example an HTTP timeout during erasure), fails that record only and the cycle continues. `Deleted` records are never selected again, so the same data is not erased twice. If no `IRetentionDataEraser` is registered, nothing is erased and no record reaches `Deleted`: the record stays `Expired`, is counted as failed and a warning (EventId 8519) is logged once per cycle. Before erasing, the cycle also checks the entity's other records of the same data category, tenant and module: while one of them is still retained, erasure is deferred (see [Several records in the same category](#several-records-in-the-same-category))
+3. Otherwise moves the record `Active → Expired`, re-checks `HasActiveHoldsAsync` right before erasing (a hold found now marks the record `UnderLegalHold` and nothing is erased; a failed lookup fails closed; for a hold placed later, see [How Legal Holds Work](#how-legal-holds-work)), asks `IRetentionDataEraser` to erase the record's data category for the record's entity (and nothing else: the entity's other categories keep their own periods) and, only after a successful erasure, moves it `Expired → Deleted`. Any failed step is logged and counted in `retention.records.failed.total`, never as a deletion; the record stays `Expired` and the next cycle retries it. An exception inside one record's processing, including a cancellation that does not come from the service's own stopping token (for example an HTTP timeout during erasure), fails that record only and the cycle continues. `Deleted` records are never selected again, so the same data is not erased twice. If no `IRetentionDataEraser` is registered, nothing is erased and no record reaches `Deleted`: the record stays `Expired`, is counted as failed and a warning (EventId 8519) is logged once per cycle. Before erasing, the cycle also checks the entity's other records of the same data category, tenant and module: while one of them is still retained, erasure is deferred (see [Several records in the same category](#several-records-in-the-same-category))
 4. Checks for data expiring within the `AlertBeforeExpirationDays` window and publishes `DataExpiringNotification`, using the injected `TimeProvider` for the current time
 
 ### Manual Enforcement
@@ -918,7 +920,7 @@ Yes. All service registrations use `TryAdd`, so existing registrations are prese
 Individual enforcement cycle failures are logged but never crash the host. The service continues running and attempts enforcement again on the next cycle. This ensures that transient errors do not disrupt the entire retention system.
 
 **Q: How does the enforcer handle records under legal hold?**
-The `RetentionEnforcementService` checks `ILegalHoldService.HasActiveHoldsAsync` for each expired record before marking it expired and again right before erasing it. Records under active legal hold are not erased and their status is updated to `UnderLegalHold`; if the hold status cannot be determined, the record is skipped and counted as failed (fail closed). Held records are re-evaluated in subsequent enforcement cycles after the hold is released.
+The `RetentionEnforcementService` checks `ILegalHoldService.HasActiveHoldsAsync` for each expired record before marking it expired and again right before erasing it. A record whose entity is found held by either check is not erased and its status is updated to `UnderLegalHold`; if the hold status cannot be determined, the record is skipped and counted as failed (fail closed). Held records are re-evaluated in subsequent enforcement cycles after the hold is released. For a hold placed while an erasure is under way, see [How Legal Holds Work](#how-legal-holds-work).
 
 **Q: Can I use the retention module without the DSR module?**
 Yes. The retention module does not depend on DataSubjectRights. Without a registered `IRetentionDataEraser` the enforcer does not erase data and never marks a record `Deleted`: expired records stay `Expired`, are counted as failed and a warning (EventId 8519) is logged once per enforcement cycle. Register an `IRetentionDataEraser` (see [Erasing Expired Data](#erasing-expired-data)) to complete the lifecycle.

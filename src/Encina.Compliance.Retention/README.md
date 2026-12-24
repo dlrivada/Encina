@@ -103,7 +103,7 @@ services.AddEncinaRetention(options =>
 ```csharp
 var holdManager = serviceProvider.GetRequiredService<ILegalHoldManager>();
 
-// Apply a legal hold to prevent deletion during litigation
+// Apply a legal hold for pending litigation
 var hold = LegalHold.Create(
     entityId: "invoice-12345",
     reason: "Pending tax audit for fiscal year 2024",
@@ -120,6 +120,8 @@ await holdManager.ReleaseHoldAsync(hold.Id, "legal-counsel@company.com", cancell
 // List all active holds for compliance reporting
 var activeHolds = await holdManager.GetActiveHoldsAsync(cancellationToken);
 ```
+
+The enforcement cycle checks for an active hold on the entity before erasing, and does not erase when it finds one or cannot determine whether one exists. A hold placed after the last check, while an erasure of that entity is already under way, is not guaranteed to stop it; [#5773](https://github.com/dlrivada/Encina/issues/5773) tracks that guarantee.
 
 ### 5. Enforcement Configuration
 
@@ -350,7 +352,7 @@ If no `IRetentionDataEraser` is registered, the enforcer erases nothing and neve
 - A record already released counts as released even if a stale read model still lists it as held (`ReleaseRecordAsync` is idempotent, EventId 8593).
 - An empty `releasedByUserId` is rejected with `retention.invalid_parameter` on every call, retries included.
 
-Records that are not released stay `UnderLegalHold`, so the enforcement cycle never erases them.
+Records that are not released stay `UnderLegalHold`, so the enforcement cycle does not select them for erasure (for a hold placed during an erasure, see [Legal Hold Management](#4-legal-hold-management)).
 
 ## Testing
 
