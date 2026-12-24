@@ -1111,39 +1111,33 @@ static void GenerateLoadTestsReport(string inputDir, string outputDir, JsonObjec
         try
         {
             var prevSnapshot = JsonNode.Parse(File.ReadAllText(carryForwardFrom));
-            var prevModules = prevSnapshot?["modules"] as JsonArray;
-            if (prevModules is not null)
+            // The replacement unit is module + provider (the duplicate key): a run of one provider
+            // never drops the others of the same module.
+            var freshKeys = new HashSet<string>(scenarios.Select(s => $"{s.Module}|{s.Provider}"), StringComparer.Ordinal);
+            var carriedModules = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (moduleName, cs) in SelectCarriedForward(prevSnapshot, freshKeys))
             {
-                foreach (var pm in prevModules)
+                var target = modulesArray.OfType<JsonObject>()
+                    .FirstOrDefault(m => string.Equals(m["name"]?.GetValue<string>(), moduleName, StringComparison.OrdinalIgnoreCase));
+                if (target is null)
                 {
-                    if (pm is not JsonObject pmObj) continue;
-                    var name = pmObj["name"]?.GetValue<string>();
-                    if (string.IsNullOrEmpty(name)) continue;
-                    if (modulesByArea.ContainsKey(name)) continue; // freshly measured
-
-                    var carried = (JsonObject)pmObj.DeepClone();
-                    carried["carriedForward"] = true;
-                    modulesArray.Add(carried);
-                    carriedForwardCount++;
-
-                    // Include carried-forward scenarios in overall stats
-                    var carriedScenarios = carried["scenarios"] as JsonArray;
-                    if (carriedScenarios is not null)
-                    {
-                        foreach (var cs in carriedScenarios)
-                        {
-                            totalScenarios++;
-                            var csErr = cs?["errorRate"]?.GetValue<double>() ?? 0;
-                            if (csErr < 0.01) passing++; else failing++;
-                            var csRps = cs?["rps"]?.GetValue<double>() ?? 0;
-                            var csP95 = cs?["p95Ms"]?.GetValue<double>() ?? 0;
-                            if (csRps > 0) { sumRps += csRps; countRps++; }
-                            if (csP95 > 0) { sumP95 += csP95; countP95++; }
-                            sumErr += csErr; countErr++;
-                        }
-                    }
+                    target = new JsonObject { ["name"] = moduleName, ["carriedForward"] = true, ["scenarios"] = new JsonArray() };
+                    modulesArray.Add(target);
                 }
+                ((JsonArray)target["scenarios"]!).Add(cs);
+                carriedModules.Add(moduleName);
+
+                // Include carried-forward scenarios in overall stats
+                totalScenarios++;
+                var csErr = cs["errorRate"]?.GetValue<double>() ?? 0;
+                if (csErr < 0.01) passing++; else failing++;
+                var csRps = cs["rps"]?.GetValue<double>() ?? 0;
+                var csP95 = cs["p95Ms"]?.GetValue<double>() ?? 0;
+                if (csRps > 0) { sumRps += csRps; countRps++; }
+                if (csP95 > 0) { sumP95 += csP95; countP95++; }
+                sumErr += csErr; countErr++;
             }
+            carriedForwardCount = carriedModules.Count;
         }
         catch (Exception ex)
         {
@@ -1600,6 +1594,7 @@ sealed class LoadScenario
     public JsonObject ToJson() => new()
     {
         ["name"] = Name,
+        ["provider"] = Provider,
         ["requestCount"] = RequestCount,
         ["failCount"] = FailCount,
         ["rps"] = Math.Round(Rps, 2),
