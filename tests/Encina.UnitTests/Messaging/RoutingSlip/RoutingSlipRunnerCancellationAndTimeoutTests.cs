@@ -62,9 +62,77 @@ public sealed class RoutingSlipRunnerCancellationAndTimeoutTests
         CodeOf(result).ShouldBe(RoutingSlipErrorCodes.HandlerCancelled);
     }
 
+    [Fact]
+    public async Task RunAsync_CallerCancelsAndTheBoundElapsesWhileTheLastStepIgnoresItsToken_ReturnsHandlerCancelled()
+    {
+        using var cts = new CancellationTokenSource();
+        var definition = Slip((_, _) =>
+        {
+            cts.Cancel();
+            _time.Advance(Bound);
+            return Succeed();
+        });
+
+        var result = await NewRunner().RunAsync(definition, new TestData(), cts.Token);
+
+        CodeOf(result).ShouldBe(RoutingSlipErrorCodes.HandlerCancelled);
+        _compensated.ShouldBe(["Step1"]);
+    }
+
+    [Fact]
+    public async Task RunAsync_CallerCancelsAndTheBoundElapsesBeforeTheCompletionHandler_DoesNotStartIt()
+    {
+        using var cts = new CancellationTokenSource();
+        var handlerRan = false;
+        var definition = RoutingSlipBuilder.Create<TestData>("Slip")
+            .Step("Step1")
+                .Execute((_, _, _) =>
+                {
+                    cts.Cancel();
+                    _time.Advance(Bound);
+                    return Succeed();
+                })
+                .Compensate((_, _, ct) => Undo("Step1", ct))
+            .OnCompletion((_, _, _) =>
+            {
+                handlerRan = true;
+                return Task.CompletedTask;
+            })
+            .WithTimeout(Bound)
+            .Build();
+
+        var result = await NewRunner().RunAsync(definition, new TestData(), cts.Token);
+
+        CodeOf(result).ShouldBe(RoutingSlipErrorCodes.HandlerCancelled);
+        handlerRan.ShouldBeFalse();
+        _compensated.ShouldBe(["Step1"]);
+    }
+
     #endregion
 
     #region Timeout (#3305)
+
+    [Fact]
+    public async Task RunAsync_ACallbackOnTheTokenThrowsAtTheBound_DoesNotEscapeTheTimerAndIsLogged()
+    {
+        var release = new TaskCompletionSource<Either<EncinaError, TestData>>();
+        var definition = Slip((_, ct) =>
+        {
+            ct.Register(() => throw new InvalidOperationException("secret callback message"));
+            return new ValueTask<Either<EncinaError, TestData>>(release.Task);
+        });
+        var logger = new FakeLogger<RoutingSlipRunner>();
+
+        var run = NewRunner(logger: logger).RunAsync(definition, new TestData()).AsTask();
+        Should.NotThrow(() => _time.Advance(Bound));
+        release.SetResult(Right<EncinaError, TestData>(new TestData()));
+
+        CodeOf(await run).ShouldBe(RoutingSlipErrorCodes.Timeout);
+        var records = logger.Collector.GetSnapshot();
+        records.ShouldContain(r => r.Id.Id == 11732 && r.Exception != null);
+        records.ShouldAllBe(r => !r.Message.Contains("secret")
+            && (r.Exception == null || !r.Exception.ToString().Contains("secret")));
+    }
 
     [Fact]
     public async Task RunAsync_StepOutlivesTheSlipTimeout_CancelsItCompensatesAndReturnsTimeout()
