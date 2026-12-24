@@ -128,7 +128,10 @@ public interface IDataLocationService
     /// <param name="entityId">Business identifier of the entity whose locations should be removed.</param>
     /// <param name="reason">Explanation of why the locations are being removed.</param>
     /// <param name="cancellationToken">Optional cancellation token.</param>
-    /// <returns>Either an error or the number of locations removed.</returns>
+    /// <returns>
+    /// The number of locations removed, or the first error when any removal failed. Every location is
+    /// attempted, so the removals that succeeded stay applied when an error is returned.
+    /// </returns>
     /// <remarks>
     /// Typically used to support GDPR Article 17 right to erasure — when an entity's data is deleted,
     /// all associated location records should be removed to reflect the current state.

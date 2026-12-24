@@ -303,7 +303,7 @@ public class DefaultDataLocationServiceTenantScopeTests
                 var aggregate = call.Arg<DataLocationAggregate>();
                 if (_failingSaves.Contains(aggregate.Id))
                 {
-                    return Task.FromResult(Left<EncinaError, LanguageExt.Unit>(EncinaErrors.Create("test.save_failed", "save failed")));
+                    return Task.FromResult(Left<EncinaError, LanguageExt.Unit>(EncinaErrors.Create($"test.save_failed.{aggregate.Id}", "save failed")));
                 }
 
                 var model = _readModels.Single(m => m.Id == aggregate.Id);
@@ -519,7 +519,7 @@ public class DefaultDataLocationServiceTenantScopeTests
 
         var result = await CreateService("tenant-a").RemoveByEntityAsync(EntityId, "erasure", CancellationToken.None);
 
-        CodeOf(result).ShouldBe("test.save_failed");
+        CodeOf(result).ShouldBe($"test.save_failed.{second}");
         _aggregates[first].IsRemoved.ShouldBeTrue();
         _aggregates[third].IsRemoved.ShouldBeTrue();
     }
@@ -534,7 +534,7 @@ public class DefaultDataLocationServiceTenantScopeTests
 
         var result = await CreateService("tenant-a").RemoveByEntityAsync(EntityId, "erasure", CancellationToken.None);
 
-        CodeOf(result).ShouldBe("test.save_failed");
+        CodeOf(result).ShouldBe($"test.save_failed.{first}");
     }
 
     [Fact]
