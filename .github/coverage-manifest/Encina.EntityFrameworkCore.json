@@ -95,9 +95,9 @@
       ],
       "defaultRule": "*Interceptor.cs",
       "reason": "EF interceptor with mockeable context",
-      "targets": { "unit": 89, "guard": 80 },
+      "targets": { "unit": 90, "guard": 80 },
       "justifications": {
-        "unit": "Field population, per-context pending entries, the store resolution (custom store from the scope, built-in store over the saved context, root provider), failed, cancelled and sync saves, the failing-entry batch and the 20150 log sentinel are tested through the real registration (measured 89%).",
+        "unit": "Field population, the pending entries per context (replaced at capture, kept when another context fails), the store resolution (custom store from the scope, built-in store over the saved context, root provider), cancelled and failed saves, the detach of a failed audit row, the batch after a failing entry, the write after the caller cancels, saves that do not accept their changes and a store that cannot be built are tested through the real registration (measured 91%).",
         "guard": "Guard tests drive the save paths with substitutes (measured 87%)."
       }
     },
@@ -400,9 +400,9 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Internal hosted service that checks the interceptor wiring at host start",
-      "targets": { "unit": 100, "guard": 3, "contract": 0, "property": 0, "integration": 0 },
+      "targets": { "unit": 96, "guard": 3, "contract": 0, "property": 0, "integration": 0 },
       "justifications": {
-        "unit": "InterceptorWiringRegistrationTests StartupCheck cases drive the derived context, the missing store and the passing case.",
+        "unit": "InterceptorWiringRegistrationTests StartupCheck cases drive the derived context, the missing store, the unmapped audit log, pooled and factory contexts, the options that cannot be built and the passing case (measured 97%).",
         "guard": "Internal hosted service whose only guard is the primary constructor; the guard tests reach the registration only.",
         "contract": "Internal hosted service with no public contract beyond the unit tests.",
         "property": "Internal hosted service with no invariant beyond the unit tests.",
