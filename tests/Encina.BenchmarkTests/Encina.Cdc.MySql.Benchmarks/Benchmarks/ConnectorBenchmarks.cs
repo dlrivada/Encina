@@ -45,6 +45,8 @@ public class ConnectorBenchmarks
             options.Username = "root";
             options.Password = "mysql";
             options.ServerId = 1;
+            // Only the position query runs here, so no replication stream is opened.
+            options.ReplicationTransportSecurity = MySqlCdcReplicationTransportSecurity.Unencrypted;
         });
 
         _services = services.BuildServiceProvider();

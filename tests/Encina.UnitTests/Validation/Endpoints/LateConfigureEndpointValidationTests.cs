@@ -156,6 +156,7 @@ public sealed class LateConfigureEndpointValidationTests
         {
             o.Hostname = "mysql.example.com";
             o.ConnectionString = "Server=mysql.example.com;Database=app";
+            o.ReplicationTransportSecurity = MySqlCdcReplicationTransportSecurity.Unencrypted;
         });
         services.Configure<MySqlCdcOptions>(o => o.ConnectionString = "Server=127.0.0.1;Password=s3cr3t");
         return sp => _ = sp.GetRequiredService<MySqlCdcOptions>();
