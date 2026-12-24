@@ -157,7 +157,7 @@ static Inventory Load(string root, string scanPath, string gapsPath, string? bas
     }
 
     return new Inventory(projects, manifests, tracked, justifications, scan, baseline, baseBaseline, mutationScope, baseMutationScope,
-        pr is not null && HasApprovalLabel(root, pr));
+        pr is null ? null : () => HasApprovalLabel(root, pr));
 }
 
 // The maintainer's label of the target ratchet (AGENTS.md section 9), read at run time like check-target-ratchet.cs.
@@ -216,7 +216,7 @@ sealed record Inventory(
     IReadOnlyList<Entry>? BaseBaseline,
     IReadOnlyList<MutationEntry> MutationScope,
     IReadOnlyList<MutationEntry>? BaseMutationScope,
-    bool RemovalApproved = false);
+    Func<bool>? ReadRemovalApproval = null);
 
 interface IRule
 {
@@ -529,12 +529,23 @@ sealed class MutationScopeRule : IRule
         }
 
         // ADR-056: the list only grows. A package deleted from src/ may leave it; any other removal needs the maintainer.
-        if (inventory.BaseMutationScope is { } baseEntries && !inventory.RemovalApproved)
-        {
-            foreach (var removed in baseEntries.Where(e => e.Decision == Required).Select(e => e.Package).Distinct(StringComparer.Ordinal)
-                .Where(p => inventory.Projects.Contains(p) && !inventory.MutationScope.Any(e => e.Package == p && e.Decision == Required)))
-                yield return new(Name, removed, $"'{removed}' was required in the base and is no longer; a removal from the mutation scope needs the maintainer's reviewed approval (label {ApprovalLabel}, ADR-056).");
-        }
+        // The label is read lazily, only when a removal exists: an unreadable label then fails closed, and no removal never calls gh.
+        var removals = inventory.BaseMutationScope is { } baseEntries
+            ? baseEntries.Where(e => e.Decision == Required).Select(e => e.Package).Distinct(StringComparer.Ordinal)
+                .Where(p => inventory.Projects.Contains(p) && !inventory.MutationScope.Any(e => e.Package == p && e.Decision == Required)).ToList()
+            : [];
+        if (removals.Count == 0) yield break;
+
+        var unreadable = false;
+        var approved = false;
+        try { approved = inventory.ReadRemovalApproval?.Invoke() ?? false; }
+        catch (Exception ex) when (ReadErrors.IsReadError(ex)) { unreadable = true; }
+
+        if (approved) yield break;
+        foreach (var removed in removals)
+            yield return new(Name, removed, unreadable
+                ? $"'{removed}' was required in the base and is no longer, and the label {ApprovalLabel} could not be read; failing closed (a removal needs the maintainer's reviewed approval, ADR-056)."
+                : $"'{removed}' was required in the base and is no longer; a removal from the mutation scope needs the maintainer's reviewed approval (label {ApprovalLabel}, ADR-056).");
     }
 
     public IEnumerable<Case> Cases()
@@ -566,7 +577,15 @@ sealed class MutationScopeRule : IRule
             decided with { MutationScope = Scope(new("Encina.A", Excluded, "no logic", 0)), BaseMutationScope = required }, "Encina.A");
         yield return new("a required entry removed while its project exists", decided with { MutationScope = [], BaseMutationScope = required }, "Encina.A", "Encina.A");
         yield return new("a required entry changed to excluded with the approval label",
-            decided with { MutationScope = Scope(new("Encina.A", Excluded, "no logic", 0)), BaseMutationScope = required, RemovalApproved = true });
+            decided with { MutationScope = Scope(new("Encina.A", Excluded, "no logic", 0)), BaseMutationScope = required, ReadRemovalApproval = () => true });
+        yield return new("a removal with the label absent",
+            decided with { MutationScope = Scope(new("Encina.A", Excluded, "no logic", 0)), BaseMutationScope = required, ReadRemovalApproval = () => false }, "Encina.A");
+        yield return new("a removal whose label cannot be read fails closed",
+            decided with { MutationScope = Scope(new("Encina.A", Excluded, "no logic", 0)), BaseMutationScope = required, ReadRemovalApproval = () => throw new InvalidOperationException("gh failed") }, "Encina.A");
+        yield return new("no removal never reads the label",
+            decided with { MutationScope = required, BaseMutationScope = required, ReadRemovalApproval = () => throw new InvalidOperationException("gh failed") });
+        yield return new("a removal without --pr is not approved",
+            decided with { MutationScope = Scope(new("Encina.A", Excluded, "no logic", 0)), BaseMutationScope = required, ReadRemovalApproval = null }, "Encina.A");
         yield return new("a required entry of a project deleted from src may leave",
             decided with { Projects = SelfTest.Set(), MutationScope = [], BaseMutationScope = required });
     }
