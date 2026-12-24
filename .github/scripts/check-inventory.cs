@@ -542,7 +542,8 @@ sealed class MutationScopeRule : IRule
 
         if (approved)
         {
-            inventory.ApprovedRemovals?.AddRange(removals);
+            // Only a change to 'excluded' is approved; a deferred or deleted entry fails through its own finding and is no approval.
+            inventory.ApprovedRemovals?.AddRange(removals.Where(p => inventory.MutationScope.Any(e => e.Package == p && e.Decision == Excluded)));
             yield break;
         }
 
@@ -663,6 +664,13 @@ static class SelfTest
         sink = [];
         var refused = rule.Check(Clean() with { MutationScope = excluded, BaseMutationScope = required, ReadRemovalApproval = () => false, ApprovedRemovals = sink }).ToList();
         results.Add(("a refused removal is not recorded as approved", refused.Count == 1 && sink.Count == 0));
+
+        var deferredSink = new List<string>();
+        var deferredFindings = rule.Check(Clean() with { BaseMutationScope = required, ReadRemovalApproval = () => true, ApprovedRemovals = deferredSink }).Count();
+        var deletedSink = new List<string>();
+        var deletedFindings = rule.Check(Clean() with { MutationScope = [], BaseMutationScope = required, ReadRemovalApproval = () => true, ApprovedRemovals = deletedSink }).Count();
+        results.Add(("a deferred or deleted entry is never recorded as approved, even with the label",
+            deferredSink.Count == 0 && deletedSink.Count == 0 && deferredFindings == 1 && deletedFindings == 1));
 
         var calls = 0;
         var untouched = rule.Check(Clean() with { MutationScope = required, BaseMutationScope = required, ReadRemovalApproval = () => { calls++; return true; } }).ToList();
