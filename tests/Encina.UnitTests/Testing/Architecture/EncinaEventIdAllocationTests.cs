@@ -62,7 +62,7 @@ public sealed class EncinaEventIdAllocationTests
             ["Encina.Compliance.BreachNotification"] = [nameof(EventIdRanges.ComplianceBreachNotification)],
             ["Encina.Compliance.Consent"] = [nameof(EventIdRanges.ComplianceConsent)],
             ["Encina.Compliance.CrossBorderTransfer"] = [nameof(EventIdRanges.ComplianceCrossBorderTransfer)],
-            ["Encina.Compliance.DataResidency"] = [nameof(EventIdRanges.ComplianceDataResidency)],
+            ["Encina.Compliance.DataResidency"] = [nameof(EventIdRanges.ComplianceDataResidency), nameof(EventIdRanges.ComplianceDataResidency2)],
             ["Encina.Compliance.DataSubjectRights"] = [nameof(EventIdRanges.ComplianceDSR)],
             ["Encina.Compliance.DPIA"] = [nameof(EventIdRanges.ComplianceDPIA)],
             ["Encina.Compliance.GDPR"] = [nameof(EventIdRanges.ComplianceGDPR)],

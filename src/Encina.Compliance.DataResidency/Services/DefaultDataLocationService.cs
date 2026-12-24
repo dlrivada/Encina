@@ -313,7 +313,12 @@ internal sealed class DefaultDataLocationService : IDataLocationService
                         var removeResult = await RemoveLocationAsync(location.Id, reason, cancellationToken);
                         if (removeResult.IsLeft)
                         {
-                            removeResult.IfLeft(error => firstFailure ??= error);
+                            removeResult.IfLeft(error =>
+                            {
+                                // Error code only: neither the message, the tenant nor the entity id reach the log.
+                                _logger.ResidencyRemovalFailed(location.Id, error.GetCode().IfNone("encina.unknown"));
+                                firstFailure ??= error;
+                            });
                         }
                         else
                         {
