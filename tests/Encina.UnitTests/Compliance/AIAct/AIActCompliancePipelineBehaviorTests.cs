@@ -138,27 +138,6 @@ public class AIActCompliancePipelineBehaviorTests
     }
 
     [Fact]
-    public async Task Handle_OversightRequired_OptOut_ShouldCallHandlerAndLogWarning()
-    {
-        // Arrange
-        SetupValidator(requiresOversight: true);
-        var logger = new FakeLogger<AIActCompliancePipelineBehavior<SampleHighRiskRequest, Unit>>();
-        var gate = Substitute.For<IHumanOversightGate>();
-        var behavior = CreateGatedBehavior(gate, logger, o => o.AllowExecutionWithoutHumanOversight = true);
-        var handlerCalls = 0;
-
-        // Act
-        var result = await behavior.Handle(
-            new SampleHighRiskRequest(), RequestContext.CreateForTest(), CountingNext(() => handlerCalls++), CancellationToken.None);
-
-        // Assert
-        result.IsRight.ShouldBeTrue();
-        handlerCalls.ShouldBe(1);
-        ShouldHaveWarnedOversightNotEnforced(logger);
-        gate.ReceivedCalls().ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task Handle_OversightRequired_WarnMode_ShouldCallHandlerAndLogWarning()
     {
         // Arrange

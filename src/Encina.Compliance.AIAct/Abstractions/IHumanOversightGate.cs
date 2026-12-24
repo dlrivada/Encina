@@ -10,7 +10,7 @@ namespace Encina.Compliance.AIAct.Abstractions;
 /// <para>
 /// No implementation is registered by default. In <see cref="Model.AIActEnforcementMode.Block"/> a request
 /// that requires oversight is refused with <see cref="AIActErrors.HumanOversightNotConfiguredCode"/> while no
-/// gate is registered, unless <see cref="AIActOptions.AllowExecutionWithoutHumanOversight"/> is set.
+/// gate is registered.
 /// </para>
 /// <para>
 /// The implementation decides how a human decision is bound to the request (for example to a business key

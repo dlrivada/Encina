@@ -155,8 +155,7 @@ public static class AIActErrors
             code: HumanOversightNotConfiguredCode,
             category: ErrorCategory.Forbidden,
             message: $"Request '{requestType.Name}' requires human oversight for AI system '{systemId}' under Art. 14, "
-                + "and no IHumanOversightGate is registered to approve it. Register one, or set "
-                + "AIActOptions.AllowExecutionWithoutHumanOversight to run it without oversight.",
+                + "and no IHumanOversightGate is registered to approve it. Register one.",
             details: new Dictionary<string, object?>
             {
                 [MetadataKeyRequestType] = requestType.FullName,

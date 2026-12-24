@@ -41,9 +41,8 @@ namespace Encina.Compliance.AIAct;
 /// <see cref="AIActComplianceResult.RequiresHumanOversight"/>, or the request type carries
 /// <see cref="RequireHumanOversightAttribute"/>, <see cref="AIActEnforcementMode.Block"/> runs the
 /// request only when the gate returns <c>Right</c>. With no gate registered it is refused with
-/// <see cref="AIActErrors.HumanOversightNotConfiguredCode"/>. The application opts out with
-/// <see cref="AIActOptions.AllowExecutionWithoutHumanOversight"/>. The opt-out, and
-/// <see cref="AIActEnforcementMode.Warn"/>, let the request run without calling the gate and log it at Warning
+/// <see cref="AIActErrors.HumanOversightNotConfiguredCode"/>.
+/// <see cref="AIActEnforcementMode.Warn"/> lets the request run without calling the gate and logs it at Warning
 /// with <see cref="AIActErrors.HumanOversightRequiredCode"/>.
 /// </para>
 /// <para>
@@ -317,8 +316,8 @@ public sealed class AIActCompliancePipelineBehavior<TRequest, TResponse> : IPipe
         CheckContext check,
         CancellationToken cancellationToken)
     {
-        // The explicit opt-out, and Warn mode, let the request run; both are logged at Warning.
-        if (_options.AllowExecutionWithoutHumanOversight || _options.EnforcementMode == AIActEnforcementMode.Warn)
+        // Warn mode lets the request run and logs it at Warning.
+        if (_options.EnforcementMode == AIActEnforcementMode.Warn)
         {
             _logger.ViolationsWarned(check.RequestTypeName, compliance.SystemId, AIActErrors.HumanOversightRequiredCode);
             return unit;

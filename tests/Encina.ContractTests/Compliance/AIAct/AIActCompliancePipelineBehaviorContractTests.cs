@@ -63,18 +63,13 @@ public sealed class AIActCompliancePipelineBehaviorContractTests
 
     private AIActCompliancePipelineBehavior<TRequest, Unit> Behavior<TRequest>(
         AIActEnforcementMode mode,
-        IHumanOversightGate? gate = null,
-        bool allowWithoutOversight = false)
+        IHumanOversightGate? gate = null)
         where TRequest : IRequest<Unit>
     {
         var classifier = new DefaultAIActClassifier(_registry, _time);
         var validator = new DefaultAIActComplianceValidator(
             classifier, _registry, new DefaultHumanOversightEnforcer(), _time);
-        var options = Options.Create(new AIActOptions
-        {
-            EnforcementMode = mode,
-            AllowExecutionWithoutHumanOversight = allowWithoutOversight
-        });
+        var options = Options.Create(new AIActOptions { EnforcementMode = mode });
 
         return new AIActCompliancePipelineBehavior<TRequest, Unit>(
             validator, options, NullLogger<AIActCompliancePipelineBehavior<TRequest, Unit>>.Instance, gate);
@@ -165,19 +160,6 @@ public sealed class AIActCompliancePipelineBehaviorContractTests
         gate.Seen.ShouldNotBeNull();
         gate.Seen.SystemId.ShouldBe("contract-oversight");
         gate.Seen.Reason.ShouldBe("Decisions need review");
-    }
-
-    [Fact]
-    public async Task Handle_OversightRequired_OptOut_ProceedsWithoutCallingTheGate()
-    {
-        var gate = new FixedGate(approved: false);
-        var sut = Behavior<OversightRequest>(AIActEnforcementMode.Block, gate, allowWithoutOversight: true);
-
-        var result = await sut.Handle(new OversightRequest(), RequestContext.CreateForTest(), Next(), CancellationToken.None);
-
-        result.IsRight.ShouldBeTrue();
-        _nextCalls.ShouldBe(1);
-        gate.Seen.ShouldBeNull();
     }
 
     /// <summary>A real <see cref="IHumanOversightGate"/> with a fixed answer.</summary>
