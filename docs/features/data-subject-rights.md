@@ -102,7 +102,8 @@ Request → [ProcessingRestrictionPipelineBehavior] → Handler
                        |   +-- No restriction → Proceed to handler
                        |   +-- Restriction + Block mode → Return DSRErrors.RestrictionActive
                        |   +-- Restriction + Warn mode → Log warning, proceed
-                       +-- Store error → Fail-open (log, proceed)
+                       +-- Store error + Block mode → Deny with dsr.store_error
+                       +-- Store error + Warn mode → Log by error code, proceed
 ```
 
 ---
@@ -765,7 +766,7 @@ Log events using `[LoggerMessage]` source generator for zero-allocation structur
 | 8336 | Warning | Processing blocked (Block mode) |
 | 8337 | Warning | Processing allowed despite restriction (Warn mode) |
 | 8344 | Warning | Audit entry recording failed |
-| 8346 | Warning | Restriction check store error (fail-open) |
+| 8346 | Warning | Restriction lookup failed, status unknown (Block denies, Warn proceeds) |
 
 ---
 
@@ -954,7 +955,7 @@ The pipeline behavior skips all restriction checks with zero overhead. Attribute
 Yes. All service registrations use `TryAdd`, so existing registrations are preserved. Register your custom `IDSRRequestStore`, `IDataErasureStrategy`, or `IPersonalDataLocator` before calling `AddEncinaDataSubjectRights()`. For erasure this is not optional: the default strategy erases nothing.
 
 **Q: What happens if the restriction store fails during a pipeline check?**
-The behavior uses a fail-open strategy: it logs a warning at event ID 8346 and allows the request to proceed. This prevents a store outage from blocking all requests in the system.
+The outcome depends on the enforcement mode. In `Block` mode the restriction status is unknown, so the behavior denies the request with the error code `dsr.store_error`; `Block` is the production mode. In `Warn` mode it logs a warning at event ID 8346 (by error code, never the error message) and lets the request proceed. In `Disabled` mode no check runs. A missing tenant keeps its own code, `dsr.tenant_required`. Cancellation by the caller propagates and is not treated as a store error.
 
 **Q: How are the 8 data subject rights mapped?**
 The `DataSubjectRight` enum covers all eight rights: `Access` (Art. 15), `Rectification` (Art. 16), `Erasure` (Art. 17), `Restriction` (Art. 18), `Portability` (Art. 20), `Objection` (Art. 21), `AutomatedDecisionMaking` (Art. 22), and `Notification` (Art. 19).
