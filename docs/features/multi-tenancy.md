@@ -879,8 +879,10 @@ tenancy.RequireTenantContext = true;
 
 // MongoDB: application-wide opt-out, applies to every entity of the application
 tenancy.RequireTenantContext = false;
-// → Without a tenant, ListAsync of a tenant entity returns every tenant's rows;
-//   IMongoCollectionFactory and the container use the default database
+// → Without a tenant, reads, updates and deletes of tenant entities run without the tenant
+//   filter or ownership check, and inserts get no tenant id (DANGEROUS in production!).
+//   ListAsync returns every tenant's rows in the database in use: IMongoCollectionFactory
+//   and the container use the default database
 
 // Dapper and ADO.NET: strict mode (the default)
 tenancy.ThrowOnMissingTenantContext = true;
