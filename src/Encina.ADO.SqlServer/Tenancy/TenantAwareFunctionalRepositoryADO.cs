@@ -690,24 +690,15 @@ public sealed class TenantAwareFunctionalRepositoryADO<TEntity, TId> : IFunction
         if (entityList.Count == 0)
             return Right<EncinaError, Unit>(Unit.Default);
 
-        // Validate all entities first
-        foreach (var entity in entityList)
+        // Validate all entities first, then populate audit fields
+        var preparation = PrepareRangeUpdate(entityList);
+        if (preparation.IsLeft)
         {
-            var validationResult = ValidateTenantOwnership(entity);
-            if (validationResult.IsLeft)
-            {
-                return validationResult;
-            }
+            return preparation;
         }
 
         // Check if we're dealing with versioned entities
         var hasVersionedEntities = entityList[0] is IVersioned;
-
-        // Populate audit fields before persistence
-        foreach (var entity in entityList)
-        {
-            AuditFieldPopulator.PopulateForUpdate(entity, _requestContext?.UserId, _timeProvider);
-        }
 
         try
         {
@@ -1003,6 +994,25 @@ public sealed class TenantAwareFunctionalRepositoryADO<TEntity, TId> : IFunction
             return Left<EncinaError, Unit>(
                 RepositoryErrors.ConcurrencyConflict<TEntity>(
                     new InvalidOperationException($"{conflictCount} entities had version conflicts")));
+        }
+
+        return Right<EncinaError, Unit>(Unit.Default);
+    }
+
+    private Either<EncinaError, Unit> PrepareRangeUpdate(List<TEntity> entityList)
+    {
+        foreach (var entity in entityList)
+        {
+            var validationResult = ValidateTenantOwnership(entity);
+            if (validationResult.IsLeft)
+            {
+                return validationResult;
+            }
+        }
+
+        foreach (var entity in entityList)
+        {
+            AuditFieldPopulator.PopulateForUpdate(entity, _requestContext?.UserId, _timeProvider);
         }
 
         return Right<EncinaError, Unit>(Unit.Default);
