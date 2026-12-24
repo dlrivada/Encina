@@ -135,12 +135,12 @@
       "defaultRule": "*HostedService.cs",
       "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
       "targets": {
-        "guard": 17,
-        "unit": 92
+        "unit": 95,
+        "guard": 30
       },
       "justifications": {
-        "guard": "The guard tests reach the constructor argument checks and the start path with no assemblies and no fluent policy, 26 of 146 lines (measured 17.81%); scanning and seeding are behavior, tested in the unit flag.",
-        "unit": "Unit tests cover discovery, conflict fail-closed seeding between types, between an attribute and a fluent policy and between two fluent policies, the regionless-category drop, the fluent transfer bases kept when declarations agree, and existing-policy skipping, 140 of 146 lines (measured 95.89%)."
+        "unit": "Startup discovery, conflict fail-closed seeding between types, between an attribute and a fluent policy and between two fluent policies, the regionless-category drop, the fluent transfer bases kept when agreeing, and the seeding paths (policy-not-found, refused, failed, thrown and cancelled lookup, ambient tenant) are driven through a mocked policy service.",
+        "guard": "Guard tests cover the constructor and SeedPolicyAsync argument checks and the three lookup outcomes; assembly scanning is not reachable from guard tests. They also cover the ambient-tenant helper's argument checks (measured 34.68%)."
       }
     },
     "DataResidencyCategoryResolver.cs": {
@@ -199,12 +199,12 @@
       "defaultRule": "*HostedService.cs",
       "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
       "targets": {
-        "guard": 12,
-        "unit": 100
+        "unit": 100,
+        "guard": 18
       },
       "justifications": {
-        "guard": "The guard tests reach the constructor argument checks, 7 of 55 lines (measured 12.73%); seeding is behavior, tested in the unit flag.",
-        "unit": "Unit tests cover seeding, existing-policy skipping, the store failure paths, the reconciled conflict (regions and adequacy), agreeing duplicates and the regionless policy, 55 of 55 lines (measured 100%)."
+        "unit": "Every line runs with a mocked or real policy service: seeding, the reconciled conflict, agreeing duplicates, the regionless policy and the multi-tenant restart case.",
+        "guard": "Guard tests reach only the constructor null checks; StartAsync takes only a cancellation token. (measured 18.92%)"
       }
     },
     "DataResidencyFluentPolicyReconciler.cs": {
@@ -232,12 +232,12 @@
       "reason": "ServiceCollection extensions with conditional registration",
       "targets": {
         "unit": 100,
-        "guard": 20,
+        "guard": 16,
         "integration": 100
       },
       "justifications": {
-        "unit": "The unit test registers the aggregates and the data location projection and resolves them (5 of 5 lines, measured 100%).",
-        "guard": "The guard test reaches only the null-argument check of the extension (measured 20%).",
+        "unit": "The unit test registers the aggregates and the data location projection and resolves them (6 of 6 lines, measured 100%).",
+        "guard": "The guard test reaches only the null-argument check of the extension (1 of 6 lines, measured 16.67%; the registrations are exercised by the unit and integration flags).",
         "integration": "The integration test builds the provider with ValidateOnBuild and ValidateScopes through the real registration (measured 100%)."
       }
     },

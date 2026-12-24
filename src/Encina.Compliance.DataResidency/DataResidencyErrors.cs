@@ -316,7 +316,7 @@ public static class DataResidencyErrors
     public static EncinaError TenantMismatch(string operation) =>
         EncinaErrors.Create(
             code: TenantMismatchCode,
-            category: ErrorCategory.Internal,
+            category: ErrorCategory.Forbidden,
             message: $"The tenant passed to residency operation '{operation}' does not match the tenant of the request.",
             details: new Dictionary<string, object?>
             {

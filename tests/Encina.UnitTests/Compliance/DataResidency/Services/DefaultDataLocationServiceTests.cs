@@ -11,6 +11,7 @@ using Encina.Compliance.DataResidency.Services;
 using Encina.Marten;
 using Encina.Marten.Projections;
 using Encina.Tenancy;
+using Encina.Testing.Shouldly;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -334,7 +335,8 @@ public class DefaultDataLocationServiceTenantScopeTests
             accessor,
             Microsoft.Extensions.Options.Options.Create(new DataResidencyOptions { RequireTenantContext = requireTenantContext }),
             NullLogger<DefaultDataLocationService>.Instance,
-            multiTenant ? Substitute.For<ITenantProvider>() : null);
+            multiTenant && tenantId is not null ? Substitute.For<ITenantProvider>() : null,
+            multiTenant && tenantId is null ? new MultiTenancyMarker() : null); // both signals mark a multi-tenant application
     }
 
     private static DataLocationReadModel ProjectionOf(DataLocationAggregate aggregate) => new()
@@ -419,9 +421,9 @@ public class DefaultDataLocationServiceTenantScopeTests
         var byRegionB = await CreateService("tenant-b").GetByRegionAsync("DE", CancellationToken.None);
         var byCategoryA = await CreateService("tenant-a").GetByCategoryAsync("personal-data", CancellationToken.None);
 
-        byEntityA.IfRight(rows => rows.Select(r => r.Id).ShouldBe([idA]));
-        byRegionB.IfRight(rows => rows.Select(r => r.Id).ShouldBe([idB]));
-        byCategoryA.IfRight(rows => rows.Select(r => r.Id).ShouldBe([idA]));
+        byEntityA.ShouldBeSuccess(rows => rows.Select(r => r.Id).ShouldBe([idA]));
+        byRegionB.ShouldBeSuccess(rows => rows.Select(r => r.Id).ShouldBe([idB]));
+        byCategoryA.ShouldBeSuccess(rows => rows.Select(r => r.Id).ShouldBe([idA]));
     }
 
     [Fact]
@@ -432,7 +434,7 @@ public class DefaultDataLocationServiceTenantScopeTests
 
         var result = await CreateService("tenant-a").RemoveByEntityAsync(EntityId, "erasure", CancellationToken.None);
 
-        result.IfRight(count => count.ShouldBe(1));
+        result.ShouldBeSuccess(count => count.ShouldBe(1));
         _aggregates[idA].IsRemoved.ShouldBeTrue();
         _aggregates[idB].IsRemoved.ShouldBeFalse();
     }
@@ -496,7 +498,7 @@ public class DefaultDataLocationServiceTenantScopeTests
 
         var rows = await sut.GetByEntityAsync(EntityId, CancellationToken.None);
 
-        rows.IfRight(r => r.Select(x => x.Id).ShouldBe([tenantless]));
+        rows.ShouldBeSuccess(r => r.Select(x => x.Id).ShouldBe([tenantless]));
     }
 
     [Fact]

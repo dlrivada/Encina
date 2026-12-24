@@ -46,7 +46,7 @@ namespace Encina.Compliance.DataResidency.Services;
 /// <see cref="DataResidencyOptions.RequireTenantContext"/> controls whether a missing ambient tenant
 /// fails closed with <see cref="DataResidencyErrors.TenantRequiredCode"/>. Its default (<c>null</c>)
 /// auto-detects: it fails closed when <c>Encina.Tenancy</c> is registered
-/// (<see cref="ITenantProvider"/> resolvable) and, when it is not, matches only locations without a
+/// (<see cref="ITenantProvider"/> or <see cref="MultiTenancyMarker"/> resolvable) and, when it is not, matches only locations without a
 /// tenant, so a single-tenant application keeps working without configuration (SPEC-002 DEC-006,
 /// DEC-009). An explicit <c>false</c> is an opt-out that is logged each time the service is created.
 /// </para>
@@ -75,10 +75,10 @@ internal sealed class DefaultDataLocationService : IDataLocationService
     /// <param name="options">Data residency options, including tenant enforcement.</param>
     /// <param name="logger">The logger instance.</param>
     /// <param name="tenantProvider">
-    /// Present only when <c>Encina.Tenancy</c> is registered in the application. Used solely to
-    /// detect a multi-tenant application for <see cref="DataResidencyOptions.RequireTenantContext"/>
-    /// auto-detection; operations scope by the ambient <see cref="IRequestContext"/> directly.
+    /// Present only when <c>Encina.Tenancy</c> is registered. With <paramref name="multiTenancy"/>, only detects a
+    /// multi-tenant application for <see cref="DataResidencyOptions.RequireTenantContext"/> auto-detection.
     /// </param>
+    /// <param name="multiTenancy">The multi-tenancy marker; either it or the tenant provider marks the application as multi-tenant.</param>
     public DefaultDataLocationService(
         IAggregateRepository<DataLocationAggregate> repository,
         IReadModelRepository<DataLocationReadModel> readModelRepository,
@@ -87,7 +87,8 @@ internal sealed class DefaultDataLocationService : IDataLocationService
         IRequestContextAccessor requestContextAccessor,
         IOptions<DataResidencyOptions> options,
         ILogger<DefaultDataLocationService> logger,
-        ITenantProvider? tenantProvider = null)
+        ITenantProvider? tenantProvider = null,
+        MultiTenancyMarker? multiTenancy = null)
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(readModelRepository);
@@ -104,10 +105,8 @@ internal sealed class DefaultDataLocationService : IDataLocationService
         _requestContextAccessor = requestContextAccessor;
         _options = options.Value;
         _logger = logger;
-        _isMultiTenantApplication = tenantProvider is not null;
+        _isMultiTenantApplication = tenantProvider is not null || multiTenancy is not null;
 
-        // An explicit opt-out while the application is multi-tenant is exactly the case
-        // SPEC-002 DEC-006 requires to be logged, never silent.
         if (_options.RequireTenantContext == false && _isMultiTenantApplication)
         {
             _logger.ResidencyTenantEnforcementOptedOut();
@@ -168,12 +167,11 @@ internal sealed class DefaultDataLocationService : IDataLocationService
         return true;
     }
 
-    private static string? NormalizeTenant(string? tenantId) => string.IsNullOrEmpty(tenantId) ? null : tenantId;
+    private static string? NormalizeTenant(string? tenantId) => string.IsNullOrWhiteSpace(tenantId) ? null : tenantId;
 
     private static bool TenantsMatch(string? left, string? right) =>
         string.Equals(NormalizeTenant(left), NormalizeTenant(right), StringComparison.Ordinal);
 
-    /// <summary>Whether both tenants are present and differ (an absent tenant never contradicts).</summary>
     private static bool Contradicts(string? ambientTenant, string? explicitTenant) =>
         ambientTenant is not null && explicitTenant is not null && !TenantsMatch(ambientTenant, explicitTenant);
 
@@ -189,6 +187,7 @@ internal sealed class DefaultDataLocationService : IDataLocationService
     // ========================================================================
 
     /// <inheritdoc />
+    /// <remarks>Recorded under the ambient tenant; a different explicit <paramref name="tenantId" /> is refused (<c>residency.tenant_mismatch</c>), as is a multi-tenant call without one (<c>residency.tenant_required</c>).</remarks>
     public async ValueTask<Either<EncinaError, Guid>> RegisterLocationAsync(
         string entityId,
         string dataCategory,
@@ -298,8 +297,6 @@ internal sealed class DefaultDataLocationService : IDataLocationService
 
         try
         {
-            // Find all active (non-removed) locations of the ambient tenant for the entity: the
-            // same entity id under another tenant is never touched (#5329).
             var queryResult = await _readModelRepository.QueryAsync(
                 q => q.Where(l => l.EntityId == entityId && !l.IsRemoved && l.TenantId == tenantId),
                 cancellationToken);
@@ -387,12 +384,10 @@ internal sealed class DefaultDataLocationService : IDataLocationService
 
         try
         {
-            // The key is tenant-scoped, and a hit is still checked against the ambient tenant: a
-            // location of another tenant is reported as not found, never returned (#5329).
             var cached = await _cache.GetAsync<DataLocationReadModel>(cacheKey, cancellationToken);
             if (cached is not null)
             {
-                _logger.ResidencyCacheHit(cacheKey);
+                _logger.ResidencyCacheHit(CacheKey(locationId, null)); // never log the tenant
                 return TenantsMatch(cached.TenantId, tenantId)
                     ? cached
                     : DataResidencyErrors.LocationNotFound(locationId.ToString());
@@ -572,6 +567,6 @@ internal sealed class DefaultDataLocationService : IDataLocationService
         var cacheKey = CacheKey(locationId, tenantId);
         // Fire-and-forget cache invalidation — cache misses are acceptable
         _ = _cache.RemoveAsync(cacheKey, CancellationToken.None);
-        _logger.ResidencyCacheInvalidated(cacheKey);
+        _logger.ResidencyCacheInvalidated(CacheKey(locationId, null)); // never log the tenant
     }
 }
