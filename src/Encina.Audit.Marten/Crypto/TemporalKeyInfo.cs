@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace Encina.Audit.Marten.Crypto;
 
 /// <summary>
@@ -10,9 +13,13 @@ namespace Encina.Audit.Marten.Crypto;
 /// </para>
 /// <para>
 /// <b>Security:</b> Key material must never be logged, serialized to disk, or exposed
-/// in error messages or diagnostics.
+/// in error messages or diagnostics. <see cref="ToString"/> omits it, and System.Text.Json writes every
+/// property except the key material (it cannot be ignored with <c>[JsonIgnore]</c> because the property is
+/// <c>required</c>, so the type has a converter, #3853). The type is never read back from JSON: the
+/// persisted document is <c>TemporalKeyDocument</c>, not this type.
 /// </para>
 /// </remarks>
+[JsonConverter(typeof(TemporalKeyInfoJsonConverter))]
 public sealed record TemporalKeyInfo
 {
     /// <summary>
@@ -53,4 +60,37 @@ public sealed record TemporalKeyInfo
     /// Formats the key identifier following the convention <c>"temporal:{period}:v{version}"</c>.
     /// </summary>
     public string KeyId => $"temporal:{Period}:v{Version}";
+
+    /// <summary>
+    /// Describes the key without its key material.
+    /// </summary>
+    /// <returns>A description of the key that omits the key material.</returns>
+    public override string ToString() =>
+        $"TemporalKeyInfo {{ Period = {Period}, Version = {Version}, Status = {Status}, CreatedAtUtc = {CreatedAtUtc:O}, DestroyedAtUtc = {DestroyedAtUtc:O} }}";
+}
+
+/// <summary>Writes a <see cref="TemporalKeyInfo"/> without its key material and refuses to read one.</summary>
+internal sealed class TemporalKeyInfoJsonConverter : JsonConverter<TemporalKeyInfo>
+{
+    public override TemporalKeyInfo Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        throw new NotSupportedException("A TemporalKeyInfo is never read from JSON: its key material is never serialized.");
+
+    public override void Write(Utf8JsonWriter writer, TemporalKeyInfo value, JsonSerializerOptions options)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("Period", value.Period);
+        writer.WriteNumber("Version", value.Version);
+        writer.WriteString("Status", value.Status.ToString());
+        writer.WriteString("CreatedAtUtc", value.CreatedAtUtc);
+        if (value.DestroyedAtUtc is { } destroyed)
+        {
+            writer.WriteString("DestroyedAtUtc", destroyed);
+        }
+        else
+        {
+            writer.WriteNull("DestroyedAtUtc");
+        }
+
+        writer.WriteEndObject();
+    }
 }
