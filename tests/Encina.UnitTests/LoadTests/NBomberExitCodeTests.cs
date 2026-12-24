@@ -23,7 +23,7 @@ public sealed class NBomberExitCodeTests : IDisposable
         {
             Directory.Delete(_reportDirectory, recursive: true);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // The report folder is a temporary one; a leftover is harmless.
         }
