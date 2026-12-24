@@ -32,12 +32,25 @@ try {
     Set-Content -LiteralPath $stub -Value @'
 param([string]$CurrentDir, [string]$Versions, [string]$Repo, [switch]$DryRun)
 $n = [int](Get-Content -LiteralPath (Join-Path $PSScriptRoot 'drift.count'))
-if ($n -lt 0) { Write-Host 'boom'; exit 1 }
+if ($n -lt 0) { Write-Host 'PRIVATEBOOM'; exit 1 }
 for ($i = 1; $i -le $n; $i++) { Write-Host "DRIFT work/$i`: status" }
 Write-Host "DRY-RUN: $n documents drift (0 would be skipped), nothing written"
 '@
     function Set-Drift([int]$N) { Set-Content -LiteralPath (Join-Path $tmp 'drift.count') -Value $N }
     Set-Drift 0
+    # Stub of tools/ai/board/check-board.ps1 (#5477): <n> STALE lines and exit 1; 0 is a clean exit 0; -1 a crash (exit 2).
+    $boardStub = Join-Path $tmp 'check-board-stub.ps1'
+    Set-Content -LiteralPath $boardStub -Value @'
+param([string]$ExportDir, [string]$SessionStartUtc, [string]$Versions, [string]$ReconcileScript, [string]$Repo)
+$n = [int](Get-Content -LiteralPath (Join-Path $PSScriptRoot 'boardcheck.count'))
+if ($n -lt 0) { Write-Host 'PRIVATEBOOM'; exit 2 }
+for ($i = 1; $i -le $n; $i++) { Write-Host ('{0,-26} STALE updatedUtc is older than the session start {1}' -f "assess/site t$i", $SessionStartUtc) }
+if ($n -gt 0) { Write-Host ('{0,-26} note a note line under a tab is not a tab' -f '') }
+Write-Host "check-board: 9 tabs, $n STALE"
+exit $(if ($n -gt 0) { 1 } else { 0 })
+'@
+    function Set-BoardCheck([int]$N) { Set-Content -LiteralPath (Join-Path $tmp 'boardcheck.count') -Value $N }
+    Set-BoardCheck 0
 
     # Repository: a bare origin and the main checkout, in sync.
     $origin = Join-Path $tmp 'origin.git'
@@ -76,14 +89,14 @@ Write-Host "DRY-RUN: $n documents drift (0 would be skipped), nothing written"
         Set-Heartbeat 'watch-open-prs'; Set-Heartbeat 'watch-worktrees'
         Set-Content -LiteralPath $prio -Value (@{ generatedAtUtc = (Get-UtcText ([DateTime]::UtcNow.AddHours(-2))) } | ConvertTo-Json)
         [IO.File]::SetLastWriteTimeUtc($snap, [DateTime]::UtcNow)
-        Set-Drift 0
+        Set-Drift 0; Set-BoardCheck 0
     }
     function Invoke-Check([string[]]$More = @('-BoardCurrentDir', $tmp, '-BoardVersions', $tmp), [string]$Cwd = $main) {
         Push-Location $Cwd
         try {
             if (Test-Path $json) { Remove-Item $json -Force }
             $out = & pwsh -NoProfile -File $check -Root $main -BaseRef origin/main -HeartbeatDir $hb -PriorityFile $prio -BoardRefreshDir $brd `
-                -PrFixture $fixture -QuietMinutes 0 -ReconcileScript $stub -OutJson $json @More 2>&1
+                -PrFixture $fixture -QuietMinutes 0 -ReconcileScript $stub -BoardCheckScript $boardStub -OutJson $json @More 2>&1
             $rows = if (Test-Path $json) { @(Get-Content -LiteralPath $json -Raw | ConvertFrom-Json) } else { @() }
             return [pscustomobject]@{ Exit = $LASTEXITCODE; Out = (($out | ForEach-Object { "$_" }) -join "`n"); Rows = $rows }
         }
@@ -98,7 +111,7 @@ Write-Host "DRY-RUN: $n documents drift (0 would be skipped), nothing written"
     Assert-That ($r.Exit -eq 0) 'exit 0 when nothing is FAIL'
     $notOk = @($r.Rows | Where-Object { $_.Status -ne 'OK' } | ForEach-Object { "$($_.Check)=$($_.Status): $($_.Detail)" })
     Assert-That ($notOk.Count -eq 0) "every check is OK ($(@($r.Rows).Count) rows) $($notOk -join ' | ')"
-    foreach ($c in 'watcher:watch-open-prs', 'watcher:watch-worktrees', 'main-checkout', 'priority-data', 'board-snapshots', 'board-drift', 'unpushed-branches', 'merged-worktrees') {
+    foreach ($c in 'watcher:watch-open-prs', 'watcher:watch-worktrees', 'main-checkout', 'priority-data', 'board-snapshots', 'board-drift', 'board-check', 'unpushed-branches', 'merged-worktrees') {
         Assert-That ($null -ne (Row $r $c)) "row $c exists"
     }
     Assert-That ($r.Out -match 'Check\s+Status\s+Detail') 'prints the table with check, status and detail'
@@ -159,9 +172,17 @@ Write-Host "DRY-RUN: $n documents drift (0 would be skipped), nothing written"
     Reset-State; Set-Drift 3; $r = Invoke-Check
     Assert-That ((Status $r 'board-drift') -eq 'WARN' -and (Row $r 'board-drift').Detail -match '^3 DRIFT') 'board drift: WARN with the number of DRIFT lines'
     Set-Drift -1; $r = Invoke-Check
-    Assert-That ((Status $r 'board-drift') -eq 'UNKNOWN') 'reconciler failure: UNKNOWN'
+    Assert-That ((Status $r 'board-drift') -eq 'UNKNOWN' -and (Row $r 'board-drift').Detail -match 'failed \(exit 1\)' -and $r.Out -notmatch 'PRIVATEBOOM') 'reconciler failure: UNKNOWN with the exit code only, its output never printed'
     Reset-State; $r = Invoke-Check @()
     Assert-That ((Status $r 'board-drift') -eq 'UNKNOWN') 'no board export given: UNKNOWN'
+    Assert-That ((Status $r 'board-check') -eq 'UNKNOWN') 'board check without an export: UNKNOWN, never OK'
+    Reset-State; Set-BoardCheck 4; $r = Invoke-Check
+    Assert-That ((Status $r 'board-check') -eq 'WARN' -and (Row $r 'board-check').Detail -match '^4 tab\(s\) STALE: assess/site t1 STALE' -and (Row $r 'board-check').Detail -match '\(\+1 more\)') 'board check with STALE tabs: WARN (not a blocker) naming the first three'
+    Assert-That ($r.Exit -eq 0) 'a STALE board check does not turn the exit code to 1'
+    Reset-State; Set-BoardCheck -1; $r = Invoke-Check
+    Assert-That ((Status $r 'board-check') -eq 'UNKNOWN' -and (Row $r 'board-check').Detail -match 'exit 2' -and $r.Out -notmatch 'PRIVATEBOOM') 'board check that cannot run: UNKNOWN with the exit code only, its output never printed'
+    Reset-State; $r = Invoke-Check
+    Assert-That ((Status $r 'board-check') -eq 'OK' -and (Row $r 'board-check').Detail -eq 'check-board: 9 tabs, 0 STALE') 'board check exit 0: OK with its summary line'
 
     Write-Host 'Main checkout'
     Reset-State

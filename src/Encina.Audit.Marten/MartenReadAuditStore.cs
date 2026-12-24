@@ -120,6 +120,10 @@ public sealed class MartenReadAuditStore : IReadAuditStore
                 },
                 Left: error => error).ConfigureAwait(false);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex.ForLogging(), "Failed to record read audit entry {EntryId}", entry.Id);
@@ -152,6 +156,10 @@ public sealed class MartenReadAuditStore : IReadAuditStore
             var entries = readModels.Select(MapToReadAuditEntry).ToList();
 
             return Right<EncinaError, IReadOnlyList<ReadAuditEntry>>(entries);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -187,6 +195,10 @@ public sealed class MartenReadAuditStore : IReadAuditStore
             var entries = readModels.Select(MapToReadAuditEntry).ToList();
 
             return Right<EncinaError, IReadOnlyList<ReadAuditEntry>>(entries);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -227,6 +239,10 @@ public sealed class MartenReadAuditStore : IReadAuditStore
             var result = PagedResult<ReadAuditEntry>.Create(items, totalCount, pageNumber, pageSize);
 
             return Right(result);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -276,6 +292,10 @@ public sealed class MartenReadAuditStore : IReadAuditStore
                         error.GetCode().IfNone("encina.unknown"));
                     return Left(error);
                 });
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {

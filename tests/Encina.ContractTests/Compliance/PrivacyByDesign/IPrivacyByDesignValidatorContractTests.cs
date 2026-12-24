@@ -96,6 +96,46 @@ public class IPrivacyByDesignValidatorContractTests
         validation.Violations.ShouldContain(v => v.ViolationType == PrivacyViolationType.DataMinimization);
     }
 
+    [Fact]
+    public async Task Contract_ValidatePurposeLimitationAsync_UnregisteredPurpose_ReturnsPurposeNotFound()
+    {
+        IPrivacyByDesignValidator validator = _validator;
+
+        var result = await validator.ValidatePurposeLimitationAsync(
+            new ContractTestRequest { Name = "Test" }, "Unregistered Purpose");
+
+        result.IsLeft.ShouldBeTrue("An unregistered purpose must fail, whatever the request carries");
+        result.Match(_ => string.Empty, e => e.GetCode().IfNone(string.Empty))
+            .ShouldBe(PrivacyByDesignErrors.PurposeNotRegisteredCode);
+    }
+
+    [Fact]
+    public async Task Contract_ValidatePurposeLimitationAsync_RegisteredPurpose_ReturnsRight()
+    {
+        var registry = new InMemoryPurposeRegistry(NullLogger<InMemoryPurposeRegistry>.Instance);
+        await registry.RegisterPurposeAsync(new PurposeDefinition
+        {
+            PurposeId = "p-1",
+            Name = "Registered Purpose",
+            Description = "Contract test purpose",
+            LegalBasis = "Contract",
+            AllowedFields = ["Name"],
+            CreatedAtUtc = TimeProvider.System.GetUtcNow(),
+        });
+        IPrivacyByDesignValidator validator = new DefaultPrivacyByDesignValidator(
+            new DefaultDataMinimizationAnalyzer(
+                TimeProvider.System, NullLogger<DefaultDataMinimizationAnalyzer>.Instance),
+            registry,
+            TimeProvider.System,
+            NullLogger<DefaultPrivacyByDesignValidator>.Instance);
+
+        var result = await validator.ValidatePurposeLimitationAsync(
+            new ContractTestRequest { Name = "Test" }, "Registered Purpose");
+
+        result.IsRight.ShouldBeTrue();
+        result.Match(r => r.IsValid, _ => false).ShouldBeTrue();
+    }
+
     #endregion
 
     #region AnalyzeMinimizationAsync Contract

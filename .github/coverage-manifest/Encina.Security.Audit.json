@@ -242,12 +242,12 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "unit": 80,
-        "guard": 10
+        "unit": 95,
+        "guard": 14
       },
       "justifications": {
-        "unit": "Unit tests run the purge loop with a fake clock and a scoped store (measured 85%).",
-        "guard": "Guard tests assert only the constructor null checks (measured 14%)."
+        "unit": "Unit and host tests run the purge loop with a fake clock, including the store failure, Left, stop and scope disposal paths (measured 100%).",
+        "guard": "Guard tests can only assert the constructor null checks; the purge loop takes no other argument (measured 14.04%)."
       }
     },
     "DefaultOperationAuditEntryFactory.cs": {
@@ -511,12 +511,12 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "unit": 85,
-        "guard": 10
+        "unit": 95,
+        "guard": 11
       },
       "justifications": {
-        "unit": "The purge loop, scope per run, error and exception branches are all unit tested with a fake clock; the remaining lines are the cancellation catch race.",
-        "guard": "Guard tests can only exercise the constructor null checks (measured 12%); the purge loop is covered by the unit flag."
+        "unit": "Unit and host tests run the purge loop with a fake clock, including the store failure, Left, stop and scope disposal paths and the activity status of each (measured 100%).",
+        "guard": "Guard tests can only assert the constructor null checks; the purge loop is covered by the unit flag (measured 11.27%)."
       }
     },
     "RequestMetadataExtractor.cs": {

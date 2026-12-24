@@ -107,6 +107,7 @@ internal sealed class ParallelWhenAllDispatchStrategy : INotificationDispatchStr
         {
             var error = EncinaErrors.Create(
                 EncinaErrorCodes.NotificationCancelled,
+                ErrorCategory.Cancelled,
                 $"Handler {handler.GetType().Name} was cancelled.",
                 ex);
             return (handler, Left<EncinaError, Unit>(error)); // NOSONAR S6966: LanguageExt Left is a pure function
@@ -115,6 +116,7 @@ internal sealed class ParallelWhenAllDispatchStrategy : INotificationDispatchStr
         {
             var error = EncinaErrors.FromException(
                 EncinaErrorCodes.NotificationException,
+                ErrorCategory.Internal,
                 ex,
                 $"Handler {handler.GetType().Name} threw an unexpected exception.");
             return (handler, Left<EncinaError, Unit>(error)); // NOSONAR S6966: LanguageExt Left is a pure function
@@ -149,6 +151,7 @@ internal sealed class ParallelWhenAllDispatchStrategy : INotificationDispatchStr
 
         return EncinaErrors.Create(
             EncinaErrorCodes.NotificationMultipleFailures,
+            ErrorCategory.Internal, // the derived category comes with #4246
             message,
             details: metadata);
     }

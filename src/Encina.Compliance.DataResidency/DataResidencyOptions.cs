@@ -217,6 +217,12 @@ public sealed class DataResidencyOptions
     /// Policies configured here are created in the <see cref="Abstractions.IResidencyPolicyService"/>
     /// at startup if a policy for the same category doesn't already exist.
     /// </para>
+    /// <para>
+    /// Two calls for the same category that disagree on the allowed regions or on
+    /// <c>RequireAdequacyDecision</c> fail closed: neither policy is seeded, an error is logged
+    /// (event 8626) and the category has no policy until you fix the declaration. Calls that agree
+    /// are merged and their transfer bases united.
+    /// </para>
     /// </remarks>
     /// <example>
     /// <code>
