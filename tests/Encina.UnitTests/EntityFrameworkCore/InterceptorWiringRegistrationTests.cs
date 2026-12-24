@@ -263,6 +263,53 @@ public sealed class InterceptorWiringRegistrationTests : IDisposable
     }
 
     [Fact]
+    public async Task UseSoftDelete_EqualOwnedValueRemovedFromAnotherOwner_IsStillDeleted()
+    {
+        // Arrange: two owners whose owned collections hold equal (but distinct) values
+        using var provider = BuildAuditAndSoftDeleteProvider();
+        using var scope = provider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<WiringDbContext>();
+        await context.Database.EnsureCreatedAsync();
+        var first = new OwnedDoc { Id = Guid.NewGuid(), Others = [new HomeAddress { City = "Madrid" }] };
+        var second = new OwnedDoc { Id = Guid.NewGuid(), Others = [new HomeAddress { City = "Madrid" }] };
+        context.OwnedDocs.AddRange(first, second);
+        await context.SaveChangesAsync();
+
+        // Act: soft-delete the first owner and remove the equal value from the second owner's collection
+        context.OwnedDocs.Remove(first);
+        second.Others.RemoveAt(0);
+        await context.SaveChangesAsync();
+
+        // Assert: the first owner keeps its value, the removal for the second owner still happened
+        ScalarLong("SELECT COUNT(*) FROM OwnedDoc_Others").ShouldBe(1);
+        ScalarLong("SELECT IsDeleted FROM OwnedDocs WHERE IsDeleted = 1").ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task RegisteringEncinaTwice_ASecondCallWithoutAuditing_KeepsTheAuditExpectations()
+    {
+        // Arrange: the first call enables the audit log write (rejected here), the second only soft delete
+        var services = NewServices();
+        services.AddDbContext<WiringDbContext>(options => options.UseSqlite(_connection));
+        services.AddEncinaEntityFrameworkCore<WiringDbContext>(config =>
+        {
+            config.UseAuditing = true;
+            config.UseAuditLogStore = true;
+            config.AuditingOptions.LogChangesToStore = true;
+        });
+        services.AddEncinaEntityFrameworkCore<WiringDbContext>(config => config.UseSoftDelete = true);
+        using var provider = Build(services);
+
+        // Act
+        var check = provider.GetServices<Microsoft.Extensions.Hosting.IHostedService>().Single();
+        var failure = await Should.ThrowAsync<InvalidOperationException>(() => check.StartAsync(CancellationToken.None));
+
+        // Assert: the audit interceptor of the first call is still attached, so its rejection stays
+        failure.Message.ShouldContain("LogChangesToStore");
+        provider.GetRequiredService<InterceptorWiringExpectations<WiringDbContext>>().SoftDelete.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task UseAuditing_ModifiedWithoutAUser_ClearsModifiedByAndCreatedBy()
     {
         // Arrange: one user adds, another modifies, then an operation without a user modifies
@@ -440,6 +487,7 @@ public sealed class InterceptorWiringRegistrationTests : IDisposable
         {
             modelBuilder.ApplyConfiguration(new AuditLogEntryEntityConfiguration());
             modelBuilder.Entity<OwnedDoc>().OwnsOne(doc => doc.Home);
+            modelBuilder.Entity<OwnedDoc>().OwnsMany(doc => doc.Others);
         }
     }
 
@@ -447,14 +495,22 @@ public sealed class InterceptorWiringRegistrationTests : IDisposable
     {
         public Guid Id { get; set; }
         public HomeAddress Home { get; set; } = new();
+        public List<HomeAddress> Others { get; set; } = [];
         public bool IsDeleted { get; set; }
         public DateTime? DeletedAtUtc { get; set; }
         public string? DeletedBy { get; set; }
     }
 
-    public sealed class HomeAddress
+    // Equal by value, like the value objects of Encina.DomainModeling: two distinct instances with the same city are equal.
+    public sealed class HomeAddress : IEquatable<HomeAddress>
     {
         public string City { get; set; } = string.Empty;
+
+        public bool Equals(HomeAddress? other) => other is not null && City == other.City;
+
+        public override bool Equals(object? obj) => Equals(obj as HomeAddress);
+
+        public override int GetHashCode() => City.GetHashCode(StringComparison.Ordinal);
     }
 
     public sealed class DerivedWiringDbContext(DbContextOptions<DerivedWiringDbContext> options) : WiringDbContext(options);
