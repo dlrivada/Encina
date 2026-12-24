@@ -42,6 +42,19 @@ public sealed class TemporalKeyInfoSerializationTests
     }
 
     [Fact]
+    public void Serialize_WritesTheDerivedKeyId_WithoutTheKeyMaterial()
+    {
+        var key = NewKey();
+
+        var json = JsonSerializer.Serialize(key);
+
+        key.KeyId.ShouldBe("temporal:2026-03:v3");
+        json.ShouldContain("\"KeyId\":\"temporal:2026-03:v3\"");
+        json.ShouldNotContain(Convert.ToBase64String(key.KeyMaterial));
+        json.ShouldNotContain("KeyMaterial", Case.Insensitive);
+    }
+
+    [Fact]
     public void Deserialize_IsRefused()
     {
         Should.Throw<NotSupportedException>(() => JsonSerializer.Deserialize<TemporalKeyInfo>("{\"Version\":3}"));
