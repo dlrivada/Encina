@@ -17,6 +17,24 @@ public class IntegrationEventMappingGuardTests
         => Substitute.For<IAsyncDomainEventToIntegrationEventMapper<IDomainEvent, IIntegrationEvent>>();
 
     [Fact]
+    public void SerializationFailed_NullException_Throws()
+        => Should.Throw<ArgumentNullException>(
+                () => IntegrationEventPublishError.SerializationFailed<IIntegrationEvent>(Guid.NewGuid(), null!))
+            .ParamName.ShouldBe("exception");
+
+    [Fact]
+    public void OutboxStoreFailed_NullException_Throws()
+        => Should.Throw<ArgumentNullException>(
+                () => IntegrationEventPublishError.OutboxStoreFailed<IIntegrationEvent>(Guid.NewGuid(), null!))
+            .ParamName.ShouldBe("exception");
+
+    [Fact]
+    public void BrokerFailed_NullException_Throws()
+        => Should.Throw<ArgumentNullException>(
+                () => IntegrationEventPublishError.BrokerFailed<IIntegrationEvent>(Guid.NewGuid(), "broker", null!))
+            .ParamName.ShouldBe("exception");
+
+    [Fact]
     public void MapTo_NullDomainEvent_Throws()
         => Should.Throw<ArgumentNullException>(
                 () => IntegrationEventMappingExtensions.MapTo<IDomainEvent, IIntegrationEvent>(null!, Mapper()))
