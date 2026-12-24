@@ -194,7 +194,31 @@ public sealed class NBomberScenarioRoutingTests
     [InlineData(5, 0)]
     public void RunStats_WithNoSuccessfulRequest_FailTheRun(int ok, int expected)
     {
-        ScenarioRouter.ExitCodeForRunStats(ok).ShouldBe(expected);
+        ScenarioRouter.ExitCodeForRunStats([(ok, 0)]).ShouldBe(expected);
+    }
+
+    [Fact]
+    public void RunStats_WithNoScenario_FailTheRun()
+    {
+        ScenarioRouter.ExitCodeForRunStats([]).ShouldBe(1);
+    }
+
+    [Fact]
+    public void RunStats_WhenEveryRequestFailed_FailTheRun()
+    {
+        ScenarioRouter.ExitCodeForRunStats([(0, 500)]).ShouldBe(1);
+    }
+
+    [Fact]
+    public void RunStats_WhenOneScenarioHasNoSuccessAmongOthers_FailTheRun()
+    {
+        ScenarioRouter.ExitCodeForRunStats([(1000, 0), (0, 0), (50, 3)]).ShouldBe(1);
+    }
+
+    [Fact]
+    public void RunStats_WithFailuresButSuccessesInEveryScenario_PassTheRun_BecauseTheThresholdStepsOwnTheRate()
+    {
+        ScenarioRouter.ExitCodeForRunStats([(100, 90), (1, 999)]).ShouldBe(0);
     }
 
     [Fact]

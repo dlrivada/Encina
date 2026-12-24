@@ -151,17 +151,27 @@ Console.WriteLine("NBomber run completed.");
 
 ArtifactWriter.WriteArtifacts(reportDirectory, options);
 
-var okRequests = nodeStats.ScenarioStats.Sum(s => s.Ok.Request.Count);
-if (scenarioFamily == ScenarioFamily.Database
-    && ScenarioRouter.ExitCodeForRunStats(okRequests) != 0)
+var requestCounts = nodeStats.ScenarioStats
+    .Select(s => (Ok: s.Ok.Request.Count, Fail: s.Fail.Request.Count))
+    .ToArray();
+var runExitCode = ScenarioRouter.ExitCodeForRunStats(requestCounts);
+if (runExitCode != 0)
 {
-    // Every database operation failed: the run measured nothing, so it is not a green run (counts only).
-    var failedRequests = nodeStats.ScenarioStats.Sum(s => s.Fail.Request.Count);
-    Console.Error.WriteLine($"Scenario '{options.Scenario}' measured nothing: {okRequests} successful and {failedRequests} failed requests.");
-    return ScenarioRouter.NoScenariosExitCode;
+    // A scenario with no successful request measured nothing, so the run is not green (counts only).
+    // The error-rate threshold is not checked here: the workflow's threshold steps own it.
+    var scenarioStats = nodeStats.ScenarioStats;
+    foreach (var stats in scenarioStats.Where(s => s.Ok.Request.Count <= 0))
+    {
+        Console.Error.WriteLine($"Scenario '{stats.ScenarioName}' measured nothing: {stats.Ok.Request.Count} successful and {stats.Fail.Request.Count} failed requests.");
+    }
+
+    if (scenarioStats.Length == 0)
+    {
+        Console.Error.WriteLine($"Scenario '{options.Scenario}' ran no scenario.");
+    }
 }
 
-return 0;
+return runExitCode;
 
 // Cleanup messaging/caching/locking/broker/id generation resources
 async Task DisposeRunnersAsync()

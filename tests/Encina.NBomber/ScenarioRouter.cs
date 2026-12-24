@@ -106,11 +106,17 @@ internal static class ScenarioRouter
     internal static int ExitCodeForBuiltScenarios(int scenarioCount)
         => scenarioCount == 0 ? NoScenariosExitCode : 0;
 
-    /// <summary>Gets the exit code of a finished run from its successful request count.</summary>
-    /// <param name="okCount">The number of successful requests.</param>
-    /// <returns><see cref="NoScenariosExitCode"/> when no request succeeded (nothing was measured), otherwise 0.</returns>
-    internal static int ExitCodeForRunStats(int okCount)
-        => okCount <= 0 ? NoScenariosExitCode : 0;
+    /// <summary>
+    /// Gets the exit code of a finished run from the request counts of each scenario. The error-rate threshold
+    /// is not checked here: the threshold steps of the workflow own it (<c>.github/ci/*.json</c>).
+    /// </summary>
+    /// <param name="scenarios">The successful and failed request counts of every scenario that ran.</param>
+    /// <returns>
+    /// <see cref="NoScenariosExitCode"/> when no scenario ran or any scenario has no successful request
+    /// (it ran no request, or every request failed: nothing was measured), otherwise 0.
+    /// </returns>
+    internal static int ExitCodeForRunStats(IReadOnlyCollection<(int Ok, int Fail)> scenarios)
+        => scenarios.Count == 0 || scenarios.Any(s => s.Ok <= 0) ? NoScenariosExitCode : 0;
 
     /// <summary>Exit code of a run whose command line has an unknown option or an option without its value.</summary>
     internal const int ArgumentErrorExitCode = 2;
