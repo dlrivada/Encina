@@ -786,7 +786,7 @@ Serialization and deserialization do not return these as `Either` values: they t
 
 The package is covered by unit, guard, property, contract, integration and benchmark tests in the consolidated test projects. Coverage is per flag and measured, not typed here: see the [coverage dashboard](https://dlrivada.github.io/Encina/coverage/) and the [coverage methodology](../testing/coverage-measurement-methodology.md).
 
-Use `InMemorySubjectKeyProvider` (the default) for unit and integration tests; it provides the same API as the PostgreSQL provider without requiring a database. The full lifecycle (serialize, forget, verify redaction) runs against PostgreSQL through Testcontainers.
+Use `InMemorySubjectKeyProvider` (the default) for unit and integration tests; it provides the same API as the PostgreSQL provider without requiring a database. A test that starts a host needs the Development environment: with the in-memory store the host fails at startup in any other environment, and a Generic Host defaults to Production. The full lifecycle (serialize, forget, verify redaction) runs against PostgreSQL through Testcontainers.
 
 ---
 
@@ -843,7 +843,7 @@ A `CryptoShreddingConfigurationException` instead means a type is misconfigured;
 - **Erasure is subject-wide** ([#1144](https://github.com/dlrivada/Encina/issues/1144)).
 - **Key lifecycle events are not published.** `PublishEvents` is reserved; `SubjectForgottenEvent` and `SubjectKeyRotatedEvent` exist but nothing publishes them yet.
 - **Metadata queries return tokens, not values**: protected fields of the events they return stay as stored `cs2` tokens (see [Projection Handling](#projection-handling)). Do not append or store these events again: the write path would encrypt the token as if it were plaintext. Read business data through the event stream.
-- **In-memory key store** loses keys on restart ([#1191](https://github.com/dlrivada/Encina/issues/1191)).
+- **In-memory key store** loses keys on restart: outside Development the host refuses to start with it (there is no switch to allow it), and in Development the keys are still lost on restart ([#1191](https://github.com/dlrivada/Encina/issues/1191)).
 
 ---
 
