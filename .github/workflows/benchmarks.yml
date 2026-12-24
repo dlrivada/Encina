@@ -354,7 +354,24 @@ jobs:
             --artifacts "$ARTIFACTS_DIR" \
             --exporters json csv html github \
             --job "$JOB_TYPE" \
-            --filter "$FINAL_FILTER"
+            --filter "$FINAL_FILTER" \
+            --buildTimeout 300
+
+      - name: Check that the benchmark run produced results
+        if: steps.filter.outputs.skip != 'true'
+        env:
+          DISPATCH_FILTER: ${{ github.event.inputs.benchmark_filter || '*' }}
+        run: |
+          # BenchmarkDotNet exits 0 when its generated project fails to build or a benchmark
+          # throws, and still writes a report whose Statistics are null (#1761). Fail the job
+          # for such a report. A missing report is an error only when the dispatch filter did
+          # not narrow the class (a narrowed filter can legitimately match nothing here).
+          REQUIRE=""
+          if [ "$DISPATCH_FILTER" = "*" ] || [ -z "$DISPATCH_FILTER" ]; then REQUIRE="--require-report"; fi
+          dotnet run .github/scripts/perf-check-results.cs -- \
+            --input "${{ github.workspace }}/artifacts/performance/${{ matrix.project.name }}" \
+            --label "${{ matrix.project.name }}.${{ matrix.project.class }}" \
+            $REQUIRE
 
       - name: Upload benchmark results
         if: always() && steps.filter.outputs.skip != 'true'
