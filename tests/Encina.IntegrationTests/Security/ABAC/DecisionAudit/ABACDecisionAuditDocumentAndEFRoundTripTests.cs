@@ -1,5 +1,4 @@
 using Encina.Audit.Marten;
-using Encina.Audit.Marten.Crypto;
 using Encina.Audit.Marten.Projections;
 using Encina.EntityFrameworkCore.Auditing;
 using Encina.IntegrationTests.Infrastructure.Marten.Fixtures;
