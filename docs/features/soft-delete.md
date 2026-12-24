@@ -149,7 +149,7 @@ await context.SaveChangesAsync();
 // Result: IsDeleted = true, DeletedAtUtc = now, DeletedBy = currentUser
 ```
 
-Removing a stub entity (`context.Orders.Remove(new Order { Id = id })`) writes only `IsDeleted`, `DeletedAtUtc` and `DeletedBy`; the other columns keep their stored values instead of being overwritten with the stub's defaults.
+Removing a stub entity (`context.Orders.Remove(new Order { Id = id })`) writes at most `IsDeleted`, `DeletedAtUtc` and `DeletedBy` (the last two only when `TrackDeletedAt` and `TrackDeletedBy` are on and, for `DeletedBy`, a user is known); the other columns keep their stored values instead of being overwritten with the stub's defaults.
 
 ### Manual Soft Delete (via Domain Method)
 
