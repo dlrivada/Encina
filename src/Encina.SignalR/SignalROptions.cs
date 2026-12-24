@@ -18,6 +18,11 @@ namespace Encina.SignalR;
 /// otherwise the broadcast is refused.
 /// </para>
 /// <para>
+/// These options define no authorization policy. To require a policy on the whole hub, use the
+/// standard ASP.NET Core mechanisms: <c>[Authorize]</c> on the class derived from
+/// <see cref="EncinaHub"/>, or <c>RequireAuthorization</c> on its <c>MapHub</c> call.
+/// </para>
+/// <para>
 /// The registrations are frozen the first time a hub, the broadcaster or the startup check reads
 /// them; register every type inside the <c>AddEncinaSignalR</c> configuration delegate.
 /// </para>
@@ -38,16 +43,6 @@ public sealed class SignalROptions
     /// automatically sent to connected SignalR clients after being published.
     /// </remarks>
     public bool EnableNotificationBroadcast { get; set; } = true;
-
-    /// <summary>
-    /// Gets or sets an authorization policy name. This property is not read by any code.
-    /// </summary>
-    /// <remarks>
-    /// Setting it has no effect: hub calls are gated by the allow-list and by the authentication
-    /// requirement of <see cref="AllowRequest{TRequest}(bool)"/> and
-    /// <see cref="AllowNotification{TNotification}(bool)"/>. It is tracked for removal in #3366.
-    /// </remarks>
-    public string? AuthorizationPolicy { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether to include detailed error information

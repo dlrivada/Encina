@@ -16,7 +16,6 @@ public sealed class SignalROptionsTests
 
         // Assert
         options.EnableNotificationBroadcast.ShouldBeTrue();
-        options.AuthorizationPolicy.ShouldBeNull();
         options.IncludeDetailedErrors.ShouldBeFalse();
         options.JsonSerializerOptions.ShouldBeNull();
     }
@@ -32,20 +31,6 @@ public sealed class SignalROptionsTests
 
         // Assert
         options.EnableNotificationBroadcast.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void AuthorizationPolicy_CanBeSet()
-    {
-        // Arrange
-        var options = new SignalROptions();
-        const string policy = "RequireAdmin";
-
-        // Act
-        options.AuthorizationPolicy = policy;
-
-        // Assert
-        options.AuthorizationPolicy.ShouldBe(policy);
     }
 
     [Fact]
