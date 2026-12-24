@@ -102,7 +102,8 @@ Request → [ProcessingRestrictionPipelineBehavior] → Handler
                        |   +-- No restriction → Proceed to handler
                        |   +-- Restriction + Block mode → Return DSRErrors.RestrictionActive
                        |   +-- Restriction + Warn mode → Log warning, proceed
-                       +-- Store error → Fail-open (log, proceed)
+                       +-- Store error + Block mode → Deny with dsr.store_error
+                       +-- Store error + Warn mode → Log by error code, proceed
 ```
 
 ---
@@ -557,6 +558,7 @@ result.Match(
 3. The subject ID is extracted via `SubjectIdProperty` reflection or `IDataSubjectIdExtractor` fallback
 4. `IDSRRequestStore.HasActiveRestrictionAsync` is called to check for active restriction requests
 5. Based on the enforcement mode, the request is blocked, warned, or allowed
+6. If the lookup itself fails (a `Left`, an exception), the restriction status is unknown and the mode decides the outcome; see [Enforcement Modes](#enforcement-modes). A cancellation requested by the caller is not a failure and propagates
 
 ### Applying a Restriction
 
@@ -663,11 +665,11 @@ services.AddEncinaDataSubjectRights(options =>
 
 ## Enforcement Modes
 
-| Mode | Active Restriction | Use Case |
-|------|-------------------|----------|
-| `Block` | Returns `DSRErrors.RestrictionActive` error | Production (GDPR Article 18 compliant) |
-| `Warn` | Logs warning at `Warning` level, proceeds | Migration/testing phase |
-| `Disabled` | Skips all restriction checks (no-op) | Development environments |
+| Mode | Active Restriction | Lookup fails (store error or exception) | Use Case |
+|------|-------------------|------------------------------------------|----------|
+| `Block` | Returns `DSRErrors.RestrictionActive` error | Denies with `dsr.store_error` (`DSRErrors.StoreErrorCode`); a `dsr.tenant_required` result keeps that code | Production (GDPR Article 18 compliant) |
+| `Warn` | Logs warning at `Warning` level, proceeds | Logs the error code only (an exception through `ForLogging()`: type and stack trace, never its message) and proceeds | Migration/testing phase |
+| `Disabled` | Skips all restriction checks (no-op) | No check runs | Development environments |
 
 ---
 
@@ -699,7 +701,7 @@ services.AddEncinaDataSubjectRights(options =>
 });
 ```
 
-In `Block` mode, `ProcessingRestrictionPipelineBehavior` blocks a request whose restriction lookup returns `dsr.tenant_required` (it fails closed instead of the usual fail-open on store errors); in `Warn` mode the request proceeds. `DataSubjectRightsHealthCheck` reports `Degraded` (warning "Overdue DSR requests were not checked: the health probe has no tenant context.", data key `overdueRequestCheck` = `skipped: no tenant context`) when the probe has no tenant in a multi-tenant application, because the tenant-scoped overdue query is refused and the Article 12(3) deadline signal is unknown (fail closed for monitoring); single-tenant applications are unaffected. A deadline sweep across tenants needs a per-tenant probe or a system-scope path, which does not exist yet and is tracked as follow-up work.
+In `Block` mode, `ProcessingRestrictionPipelineBehavior` denies a request whose restriction lookup returns `dsr.tenant_required` and keeps that code; every other lookup failure is also denied, with `dsr.store_error` (see [Enforcement Modes](#enforcement-modes)); in `Warn` mode the request proceeds. `DataSubjectRightsHealthCheck` reports `Degraded` (warning "Overdue DSR requests were not checked: the health probe has no tenant context.", data key `overdueRequestCheck` = `skipped: no tenant context`) when the probe has no tenant in a multi-tenant application, because the tenant-scoped overdue query is refused and the Article 12(3) deadline signal is unknown (fail closed for monitoring); single-tenant applications are unaffected. A deadline sweep across tenants needs a per-tenant probe or a system-scope path, which does not exist yet and is tracked as follow-up work.
 
 ---
 
@@ -764,7 +766,7 @@ Log events using `[LoggerMessage]` source generator for zero-allocation structur
 | 8336 | Warning | Processing blocked (Block mode) |
 | 8337 | Warning | Processing allowed despite restriction (Warn mode) |
 | 8344 | Warning | Audit entry recording failed |
-| 8346 | Warning | Restriction check store error (fail-open) |
+| 8346 | Warning | Restriction lookup failed, status unknown (Block denies, Warn proceeds) |
 
 ---
 
@@ -944,7 +946,7 @@ Call `store.UpdateStatusAsync(requestId, DSRRequestStatus.Extended, reason: "Com
 The `InMemoryDSRRequestStore` and `InMemoryDSRAuditStore` use `ConcurrentDictionary` for storage. They are suitable for development and testing only. For production, register a database-backed provider (ADO.NET, Dapper, EF Core, or MongoDB) that provides durable persistence and survives application restarts.
 
 **Q: How does restriction enforcement work at the pipeline level?**
-The `ProcessingRestrictionPipelineBehavior` runs before request handlers. It detects `[RestrictProcessing]`, `[ProcessesPersonalData]`, or `[ProcessingActivity]` attributes on the request type (cached per generic type). It extracts the subject ID and calls `IDSRRequestStore.HasActiveRestrictionAsync`. If a restriction exists, the behavior applies the configured enforcement mode (Block, Warn, or Disabled).
+The `ProcessingRestrictionPipelineBehavior` runs before request handlers. It detects `[RestrictProcessing]`, `[ProcessesPersonalData]`, or `[ProcessingActivity]` attributes on the request type (cached per generic type). It extracts the subject ID and calls `IDSRRequestStore.HasActiveRestrictionAsync`. If a restriction exists, the behavior applies the configured enforcement mode (Block, Warn, or Disabled); if the lookup itself fails, `Block` denies the request and `Warn` logs the error code and proceeds.
 
 **Q: What happens if no `[RestrictProcessing]` or personal data attribute is present?**
 The pipeline behavior skips all restriction checks with zero overhead. Attribute presence is cached statically per closed generic type.
@@ -953,7 +955,7 @@ The pipeline behavior skips all restriction checks with zero overhead. Attribute
 Yes. All service registrations use `TryAdd`, so existing registrations are preserved. Register your custom `IDSRRequestStore`, `IDataErasureStrategy`, or `IPersonalDataLocator` before calling `AddEncinaDataSubjectRights()`. For erasure this is not optional: the default strategy erases nothing.
 
 **Q: What happens if the restriction store fails during a pipeline check?**
-The behavior uses a fail-open strategy: it logs a warning at event ID 8346 and allows the request to proceed. This prevents a store outage from blocking all requests in the system.
+The outcome depends on the enforcement mode. In `Block` mode the restriction status is unknown, so the behavior denies the request with the error code `dsr.store_error`; `Block` is the production mode. In `Warn` mode it logs a warning at event ID 8346 (by error code, never the error message) and lets the request proceed. In `Disabled` mode no check runs. A missing tenant keeps its own code, `dsr.tenant_required`. Cancellation by the caller propagates and is not treated as a store error.
 
 **Q: How are the 8 data subject rights mapped?**
 The `DataSubjectRight` enum covers all eight rights: `Access` (Art. 15), `Rectification` (Art. 16), `Erasure` (Art. 17), `Restriction` (Art. 18), `Portability` (Art. 20), `Objection` (Art. 21), `AutomatedDecisionMaking` (Art. 22), and `Notification` (Art. 19).
