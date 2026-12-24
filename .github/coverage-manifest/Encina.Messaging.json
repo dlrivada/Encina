@@ -1294,15 +1294,18 @@
     },
     "RoutingSlip/RoutingSlipOptions.cs": {
       "defaultTests": [
-        "unit"
+        "unit",
+        "guard"
       ],
       "defaultRule": "*Options.cs",
       "reason": "Configuration POCO with defaults and validation",
       "targets": {
-        "unit": 100
+        "unit": 100,
+        "guard": 100
       },
       "justifications": {
-        "unit": "Unit tests read every default and set every property of the options (measured 100%)."
+        "unit": "Unit tests read every default, set every property and check both timeout range limits (measured 100%).",
+        "guard": "Guard tests reach the timeout range validation (zero, negative and above the timer maximum) and the defaults the runner guard tests read (measured 100%)."
       }
     },
     "RoutingSlip/RoutingSlipResult.cs": {
