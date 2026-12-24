@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Shouldly;
+using static LanguageExt.Prelude;
 
 namespace Encina.UnitTests.Security;
 
@@ -17,13 +18,15 @@ public class SecurityPipelineBehaviorTests
     private readonly ISecurityContextAccessor _accessor;
     private readonly IPermissionEvaluator _permissionEvaluator;
     private readonly IResourceOwnershipEvaluator _ownershipEvaluator;
+    private readonly LogSink _logSink = new();
+    private IResourceOwnerResolver? _ownerResolver;
     private readonly ILogger<SecurityPipelineBehavior<NoAttributeCommand, Unit>> _logger;
 
     public SecurityPipelineBehaviorTests()
     {
         _accessor = Substitute.For<ISecurityContextAccessor>();
         _permissionEvaluator = Substitute.For<IPermissionEvaluator>();
-        _ownershipEvaluator = Substitute.For<IResourceOwnershipEvaluator>();
+        _ownershipEvaluator = new DefaultResourceOwnershipEvaluator();
         _logger = Substitute.For<ILogger<SecurityPipelineBehavior<NoAttributeCommand, Unit>>>();
     }
 
@@ -342,48 +345,314 @@ public class SecurityPipelineBehaviorTests
     public async Task Handle_RequireOwnership_CorrectOwner_ShouldAllow()
     {
         // Arrange
-        var behavior = CreateBehavior<RequireOwnershipCommand, Unit>();
-        var request = new RequireOwnershipCommand { OwnerId = "user-1" };
-        var ctx = CreateAuthenticatedContext("user-1");
-        _accessor.SecurityContext.Returns(ctx);
-
-#pragma warning disable CA2012
-        _ownershipEvaluator
-            .IsOwnerAsync(ctx, request, "OwnerId", Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<bool>(true));
-#pragma warning restore CA2012
+        var request = new RequireOwnershipCommand { OrderId = "order-1" };
+        SetResolver(Right<EncinaError, Option<string>>(Some("user-1")));
 
         // Act
-        var result = await behavior.Handle(
-            request, RequestContext.CreateForTest(), Next(Unit.Default), CancellationToken.None);
+        var result = await HandleOwnershipAsync(request, "user-1");
 
         // Assert
         result.IsRight.ShouldBeTrue();
+        Calls.ShouldBe([(typeof(RequireOwnershipCommand), (object)"order-1")]);
     }
 
     [Fact]
-    public async Task Handle_RequireOwnership_WrongOwner_ShouldReturnError()
+    public async Task Handle_RequireOwnership_StoredOwnerDifferentFromCaller_ShouldDeny()
     {
-        // Arrange
-        var behavior = CreateBehavior<RequireOwnershipCommand, Unit>();
-        var request = new RequireOwnershipCommand { OwnerId = "other-user" };
-        var ctx = CreateAuthenticatedContext("user-1");
-        _accessor.SecurityContext.Returns(ctx);
-
-#pragma warning disable CA2012
-        _ownershipEvaluator
-            .IsOwnerAsync(ctx, request, "OwnerId", Arg.Any<CancellationToken>())
-            .Returns(new ValueTask<bool>(false));
-#pragma warning restore CA2012
+        // Arrange — the stored owner of the resource is someone else
+        var request = new RequireOwnershipCommand { OrderId = "order-1" };
+        SetResolver(Right<EncinaError, Option<string>>(Some("other-user")));
 
         // Act
-        var result = await behavior.Handle(
-            request, RequestContext.CreateForTest(), Next(Unit.Default), CancellationToken.None);
+        var result = await HandleOwnershipAsync(request, "user-1");
 
         // Assert
-        result.IsLeft.ShouldBeTrue();
-        var error = result.Match(_ => default, e => e);
-        error.GetCode().IfNone("").ShouldBe(EncinaErrorCodes.AuthorizationNotOwner);
+        AssertConstantDenial(result);
+    }
+
+    [Fact]
+    public async Task Handle_RequireOwnership_NoResolverRegistered_ShouldDeny()
+    {
+        _ownerResolver = null;
+        var result = await HandleOwnershipAsync(new RequireOwnershipCommand { OrderId = "order-1" }, "user-1");
+        AssertConstantDenial(result);
+        _logSink.Reasons().ShouldContain("NoResolver");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Handle_RequireOwnership_ResourceIdMissingOrEmpty_ShouldDeny(string? orderId)
+    {
+        SetResolver(Right<EncinaError, Option<string>>(Some("user-1")));
+        var result = await HandleOwnershipAsync(new RequireOwnershipCommand { OrderId = orderId! }, "user-1");
+        AssertConstantDenial(result);
+        _logSink.Reasons().ShouldContain("ResourceIdMissing");
+        Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Handle_RequireOwnership_EmptyGuidResourceId_ShouldDeny()
+    {
+        SetResolver(Right<EncinaError, Option<string>>(Some("user-1")));
+        var result = await HandleOwnershipAsync(new GuidResourceCommand { ResourceId = Guid.Empty }, "user-1");
+        AssertConstantDenial(result);
+    }
+
+    [Fact]
+    public async Task Handle_RequireOwnership_CollectionResourceId_ShouldReachTheResolverWholeEvenWhenEmpty()
+    {
+        SetResolver(Right<EncinaError, Option<string>>(Some("user-1")));
+        var ids = System.Array.Empty<Guid>();
+
+        var result = await HandleOwnershipAsync(new CollectionResourceCommand { Ids = ids }, "user-1");
+
+        result.IsRight.ShouldBeTrue();
+        Calls.Count.ShouldBe(1);
+        Calls[0].RequestType.ShouldBe(typeof(CollectionResourceCommand));
+        ReferenceEquals(Calls[0].ResourceId, ids).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Handle_RequireOwnership_ResourceIdMemberMissing_ShouldDeny()
+    {
+        SetResolver(Right<EncinaError, Option<string>>(Some("user-1")));
+        var result = await HandleOwnershipAsync(new MissingMemberCommand(), "user-1");
+        AssertConstantDenial(result);
+        _logSink.Reasons().ShouldContain("ResourceIdMissing");
+    }
+
+    [Fact]
+    public async Task Handle_RequireOwnership_GuidResourceId_ShouldPassTheValueToTheResolver()
+    {
+        var id = Guid.NewGuid();
+        SetResolver(Right<EncinaError, Option<string>>(Some("user-1")));
+        var result = await HandleOwnershipAsync(new GuidResourceCommand { ResourceId = id }, "user-1");
+        result.IsRight.ShouldBeTrue();
+        Calls.ShouldBe([(typeof(GuidResourceCommand), (object)id)]);
+    }
+
+    [Fact]
+    public async Task Handle_RequireOwnership_ResolverReturnsLeft_ShouldDenyAndLogOnlyTheCode()
+    {
+        var failure = EncinaErrors.Create("store.failure", "secret detail that must not be logged");
+        SetResolver(Left<EncinaError, Option<string>>(failure));
+
+        var result = await HandleOwnershipAsync(new RequireOwnershipCommand { OrderId = "order-1" }, "user-1");
+
+        AssertConstantDenial(result);
+        _logSink.Reasons().ShouldContain("ResolverFailed");
+        _logSink.Text().ShouldContain("store.failure");
+        _logSink.Text().ShouldNotContain("secret detail");
+    }
+
+    [Fact]
+    public async Task Handle_RequireOwnership_ResolverThrows_ShouldDenyAndNotLogTheMessage()
+    {
+        _ownerResolver = new ThrowingResolver(new InvalidOperationException("secret detail that must not be logged"));
+
+        var result = await HandleOwnershipAsync(new RequireOwnershipCommand { OrderId = "order-1" }, "user-1");
+
+        AssertConstantDenial(result);
+        _logSink.Reasons().ShouldContain("ResolverThrew");
+        _logSink.Text().ShouldNotContain("secret detail");
+        _logSink.Exceptions().ShouldAllBe(e => !e.Message.Contains("secret detail", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Handle_RequireOwnership_ResolverReturnsNullOwner_ShouldDeny()
+    {
+        SetResolver(Right<EncinaError, Option<string>>(None));
+        var result = await HandleOwnershipAsync(new RequireOwnershipCommand { OrderId = "order-1" }, "user-1");
+        AssertConstantDenial(result);
+        _logSink.Reasons().ShouldContain("OwnerMissing");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Handle_RequireOwnership_BlankStoredOwner_ShouldDeny(string owner)
+    {
+        SetResolver(Right<EncinaError, Option<string>>(Some(owner)));
+        var result = await HandleOwnershipAsync(new RequireOwnershipCommand { OrderId = "order-1" }, "user-1");
+        AssertConstantDenial(result);
+        _logSink.Reasons().ShouldContain("OwnerMissing");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Handle_RequireOwnership_BlankUserId_ShouldDeny(string userId)
+    {
+        SetResolver(Right<EncinaError, Option<string>>(Some(userId)));
+        var result = await HandleOwnershipAsync(new RequireOwnershipCommand { OrderId = "order-1" }, userId);
+        AssertConstantDenial(result);
+        _logSink.Reasons().ShouldContain("NoUser");
+    }
+
+    [Fact]
+    public async Task Handle_RequireOwnership_ResourceIdGetterThrows_ShouldDenyAndNotLogTheMessage()
+    {
+        SetResolver(Right<EncinaError, Option<string>>(Some("user-1")));
+
+        var result = await HandleOwnershipAsync(new ThrowingGetterCommand(), "user-1");
+
+        AssertConstantDenial(result);
+        _logSink.Reasons().ShouldContain("ResolverThrew");
+        _logSink.Text().ShouldNotContain("secret detail");
+        Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Handle_RequireOwnership_AmbiguousResourceIdMember_ShouldDeny()
+    {
+        SetResolver(Right<EncinaError, Option<string>>(Some("user-1")));
+
+        var result = await HandleOwnershipAsync(new AmbiguousMemberCommand(), "user-1");
+
+        AssertConstantDenial(result);
+        _logSink.Reasons().ShouldContain("ResolverThrew");
+        Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Handle_RequireOwnership_UnrecognisedRequestType_ShouldDeny()
+    {
+        // The resolver only knows another request type and answers "not found" for this one.
+        _ownerResolver = new KnownTypeResolver(typeof(GuidResourceCommand), "user-1");
+
+        var result = await HandleOwnershipAsync(new RequireOwnershipCommand { OrderId = "order-1" }, "user-1");
+
+        AssertConstantDenial(result);
+    }
+
+    [Fact]
+    public async Task Handle_RequireOwnership_NoUserId_ShouldDeny()
+    {
+        SetResolver(Right<EncinaError, Option<string>>(Some("user-1")));
+        _accessor.SecurityContext.Returns(SecurityContext.Anonymous);
+
+        var behavior = CreateBehavior<RequireOwnershipCommand, Unit>();
+        var result = await behavior.Handle(
+            new RequireOwnershipCommand { OrderId = "order-1" }, RequestContext.CreateForTest(), Next(Unit.Default), CancellationToken.None);
+
+        AssertConstantDenial(result);
+    }
+
+    [Fact]
+    public async Task Handle_RequireOwnership_MemberNamedOwnerId_ShouldBeLookedUpAsAResourceId()
+    {
+        // The named member is always a resource id: the stored owner decides, not the member's value.
+        _ownerResolver = new KnownTypeResolver(typeof(OwnerIdNamedCommand), "someone-else");
+
+        var result = await HandleOwnershipAsync(new OwnerIdNamedCommand { OwnerId = "user-1" }, "user-1");
+
+        AssertConstantDenial(result);
+    }
+
+    [Fact]
+    public async Task Handle_RequireOwnership_CallerNotAuthenticated_ShouldDenyEvenWhenOwnerMatches()
+    {
+        SetResolver(Right<EncinaError, Option<string>>(Some("user-1")));
+        var unauthenticated = Substitute.For<ISecurityContext>();
+        unauthenticated.IsAuthenticated.Returns(false);
+        unauthenticated.UserId.Returns("user-1");
+        _accessor.SecurityContext.Returns(unauthenticated);
+
+        var behavior = CreateBehavior<RequireOwnershipCommand, Unit>();
+        var result = await behavior.Handle(
+            new RequireOwnershipCommand { OrderId = "order-1" }, RequestContext.CreateForTest(), Next(Unit.Default), CancellationToken.None);
+
+        AssertConstantDenial(result);
+        _logSink.Reasons().ShouldContain("NotAuthenticated");
+        Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Handle_RequireOwnership_TwoAttributes_ShouldDenyWhenEitherResourceIsNotOwned()
+    {
+        _ownerResolver = new FixedResolver(Right<EncinaError, Option<string>>(Some("user-1")));
+        var allowed = await HandleOwnershipAsync(new TwoOwnershipCommand { OrderId = "a", SecondId = "b" }, "user-1");
+        allowed.IsRight.ShouldBeTrue();
+        Calls.Count.ShouldBe(2);
+
+        var denied = await HandleOwnershipAsync(new TwoOwnershipCommand { OrderId = "a", SecondId = "" }, "user-1");
+        AssertConstantDenial(denied);
+    }
+
+    [Fact]
+    public async Task Handle_RequireOwnership_EveryDenialCase_ShouldReturnTheSameResponse()
+    {
+        var request = new RequireOwnershipCommand { OrderId = "order-1" };
+        var errors = new List<EncinaError>();
+
+        _ownerResolver = null;
+        errors.Add(ErrorOf(await HandleOwnershipAsync(request, "user-1")));
+        SetResolver(Right<EncinaError, Option<string>>(Some("other-user")));
+        errors.Add(ErrorOf(await HandleOwnershipAsync(request, "user-1")));
+        SetResolver(Right<EncinaError, Option<string>>(None));
+        errors.Add(ErrorOf(await HandleOwnershipAsync(request, "user-1")));
+        SetResolver(Left<EncinaError, Option<string>>(EncinaErrors.Create("a.b", "x")));
+        errors.Add(ErrorOf(await HandleOwnershipAsync(request, "user-1")));
+        errors.Add(ErrorOf(await HandleOwnershipAsync(new RequireOwnershipCommand { OrderId = "" }, "user-1")));
+
+        var first = errors[0];
+        foreach (var error in errors)
+        {
+            error.GetCode().IfNone("").ShouldBe(first.GetCode().IfNone(""));
+            error.Message.ShouldBe(first.Message);
+            error.GetDetails().Count.ShouldBe(first.GetDetails().Count);
+            foreach (var (key, value) in first.GetDetails())
+            {
+                error.GetDetails()[key].ShouldBe(value);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Handle_RequireOwnership_RequestCancelled_ShouldRethrow()
+    {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        _ownerResolver = new ThrowingResolver(new OperationCanceledException(cts.Token));
+        _accessor.SecurityContext.Returns(CreateAuthenticatedContext("user-1"));
+
+        var behavior = CreateBehavior<RequireOwnershipCommand, Unit>();
+        Func<Task> act = async () => await behavior.Handle(
+            new RequireOwnershipCommand { OrderId = "order-1" }, RequestContext.CreateForTest(), Next(Unit.Default), cts.Token);
+
+        await Should.ThrowAsync<OperationCanceledException>(act);
+    }
+
+    [Fact]
+    public async Task Handle_RequireOwnership_CancellationNotFromTheRequestToken_ShouldDeny()
+    {
+        // The resolver cancels with its own token while the request token is live: that denies.
+        using var other = new CancellationTokenSource();
+        await other.CancelAsync();
+        _ownerResolver = new ThrowingResolver(new OperationCanceledException(other.Token));
+
+        var result = await HandleOwnershipAsync(new RequireOwnershipCommand { OrderId = "order-1" }, "user-1");
+
+        AssertConstantDenial(result);
+    }
+
+    [Fact]
+    public async Task Handle_RequireOwnership_RequestTokenCancelledButExceptionCarriesAnotherToken_ShouldDeny()
+    {
+        using var requestCts = new CancellationTokenSource();
+        await requestCts.CancelAsync();
+        using var other = new CancellationTokenSource();
+        await other.CancelAsync();
+        _ownerResolver = new ThrowingResolver(new OperationCanceledException(other.Token));
+        _accessor.SecurityContext.Returns(CreateAuthenticatedContext("user-1"));
+
+        var behavior = CreateBehavior<RequireOwnershipCommand, Unit>();
+        var result = await behavior.Handle(
+            new RequireOwnershipCommand { OrderId = "order-1" }, RequestContext.CreateForTest(), Next(Unit.Default), requestCts.Token);
+
+        AssertConstantDenial(result);
     }
 
     // -- RequireAuthenticatedByDefault --
@@ -621,13 +890,96 @@ public class SecurityPipelineBehaviorTests
         SecurityOptions options)
         where TRequest : IRequest<TResponse>
     {
-        var logger = Substitute.For<ILogger<SecurityPipelineBehavior<TRequest, TResponse>>>();
+        var logger = new CapturingLogger<SecurityPipelineBehavior<TRequest, TResponse>>(_logSink);
         return new SecurityPipelineBehavior<TRequest, TResponse>(
             _accessor,
             _permissionEvaluator,
             _ownershipEvaluator,
             Options.Create(options),
-            logger);
+            logger,
+            _ownerResolver);
+    }
+
+    private void SetResolver(Either<EncinaError, Option<string>> answer)
+    {
+        _ownerResolver = new FixedResolver(answer);
+    }
+
+    private List<(Type RequestType, object ResourceId)> Calls => ((FixedResolver)_ownerResolver!).Calls;
+
+    private sealed class FixedResolver(Either<EncinaError, Option<string>> answer) : IResourceOwnerResolver
+    {
+        public List<(Type RequestType, object ResourceId)> Calls { get; } = [];
+
+        public ValueTask<Either<EncinaError, Option<string>>> ResolveOwnerIdAsync(
+            Type requestType, object resourceId, CancellationToken cancellationToken = default)
+        {
+            Calls.Add((requestType, resourceId));
+            return new(answer);
+        }
+    }
+
+    private sealed class ThrowingResolver(Exception exception) : IResourceOwnerResolver
+    {
+        public ValueTask<Either<EncinaError, Option<string>>> ResolveOwnerIdAsync(
+            Type requestType, object resourceId, CancellationToken cancellationToken = default)
+            => throw exception;
+    }
+
+    private async Task<Either<EncinaError, Unit>> HandleOwnershipAsync<TRequest>(TRequest request, string userId)
+        where TRequest : IRequest<Unit>
+    {
+        _accessor.SecurityContext.Returns(CreateAuthenticatedContext(userId));
+        var behavior = CreateBehavior<TRequest, Unit>();
+        return await behavior.Handle(request, RequestContext.CreateForTest(), Next(Unit.Default), CancellationToken.None);
+    }
+
+    private static EncinaError ErrorOf(Either<EncinaError, Unit> result)
+    {
+        result.IsLeft.ShouldBeTrue();
+        return result.Match(_ => default, e => e);
+    }
+
+    private static void AssertConstantDenial(Either<EncinaError, Unit> result)
+    {
+        var error = ErrorOf(result);
+        error.GetCode().IfNone("").ShouldBe(EncinaErrorCodes.AuthorizationNotOwner);
+        error.GetDetails()["userId"].ShouldBeNull();
+    }
+
+    private sealed class LogSink
+    {
+        private readonly List<(EventId Id, string Text, Exception? Exception)> _entries = [];
+
+        public void Add(EventId id, string text, Exception? exception) => _entries.Add((id, text, exception));
+
+        public string Text() => string.Join('\n', _entries.Select(e => e.Text));
+
+        public IEnumerable<Exception> Exceptions() => _entries.Where(e => e.Exception is not null).Select(e => e.Exception!);
+
+        public List<string> Reasons() => _entries
+            .Where(e => e.Id.Id == 50608)
+            .Select(e => e.Text.Split("Reason=")[1].Split(',')[0])
+            .ToList();
+    }
+
+    private sealed class CapturingLogger<T>(LogSink sink) : ILogger<T>
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => sink.Add(eventId, formatter(state, exception), exception);
+    }
+
+    private sealed class KnownTypeResolver(Type knownType, string owner) : IResourceOwnerResolver
+    {
+        public ValueTask<Either<EncinaError, Option<string>>> ResolveOwnerIdAsync(
+            Type requestType, object resourceId, CancellationToken cancellationToken = default)
+            => new(requestType == knownType
+                ? Right<EncinaError, Option<string>>(Some(owner))
+                : Right<EncinaError, Option<string>>(None));
     }
 
     private static RequestHandlerCallback<TResponse> Next<TResponse>(TResponse value)
@@ -694,8 +1046,57 @@ public class SecurityPipelineBehaviorTests
     [RequireClaim("department", "engineering")]
     public sealed class RequireClaimWithValueCommand : ICommand<Unit> { }
 
-    [RequireOwnership("OwnerId")]
+    [RequireOwnership("OrderId")]
     public sealed class RequireOwnershipCommand : ICommand<Unit>
+    {
+        public string OrderId { get; init; } = string.Empty;
+    }
+
+    [RequireOwnership("OrderId")]
+    [RequireOwnership("SecondId")]
+    public sealed class TwoOwnershipCommand : ICommand<Unit>
+    {
+        public string OrderId { get; init; } = string.Empty;
+
+        public string SecondId { get; init; } = string.Empty;
+    }
+
+    [RequireOwnership("ResourceId")]
+    public sealed class GuidResourceCommand : ICommand<Unit>
+    {
+        public Guid ResourceId { get; init; }
+    }
+
+    [RequireOwnership("Missing")]
+    public sealed class MissingMemberCommand : ICommand<Unit> { }
+
+    [RequireOwnership("Ids")]
+    public sealed class CollectionResourceCommand : ICommand<Unit>
+    {
+        public Guid[] Ids { get; init; } = [];
+    }
+
+    [RequireOwnership("ResourceId")]
+    public sealed class ThrowingGetterCommand : ICommand<Unit>
+    {
+        private readonly string _detail = "secret detail that must not be logged";
+
+        public string ResourceId => throw new InvalidOperationException(_detail);
+    }
+
+    public class AmbiguousBase
+    {
+        public string ResourceId { get; init; } = "base";
+    }
+
+    [RequireOwnership("ResourceId")]
+    public sealed class AmbiguousMemberCommand : AmbiguousBase, ICommand<Unit>
+    {
+        public new int ResourceId { get; init; } = 1;
+    }
+
+    [RequireOwnership("OwnerId")]
+    public sealed class OwnerIdNamedCommand : ICommand<Unit>
     {
         public string OwnerId { get; init; } = string.Empty;
     }
