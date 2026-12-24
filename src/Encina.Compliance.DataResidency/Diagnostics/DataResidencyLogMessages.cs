@@ -8,7 +8,8 @@ namespace Encina.Compliance.DataResidency.Diagnostics;
 /// <remarks>
 /// <para>
 /// Uses the <c>[LoggerMessage]</c> source generator for zero-allocation logging in hot paths.
-/// Event IDs are allocated in the 8600-8699 range (see <c>EventIdRanges.ComplianceDataResidency</c>).
+/// Event IDs are allocated in the 8600-8699 range (see <c>EventIdRanges.ComplianceDataResidency</c>), which is full,
+/// and in the 52350-52399 range (see <c>EventIdRanges.ComplianceDataResidency2</c>).
 /// </para>
 /// <para>
 /// Allocation blocks:
@@ -22,6 +23,7 @@ namespace Encina.Compliance.DataResidency.Diagnostics;
 /// <item><term>8660-8669</term><description>Audit trail</description></item>
 /// <item><term>8670-8679</term><description>Region resolution</description></item>
 /// <item><term>8680-8699</term><description>Service, tenant scoping and startup seeding</description></item>
+/// <item><term>52350-52399</term><description>Second block: bulk removal failures</description></item>
 /// </list>
 /// </para>
 /// </remarks>
@@ -426,4 +428,15 @@ internal static partial class DataResidencyLogMessages
         Level = LogLevel.Warning,
         Message = "Residency operation refused: the explicit tenant does not match the ambient tenant. Operation={Operation}")]
     internal static partial void ResidencyTenantMismatch(this ILogger logger, string operation);
+
+    // ========================================================================
+    // Second block: 52350-52399 (see EventIdRanges.ComplianceDataResidency2), the first block is full
+    // ========================================================================
+
+    /// <summary>One removal of a bulk removal by entity failed; the others were still attempted (#5801). Event ID 52350.</summary>
+    [LoggerMessage(
+        EventId = 52350,
+        Level = LogLevel.Warning,
+        Message = "Residency removal of data location '{LocationId}' failed during a bulk removal by entity. ErrorCode={ErrorCode}")]
+    internal static partial void ResidencyRemovalFailed(this ILogger logger, Guid locationId, string errorCode);
 }

@@ -286,6 +286,9 @@ public static class EventIdRanges
     /// <summary>Encina.Security.BreakTheGlass — break-the-glass emergency access (gate, sweeper, health, start-up).</summary>
     public static readonly (int Min, int Max) SecurityBreakTheGlass = (52300, 52349); // moved from 9750-9799 in #4007 SC-3
 
+    /// <summary>Encina.Compliance.DataResidency — second block, after <see cref="ComplianceDataResidency"/> filled 8600-8699 (#5801).</summary>
+    public static readonly (int Min, int Max) ComplianceDataResidency2 = (52350, 52399);
+
     // ── SC-4 GDPR, consent, data subject rights, lawful basis, anonymization ──
 
     /// <summary>Encina.Compliance.GDPR — GDPR compliance pipeline.</summary>

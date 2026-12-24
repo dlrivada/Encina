@@ -12,6 +12,7 @@ using Encina.Marten;
 using Encina.Marten.Projections;
 using Encina.Tenancy;
 using Encina.Testing.Shouldly;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -253,6 +254,7 @@ public class DefaultDataLocationServiceTenantScopeTests
 {
     private const string EntityId = "customer-42";
 
+    private readonly System.Collections.Generic.HashSet<Guid> _failingSaves = [];
     private readonly Dictionary<Guid, DataLocationAggregate> _aggregates = [];
     private readonly List<DataLocationReadModel> _readModels = [];
     private readonly Dictionary<string, DataLocationReadModel> _cacheEntries = [];
@@ -279,7 +281,8 @@ public class DefaultDataLocationServiceTenantScopeTests
     private DefaultDataLocationService CreateService(
         string? tenantId,
         bool multiTenant = true,
-        bool? requireTenantContext = null)
+        bool? requireTenantContext = null,
+        ILogger<DefaultDataLocationService>? logger = null)
     {
         var repository = Substitute.For<IAggregateRepository<DataLocationAggregate>>();
         repository.CreateAsync(Arg.Any<DataLocationAggregate>(), Arg.Any<CancellationToken>())
@@ -298,6 +301,11 @@ public class DefaultDataLocationServiceTenantScopeTests
             .Returns(call =>
             {
                 var aggregate = call.Arg<DataLocationAggregate>();
+                if (_failingSaves.Contains(aggregate.Id))
+                {
+                    return Task.FromResult(Left<EncinaError, LanguageExt.Unit>(EncinaErrors.Create($"test.save_failed.{aggregate.Id}", "save failed")));
+                }
+
                 var model = _readModels.Single(m => m.Id == aggregate.Id);
                 model.IsRemoved = aggregate.IsRemoved;
                 model.HasViolation = aggregate.HasViolation;
@@ -334,7 +342,7 @@ public class DefaultDataLocationServiceTenantScopeTests
             TimeProvider.System,
             accessor,
             Microsoft.Extensions.Options.Options.Create(new DataResidencyOptions { RequireTenantContext = requireTenantContext }),
-            NullLogger<DefaultDataLocationService>.Instance,
+            logger ?? NullLogger<DefaultDataLocationService>.Instance,
             multiTenant && tenantId is not null ? Substitute.For<ITenantProvider>() : null,
             multiTenant && tenantId is null ? new MultiTenancyMarker() : null); // both signals mark a multi-tenant application
     }
@@ -499,6 +507,163 @@ public class DefaultDataLocationServiceTenantScopeTests
         var rows = await sut.GetByEntityAsync(EntityId, CancellationToken.None);
 
         rows.ShouldBeSuccess(r => r.Select(x => x.Id).ShouldBe([tenantless]));
+    }
+
+    [Fact]
+    public async Task RemoveByEntityAsync_OneRemovalFails_RemovesTheOthersAndReturnsTheFirstFailure()
+    {
+        var first = await RegisterAsync("tenant-a");
+        var second = await RegisterAsync("tenant-a");
+        var third = await RegisterAsync("tenant-a");
+        _failingSaves.Add(second);
+
+        var result = await CreateService("tenant-a").RemoveByEntityAsync(EntityId, "erasure", CancellationToken.None);
+
+        CodeOf(result).ShouldBe($"test.save_failed.{second}");
+        _aggregates[first].IsRemoved.ShouldBeTrue();
+        _aggregates[third].IsRemoved.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task RemoveByEntityAsync_SeveralRemovalsFail_ReturnsTheFirstFailure()
+    {
+        var first = await RegisterAsync("tenant-a");
+        var second = await RegisterAsync("tenant-a");
+        _failingSaves.Add(first);
+        _failingSaves.Add(second);
+
+        var result = await CreateService("tenant-a").RemoveByEntityAsync(EntityId, "erasure", CancellationToken.None);
+
+        CodeOf(result).ShouldBe($"test.save_failed.{first}");
+    }
+
+    [Fact]
+    public async Task RemoveByEntityAsync_FailedRemoval_IsLoggedByErrorCodeWithoutTenantOrEntityId()
+    {
+        const string tenant = "tenant-owner-7f3a91";
+        const string entity = "entity-sensitive-5d21c8";
+        var logger = new CapturingLogger();
+        var okId = await RegisterAsync(tenant, entity);
+        var failedId = await RegisterAsync(tenant, entity);
+        _failingSaves.Add(failedId);
+
+        var result = await CreateService(tenant, logger: logger).RemoveByEntityAsync(entity, "erasure", CancellationToken.None);
+
+        CodeOf(result).ShouldBe($"test.save_failed.{failedId}");
+        var failures = logger.Entries.Where(e => e.StartsWith("52350|", StringComparison.Ordinal)).ToList();
+        failures.Count.ShouldBe(1);
+        failures[0].ShouldContain($"test.save_failed.{failedId}");
+        failures[0].ShouldContain(failedId.ToString());
+        failures[0].ShouldNotContain(okId.ToString());
+        failures[0].ShouldStartWith("52350|");
+        failures[0].ShouldContain("|Warning|");
+        failures[0].ShouldNotContain("save failed"); // the error message never reaches the log
+        failures[0].ShouldNotContain(tenant);
+        failures[0].ShouldNotContain(entity);
+        logger.Entries.ShouldAllBe(e => !e.Contains(tenant, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task RemoveByEntityAsync_AllRemovalsSucceed_LogsNoFailure()
+    {
+        var logger = new CapturingLogger();
+        await RegisterAsync("tenant-a");
+
+        (await CreateService("tenant-a", logger: logger).RemoveByEntityAsync(EntityId, "erasure", CancellationToken.None))
+            .ShouldBeSuccess(count => count.ShouldBe(1));
+
+        logger.Entries.ShouldNotContain(e => e.StartsWith("52350|", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task EveryOperation_WhitespaceOnlyTenant_MultiTenantApplication_IsTreatedAsNoTenantAndFailsClosed()
+    {
+        var sut = CreateService("  ");
+        var id = Guid.NewGuid();
+        const string required = DataResidencyErrors.TenantRequiredCode;
+
+        CodeOf(await sut.RegisterLocationAsync(EntityId, "personal-data", "DE", StorageType.Primary, null, null, null, CancellationToken.None)).ShouldBe(required);
+        CodeOf(await sut.VerifyLocationAsync(id, CancellationToken.None)).ShouldBe(required);
+        CodeOf(await sut.GetLocationAsync(id, CancellationToken.None)).ShouldBe(required);
+        CodeOf(await sut.GetByEntityAsync(EntityId, CancellationToken.None)).ShouldBe(required);
+        CodeOf(await sut.RemoveByEntityAsync(EntityId, "why", CancellationToken.None)).ShouldBe(required);
+        _aggregates.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Queries_WhitespaceOnlyTenant_SingleTenantApplication_IsNotMatchedAsATenant()
+    {
+        var tenantless = await RegisterAsync(null);
+        _readModels.Add(new DataLocationReadModel
+        {
+            Id = Guid.NewGuid(),
+            EntityId = EntityId,
+            DataCategory = "personal-data",
+            RegionCode = "DE",
+            TenantId = "  "
+        });
+
+        var rows = await CreateService("  ", multiTenant: false).GetByEntityAsync(EntityId, CancellationToken.None);
+
+        rows.ShouldBeSuccess(r => r.Select(x => x.Id).ShouldBe([tenantless]));
+    }
+
+    [Fact]
+    public async Task RegisterLocationAsync_ExplicitTenantContradictingAmbient_ReturnsAForbiddenError()
+    {
+        var result = await CreateService("tenant-a").RegisterLocationAsync(
+            EntityId, "personal-data", "DE", StorageType.Primary, null, "tenant-b", null, CancellationToken.None);
+
+        var error = result.Match(_ => throw new InvalidOperationException("expected a refusal"), e => e);
+        error.GetCode().IfNone("?").ShouldBe(DataResidencyErrors.TenantMismatchCode);
+        error.GetCategory().ShouldBe(ErrorCategory.Forbidden);
+    }
+
+    [Fact]
+    public async Task TenantIdentifiers_NeverReachTheLogs_OnRefusalCacheHitInvalidationAndMismatch()
+    {
+        const string owner = "tenant-owner-7f3a91";
+        const string caller = "tenant-caller-c04e52";
+        var logger = new CapturingLogger();
+        var ownerId = await RegisterAsync(owner);
+
+        // refused cross-tenant by-id access
+        CodeOf(await CreateService(caller, logger: logger).GetLocationAsync(ownerId, CancellationToken.None))
+            .ShouldBe(DataResidencyErrors.LocationNotFoundCode);
+        // cache miss, cache hit, then change that invalidates the cache entry
+        var sut = CreateService(owner, logger: logger);
+        (await sut.GetLocationAsync(ownerId, CancellationToken.None)).IsRight.ShouldBeTrue();
+        (await sut.GetLocationAsync(ownerId, CancellationToken.None)).IsRight.ShouldBeTrue();
+        (await sut.VerifyLocationAsync(ownerId, CancellationToken.None)).IsRight.ShouldBeTrue();
+        // tenant mismatch on registration
+        CodeOf(await CreateService(owner, logger: logger).RegisterLocationAsync(
+            EntityId, "personal-data", "DE", StorageType.Primary, null, caller, null, CancellationToken.None))
+            .ShouldBe(DataResidencyErrors.TenantMismatchCode);
+
+        logger.Entries.ShouldNotBeEmpty();
+        foreach (var entry in logger.Entries)
+        {
+            entry.ShouldNotContain(owner);
+            entry.ShouldNotContain(caller);
+        }
+    }
+
+    private sealed class CapturingLogger : ILogger<DefaultDataLocationService>
+    {
+        public List<string> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            var rendered = formatter(state, exception);
+            var pairs = state is IEnumerable<KeyValuePair<string, object?>> kvs
+                ? string.Join(";", kvs.Select(kv => $"{kv.Key}={kv.Value}"))
+                : string.Empty;
+            Entries.Add($"{eventId.Id}|{logLevel}|{rendered}|{pairs}|{exception}");
+        }
     }
 
     [Fact]

@@ -39,7 +39,7 @@ The current block of an area is the first 1000 block of the area that still has 
 | Database | 20000 | 20000-20999 | 20650 |
 | Caching | 30000 | 30000-30999 | 30350 |
 | Transports | 40000 | 40000-40999 | 40550 |
-| Security and compliance | 50000 | 52000-52999 | 52350 |
+| Security and compliance | 50000 | 52000-52999 | 52400 |
 | Observability and platform | 60000 | 60000-60999 | 60350 |
 | Testing and tooling | 70000 | 70000-70999 | 70050 |
 | Cloud and integration | 80000 | 80000-80999 | 80150 |
@@ -136,6 +136,7 @@ Every field of `EventIdRanges.cs`. Zone is `historical` below 10000 and `zone` i
 | SecurityABAC | 51550-51649 | Security and compliance | zone |
 | SecurityAntiTampering | 51650-51749 | Security and compliance | zone |
 | SecurityBreakTheGlass | 52300-52349 | Security and compliance | zone |
+| ComplianceDataResidency2 | 52350-52399 | Security and compliance | zone |
 | ComplianceGDPR | 8100-8199 | Security and compliance | historical |
 | ComplianceConsent | 8200-8299 | Security and compliance | historical |
 | ComplianceDSR | 8300-8349 | Security and compliance | historical |
@@ -263,7 +264,7 @@ The 91 historical ranges move into the zone in the merge order of the #4007 sub-
 
 ## Blocks
 
-Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ zone existed and keep their status `reserved-pre-zone`; blocks recorded from now on are born in the zone. Rows are sorted by block. The Owner column holds the plan family, the ids it uses and the date of the assignment. The target extents Core and messaging 10000-12199, Database 20000-20649, Caching 30000-30349, Transports 40000-40549, Security and compliance 50000-52349, Observability and platform 60000-60349, Testing and tooling 70000-70049, Cloud and integration 80000-80149 are reserved by #4007 until its Z sub-issue closes the historical zone, so new blocks go after them.
+Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ zone existed and keep their status `reserved-pre-zone`; blocks recorded from now on are born in the zone. Rows are sorted by block. The Owner column holds the plan family, the ids it uses and the date of the assignment. The target extents Core and messaging 10000-12199, Database 20000-20649, Caching 30000-30349, Transports 40000-40549, Security and compliance 50000-52399, Observability and platform 60000-60349, Testing and tooling 70000-70049, Cloud and integration 80000-80149 are reserved by #4007 until its Z sub-issue closes the historical zone, so new blocks go after them.
 
 | Block | Area | Owner | Status |
 | --- | --- | --- | --- |
@@ -406,6 +407,7 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 52100-52199 | Security and compliance | #4007 ComplianceAIAct (SC-6) | reserved |
 | 52200-52299 | Security and compliance | #4007 ComplianceAttestation (SC-6) | reserved |
 | 52300-52349 | Security and compliance | #4007 SecurityBreakTheGlass (SC-3) | registered |
+| 52350-52399 | Security and compliance | #5801 ComplianceDataResidency2 (DataResidency second block) | registered |
 | 60000-60049 | Observability and platform | #4007 AspNetCore (OP-1) | reserved |
 | 60050-60099 | Observability and platform | #4007 Polly (OP-2) | reserved |
 | 60100-60149 | Observability and platform | #4007 ExtensionsResilience (OP-2) | reserved |
