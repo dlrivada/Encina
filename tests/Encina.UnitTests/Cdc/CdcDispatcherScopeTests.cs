@@ -90,6 +90,23 @@ public sealed class CdcDispatcherScopeTests
         }
     }
 
+    private sealed class FailingDisposal : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => throw new InvalidOperationException("dispose failed");
+    }
+
+    private sealed class FailingDisposalOrderHandler(FailingDisposal dependency) : IChangeEventHandler<Order>
+    {
+        public ValueTask<Either<EncinaError, Unit>> HandleInsertAsync(Order entity, ChangeContext context) =>
+            new(dependency is null ? Left<EncinaError, Unit>(EncinaError.New("missing")) : Right<EncinaError, Unit>(unit));
+
+        public ValueTask<Either<EncinaError, Unit>> HandleUpdateAsync(Order before, Order after, ChangeContext context) =>
+            new(Right<EncinaError, Unit>(unit));
+
+        public ValueTask<Either<EncinaError, Unit>> HandleDeleteAsync(Order entity, ChangeContext context) =>
+            new(Right<EncinaError, Unit>(unit));
+    }
+
     private interface IUnregistered;
 
     private sealed class UnresolvableOrderHandler(IUnregistered missing) : IChangeEventHandler<Order>
@@ -217,6 +234,19 @@ public sealed class CdcDispatcherScopeTests
 
         result.IsLeft.ShouldBeTrue();
         provider.GetRequiredService<Recorder>().HandlerDependencies.ShouldHaveSingleItem().Disposed.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task DispatchAsync_ScopeDisposalFails_ReturnsHandlerFailed()
+    {
+        await using var provider = BuildProvider<FailingDisposalOrderHandler>(
+            Validated(),
+            services => services.AddScoped<FailingDisposal>());
+
+        var result = await provider.GetRequiredService<ICdcDispatcher>().DispatchAsync(Insert(1));
+
+        var error = result.Match(Right: _ => throw new InvalidOperationException("expected Left"), Left: e => e);
+        error.Message.ShouldStartWith($"[{CdcErrorCodes.HandlerFailed}]");
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using Encina.Cdc;
 using Encina.Cdc.Abstractions;
+using Encina.Cdc.Errors;
 using Encina.Cdc.Processing;
 using LanguageExt;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -114,7 +115,8 @@ public sealed class CdcDispatcherGuardTests
         var result = await dispatcher.DispatchAsync(changeEvent);
 
         // Assert
-        result.IsLeft.ShouldBeTrue();
+        var error = result.Match(Right: _ => throw new InvalidOperationException("expected Left"), Left: e => e);
+        error.Message.ShouldStartWith($"[{CdcErrorCodes.HandlerFailed}]");
     }
 
     private sealed class ObjectHandler : IChangeEventHandler<object>
