@@ -8,7 +8,7 @@ parent: "Messaging"
 
 This guide explains the messaging transport options available in Encina and helps you choose the right one for your use case.
 
-> **Publish-only today.** The RabbitMQ, Kafka, NATS, Azure Service Bus and Amazon SQS packages only send messages (RabbitMQ and NATS also expose `RequestAsync`): they have no inbound consume and no dead letter. Redis.PubSub and MQTT also have `SubscribeAsync`, and InMemory has `Subscribe`; no transport package has dead-letter handling. The sections about queues, offsets and replay describe the brokers, not what Encina does with them. Tracking issue: [#1609](https://github.com/dlrivada/Encina/issues/1609).
+> **Publish-only today.** The RabbitMQ, Kafka, NATS, Azure Service Bus and Amazon SQS packages only send messages (NATS also exposes a working `RequestAsync`; RabbitMQ's `RequestAsync` returns a not-implemented error, so there is no request/reply yet): they have no inbound consume and no dead letter. Redis.PubSub and MQTT also have `SubscribeAsync`, and InMemory has `Subscribe`; no transport package has dead-letter handling. The sections about queues, offsets and replay describe the brokers, not what Encina does with them. Tracking issue: [#1609](https://github.com/dlrivada/Encina/issues/1609).
 
 ## Table of Contents
 
@@ -213,7 +213,7 @@ The Model, Ordering, Persistence, Replay and Consumer Model columns describe the
 
 | Transport | Model | Ordering | Persistence | Replay | Consumer Model | Encina today (publish / subscribe / dead letter) | Use Case |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **RabbitMQ** | Broker | Per-queue FIFO | Until consumed | No | Push | publish, request / no / no | Task distribution |
+| **RabbitMQ** | Broker | Per-queue FIFO | Until consumed | No | Push | publish / no / no | Task distribution |
 | **Kafka** | Stream | Per-partition | Time/size | Yes | Pull | publish / no / no | Event streaming |
 | **NATS Core** | Pub/Sub | Subject-based | No | No | Push | publish, request / no / no | Real-time |
 | **NATS JetStream** | Stream | Per-stream | Yes | Yes | Pull/Push | publish with acknowledgment / no / no | Event streaming |
@@ -241,7 +241,7 @@ Every publisher is registered as a scoped service (the InMemory bus is a singlet
 - You publish to a named exchange with a routing key
 - You are comfortable with AMQP concepts
 
-**Encina today:** `IRabbitMQMessagePublisher` has `PublishAsync` (exchange and routing key), `SendToQueueAsync` (default exchange, queue name as routing key) and `RequestAsync`. The package does not declare exchanges or queues, so create them in the broker first. It has no consume and no dead-letter handling.
+**Encina today:** `IRabbitMQMessagePublisher` has `PublishAsync` (exchange and routing key) and `SendToQueueAsync` (default exchange, queue name as routing key). `RequestAsync` exists on the interface but always returns the `RABBITMQ_RPC_NOT_IMPLEMENTED` error: there is no request/reply yet. The package does not declare exchanges or queues, so create them in the broker first. It has no consume and no dead-letter handling.
 
 ```csharp
 services.AddEncinaRabbitMQ(options =>
