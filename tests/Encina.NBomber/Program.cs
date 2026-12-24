@@ -16,6 +16,12 @@ using NBomber.CSharp;
 using static LanguageExt.Prelude;
 
 var options = NbomberOptions.Parse(Environment.GetCommandLineArgs().Skip(1).ToArray());
+if (options.HelpRequested)
+{
+    Console.WriteLine(NbomberOptions.Usage);
+    return 0;
+}
+
 options.Normalize();
 
 if (options.ArgumentErrors.Count > 0)
@@ -372,6 +378,17 @@ internal sealed class NbomberOptions
     /// </summary>
     public List<string> ArgumentErrors { get; } = [];
 
+    /// <summary>Gets a value indicating whether <c>--help</c> (or <c>-h</c>) was given.</summary>
+    public bool HelpRequested { get; private set; }
+
+    /// <summary>Gets the usage text printed for <c>--help</c>.</summary>
+    public static string Usage =>
+        "Usage: Encina.NBomber [options]" + Environment.NewLine
+        + "Options (each takes a value): " + string.Join(", ", KnownFlags.Order(StringComparer.Ordinal)) + Environment.NewLine
+        + "  -h, --help   Print this text and exit with 0." + Environment.NewLine
+        + "Scenarios (--scenario): " + string.Join(", ", ScenarioRouter.KnownNames) + Environment.NewLine
+        + "Exit codes: 0 run finished, 1 nothing measured or a provider/profile failed, 2 invalid arguments.";
+
     /// <summary>
     /// Database providers to test (comma-separated, e.g., "efcore-postgresql,dapper-mysql").
     /// </summary>
@@ -474,6 +491,9 @@ internal sealed class NbomberOptions
             var current = args[index];
             switch (current)
             {
+                case "--help" or "-h":
+                    options.HelpRequested = true;
+                    break;
                 case "--profile" when TryReadValue(args, ref index, out var profileValue):
                     profile = profileValue;
                     break;
@@ -586,31 +606,31 @@ internal sealed class NbomberOptions
                     options.Providers = value;
                     break;
                 case "--messaging-feature":
-                    options.MessagingFeature = ParseMessagingFeature(value);
+                    options.Guarded(key, () => options.MessagingFeature = ParseMessagingFeature(value));
                     break;
                 case "--caching-feature":
-                    options.CachingFeature = ParseCachingFeature(value);
+                    options.Guarded(key, () => options.CachingFeature = ParseCachingFeature(value));
                     break;
                 case "--caching-provider":
                     options.CachingProvider = value;
                     ValidateCachingProvider(value);
                     break;
                 case "--locking-feature":
-                    options.LockingFeature = ParseLockingFeature(value);
+                    options.Guarded(key, () => options.LockingFeature = ParseLockingFeature(value));
                     break;
                 case "--locking-provider":
                     options.LockingProvider = value;
                     ValidateLockingProvider(value);
                     break;
                 case "--broker-feature":
-                    options.BrokerFeature = ParseBrokerFeature(value);
+                    options.Guarded(key, () => options.BrokerFeature = ParseBrokerFeature(value));
                     break;
                 case "--broker-provider":
                     options.BrokerProvider = value;
                     ValidateBrokerProvider(value);
                     break;
                 case "--idgen-feature":
-                    options.IdGenerationFeature = ParseIdGenerationFeature(value);
+                    options.Guarded(key, () => options.IdGenerationFeature = ParseIdGenerationFeature(value));
                     break;
             }
         }
@@ -870,6 +890,19 @@ internal sealed class NbomberOptions
         if (!string.IsNullOrEmpty(profile.IdGenerationFeature))
         {
             IdGenerationFeature = ParseIdGenerationFeature(profile.IdGenerationFeature);
+        }
+    }
+
+    /// <summary>Applies a value parse; an invalid value is an argument error that names the option, never the value.</summary>
+    private void Guarded(string optionName, Action apply)
+    {
+        try
+        {
+            apply();
+        }
+        catch (ArgumentException)
+        {
+            ArgumentErrors.Add($"Invalid value for option '{optionName}'.");
         }
     }
 

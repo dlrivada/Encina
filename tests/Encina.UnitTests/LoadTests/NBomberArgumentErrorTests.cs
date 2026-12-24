@@ -114,6 +114,44 @@ public sealed class NBomberArgumentErrorTests
         options.ArgumentErrors.ShouldContain(error => error.Contains("--bogus", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("--help")]
+    [InlineData("-h")]
+    public void HelpOption_IsRequestedHelp_NotAnArgumentError(string flag)
+    {
+        var options = NbomberOptions.Parse([flag]);
+
+        options.HelpRequested.ShouldBeTrue();
+        options.ArgumentErrors.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Usage_ListsTheOptionsAndTheScenarios()
+    {
+        var usage = NbomberOptions.Usage;
+
+        usage.ShouldContain("--scenario");
+        usage.ShouldContain("--provider");
+        usage.ShouldContain("--help");
+        usage.ShouldContain("send-burst");
+        usage.ShouldContain("db-uow");
+    }
+
+    [Theory]
+    [InlineData("--messaging-feature")]
+    [InlineData("--caching-feature")]
+    [InlineData("--locking-feature")]
+    [InlineData("--broker-feature")]
+    [InlineData("--idgen-feature")]
+    public void InvalidFeatureValue_IsAnArgumentError_NamingTheOptionNeverTheValue(string flag)
+    {
+        var options = NbomberOptions.Parse([flag, "s3cret-value"]);
+
+        options.ArgumentErrors.Count.ShouldBe(1);
+        options.ArgumentErrors[0].ShouldContain(flag);
+        options.ArgumentErrors[0].ShouldNotContain("s3cret-value");
+    }
+
     [Fact]
     public void FeatureOption_IsRejected_BecauseTheScenarioNameCarriesTheFeature()
     {
