@@ -249,10 +249,22 @@
     },
     "BulkOperations/BulkOperationsEFMySql.cs": {
       "defaultTests": [
+        "unit",
+        "guard",
         "integration"
       ],
       "defaultRule": "*BulkOperations*.cs",
-      "reason": "Bulk operations need real DB"
+      "reason": "Bulk operations need real DB",
+      "targets": {
+        "unit": 2,
+        "guard": 1,
+        "integration": 0
+      },
+      "justifications": {
+        "unit": "Unit tests cover the duplicate-key predicate (measured about 2.2%); the bulk SQL paths need a real MySQL database.",
+        "guard": "Guard tests cover the constructor and predicate null-argument checks (measured about 1.2%), a few lines in a very large file whose SQL paths need a real MySQL database.",
+        "integration": "The MySQL EF bulk integration tests are skipped until Pomelo.EntityFrameworkCore.MySql supports EF Core 10 (measured 0%)."
+      }
     },
     "BulkOperations/BulkOperationsEFPostgreSql.cs": {
       "defaultTests": [
