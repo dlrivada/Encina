@@ -348,36 +348,31 @@ internal sealed partial class UngatedStreamGuard
     // interface, class, struct or new()) does not cover every stream the open handlers can serve
     private static bool HasNoExtraConstraint(Type behavior)
     {
-        if (!behavior.IsGenericTypeDefinition)
-        {
-            return false;
-        }
-
-        var contract = Array.Find(
-            behavior.GetInterfaces(),
-            static i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IStreamPipelineBehavior<,>));
+        var contract = behavior.IsGenericTypeDefinition
+            ? Array.Find(
+                behavior.GetInterfaces(),
+                static i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IStreamPipelineBehavior<,>))
+            : null;
         if (contract is null)
         {
             return false;
         }
 
         var arguments = contract.GetGenericArguments();
-        foreach (var parameter in behavior.GetGenericArguments())
-        {
-            if ((parameter.GenericParameterAttributes & GenericParameterAttributes.SpecialConstraintMask) != 0)
-            {
-                return false;
-            }
+        return behavior.GetGenericArguments().All(parameter => IsPlainParameter(parameter, arguments));
+    }
 
-            var constraints = parameter.GetGenericParameterConstraints();
-            var isRequest = parameter.GenericParameterPosition == arguments[0].GenericParameterPosition;
-            if (!(constraints.Length == 0 || (isRequest && IsOnlyStreamRequestOfItem(constraints, arguments[1]))))
-            {
-                return false;
-            }
+    private static bool IsPlainParameter(Type parameter, Type[] arguments)
+    {
+        if ((parameter.GenericParameterAttributes & GenericParameterAttributes.SpecialConstraintMask) != 0)
+        {
+            return false;
         }
 
-        return true;
+        var constraints = parameter.GetGenericParameterConstraints();
+        return constraints.Length == 0
+            || (parameter.GenericParameterPosition == arguments[0].GenericParameterPosition
+                && IsOnlyStreamRequestOfItem(constraints, arguments[1]));
     }
 
     private static bool IsOnlyStreamRequestOfItem(Type[] constraints, Type item)
