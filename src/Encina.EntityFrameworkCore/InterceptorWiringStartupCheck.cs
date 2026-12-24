@@ -2,6 +2,7 @@ using Encina.DomainModeling.Auditing;
 using Encina.EntityFrameworkCore.Auditing;
 using Encina.EntityFrameworkCore.SoftDelete;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -44,29 +45,36 @@ internal sealed class InterceptorWiringStartupCheck<TDbContext>(
 
     internal void Verify()
     {
+        VerifyStore();
+        VerifyInterceptors();
+    }
+
+    private void VerifyStore()
+    {
         if (expectations.LogChangesToStore && !HasAuditLogStore())
         {
             throw new InvalidOperationException(
                 $"AuditingOptions.LogChangesToStore is enabled for {typeof(TDbContext).Name} but no IAuditLogStore is registered: enable UseAuditLogStore or register your own store.");
         }
+    }
 
-        if (!expectations.Auditing && !expectations.SoftDelete)
-        {
-            return;
-        }
-
+    private void VerifyInterceptors()
+    {
         using var scope = services.CreateScope();
-        var interceptors = scope.ServiceProvider.GetService<DbContextOptions<TDbContext>>()
-            ?.FindExtension<CoreOptionsExtension>()?.Interceptors?.ToList() ?? [];
+        var interceptors = InterceptorsOf(scope.ServiceProvider);
+        Require(expectations.Auditing, interceptors.OfType<AuditInterceptor>().Any(), "UseAuditing", nameof(AuditInterceptor));
+        Require(expectations.SoftDelete, interceptors.OfType<SoftDeleteInterceptor>().Any(), "UseSoftDelete", nameof(SoftDeleteInterceptor));
+    }
 
-        if (expectations.Auditing && !interceptors.OfType<AuditInterceptor>().Any())
-        {
-            throw NotAttached("UseAuditing", nameof(AuditInterceptor));
-        }
+    private static List<IInterceptor> InterceptorsOf(IServiceProvider scopeServices) =>
+        scopeServices.GetService<DbContextOptions<TDbContext>>()?.FindExtension<CoreOptionsExtension>()?.Interceptors?.ToList()
+        ?? [];
 
-        if (expectations.SoftDelete && !interceptors.OfType<SoftDeleteInterceptor>().Any())
+    private static void Require(bool enabled, bool attached, string option, string interceptor)
+    {
+        if (enabled && !attached)
         {
-            throw NotAttached("UseSoftDelete", nameof(SoftDeleteInterceptor));
+            throw NotAttached(option, interceptor);
         }
     }
 

@@ -136,15 +136,15 @@ public sealed class SoftDeleteInterceptor : SaveChangesInterceptor
     // Sets the soft-delete fields and turns the physical delete into an update.
     private void MarkSoftDeleted(EntityEntry entry, DateTime nowUtc, string? userId)
     {
+        var trackDeletedBy = _options.TrackDeletedBy && userId is not null;
         var entity = (ISoftDeletableEntity)entry.Entity;
         entity.IsDeleted = true;
-
         if (_options.TrackDeletedAt)
         {
             entity.DeletedAtUtc = nowUtc;
         }
 
-        if (_options.TrackDeletedBy && userId is not null)
+        if (trackDeletedBy)
         {
             entity.DeletedBy = userId;
         }
@@ -152,26 +152,20 @@ public sealed class SoftDeleteInterceptor : SaveChangesInterceptor
         // Only the soft-delete properties are written: marking the whole entry Modified would overwrite every column
         // of a stub entity (Remove(new Order { Id = id })) with its defaults.
         entry.State = EntityState.Unchanged;
-        MarkModified(entry, nameof(ISoftDeletableEntity.IsDeleted));
-        if (_options.TrackDeletedAt)
-        {
-            MarkModified(entry, nameof(ISoftDeletableEntity.DeletedAtUtc));
-        }
-
-        if (_options.TrackDeletedBy && userId is not null)
-        {
-            MarkModified(entry, nameof(ISoftDeletableEntity.DeletedBy));
-        }
+        MarkModified(entry, nameof(ISoftDeletableEntity.IsDeleted), true);
+        MarkModified(entry, nameof(ISoftDeletableEntity.DeletedAtUtc), _options.TrackDeletedAt);
+        MarkModified(entry, nameof(ISoftDeletableEntity.DeletedBy), trackDeletedBy);
     }
 
-    private static void MarkModified(EntityEntry entry, string propertyName)
+    private static void MarkModified(EntityEntry entry, string propertyName, bool tracked)
     {
-        var property = entry.Properties.FirstOrDefault(p => p.Metadata.Name == propertyName);
+        var property = tracked ? entry.Properties.FirstOrDefault(p => p.Metadata.Name == propertyName) : null;
         if (property is not null)
         {
             property.IsModified = true;
         }
     }
+
 
     /// <summary>
     /// Resolves the caller identity from the ambient request context (the one

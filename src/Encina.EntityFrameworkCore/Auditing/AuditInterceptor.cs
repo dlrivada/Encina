@@ -490,13 +490,18 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
     // When none applies, a warning is logged once per context type and nothing is captured.
     private IAuditLogStore? ResolveStore(DbContext context)
     {
-        if (_auditLogStore is not null)
+        var store = _auditLogStore ?? ResolveRegisteredOrBuiltIn(context);
+        if (store is null && _warnedContextTypes.TryAdd(context.GetType(), 0))
         {
-            return _auditLogStore;
+            Log.AuditLogStoreUnavailable(_logger, context.GetType());
         }
 
-        var provider = context.GetService<IDbContextOptions>()
-            .FindExtension<CoreOptionsExtension>()?.ApplicationServiceProvider ?? _serviceProvider;
+        return store;
+    }
+
+    private IAuditLogStore? ResolveRegisteredOrBuiltIn(DbContext context)
+    {
+        var provider = ApplicationProviderOf(context);
         var isRoot = ReferenceEquals(provider, _serviceProvider);
         var registered = isRoot ? null : provider.GetService<IAuditLogStore>();
         if (registered is not null and not AuditLogStoreEF)
@@ -504,20 +509,19 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
             return registered;
         }
 
-        var builtIn = registered is AuditLogStoreEF
-            || (isRoot && _serviceProvider.GetService<AuditLogStoreEFRegistration>() is not null);
-        if (builtIn && context.Model.FindEntityType(typeof(AuditLogEntryEntity)) is not null)
-        {
-            return new AuditLogStoreEF(context);
-        }
-
-        if (_warnedContextTypes.TryAdd(context.GetType(), 0))
-        {
-            Log.AuditLogStoreUnavailable(_logger, context.GetType());
-        }
-
-        return null;
+        return IsBuiltInRegistered(registered, isRoot) && MapsAuditLog(context) ? new AuditLogStoreEF(context) : null;
     }
+
+    private IServiceProvider ApplicationProviderOf(DbContext context) =>
+        context.GetService<IDbContextOptions>().FindExtension<CoreOptionsExtension>()?.ApplicationServiceProvider
+        ?? _serviceProvider;
+
+    private bool IsBuiltInRegistered(IAuditLogStore? registered, bool isRoot) =>
+        registered is AuditLogStoreEF
+        || (isRoot && _serviceProvider.GetService<AuditLogStoreEFRegistration>() is not null);
+
+    private static bool MapsAuditLog(DbContext context) =>
+        context.Model.FindEntityType(typeof(AuditLogEntryEntity)) is not null;
 
     /// <summary>
     /// Persists pending audit entries asynchronously.
