@@ -107,40 +107,43 @@ public sealed class MartenEventPersonalDataLocator : IPersonalDataLocator
     }
 
     /// <summary>
-    /// Finds every crypto-shredded field of one event body, at any depth, that belongs to the given subject, and
-    /// records each location for the erasure router.
+    /// Finds every crypto-shredded field of one event body, at any depth, that belongs to the given subject.
     /// </summary>
     internal static IEnumerable<PersonalDataLocation> LocateFieldsInEvent(
         object eventBody, string subjectId, JsonSerializerOptions options, CryptoShreddingTypePlanRegistry registry)
     {
         foreach (var occurrence in CryptoShreddedGraphWalker.Walk(eventBody, options, registry))
         {
-            if (BelongsTo(occurrence, subjectId) && occurrence.Field.Getter(occurrence.Owner) is { } value)
+            if (StoredSubjectId(occurrence, subjectId) is { } stored && occurrence.Field.Getter(occurrence.Owner) is { } value)
             {
-                yield return BuildLocation(eventBody.GetType(), subjectId, occurrence, value);
+                yield return BuildLocation(eventBody.GetType(), stored, occurrence, value);
             }
         }
     }
 
-    private static bool BelongsTo(CryptoShreddedOccurrence occurrence, string subjectId)
+    // The subject id the record holds, when it is the requested one; null otherwise.
+    private static string? StoredSubjectId(CryptoShreddedOccurrence occurrence, string subjectId)
     {
         try
         {
-            return string.Equals(occurrence.Field.ResolveSubjectId(occurrence.Owner), subjectId, StringComparison.Ordinal);
+            var stored = occurrence.Field.ResolveSubjectId(occurrence.Owner);
+            return string.Equals(stored, subjectId, StringComparison.Ordinal) ? stored : null;
         }
         catch (InvalidOperationException)
         {
-            return false;
+            return null;
         }
     }
 
     private static PersonalDataLocation BuildLocation(Type eventType, string subjectId, CryptoShreddedOccurrence occurrence, object value)
     {
         var personalData = occurrence.Field.PersonalData;
-        var location = new PersonalDataLocation
+        return new PersonalDataLocation
         {
             EntityType = eventType,
             EntityId = subjectId,
+            SubjectId = subjectId,
+            Origin = PersonalDataOrigin.EventStore,
             FieldName = occurrence.Path,
             Category = personalData.Category,
             IsErasable = personalData.Erasable,
@@ -148,9 +151,6 @@ public sealed class MartenEventPersonalDataLocator : IPersonalDataLocator
             HasLegalRetention = personalData.LegalRetention,
             CurrentValue = value
         };
-
-        CryptoShredRoutingErasureStrategy.MarkMartenLocation(location);
-        return location;
     }
 
     // Marten wraps a failed event read with its sequence number, which identifies the event without a stream id
