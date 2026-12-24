@@ -380,6 +380,37 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks"
     },
+    "DbContextInterceptorWiring.cs": {
+      "defaultTests": [
+        "unit"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Internal static helper that attaches the audit and soft delete interceptors to registered DbContexts",
+      "targets": { "unit": 100, "guard": 43, "contract": 0, "property": 0, "integration": 0 },
+      "justifications": {
+        "unit": "InterceptorWiringRegistrationTests drive AddDbContext, AddDbContextPool and AddDbContextFactory with SQLite, both registration orders and the interceptor deduplication.",
+        "guard": "DbContextInterceptorWiringGuardTests (in tests/Encina.GuardTests, internal visible) pin the ArgumentNullException on services and the registration of the options configuration; the configuration callback body only runs with a real DbContext and is covered by the unit flag.",
+        "contract": "It is an internal static helper with no public contract to test beyond the unit tests.",
+        "property": "It is an internal static helper with no invariant beyond the unit tests.",
+        "integration": "It is an internal static helper with no database behaviour of its own; the unit tests run it against a real SQLite provider."
+      }
+    },
+    "InterceptorWiringStartupCheck.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Internal hosted service that checks the interceptor wiring at host start",
+      "targets": { "unit": 96, "guard": 3, "contract": 0, "property": 0, "integration": 0 },
+      "justifications": {
+        "unit": "InterceptorWiringRegistrationTests StartupCheck cases drive the derived context, the rejected LogChangesToStore, the options that cannot be built, the repeated registration and the passing case (measured 100%; the target leaves room for the audit log checks of the next change).",
+        "guard": "Internal hosted service whose only guard is the primary constructor; the guard tests reach the registration only.",
+        "contract": "Internal hosted service with no public contract beyond the unit tests.",
+        "property": "Internal hosted service with no invariant beyond the unit tests.",
+        "integration": "It is an internal hosted service whose startup check runs against a real SQLite provider in the unit tests; it has no database behaviour of its own."
+      }
+    },
     "Diagnostics/QueryCacheActivitySource.cs": {
       "defaultTests": [
         "unit"
@@ -968,7 +999,7 @@
       ],
       "defaultRule": "*Extensions.cs",
       "reason": "ServiceCollection extensions with conditional registration",
-      "targets": { "unit": 64, "guard": 60, "integration": 40, "contract": 0, "property": 0 },
+      "targets": { "unit": 76, "guard": 60, "integration": 40, "contract": 0, "property": 0 },
       "justifications": {
         "unit": "Registration paths, including the recoverability, routing slip, content router and scatter-gather flags and the behavior order (#2711), are DI-tested with ValidateOnBuild and ValidateScopes; provider-specific branches need real contexts and other features are covered by their own tests. BreakTheGlassStoreEFTests covers RegisterBreakTheGlassStore in both registration orders.",
         "guard": "Argument checks of the public registration methods and the registration branches, including the recoverability and router flags added in #2711, are covered by the guard tests.",
@@ -1111,9 +1142,9 @@
       ],
       "defaultRule": "*Interceptor.cs",
       "reason": "EF interceptor with mockeable context",
-      "targets": { "unit": 85, "guard": 20 },
+      "targets": { "unit": 93, "guard": 20 },
       "justifications": {
-        "unit": "Soft-delete conversion, deleted-by from the ambient accessor and the 20200 log sentinel are tested; the synchronous override is lightly covered (measured 86%).",
+        "unit": "Soft-delete conversion, writing only the soft-delete columns of a stub entity, keeping the owned types of the aggregate, deleted-by from the ambient accessor and the 20200 log sentinel are tested; the synchronous override is lightly covered (measured 93%).",
         "guard": "Constructor guards only (measured 20%)."
       }
     },

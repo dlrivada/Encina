@@ -215,9 +215,10 @@ public static class ServiceCollectionExtensions
         RegisterModuleIsolation(services, config);
         RegisterReadWriteSeparation<TDbContext>(services, config);
         RegisterDomainEvents(services, config);
-        RegisterAuditingInterceptor(services, config);
+        RegisterAuditingInterceptor<TDbContext>(services, config);
         RegisterAuditLogStore(services, config);
-        RegisterSoftDeleteInterceptor(services, config);
+        RegisterSoftDeleteInterceptor<TDbContext>(services, config);
+        RegisterInterceptorWiringCheck<TDbContext>(services, config);
         RegisterOperationAuditStore(services, config);
         RegisterReadAuditStore(services, config);
         RegisterBreakTheGlassStore<TDbContext>(services, config);
@@ -387,7 +388,8 @@ public static class ServiceCollectionExtensions
     /// <summary>
     /// Registers the audit interceptor when <see cref="MessagingConfiguration.UseAuditing"/> is enabled.
     /// </summary>
-    private static void RegisterAuditingInterceptor(IServiceCollection services, MessagingConfiguration config)
+    private static void RegisterAuditingInterceptor<TDbContext>(IServiceCollection services, MessagingConfiguration config)
+        where TDbContext : DbContext
     {
         if (!config.UseAuditing) return;
 
@@ -407,8 +409,46 @@ public static class ServiceCollectionExtensions
         // Register TimeProvider for consistent timestamps
         services.TryAddSingleton(TimeProvider.System);
 
-        // Register the interceptor as singleton
-        services.TryAddSingleton<AuditInterceptor>();
+        // Register the interceptor as singleton. The scoped IAuditLogStore is not injected: a singleton that takes a
+        // scoped service fails with a circular dependency at the first context. The audit log write that needs a
+        // store lands with #2477; until then AuditingOptions.LogChangesToStore is rejected at host start.
+        services.TryAddSingleton(static sp => new AuditInterceptor(
+            sp,
+            sp.GetRequiredService<AuditInterceptorOptions>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<AuditInterceptor>>()));
+
+        // The instance attached to TDbContext has the options of this registration: a registration for another
+        // context type never decides them (the unkeyed instance above keeps the first registration's options).
+        services.AddKeyedSingleton(typeof(TDbContext), (sp, _) => new AuditInterceptor(
+            sp,
+            auditOptions,
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<AuditInterceptor>>()));
+
+        // Attach it to the DbContext: registering the type alone does nothing (#5612).
+        DbContextInterceptorWiring.Attach<TDbContext, AuditInterceptor>(services, typeof(TDbContext));
+    }
+
+    /// <summary>
+    /// Registers the host start check that an enabled audit or soft delete option is not silently ignored (#5612).
+    /// </summary>
+    private static void RegisterInterceptorWiringCheck<TDbContext>(IServiceCollection services, MessagingConfiguration config)
+        where TDbContext : DbContext
+    {
+        if (!config.UseAuditing && !config.UseSoftDelete) return;
+
+        // The expectations follow the interceptors that are effectively registered: a later call adds to the earlier
+        // ones (an audit interceptor attached by an earlier call is still attached), like the keyed interceptors.
+        var earlier = services
+            .LastOrDefault(static d => d.ServiceType == typeof(InterceptorWiringExpectations<TDbContext>))
+            ?.ImplementationInstance as InterceptorWiringExpectations<TDbContext>;
+        services.Replace(ServiceDescriptor.Singleton(new InterceptorWiringExpectations<TDbContext>(
+            config.UseAuditing,
+            config.UseSoftDelete,
+            config.UseAuditing && config.AuditingOptions.LogChangesToStore).After(earlier)));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<
+            Microsoft.Extensions.Hosting.IHostedService, InterceptorWiringStartupCheck<TDbContext>>());
     }
 
     /// <summary>
@@ -427,7 +467,8 @@ public static class ServiceCollectionExtensions
     /// Registers the soft delete interceptor when <see cref="MessagingConfiguration.UseSoftDelete"/>
     /// is enabled.
     /// </summary>
-    private static void RegisterSoftDeleteInterceptor(IServiceCollection services, MessagingConfiguration config)
+    private static void RegisterSoftDeleteInterceptor<TDbContext>(IServiceCollection services, MessagingConfiguration config)
+        where TDbContext : DbContext
     {
         if (!config.UseSoftDelete) return;
 
@@ -446,6 +487,16 @@ public static class ServiceCollectionExtensions
 
         // Register the interceptor as singleton
         services.TryAddSingleton<SoftDeleteInterceptor>();
+
+        // Per context type, like the audit interceptor: each context has the options of its own registration.
+        services.AddKeyedSingleton(typeof(TDbContext), (sp, _) => new SoftDeleteInterceptor(
+            sp,
+            softDeleteOptions,
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<SoftDeleteInterceptor>>()));
+
+        // Attach it to the DbContext: registering the type alone does nothing (#5612).
+        DbContextInterceptorWiring.Attach<TDbContext, SoftDeleteInterceptor>(services, typeof(TDbContext));
     }
 
     /// <summary>
