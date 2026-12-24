@@ -24,6 +24,9 @@ Encina.Messaging.Encryption provides transparent, payload-level encryption for o
 - **Zero overhead** for unencrypted messages (attribute check short-circuit)
 - **Compact format**: `ENC:v{Version}:{KeyId}:{Algorithm}:{Nonce}:{Tag}:{Ciphertext}`
 - **Pluggable KMS**: Azure Key Vault, AWS KMS, ASP.NET Core Data Protection
+- **Per-tenant payload key**: the default provider passes `MessageEncryptionContext.TenantId` to the field encryptor, which derives the payload key per tenant ([how](field-level-encryption.md#multi-tenancy)). `EncryptingMessageSerializer` sets no tenant until #1164, so a message payload without a tenant is still encrypted when a tenant is required, through an explicit exception that the encryptor logs as a warning (once). The health check probes with a fixed probe tenant, so it stays healthy while a tenant is required
+- **Reserved purpose**: `DefaultMessageEncryptionProvider` derives every payload key with the purpose `Encina.Messaging.Payload.v1`, so a message payload and an `[Encrypt]` field never share a key; the field encryptor rejects that purpose on a field with `encryption.reserved_purpose`
+- **Pre-1.0 breaking change**: payloads encrypted before the derivation cannot be decrypted
 
 ## Architecture
 
@@ -260,4 +263,4 @@ All errors use the `msg_encryption.*` prefix:
 dotnet test --filter "FullyQualifiedName~Messaging.Encryption"
 ```
 
-Test coverage: 118 tests across 4 projects (unit, guard, property, contract) plus BenchmarkDotNet benchmarks.
+The tests span the unit, guard, property and contract projects, plus BenchmarkDotNet benchmarks.

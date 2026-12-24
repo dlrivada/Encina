@@ -32,7 +32,7 @@ public sealed class IdGenerationErrorCodesTests
     [Fact]
     public void ClockDriftDetected_Error_ContainsMessage()
     {
-        var error = IdGenerationErrors.ClockDriftDetected(100);
+        var error = IdGenerationErrors.ClockDriftDetected(100, 5);
         error.Message.ShouldContain("100ms");
     }
 

@@ -32,7 +32,7 @@ Human review should remain available, but it should cease to be the primary mech
 
 ## 2. Current Encina situation
 
-Encina is a large .NET 10 repository with a substantial amount of accumulated engineering knowledge.
+Encina is a large .NET 11 repository with a substantial amount of accumulated engineering knowledge.
 
 That knowledge currently exists in several places:
 

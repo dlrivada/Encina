@@ -7,41 +7,33 @@ name: Benchmark ChatOps
 #   /benchmark Core MediatorBench  — run specific class in Core project
 #   /benchmark --dry               — dry mode (fast validation only)
 #
+# Only repository owners, members and collaborators can trigger a run, and
+# only for pull requests opened from a branch of this repository.
+# Permissions are declared per job; the workflow level grants nothing.
 # See ADR-025 Phase 4.5.
 on:
   issue_comment:
     types: [created]
 
-permissions:
-  contents: read
-  pull-requests: write
-  actions: write
-  issues: write
+permissions: {}
 
 jobs:
   parse:
     name: Parse /benchmark command
-    if: github.event.issue.pull_request && startsWith(github.event.comment.body, '/benchmark')
+    if: >-
+      github.event.issue.pull_request &&
+      startsWith(github.event.comment.body, '/benchmark') &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
     runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
     outputs:
       project_filter: ${{ steps.parse.outputs.project_filter }}
       benchmark_filter: ${{ steps.parse.outputs.benchmark_filter }}
       job_type: ${{ steps.parse.outputs.job_type }}
-      pr_number: ${{ steps.parse.outputs.pr_number }}
-      head_sha: ${{ steps.parse.outputs.head_sha }}
       head_ref: ${{ steps.parse.outputs.head_ref }}
     steps:
-      - name: React to command
-        uses: actions/github-script@v9
-        with:
-          script: |
-            await github.rest.reactions.createForIssueComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              comment_id: context.payload.comment.id,
-              content: 'rocket'
-            });
-
       - name: Parse arguments
         id: parse
         uses: actions/github-script@v9
@@ -49,6 +41,9 @@ jobs:
           script: |
             const body = context.payload.comment.body.trim();
             const parts = body.split(/\s+/).slice(1); // remove '/benchmark'
+
+            const projectPattern = /^[A-Za-z0-9_.]*$/;
+            const benchmarkPattern = /^[A-Za-z0-9_.*]+$/;
 
             let projectFilter = '';
             let benchmarkFilter = '*';
@@ -62,61 +57,100 @@ jobs:
               if (p.startsWith('--')) continue; // ignore unknown flags
 
               // First positional arg = project filter, second = benchmark filter
-              if (!projectFilter) projectFilter = p;
-              else benchmarkFilter = `*${p}*`;
+              if (!projectFilter) {
+                if (!projectPattern.test(p)) {
+                  core.setFailed('Invalid /benchmark arguments: the project name contains unsupported characters.');
+                  return;
+                }
+                projectFilter = p;
+              } else {
+                if (!benchmarkPattern.test(p)) {
+                  core.setFailed('Invalid /benchmark arguments: the benchmark name contains unsupported characters.');
+                  return;
+                }
+                benchmarkFilter = `*${p}*`;
+              }
             }
 
-            core.setOutput('project_filter', projectFilter);
-            core.setOutput('benchmark_filter', benchmarkFilter);
-            core.setOutput('job_type', jobType);
-            core.setOutput('pr_number', context.issue.number);
-
-            // Get PR head SHA and ref
+            // Get PR head SHA, ref and repository
             const pr = await github.rest.pulls.get({
               owner: context.repo.owner,
               repo: context.repo.repo,
               pull_number: context.issue.number
             });
-            core.setOutput('head_sha', pr.data.head.sha);
+            const headRepo = pr.data.head.repo ? pr.data.head.repo.full_name : '';
+            if (headRepo !== `${context.repo.owner}/${context.repo.repo}`) {
+              core.setFailed('/benchmark only runs for pull requests opened from a branch of this repository.');
+              return;
+            }
+
+            core.setOutput('project_filter', projectFilter);
+            core.setOutput('benchmark_filter', benchmarkFilter);
+            core.setOutput('job_type', jobType);
             core.setOutput('head_ref', pr.data.head.ref);
 
             console.log(`Parsed: project=${projectFilter || '(all)'}, filter=${benchmarkFilter}, job=${jobType}`);
+
+      - name: React to command
+        uses: actions/github-script@v9
+        with:
+          script: |
+            await github.rest.reactions.createForIssueComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              comment_id: context.payload.comment.id,
+              content: 'rocket'
+            });
 
   dispatch:
     name: Dispatch benchmark run
     needs: parse
     runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      issues: write
+      pull-requests: write
     steps:
       - name: Trigger benchmarks workflow
         uses: actions/github-script@v9
+        env:
+          HEAD_REF: ${{ needs.parse.outputs.head_ref }}
+          JOB_TYPE: ${{ needs.parse.outputs.job_type }}
+          PROJECT_FILTER: ${{ needs.parse.outputs.project_filter }}
+          BENCHMARK_FILTER: ${{ needs.parse.outputs.benchmark_filter }}
         with:
           script: |
             await github.rest.actions.createWorkflowDispatch({
               owner: context.repo.owner,
               repo: context.repo.repo,
               workflow_id: 'benchmarks.yml',
-              ref: '${{ needs.parse.outputs.head_ref }}',
+              ref: process.env.HEAD_REF,
               inputs: {
-                job_type: '${{ needs.parse.outputs.job_type }}',
-                project_filter: '${{ needs.parse.outputs.project_filter }}',
-                benchmark_filter: '${{ needs.parse.outputs.benchmark_filter }}',
+                job_type: process.env.JOB_TYPE,
+                project_filter: process.env.PROJECT_FILTER,
+                benchmark_filter: process.env.BENCHMARK_FILTER,
                 force_full: 'false'
               }
             });
 
       - name: Post acknowledgement
         uses: actions/github-script@v9
+        env:
+          HEAD_REF: ${{ needs.parse.outputs.head_ref }}
+          JOB_TYPE: ${{ needs.parse.outputs.job_type }}
+          PROJECT_FILTER: ${{ needs.parse.outputs.project_filter }}
+          BENCHMARK_FILTER: ${{ needs.parse.outputs.benchmark_filter }}
         with:
           script: |
-            const project = '${{ needs.parse.outputs.project_filter }}' || 'all projects';
-            const filter = '${{ needs.parse.outputs.benchmark_filter }}';
-            const jobType = '${{ needs.parse.outputs.job_type }}';
-            const ref = '${{ needs.parse.outputs.head_ref }}';
+            const project = process.env.PROJECT_FILTER || 'all projects';
+            const filter = process.env.BENCHMARK_FILTER;
+            const jobType = process.env.JOB_TYPE;
+            const ref = process.env.HEAD_REF;
 
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: ${{ needs.parse.outputs.pr_number }},
+              issue_number: context.issue.number,
               body: `🚀 **Benchmark run dispatched**\n\n` +
                 `| Setting | Value |\n|---|---|\n` +
                 `| Branch | \`${ref}\` |\n` +

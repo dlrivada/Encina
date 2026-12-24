@@ -3,21 +3,26 @@ using System.Collections.Immutable;
 namespace Encina.Modules.Isolation;
 
 /// <summary>
-/// Configuration options for module isolation at the database level.
+/// Configuration options for module isolation of database access.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Module isolation enforces bounded context boundaries at the database level,
-/// preventing modules from directly accessing each other's data.
+/// Module isolation checks bounded context boundaries on the SQL the application runs,
+/// so that a module does not directly access another module's data.
 /// </para>
 /// <para>
 /// This configuration controls:
 /// <list type="bullet">
-/// <item><description>The isolation strategy (validation-only, permissions, or connection-per-module)</description></item>
+/// <item><description>The isolation strategy</description></item>
 /// <item><description>Shared schemas accessible to all modules</description></item>
-/// <item><description>Permission script generation settings</description></item>
 /// <item><description>Per-module schema configurations</description></item>
 /// </list>
+/// </para>
+/// <para>
+/// The only supported strategy is <see cref="ModuleIsolationStrategy.DevelopmentValidationOnly"/>.
+/// The other <see cref="Strategy"/> values, <see cref="GeneratePermissionScripts"/> set to <c>true</c>
+/// and a non-null <see cref="PermissionScriptsOutputPath"/> are refused with an
+/// <see cref="InvalidOperationException"/>.
 /// </para>
 /// </remarks>
 /// <example>
@@ -25,23 +30,18 @@ namespace Encina.Modules.Isolation;
 /// services.AddEncinaEntityFrameworkCore&lt;AppDbContext&gt;(config =>
 /// {
 ///     config.UseModuleIsolation = true;
-///     config.ModuleIsolation.Strategy = ModuleIsolationStrategy.SchemaWithPermissions;
-///     config.ModuleIsolation.SharedSchemas = ["shared", "lookup"];
-///     config.ModuleIsolation.GeneratePermissionScripts = true;
-///     config.ModuleIsolation.PermissionScriptsOutputPath = "./scripts/permissions";
+///     config.ModuleIsolationOptions.AddSharedSchemas("shared", "lookup");
 ///
-///     config.ModuleIsolation.AddModuleSchema(new ModuleSchemaOptions
+///     config.ModuleIsolationOptions.AddModuleSchema(new ModuleSchemaOptions
 ///     {
 ///         ModuleName = "Orders",
-///         SchemaName = "orders",
-///         DatabaseUser = "orders_user"
+///         SchemaName = "orders"
 ///     });
 ///
-///     config.ModuleIsolation.AddModuleSchema(new ModuleSchemaOptions
+///     config.ModuleIsolationOptions.AddModuleSchema(new ModuleSchemaOptions
 ///     {
 ///         ModuleName = "Payments",
-///         SchemaName = "payments",
-///         DatabaseUser = "payments_user"
+///         SchemaName = "payments"
 ///     });
 /// });
 /// </code>
@@ -57,19 +57,29 @@ public sealed class ModuleIsolationOptions
     /// </summary>
     /// <remarks>
     /// <para>
-    /// <see cref="ModuleIsolationStrategy.DevelopmentValidationOnly"/> validates SQL
-    /// without real database permissions - ideal for development.
+    /// The only supported value is <see cref="ModuleIsolationStrategy.DevelopmentValidationOnly"/>,
+    /// which validates SQL against the module boundaries without real database permissions.
     /// </para>
     /// <para>
-    /// <see cref="ModuleIsolationStrategy.SchemaWithPermissions"/> uses real database
-    /// users with limited permissions - recommended for production.
-    /// </para>
-    /// <para>
-    /// <see cref="ModuleIsolationStrategy.ConnectionPerModule"/> uses separate connection
-    /// strings per module - useful for microservice preparation.
+    /// <see cref="ModuleIsolationStrategy.SchemaWithPermissions"/>,
+    /// <see cref="ModuleIsolationStrategy.ConnectionPerModule"/> and undefined values are not implemented.
+    /// Assigning one of them throws, because it would otherwise leave the application without any
+    /// isolation check.
     /// </para>
     /// </remarks>
-    public ModuleIsolationStrategy Strategy { get; set; } = ModuleIsolationStrategy.DevelopmentValidationOnly;
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when the value is not <see cref="ModuleIsolationStrategy.DevelopmentValidationOnly"/>.
+    /// </exception>
+    public ModuleIsolationStrategy Strategy
+    {
+        get => field;
+        set => field = value == ModuleIsolationStrategy.DevelopmentValidationOnly
+            ? value
+            : throw new InvalidOperationException(
+                $"{nameof(ModuleIsolationOptions)}.{nameof(Strategy)} does not support the value '{value}'. " +
+                $"The only supported value is {nameof(ModuleIsolationStrategy)}.{nameof(ModuleIsolationStrategy.DevelopmentValidationOnly)}; " +
+                "the other values are not implemented yet.");
+    } = ModuleIsolationStrategy.DevelopmentValidationOnly;
 
     /// <summary>
     /// Gets or sets the schemas that are shared across all modules.
@@ -101,40 +111,46 @@ public sealed class ModuleIsolationOptions
 
     /// <summary>
     /// Gets or sets whether to generate permission SQL scripts.
-    /// Default is <c>false</c>.
+    /// Default is <c>false</c>, the only supported value.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// When enabled, permission scripts are generated during application startup
-    /// or can be generated on-demand using <see cref="IModulePermissionScriptGenerator"/>.
-    /// </para>
-    /// <para>
-    /// Scripts include:
-    /// <list type="bullet">
-    /// <item><description>Schema creation (CREATE SCHEMA IF NOT EXISTS)</description></item>
-    /// <item><description>User creation (CREATE USER/LOGIN)</description></item>
-    /// <item><description>Permission grants (GRANT SELECT/INSERT/UPDATE/DELETE)</description></item>
-    /// <item><description>Permission revokes for cleanup</description></item>
-    /// </list>
-    /// </para>
+    /// No code reads this option yet, so setting it to <c>true</c> throws instead of being silently
+    /// ignored. Scripts can be generated on demand with <see cref="SqlServerPermissionScriptGenerator"/> or
+    /// <see cref="PostgreSqlPermissionScriptGenerator"/>.
     /// </remarks>
-    public bool GeneratePermissionScripts { get; set; }
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when the value is <c>true</c>.
+    /// </exception>
+    public bool GeneratePermissionScripts
+    {
+        get => field;
+        set => field = value
+            ? throw new InvalidOperationException(
+                $"{nameof(ModuleIsolationOptions)}.{nameof(GeneratePermissionScripts)} cannot be set to true: " +
+                "no code reads this option yet. The only supported value is false.")
+            : value;
+    }
 
     /// <summary>
     /// Gets or sets the output path for generated permission scripts.
-    /// Default is <c>null</c> (scripts are not written to disk).
+    /// Default is <c>null</c>, the only supported value.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// When set, permission scripts are written to this directory with filenames
-    /// like "001_create_schemas.sql", "002_create_users.sql", "003_grant_permissions.sql".
-    /// </para>
-    /// <para>
-    /// The path can be absolute or relative to the application's working directory.
-    /// The directory is created if it doesn't exist.
-    /// </para>
+    /// No code reads this option yet, so assigning any non-null value throws instead of being silently
+    /// ignored.
     /// </remarks>
-    public string? PermissionScriptsOutputPath { get; set; }
+    /// <exception cref="InvalidOperationException">
+    /// Thrown when the value is not <c>null</c>.
+    /// </exception>
+    public string? PermissionScriptsOutputPath
+    {
+        get => field;
+        set => field = value is null
+            ? value
+            : throw new InvalidOperationException(
+                $"{nameof(ModuleIsolationOptions)}.{nameof(PermissionScriptsOutputPath)} cannot be set: " +
+                "no code reads this option yet. The only supported value is null.");
+    }
 
     /// <summary>
     /// Adds schemas to the shared schemas collection.

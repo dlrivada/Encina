@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Text.RegularExpressions;
 using Encina.Caching;
 using Encina.Diagnostics;
 using Encina.Tenancy;
@@ -16,8 +17,12 @@ namespace Encina.EntityFrameworkCore.Caching;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Read Caching</b>: During query execution (<see cref="ReaderExecutingAsync"/>),
-/// the interceptor generates a cache key from the SQL command, checks the cache for
+/// <b>Read Caching</b>: Only LINQ queries (<see cref="CommandSource.LinqQuery"/>) are cached. The
+/// commands of <c>SaveChanges</c>, <c>ExecuteUpdate</c>, <c>ExecuteDelete</c>, <c>ExecuteSqlRaw</c>,
+/// migrations and raw SQL queries run as written always reach the database. Raw SQL with LINQ composed
+/// over it (a filter, an ordering, <c>First</c>, a global query filter) is a LINQ query for EF Core, so
+/// it is cached.
+/// During query execution (<see cref="ReaderExecutingAsync"/>), the interceptor generates a cache key from the SQL command, checks the cache for
 /// existing results, and short-circuits database execution on cache hits by returning a
 /// <see cref="CachedDataReader"/>. On cache misses, the executed result is captured in
 /// <see cref="ReaderExecutedAsync"/>, serialized as a <see cref="CachedQueryResult"/>,
@@ -341,11 +346,16 @@ public sealed class QueryCacheInterceptor : DbCommandInterceptor, ISaveChangesIn
     // ──────────────────────────────────────────────
 
     /// <summary>
-    /// Determines whether the current command should be cached.
+    /// Determines whether the current command should be cached: only a LINQ query is. Every other
+    /// <see cref="CommandSource"/> (<c>SaveChanges</c>, raw SQL run as written, <c>ExecuteSqlRaw</c>, bulk
+    /// operations, migrations) can change data, so it is never looked up and never stored. EF Core reports
+    /// raw SQL with LINQ composed over it as a LINQ query.
     /// </summary>
     private bool ShouldCache(CommandEventData eventData)
     {
-        return _options.Enabled && eventData.Context is not null;
+        return _options.Enabled
+            && eventData.Context is not null
+            && eventData.CommandSource == CommandSource.LinqQuery;
     }
 
     /// <summary>
@@ -365,14 +375,25 @@ public sealed class QueryCacheInterceptor : DbCommandInterceptor, ISaveChangesIn
             return null;
         }
 
-        return requestContext is not null
-            ? _keyGenerator.Generate(command, context, requestContext)
-            : _keyGenerator.Generate(command, context);
+        // Same rule for a statement whose tables cannot be extracted in time: the key and the excluded-type
+        // check depend on the complete table list, so the query runs uncached.
+        try
+        {
+            return requestContext is not null
+                ? _keyGenerator.Generate(command, context, requestContext)
+                : _keyGenerator.Generate(command, context);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            QueryCacheLog.KeyGenerationTimedOutCacheBypassed(_logger);
+            return null;
+        }
     }
 
     /// <summary>
     /// The cache key of the query, or <see langword="null"/> when the query must run uncached: the
-    /// tenant is missing under multi-tenancy, or an entity type is excluded.
+    /// tenant is missing under multi-tenancy, key generation hit a regex timeout, or an entity type is
+    /// excluded.
     /// </summary>
     private QueryCacheKey? CacheableKey(DbCommand command, DbContext context) =>
         GenerateCacheKey(command, context) is { } cacheKey && !IsExcluded(cacheKey) ? cacheKey : null;
@@ -682,4 +703,11 @@ internal static partial class QueryCacheLog
         Level = LogLevel.Debug,
         Message = "Query cache bypassed: multi-tenancy is enabled and the request context has no tenant")]
     public static partial void TenantMissingCacheBypassed(ILogger logger);
+
+    // Records no SQL text and no table name.
+    [LoggerMessage(
+        EventId = 20106,
+        Level = LogLevel.Warning,
+        Message = "Query cache bypassed: cache key generation hit a regex timeout, so the query runs uncached")]
+    public static partial void KeyGenerationTimedOutCacheBypassed(ILogger logger);
 }

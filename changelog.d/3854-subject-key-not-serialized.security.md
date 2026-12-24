@@ -1,0 +1,1 @@
+- `Encina.Marten.GDPR`: `SubjectEncryptionKey` is now written by System.Text.Json as its version only (a converter replaces the default, because `[JsonIgnore]` cannot be combined with `required`), so serializing a key-bearing instance never leaks the key; deserializing the type now throws `NotSupportedException` (#3854)

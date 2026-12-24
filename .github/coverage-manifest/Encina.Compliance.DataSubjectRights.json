@@ -1,7 +1,7 @@
 {
   "package": "Encina.Compliance.DataSubjectRights",
   "generated": "2026-03-27T12:05:17Z",
-  "totalFiles": 63,
+  "totalFiles": 64,
   "targets": {
     "contract": 15,
     "guard": 20,
@@ -73,7 +73,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 0,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "Interface declaration only: there is no executable line a unit test can cover.",
+        "guard": "Interface declaration only: there is no executable line a guard test can cover."
+      }
     },
     "Aggregates/DSRRequestAggregate.cs": {
       "defaultTests": [
@@ -205,11 +213,11 @@
       "reason": "Static error factory methods",
       "targets": {
         "unit": 100,
-        "guard": 7
+        "guard": 11
       },
       "justifications": {
         "unit": "Every factory is a pure function asserted for its code and message.",
-        "guard": "Guard tests reach the null check and the code of ErasureIncomplete, 20 of 239 lines (8.37%); the other factories are pure functions covered by the unit flag."
+        "guard": "Guard tests reach the null check and the code of ErasureIncomplete and the refusal factory of the crypto-shredding strategy, 29 of 259 lines (11.20%); the other factories are pure functions covered by the unit flag."
       }
     },
     "DSRMartenExtensions.cs": {
@@ -229,13 +237,13 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 100,
-        "guard": 9,
-        "integration": 72
+        "guard": 65,
+        "integration": 75
       },
       "justifications": {
-        "unit": "Unit tests drive the failure paths and assert the activity status carries only the error code (measured 100.00%).",
-        "guard": "Guard tests reach only the constructor argument checks (measured 9.85%).",
-        "integration": "The integration tests run the erasure against real stores (measured 72.73%)."
+        "unit": "Unit tests drive the failure and refusal paths and assert the codes logged and tagged (measured 100.00%).",
+        "guard": "Guard tests reach the argument checks and the refusal of locations of another subject or of no defined origin (measured 65.33%).",
+        "integration": "The integration tests run the erasure against real stores (measured 75.33%)."
       }
     },
     "Erasure/HardDeleteErasureStrategy.cs": {
@@ -462,7 +470,31 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 90
+      },
+      "justifications": {
+        "unit": "Unit tests set and read every property of the record (measured 100.00%).",
+        "guard": "Guard tests construct the record in the executor and strategy refusal tests (measured 90.00%)."
+      }
+    },
+    "Model/PersonalDataOrigin.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 0,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "Enum declaration only: there is no executable line a unit test can cover.",
+        "guard": "Enum declaration only: there is no executable line a guard test can cover."
+      }
     },
     "Model/PortabilityResponse.cs": {
       "defaultTests": [

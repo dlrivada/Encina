@@ -42,9 +42,8 @@ public sealed class BreachMonitoredAttribute : Attribute
     /// Gets or sets the type of security event to generate from this request.
     /// </summary>
     /// <remarks>
-    /// Defaults to <see cref="SecurityEventType.Custom"/>. Detection rules can use this
-    /// value to apply type-specific evaluation logic (e.g., stricter thresholds for
-    /// <see cref="SecurityEventType.UnauthorizedAccess"/> events).
+    /// Defaults to <see cref="SecurityEventType.Custom"/>. Each built-in detection rule
+    /// evaluates one type and reports every event of that type as a potential breach.
     /// </remarks>
     public SecurityEventType EventType { get; set; } = SecurityEventType.Custom;
 }

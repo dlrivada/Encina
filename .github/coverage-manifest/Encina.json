@@ -31,13 +31,15 @@
     },
     "Abstractions/IdGeneration/IdGenerationErrors.cs": {
       "defaultTests": [
-        "unit"
+        "unit",
+        "guard"
       ],
       "defaultRule": "*Errors.cs",
       "reason": "Static error factory methods",
-      "targets": { "unit": 100 },
+      "targets": { "unit": 100, "guard": 100 },
       "justifications": {
-        "unit": "Every factory is a one-line Create call that the IdGeneration unit tests run (measured 100% on 2026-11-11, #3545)."
+        "unit": "Every factory is a single Create call that the unit tests run through the id types, the Snowflake generator and the factory itself, including the retry wait of the clock drift error.",
+        "guard": "The factories check no argument, so guard tests pin the accepted inputs, including a null parsed value, and reach every factory."
       }
     },
     "Abstractions/IdGeneration/IIdGenerator.cs": {
@@ -383,10 +385,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 100, "guard": 68, "contract": 80 },
+      "targets": { "unit": 100, "guard": 100, "contract": 80 },
       "justifications": {
         "unit": "Stream dispatch, the missing-handler path, the ungated-stream refusal with its activity error status and the staged stream behaviors are exercised by StagedPipelineExecutionTests and UngatedStreamGuardTests (measured 100%).",
-        "guard": "Guard tests stream an unhandled request, a null request and a request refused by the ungated-stream guard through IEncina.Stream; the handler pipeline path is left to the unit and contract tests (measured 68.00%).",
+        "guard": "Guard tests stream an unhandled request, a null request, a refused request and the handler pipeline through IEncina.Stream (measured 100%).",
         "contract": "Contract tests stream a request through the handler wrapper and a request refused by the ungated-stream guard (measured 80.00%); the missing-handler path is covered by unit tests."
       }
     },
@@ -513,9 +515,11 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 90 },
+      "targets": { "unit": 92, "guard": 75, "contract": 50 },
       "justifications": {
-        "unit": "Publish dispatch, handler resolution, error aggregation and activities are driven by the notification unit tests (measured 93% on 2026-12-01, #4564)."
+        "unit": "Publish dispatch, handler resolution, cancellation, thrown exceptions, a missing Handle method and activities are driven by the notification unit tests (measured 93.10%).",
+        "guard": "DispatcherGuardTests and the other guard tests publish a notification without handlers, a valid one, a cancelled one and one whose handler throws through IEncina.Publish (measured 76.44%).",
+        "contract": "The contract tests publish to handlers that succeed (measured 51.72%); handler failure, exception and cancellation paths are left to the unit and guard tests, and the missing-method path to the unit tests."
       }
     },
     "Dispatchers/Encina.RequestDispatcher.cs": {
@@ -524,7 +528,13 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 96, "guard": 94, "contract": 70 },
+      "justifications": {
+        "unit": "Send dispatch, both handler rejections, the cancellation path and the outcome metrics are exercised by the request dispatcher unit tests (measured 97.80%); only the command and query request kinds are left.",
+        "guard": "DispatcherGuardTests sends an unhandled request, a handler of the wrong type, a valid request and a cancelled one through IEncina.Send (measured 95.60%).",
+        "contract": "The contract tests send plain requests through IEncina.Send, successful and failing (measured 72.53%); the handler rejections, the cancellation path and the command and query kinds are not reached by them."
+      }
     },
     "Dispatchers/MediatorAssemblyScanner.cs": {
       "defaultTests": [
@@ -1073,7 +1083,12 @@
         "unit"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO with defaults and validation"
+      "reason": "Configuration POCO with defaults and validation",
+      "targets": { "unit": 100, "guard": 100 },
+      "justifications": {
+        "unit": "Every member, including the three refusing setters, is run by the Modules unit tests (#5207).",
+        "guard": "The Modules guard tests call every setter with accepted and refused values and every method with its argument checks (#5207)."
+      }
     },
     "Modules/Isolation/ModuleIsolationStrategy.cs": {
       "defaultTests": [
@@ -1090,10 +1105,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 85, "guard": 70, "contract": 80 },
+      "targets": { "unit": 100, "guard": 70, "contract": 80 },
       "justifications": {
-        "unit": "The constructors, message building and ToEncinaError are driven by the module isolation unit tests and CoreErrorCategoryTests (measured 97.73%).",
-        "guard": "Guard tests cover the null module name and the null schema lists of the constructors and the accepted null SQL statement; the constructors taking a validation result check nothing of their own and are left to the unit tests (measured 77.27%).",
+        "unit": "The constructors, message building and ToEncinaError are driven by ModuleIsolationViolationExceptionTests and the module isolation unit tests (measured 100%).",
+        "guard": "Guard tests cover the null module name and the null schema lists of the constructors and the accepted null SQL statement; the constructors taking a validation result check nothing of their own and are left to the unit tests (measured 72.22% on the full GuardTests run).",
         "contract": "The contract tests check the stable error code and the module name, unauthorized schemas and SQL statement carried in the error details (measured 81.82%)."
       }
     },
@@ -1132,10 +1147,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 95, "guard": 95 },
+      "targets": { "unit": 98, "guard": 98 },
       "justifications": {
-        "unit": "The unit tests run every public method, prefix-style names and the real regex timeout; only the no-group fallback of the private group helper is not reached (measured 98.1% on 2026-12-22, #5459).",
-        "guard": "The guard tests run null, blank and well-formed SQL through every public method; only the no-group fallback of the private group helper is not reached (measured 98.1% on 2026-12-22, #5459)."
+        "unit": "The unit tests run every public method, each identifier style and its escape, prefix-style names and the real regex timeout; nothing is out of reach (measured 100% on 2026-12-23, #5513).",
+        "guard": "The guard tests run null, blank and well-formed SQL, including a backtick name, through every public method; nothing is out of reach (measured 100% on 2026-12-23, #5513)."
       }
     },
     "Modules/Isolation/SqlServerPermissionScriptGenerator.cs": {
@@ -1289,10 +1304,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 95, "guard": 95 },
+      "targets": { "unit": 100, "guard": 100 },
       "justifications": {
-        "unit": "Every guard branch is driven through the real pipeline producers (measured 100%).",
-        "guard": "The guard methods are reached through the pipeline behaviors exercised by the guard tests (measured 100%)."
+        "unit": "Every guard branch is driven through the real pipeline producers and EncinaBehaviorGuardsTests drives both guards for the failing and passing case (measured 100%).",
+        "guard": "The guard methods are reached through the pipeline behaviors exercised by CommandActivityPipelineBehaviorGuardTests, CommandMetricsPipelineBehaviorGuardTests, QueryActivityPipelineBehaviorGuardTests and QueryMetricsPipelineBehaviorGuardTests (measured 100% on the full GuardTests run)."
       }
     },
     "Pipeline/EncinaNotificationGuards.cs": {
@@ -1598,8 +1613,22 @@
       "targets": { "unit": 100, "guard": 95, "contract": 92 },
       "justifications": {
         "unit": "UngatedStreamGuardTests drive every step kind, counterpart matching, neutral declarations, both opt-outs, the factory message, the per container cache and the read-only verdict (measured 100%).",
-        "guard": "The guard tests construct the settings and the guard with null and valid arguments, refuse open generic and factory steps, apply the global switch and stream a refused request through IEncina, and every guard-test AddEncina host evaluates the core neutral steps (measured 96.36%).",
-        "contract": "StreamRefusalContractTests stream a refused and a neutral-step request through IEncina.Stream, which runs the whole evaluation; the opt-out log paths are not part of that contract (measured 93.64%)."
+        "guard": "The guard tests construct the settings and the guard with null and valid arguments, refuse open generic and factory steps, apply the global switch and stream a refused request through IEncina, and every guard-test AddEncina host evaluates the core neutral steps (measured 98.61%).",
+        "contract": "StreamRefusalContractTests stream a refused and a neutral-step request through IEncina.Stream, which runs the whole evaluation; an open generic stream handler next to an open stream counterpart starts, the opt-out log paths are not part of that contract (measured 96.53%)."
+      }
+    },
+    "Pipeline/Streaming/UngatedStreamStartupCheck.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Hosted service that fails the host start when a registered stream request handler would be served without its request pipeline steps (#4928)",
+      "targets": { "unit": 100, "guard": 100, "contract": 89 },
+      "justifications": {
+        "unit": "UngatedStreamStartupCheckTests start hosts with closed and open generic stream handlers next to gates, counterparts, neutral steps, exemptions, factory steps and the global switch (measured 100%).",
+        "guard": "UngatedStreamStartupCheckGuardTests execute the constructor checks, the cancelled token, the closed and open handler verdicts and the steps closed over a stream request (measured 100%).",
+        "contract": "StreamRefusalContractTests start hosts through the registered hosted services with an ungated, neutral, open generic and global switch case; the stream-request-closed step and the logger-less paths are left to unit and guard tests (measured 89.47%)."
       }
     },
     "Pipeline/StreamPipelineBuilder.cs": {
@@ -1713,10 +1742,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 90, "guard": 75, "contract": 95 },
+      "targets": { "unit": 90, "guard": 84, "contract": 95 },
       "justifications": {
-        "unit": "CoreErrorCategoryTests runs all four TryAsync overloads on the success path, on the failure path and with a cancelled operation, which must propagate (measured 100%).",
-        "guard": "CoreErrorCategoryGuardTests calls all four overloads with valid arguments, with a null operation (a Left with the caller's code) and with a null, empty or blank error code on a failing operation (ArgumentException), plus a null message on the two message overloads; the cancellation rethrow is left to the unit and contract tests (measured 86.36%).",
+        "unit": "CoreErrorCategoryTests runs all four TryAsync overloads on the success path, on the failure path, with a guard exception raised inside the operation, with a cancelled operation (which must propagate) and with a null operation (ArgumentNullException) (measured 100%).",
+        "guard": "CoreErrorCategoryGuardTests calls all four overloads with valid arguments, with a null operation (ArgumentNullException naming the parameter) and with a null, empty or blank error code on a failing operation (ArgumentException), plus a null message on the two message overloads; the cancellation rethrow is left to the unit and contract tests (measured 84.62%).",
         "contract": "NotificationStrategyAndIsolationContractTests checks on all four overloads the success values, the Internal category and caller code of a failure, and that cancellation propagates (measured 100%)."
       }
     },
@@ -1919,10 +1948,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 70, "guard": 20 },
+      "targets": { "unit": 100, "guard": 20 },
       "justifications": {
-        "unit": "Routing and the instrumentation of each shard lookup are driven by the unit tests (measured 81.08%).",
-        "guard": "Guard tests cover the constructor guards of both decorators (measured 20.27%); the routing, tracing and metrics paths are left uncovered and are covered by the unit flag."
+        "unit": "Routing, tracing, metrics and delegation of both decorators are driven by InstrumentedShardRouterDiagnosticsTests and InstrumentedShardRouterTests (measured 100%).",
+        "guard": "The guard tests cover the constructor guards of both decorators and the forwarding members GetShardConnectionString and GetAllShardIds; the routing, tracing and metrics paths are left uncovered and are covered by the unit flag (measured 22.09% in a run filtered to InstrumentedShardRouterGuardTests; the full GuardTests suite measured 19.77% before GetShardConnectionString and GetAllShardIds were added to those tests, so the target of 20 holds only with them)."
       }
     },
     "Sharding/Diagnostics/ShardedDatabasePoolMetrics.cs": {
@@ -2653,7 +2682,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 100, "guard": 10 },
+      "justifications": {
+        "unit": "Internal phase over IReshardingServices and ILogger: unit tests reach every line with substitutes (measured 100% on 2026-12-23, #2127).",
+        "guard": "Guard tests can reach only the constructor and ExecuteAsync null checks (measured 10.20% on 2026-12-23, #2127)."
+      }
     },
     "Sharding/Resharding/Phases/CopyingPhase.cs": {
       "defaultTests": [
@@ -2661,7 +2695,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 100, "guard": 5 },
+      "justifications": {
+        "unit": "Internal phase over IReshardingServices and ILogger: unit tests reach every line with substitutes (measured 100% on 2026-12-23, #2127).",
+        "guard": "Guard tests can reach only the constructor and ExecuteAsync null checks (measured 7.58% on 2026-12-23, #2127)."
+      }
     },
     "Sharding/Resharding/Phases/CuttingOverPhase.cs": {
       "defaultTests": [
@@ -2701,7 +2740,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 90, "guard": 30 },
+      "justifications": {
+        "unit": "Unit tests drive plan generation, the identical-topologies error and the rebalancer failure; only the empty-steps branch, unreachable with a non-empty range list, is left.",
+        "guard": "Guard tests cover the constructor and request null checks and the identical-topologies result; plan building from affected ranges is behaviour that the unit tests own."
+      }
     },
     "Sharding/Resharding/Phases/ReplicatingPhase.cs": {
       "defaultTests": [
@@ -2709,7 +2753,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 100, "guard": 5 },
+      "justifications": {
+        "unit": "Internal phase over IReshardingServices and ILogger: unit tests reach every line with substitutes (measured 100% on 2026-12-23, #2127).",
+        "guard": "Guard tests can reach only the constructor and ExecuteAsync null checks (measured 7.81% on 2026-12-23, #2127)."
+      }
     },
     "Sharding/Resharding/Phases/ReshardingPhaseExecutor.cs": {
       "defaultTests": [
@@ -2717,7 +2766,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 95, "guard": 50 },
+      "justifications": {
+        "unit": "Unit tests run the whole phase sequence, failures, the vetoed cutover and state persistence.",
+        "guard": "Guard tests cover the constructor and argument null checks and a vetoed cutover; the multi-phase sequence and crash recovery need behaviour set-ups that unit tests own."
+      }
     },
     "Sharding/Resharding/Phases/VerifyingPhase.cs": {
       "defaultTests": [
@@ -2725,7 +2779,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 100, "guard": 5 },
+      "justifications": {
+        "unit": "Internal phase over IReshardingServices and ILogger: unit tests reach every line with substitutes (measured 100% on 2026-12-23, #2127).",
+        "guard": "Guard tests can reach only the constructor and ExecuteAsync null checks (measured 8.47% on 2026-12-23, #2127)."
+      }
     },
     "Sharding/Resharding/ReshardingBuilder.cs": {
       "defaultTests": [
@@ -2763,7 +2822,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 100, "guard": 20 },
+      "justifications": {
+        "unit": "Every line, including the Left arm of a failing phase, is run with substitutes for the services (measured 100% on 2026-12-23, #2127).",
+        "guard": "Guard tests reach the constructor, PlanAsync, ExecuteAsync and RollbackAsync null checks only (measured 22.91% on 2026-12-23, #2127); the rest is workflow logic covered by unit tests."
+      }
     },
     "Sharding/Resharding/ReshardingPhase.cs": {
       "defaultTests": [
@@ -3209,7 +3273,12 @@
         "guard"
       ],
       "defaultRule": "*Store.cs",
-      "reason": "Abstract/base store with mockeable deps"
+      "reason": "Abstract/base store with mockeable deps",
+      "targets": { "unit": 100, "guard": 35 },
+      "justifications": {
+        "unit": "Every member is driven by InMemoryTierStoreTests (measured 100%).",
+        "guard": "Guard tests (TimeBasedShardingGuardTests) reach only the argument checks and the duplicate-shard throw (measured 38.3% on the full GuardTests run)."
+      }
     },
     "Sharding/TimeBased/IReadOnlyEnforcer.cs": {
       "defaultTests": [],

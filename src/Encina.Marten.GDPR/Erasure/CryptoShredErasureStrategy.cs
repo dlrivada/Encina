@@ -21,9 +21,22 @@ namespace Encina.Marten.GDPR;
 /// unreadable. This satisfies GDPR Article 17 without modifying event history.
 /// </para>
 /// <para>
-/// <b>Erasure is subject-wide.</b> The subject id is taken from <see cref="PersonalDataLocation.EntityId"/> and
-/// every key of that subject is deleted, whatever <see cref="PersonalDataLocation.FieldName"/> says, so one
-/// location shreds every crypto-shredded field of the subject (#1144 tracks field-scoped keys).
+/// <b>Erasure is subject-wide.</b> The subject id is taken from <see cref="PersonalDataLocation.SubjectId"/>
+/// (never <see cref="PersonalDataLocation.EntityId"/>) and every key of that subject is deleted, whatever
+/// <see cref="PersonalDataLocation.FieldName"/> says, so one location shreds every crypto-shredded field of the
+/// subject (#1144 tracks field-scoped keys).
+/// </para>
+/// <para>
+/// <b>Event store only.</b> A location whose <see cref="PersonalDataLocation.Origin"/> is not
+/// <see cref="PersonalDataOrigin.EventStore"/> fails with
+/// <see cref="DSRErrors.LocationOriginNotEventStoreCode"/> and no key is destroyed.
+/// </para>
+/// <para>
+/// <b>Crypto-shredded types only.</b> An event-store location whose <see cref="PersonalDataLocation.EntityType"/>
+/// neither declares a <c>[CryptoShredded]</c> property nor reaches one through its properties and their declared
+/// types, including <c>[JsonDerivedType]</c>, fails with
+/// <see cref="DSRErrors.LocationNotCryptoShreddedCode"/> and no key is destroyed. A type that mixes encrypted and
+/// plain fields passes this check.
 /// </para>
 /// <para>
 /// <b>Idempotent.</b> Erasing a subject that is already forgotten succeeds (event 8480): the data subject rights
@@ -58,7 +71,7 @@ public sealed class CryptoShredErasureStrategy : IDataErasureStrategy
     /// <inheritdoc />
     /// <remarks>
     /// Calls <see cref="ISubjectKeyProvider.DeleteSubjectKeysAsync"/> for the subject in
-    /// <see cref="PersonalDataLocation.EntityId"/>; a subject that is already forgotten is a success.
+    /// <see cref="PersonalDataLocation.SubjectId"/>; a subject that is already forgotten is a success.
     /// </remarks>
     public async ValueTask<Either<EncinaError, Unit>> EraseFieldAsync(
         PersonalDataLocation location,
@@ -66,19 +79,33 @@ public sealed class CryptoShredErasureStrategy : IDataErasureStrategy
     {
         ArgumentNullException.ThrowIfNull(location);
 
+        if (location.Origin != PersonalDataOrigin.EventStore)
+        {
+            return DSRErrors.LocationOriginNotEventStore();
+        }
+
+        if (!HoldsCryptoShreddedFields(location.EntityType))
+        {
+            return DSRErrors.LocationNotCryptoShredded();
+        }
+
         using var activity = CryptoShreddingDiagnostics.StartErasure();
 
         // The data subject's own identifier is never logged (#1429, following #1314).
         _logger.ErasureRequested(location.EntityType.Name, location.FieldName);
 
         var result = await _subjectKeyProvider
-            .DeleteSubjectKeysAsync(location.EntityId, cancellationToken)
+            .DeleteSubjectKeysAsync(location.SubjectId, cancellationToken)
             .ConfigureAwait(false);
 
         return result.Match(
             Right: _ => Succeeded(activity),
             Left: error => Failed(activity, location, error));
     }
+
+    private static bool HoldsCryptoShreddedFields(Type entityType) =>
+        CryptoShreddedPropertyClassifier.IsOwner(entityType)
+        || CryptoShreddedPropertyClassifier.ReachesCryptoOwner(entityType);
 
     private static Either<EncinaError, Unit> Succeeded(System.Diagnostics.Activity? activity)
     {

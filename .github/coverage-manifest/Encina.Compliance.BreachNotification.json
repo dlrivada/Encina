@@ -64,7 +64,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "Unit tests set and read the attribute's event type, so its only executable line runs (measured 100%).",
+        "guard": "The attribute declares no constructor parameter and no method parameter, so a guard test has no argument to check."
+      }
     },
     "BreachDeadlineMonitorService.cs": {
       "defaultTests": [
@@ -72,7 +80,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 95,
+        "guard": 15
+      },
+      "justifications": {
+        "unit": "The monitoring cycle, per-breach publishing, the publish time bound, failure logging and cancellation are all driven through a real Host with a fake clock, so nearly every line is reachable (measured 99.1%).",
+        "guard": "Guard tests reach the constructor null checks and the argument check and completed-publish path of the internal WaitWithinBoundAsync; the monitoring cycle runs inside the hosted loop and is covered by the unit flag."
+      }
     },
     "BreachDetectionPipelineBehavior.cs": {
       "defaultTests": [
@@ -126,7 +142,7 @@
         "unit": 100
       },
       "justifications": {
-        "unit": "The options are plain properties and the fluent rule registration, all reached by the unit tests of the module including the tenant requirement option (measured 100%)."
+        "unit": "Unit tests assert the defaults, the tenant requirement option and drive the fluent detection rule registration, including the duplicate type (measured 100%)."
       }
     },
     "BreachNotificationOptionsValidator.cs": {
@@ -160,7 +176,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 17
+      },
+      "justifications": {
+        "unit": "Unit tests drive the rule with an event of its type and with an event of another type, so every line runs (measured 100%).",
+        "guard": "Guard tests reach the logger null check of the constructor and the event null check of EvaluateAsync; the evaluation itself needs no argument check and belongs to unit tests (measured 17.9%)."
+      }
     },
     "Detection/Rules/MassDataExfiltrationRule.cs": {
       "defaultTests": [
@@ -168,7 +192,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 17
+      },
+      "justifications": {
+        "unit": "Unit tests drive the rule with an event of its type and with an event of another type, so every line runs (measured 100%).",
+        "guard": "Guard tests reach the logger null check of the constructor and the event null check of EvaluateAsync; the evaluation itself needs no argument check and belongs to unit tests (measured 17.9%)."
+      }
     },
     "Detection/Rules/PrivilegeEscalationRule.cs": {
       "defaultTests": [
@@ -184,7 +216,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 17
+      },
+      "justifications": {
+        "unit": "Unit tests drive the rule with an event of its type and with an event of another type, so every line runs (measured 100%).",
+        "guard": "Guard tests reach the logger null check of the constructor and the event null check of EvaluateAsync; the evaluation itself needs no argument check and belongs to unit tests (measured 17.9%)."
+      }
     },
     "Detection/SecurityEventFactory.cs": {
       "defaultTests": [

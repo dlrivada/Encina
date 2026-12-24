@@ -1,0 +1,1 @@
+- `list_survivors.cs` now scores each file with the documented mutation formula (Killed, Timeout and RuntimeError count as detected over all considered mutants), lists files whose only tested mutants are timeouts, prints English text and has a `--self-test` flag (#3352)

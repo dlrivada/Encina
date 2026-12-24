@@ -126,6 +126,8 @@ public class RoutingSlipBuilderGuardTests
 
     #region Step WithMetadata Guards
 
+    // Indistinguishable: the member's own check is shadowed, because the next statement (the Dictionary indexer)
+    // throws ArgumentNullException("key") as well. Kept for the observable contract; not proof of the own check.
     [Fact]
     public void WithMetadata_NullKey_ThrowsArgumentNullException()
     {

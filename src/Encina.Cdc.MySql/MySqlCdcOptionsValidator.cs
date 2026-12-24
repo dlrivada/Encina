@@ -9,6 +9,8 @@ using Microsoft.Extensions.Options;
 
 using MySqlConnector;
 
+using SslMode = MySqlCdc.Constants.SslMode;
+
 namespace Encina.Cdc.MySql;
 
 /// <summary>
@@ -19,6 +21,10 @@ namespace Encina.Cdc.MySql;
 /// <para>
 /// Unix socket, named pipe and shared memory connections are local endpoints and need
 /// <see cref="MySqlCdcOptions.AllowLocalEndpoints"/>. Error messages never echo the connection string.
+/// </para>
+/// <para>
+/// <see cref="MySqlCdcOptions.ReplicationTransportSecurity"/> must be set to a defined value; there is no
+/// default. The warning naming the choice is logged by the connector, from the options it uses.
 /// </para>
 /// <para>
 /// When <see cref="MySqlCdcOptions.AllowLocalEndpoints"/> is set, a warning is logged once per named
@@ -42,19 +48,55 @@ internal sealed class MySqlCdcOptionsValidator : IValidateOptions<MySqlCdcOption
 
         var policy = new EndpointPolicy { AllowedSchemes = [], AllowLocalEndpoints = options.AllowLocalEndpoints };
         var error = EndpointValidator.ValidateHost(options.Hostname, nameof(options.Hostname), policy)
-            ?? ValidateConnectionString(options.ConnectionString, policy);
+            ?? ValidateConnectionString(options.ConnectionString, policy)
+            ?? ValidateTransportSecurity(options.ReplicationTransportSecurity);
         if (error is not null)
         {
             return ValidateOptionsResult.Fail($"MySqlCdcOptions.{error}");
         }
 
-        var optionsName = name ?? Options.DefaultName;
-        if (options.AllowLocalEndpoints && _warnedOptionNames.TryAdd(optionsName, 0))
+        WarnWhenRelaxed(name ?? Options.DefaultName, options.AllowLocalEndpoints);
+
+        return ValidateOptionsResult.Success;
+    }
+
+    private void WarnWhenRelaxed(string optionsName, bool allowLocalEndpoints)
+    {
+        if (allowLocalEndpoints && _warnedOptionNames.TryAdd(optionsName, 0))
         {
             MySqlCdcLog.EndpointValidationRelaxed(_logger, optionsName);
         }
+    }
 
-        return ValidateOptionsResult.Success;
+    /// <summary>
+    /// Maps the transport choice to the mode of the replication client.
+    /// </summary>
+    /// <param name="security">The choice made by the application.</param>
+    /// <returns>
+    /// The mode of the replication client, or <c>null</c> when no valid choice was made; a <c>null</c>
+    /// result must not be replaced by any mode.
+    /// </returns>
+    internal static SslMode? ToSslMode(MySqlCdcReplicationTransportSecurity? security) => security switch
+    {
+        MySqlCdcReplicationTransportSecurity.EncryptedWithoutCertificateValidation => SslMode.Require,
+        MySqlCdcReplicationTransportSecurity.Unencrypted => SslMode.Disabled,
+        _ => null,
+    };
+
+    private static string? ValidateTransportSecurity(MySqlCdcReplicationTransportSecurity? security)
+    {
+        const string property = nameof(MySqlCdcOptions.ReplicationTransportSecurity);
+        const string choices =
+            $"{nameof(MySqlCdcReplicationTransportSecurity.EncryptedWithoutCertificateValidation)} " +
+            "(TLS; the server certificate is not validated) or " +
+            $"{nameof(MySqlCdcReplicationTransportSecurity.Unencrypted)} (no TLS)";
+
+        if (security is not { } chosen)
+        {
+            return $"{property} must be set to {choices}.";
+        }
+
+        return Enum.IsDefined(chosen) ? null : $"{property} has an undefined value; set it to {choices}.";
     }
 
     private static string? ValidateConnectionString(string? connectionString, EndpointPolicy policy)

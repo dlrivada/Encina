@@ -176,9 +176,9 @@ public class PolicyBasedAuthorizationTests : IAsyncLifetime
     [Fact]
     public async Task Pipeline_ResourceAuthorize_OwnerCanEdit()
     {
-        // Arrange - user-123 owns the order
+        // Arrange - user-123 owns the order in the server-side store
         var behavior = CreateBehavior<EditOrderCommand, Unit>("user-123");
-        var request = new EditOrderCommand("order-1", "user-123");
+        var request = new EditOrderCommand("order-1");
         var context = _callerContext;
         var nextStepCalled = false;
 
@@ -201,7 +201,7 @@ public class PolicyBasedAuthorizationTests : IAsyncLifetime
     {
         // Arrange - user-456 does NOT own the order
         var behavior = CreateBehavior<EditOrderCommand, Unit>("user-456");
-        var request = new EditOrderCommand("order-1", "user-123");
+        var request = new EditOrderCommand("order-1");
         var context = _callerContext;
 
         RequestHandlerCallback<Unit> nextStep = () =>
@@ -436,7 +436,7 @@ public class PolicyBasedAuthorizationTests : IAsyncLifetime
     private sealed record SalesCommand : ICommand<Unit>;
 
     [ResourceAuthorize("CanEditOrder")]
-    private sealed record EditOrderCommand(string OrderId, string OwnerId) : ICommand<Unit>;
+    private sealed record EditOrderCommand(string OrderId) : ICommand<Unit>;
 
     // ── Custom authorization requirement + handler ──────────────────
 
@@ -448,6 +448,8 @@ public class PolicyBasedAuthorizationTests : IAsyncLifetime
         AuthorizationHandler<OrderOwnerRequirement, EditOrderCommand>,
         IAuthorizationHandler
     {
+        private static readonly Dictionary<string, string> StoredOwners = new() { ["order-1"] = "user-123" };
+
         protected override Task HandleRequirementAsync(
             AuthorizationHandlerContext context,
             OrderOwnerRequirement requirement,
@@ -455,7 +457,10 @@ public class PolicyBasedAuthorizationTests : IAsyncLifetime
         {
             var userId = context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
 
-            if (userId == resource.OwnerId)
+            // The owner comes from the server-side store, looked up by the resource id of the request.
+            if (userId is not null
+                && StoredOwners.TryGetValue(resource.OrderId, out var storedOwner)
+                && userId == storedOwner)
             {
                 context.Succeed(requirement);
             }

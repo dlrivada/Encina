@@ -244,10 +244,10 @@ Seven Dilemmas are open (1, 2, 3, 4, 6, 9 and 11); the maintainer answers them w
 
 ### Rationale
 
-- The codebase rule: `EitherHelpers.TryAsync` re-throws `OperationCanceledException` and converts every other exception (`src/Encina/Results/EitherHelpers.cs:38`); ADR-052 and AGENTS.md section 3 state that cancellation is not an error and propagates.
+- The codebase rule: `EitherHelpers.TryAsync` re-throws `OperationCanceledException` and converts every other exception (`src/Encina/Results/EitherHelpers.cs:47`); ADR-052 and AGENTS.md section 3 state that cancellation is not an error and propagates.
 
 **Class:** Settled
-**Settled by:** AGENTS.md section 3 (cancellation is not an error and propagates); ADR-052; `src/Encina/Results/EitherHelpers.cs:38`
+**Settled by:** AGENTS.md section 3 (cancellation is not an error and propagates); ADR-052; `src/Encina/Results/EitherHelpers.cs:47`
 
 </details>
 
@@ -531,7 +531,7 @@ REFERENCE FILES:
 | Contract (to be added by #686) | `src/Encina/Compliance/` | `IComplianceApplicabilityResolver`, `ComplianceContext`, `ComplianceProfile`, `ComplianceCapability`, `ComplianceRegulationCapabilities` |
 | Resolver package (to be added by #686) | `src/Encina.Compliance.Applicability/` | Host of the DSL, `CompositeComplianceResolver`, options validator, diagnostics |
 | Error factory with category (ADR-062, merged) | `src/Encina/Results/EncinaErrors.cs`, `src/Encina/Errors/ErrorCategory.cs` | Rule-set error codes |
-| Cancellation rule | `src/Encina/Results/EitherHelpers.cs:38` | Design Choice 10 |
+| Cancellation rule | `src/Encina/Results/EitherHelpers.cs:47` | Design Choice 10 |
 | Event ID registry | `src/Encina/Diagnostics/EventIdRanges.cs` | New field `ComplianceRules` |
 | EventId architecture test | `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs` | `AssemblyRanges` entry |
 | Operation audit | `src/Encina.Security.Audit/Abstractions/IOperationAuditStore.cs` | Skip records written by the #686 gate |

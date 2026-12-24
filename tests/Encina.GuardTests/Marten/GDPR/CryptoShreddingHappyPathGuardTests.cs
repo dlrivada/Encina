@@ -1,6 +1,7 @@
 using Encina.Compliance.DataSubjectRights;
 using Encina.Marten.GDPR;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
@@ -29,6 +30,74 @@ public sealed class CryptoShreddingHappyPathGuardTests : IDisposable
     public void Dispose()
     {
         _keyProvider.Clear();
+    }
+
+    // ─── MartenEventPersonalDataLocator and AddEncinaMartenGdpr argument checks (#5405) ───
+
+    [Fact]
+    public void MartenLocator_Constructor_NullArguments_Throw()
+    {
+        var session = NSubstitute.Substitute.For<global::Marten.IDocumentSession>();
+
+        Should.Throw<ArgumentNullException>(() => new MartenEventPersonalDataLocator(null!, NullLogger<MartenEventPersonalDataLocator>.Instance))
+            .ParamName.ShouldBe("session");
+        Should.Throw<ArgumentNullException>(() => new MartenEventPersonalDataLocator(session, null!))
+            .ParamName.ShouldBe("logger");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task MartenLocator_LocateAllData_BlankSubjectId_Throws(string? subjectId)
+    {
+        var sut = new MartenEventPersonalDataLocator(
+            NSubstitute.Substitute.For<global::Marten.IDocumentSession>(), NullLogger<MartenEventPersonalDataLocator>.Instance);
+
+        await Should.ThrowAsync<ArgumentException>(() => sut.LocateAllDataAsync(subjectId!).AsTask());
+    }
+
+    [Fact]
+    public void AddEncinaMartenGdpr_NullServices_Throws()
+    {
+        Should.Throw<ArgumentNullException>(() =>
+            global::Encina.Marten.GDPR.ServiceCollectionExtensions.AddEncinaMartenGdpr(null!))
+            .ParamName.ShouldBe("services");
+    }
+
+    // ─── The erasure router, reached through the registration (#5405) ───
+
+    [Theory]
+    [InlineData(PersonalDataOrigin.ApplicationStore, CryptoShreddingErrors.ErasureStrategyMissingCode)]
+    [InlineData((PersonalDataOrigin)0, DSRErrors.LocationOriginUnknownCode)]
+    public async Task ErasureRouter_NullLocationThrows_AndUnroutableLocationsFail(PersonalDataOrigin origin, string expectedCode)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddScoped(_ => NSubstitute.Substitute.For<global::Marten.IDocumentSession>());
+        services.AddEncinaMartenGdpr();
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var router = scope.ServiceProvider.GetRequiredService<IDataErasureStrategy>();
+
+        (await Should.ThrowAsync<ArgumentNullException>(() => router.EraseFieldAsync(null!).AsTask()))
+            .ParamName.ShouldBe("location");
+
+        var result = await router.EraseFieldAsync(new PersonalDataLocation
+        {
+            EntityType = typeof(string),
+            EntityId = "row-1",
+            SubjectId = "subject-1",
+            Origin = origin,
+            FieldName = "Email",
+            Category = PersonalDataCategory.Contact,
+            IsErasable = true,
+            IsPortable = false,
+            HasLegalRetention = false
+        });
+
+        result.IsLeft.ShouldBeTrue();
+        result.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe(expectedCode));
     }
 
     // ─── CryptoShreddingOptions (public) ───

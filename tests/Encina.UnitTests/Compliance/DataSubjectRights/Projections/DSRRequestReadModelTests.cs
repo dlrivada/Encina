@@ -128,12 +128,21 @@ public class DSRRequestReadModelTests
         model.HasActiveRestriction.ShouldBeTrue();
     }
 
+    [Fact]
+    public void HasActiveRestriction_RestrictionExtended_ShouldReturnTrue()
+    {
+        // Arrange: a restriction whose deadline was extended (Article 12(3)) is still being processed
+        var model = CreateModel(DSRRequestStatus.Extended, DataSubjectRight.Restriction);
+
+        // Act / Assert
+        model.HasActiveRestriction.ShouldBeTrue();
+    }
+
     [Theory]
     [InlineData(DSRRequestStatus.Completed)]
     [InlineData(DSRRequestStatus.Rejected)]
     [InlineData(DSRRequestStatus.Expired)]
-    [InlineData(DSRRequestStatus.Extended)]
-    public void HasActiveRestriction_RestrictionTerminalOrExtended_ShouldReturnFalse(DSRRequestStatus status)
+    public void HasActiveRestriction_RestrictionTerminal_ShouldReturnFalse(DSRRequestStatus status)
     {
         // Arrange
         var model = CreateModel(status, DataSubjectRight.Restriction);

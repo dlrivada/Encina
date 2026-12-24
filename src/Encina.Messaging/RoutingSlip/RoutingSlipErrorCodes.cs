@@ -26,9 +26,17 @@ public static class RoutingSlipErrorCodes
     public const string StepFailed = "routingslip.step_failed";
 
     /// <summary>
-    /// Compensation for a step failed.
+    /// Compensation for a step failed, so the completed steps were not all undone. The run returns
+    /// this code whatever started the compensation; see <see cref="RoutingSlipErrorDetails"/>.
     /// </summary>
     public const string CompensationFailed = "routingslip.compensation_failed";
+
+    /// <summary>
+    /// A compensation was not run because an earlier one failed and
+    /// <see cref="RoutingSlipOptions.ContinueCompensationOnFailure"/> is <see langword="false"/>.
+    /// It appears only in the details of a <see cref="CompensationFailed"/> error.
+    /// </summary>
+    public const string CompensationNotAttempted = "routingslip.compensation_not_attempted";
 
     /// <summary>
     /// The routing slip timed out.

@@ -118,11 +118,11 @@ Every field of `EventIdRanges.cs`. Zone is `historical` below 10000 and `zone` i
 | MQTT | 40150-40199 | Transports | zone |
 | AzureServiceBus | 40200-40249 | Transports | zone |
 | AmazonSQS | 40250-40299 | Transports | zone |
-| RedisPubSub | 4400-4449 | Transports | historical |
-| InMemory | 4450-4499 | Transports | historical |
-| GRpc | 4500-4549 | Transports | historical |
-| GraphQL | 4550-4599 | Transports | historical |
-| SignalR | 4600-4649 | Transports | historical |
+| RedisPubSub | 40300-40349 | Transports | zone |
+| InMemory | 40350-40399 | Transports | zone |
+| GRpc | 40400-40449 | Transports | zone |
+| GraphQL | 40450-40499 | Transports | zone |
+| SignalR | 40500-40549 | Transports | zone |
 | Sanitization | 50000-50099 | Security and compliance | zone |
 | SecurityAuditRead | 50100-50199 | Security and compliance | zone |
 | SecurityAudit | 50200-50299 | Security and compliance | zone |
@@ -372,11 +372,11 @@ Every block a plan reserved. Blocks below 10000 were recorded before the 10000+ 
 | 40150-40199 | Transports | #4007 MQTT (TR-1) | registered |
 | 40200-40249 | Transports | #4007 AzureServiceBus (TR-1) | registered |
 | 40250-40299 | Transports | #4007 AmazonSQS (TR-1) | registered |
-| 40300-40349 | Transports | #4007 RedisPubSub (TR-2) | reserved |
-| 40350-40399 | Transports | #4007 InMemory (TR-2) | reserved |
-| 40400-40449 | Transports | #4007 GRpc (TR-2) | reserved |
-| 40450-40499 | Transports | #4007 GraphQL (TR-2) | reserved |
-| 40500-40549 | Transports | #4007 SignalR (TR-2) | reserved |
+| 40300-40349 | Transports | #4007 RedisPubSub (TR-2) | registered |
+| 40350-40399 | Transports | #4007 InMemory (TR-2) | registered |
+| 40400-40449 | Transports | #4007 GRpc (TR-2) | registered |
+| 40450-40499 | Transports | #4007 GraphQL (TR-2) | registered |
+| 40500-40549 | Transports | #4007 SignalR (TR-2) | registered |
 | 50000-50099 | Security and compliance | #4007 Sanitization (SC-1) | registered |
 | 50100-50199 | Security and compliance | #4007 SecurityAuditRead (SC-1) | registered |
 | 50200-50299 | Security and compliance | #4007 SecurityAudit (SC-1) | registered |
@@ -445,6 +445,7 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | Cdc 11800-11899 | 11854-11891 | #2393, #634, #635, #636 |
 | Kafka | 40056-40075 | #587 |
 | Security 50600-50649 | 50605-50607 | #204 |
+| Security 50600-50649 | 50608 | #5418 |
 | Tenancy | 10605-10610 | #711 |
 | SecurityAuditRead | 50150-50155 | #1194 |
 | AspNetCore 200-249 | 226-229 | #454 |
@@ -460,7 +461,8 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | AuditMartenSubjectErasure (new, inside the 7200-7249 es-integrity-crypto block) | range 7200-7224, ids 7200-7207 used | #2903 |
 | SecurityAuditRead 50150-50155 | only 50150-50151 used | #1194 |
 | (new range) ComplianceNIS2Governance 7470-7499 | #827 (NIS2 sibling of #822); the #827 plan registers the range and uses ids from 7470 up | assigned 2026-11-13 |
-| DPIA | 8792-8794 #813, 8897-8899 #1243, 8849 free | |
+| DPIA | 8897-8899 already used by DPIALogMessages, so the #1243 plan reservation is stale; 8848-8849 free | |
+| ComplianceBreachNotification 8700-8799 | 8792-8793 and 8797 used by #4301 (PR #5353), 8794-8796 used by #5414 (PR #5508), 8798-8799 free | the reservations of the #813 plan (8792-8794) and the #1964 plan (8795-8799) are stale, tracked in #5511 |
 | LawfulBasis | 8387-8390 #815 | |
 | MessagingScheduling 11100-11199 | 11126-11189 (#1222, #146, #150, #133, #147) | |
 | FeatureFlags (new, #604) | 7300-7349: #604 owns the range; #300 7306-7309, #345 7310-7315, #451 7330-7339, #607 ServiceDiscovery 7340-7349 | |
@@ -476,8 +478,8 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | RabbitMQ | 40006-40008 | #252 |
 | NATS | 40110-40112 | #252 |
 | MQTT | 40156-40158 | #252 |
-| RedisPubSub | 4406-4408 | #252 |
-| InMemory | 4460-4462 | #252 |
+| RedisPubSub | 40306-40308 | #252 |
+| InMemory | 40360-40362 | #252 |
 | SQS | 40256-40259 (reused) | #252 |
 
 ### multitenancy-2 claims inside existing ranges (2026-11-18)
@@ -494,6 +496,7 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | --- | --- | --- |
 | Core | 10077-10083 | #2382 |
 | Core | 10084-10085 | #132 |
+| Core | 10091 | #4928 |
 | Messaging | 11727-11729 (reserved if planned) | #176 |
 
 ### Plan claims inside existing ranges and blocks (2026-11-27)

@@ -134,11 +134,13 @@ public sealed record ApproveOrderCommand(Guid OrderId) : ICommand;
 [RequirePermission("orders:create")]
 public sealed record CreateOrderCommand(OrderData Data) : ICommand;
 
-// Requires resource ownership
+// Requires resource ownership: the attribute names the member that holds the RESOURCE ID
 [DenyAnonymous]
-[RequireOwnership("OwnerId")]
-public sealed record UpdateOrderCommand(Guid OrderId, string OwnerId) : ICommand;
+[RequireOwnership("OrderId")]
+public sealed record UpdateOrderCommand(Guid OrderId, OrderData Data) : ICommand;
 ```
+
+`[RequireOwnership]` also needs an `IResourceOwnerResolver` that you register yourself; see [Resource ownership](#resource-ownership).
 
 ### 4. Set Security Context (ASP.NET Core Example)
 
@@ -162,13 +164,13 @@ Attributes are evaluated in priority order. The pipeline short-circuits on the f
 
 | Priority | Attribute | Check |
 |----------|-----------|-------|
-| 0 (bypass) | `[AllowAnonymous]` | Skips all checks |
+| 0 (skips the rest) | `[AllowAnonymous]` | Skips all checks |
 | 1 | `[DenyAnonymous]` | `IsAuthenticated == true` |
 | 2 | `[RequireRole]` | User has any listed role (OR) |
 | 3 | `[RequireAllRoles]` | User has all listed roles (AND) |
 | 4 | `[RequirePermission]` | Permission check via `IPermissionEvaluator` |
 | 5 | `[RequireClaim]` | Claim existence or exact value match |
-| 6 | `[RequireOwnership]` | Resource ownership via `IResourceOwnershipEvaluator` |
+| 6 | `[RequireOwnership]` | Owner resolved by `IResourceOwnerResolver` from the resource id, compared by `IResourceOwnershipEvaluator` |
 
 ### Custom Order
 
@@ -188,8 +190,8 @@ Multiple attributes can be combined freely. All must pass (AND logic between att
 [DenyAnonymous]                              // Must be authenticated
 [RequireRole("Manager", "Admin")]            // Must have Manager OR Admin role
 [RequirePermission("orders:approve")]        // Must have orders:approve permission
-[RequireOwnership("ReviewerId")]             // Must be the reviewer
-public sealed record ApproveOrderCommand(Guid OrderId, string ReviewerId) : ICommand;
+[RequireOwnership("OrderId")]                // Must be the owner stored with the order
+public sealed record ApproveOrderCommand(Guid OrderId) : ICommand;
 ```
 
 ---
@@ -260,7 +262,67 @@ services.AddScoped<IPermissionEvaluator, DatabasePermissionEvaluator>();
 services.AddEncinaSecurity();
 ```
 
+### Resource ownership
+
+`[RequireOwnership("OrderId")]` names the request member that holds the resource id. The owner is resolved on the server from the resource id by an `IResourceOwnerResolver`, then `IResourceOwnershipEvaluator` compares it with the current user.
+
+`AddEncinaSecurity` registers no `IResourceOwnerResolver`. Register your own; without one, every `[RequireOwnership]` check is denied.
+
+`ResolveOwnerIdAsync(Type requestType, object resourceId, CancellationToken)` returns `Either<EncinaError, Option<string>>`:
+
+| Result | Meaning |
+|--------|---------|
+| `Right(Some(owner))` | The stored owner id of the resource |
+| `Right(None)` | The resource was not found, or has no owner |
+| `Left` | The lookup failed |
+
+Every outcome other than an owner equal to the current user returns the same `encina.authorization.not_owner` error. One resolver serves every request type, so it switches on `requestType`. The lookup must respect the tenant of the current context; a resource of another tenant is reported as `None`. The request supplies only the resource id:
+
+`AppDbContext` and `Order` are your own types; `Order` has `Id`, `TenantId` and `OwnerId`.
+
+```csharp
+// Needs: using static LanguageExt.Prelude; and using Microsoft.EntityFrameworkCore;
+public sealed class OrderOwnerResolver(AppDbContext db, ITenantProvider tenants) : IResourceOwnerResolver
+{
+    public async ValueTask<Either<EncinaError, Option<string>>> ResolveOwnerIdAsync(
+        Type requestType, object resourceId, CancellationToken cancellationToken = default)
+    {
+        // One switch over the request types that declare [RequireOwnership]
+        var isOrderRequest = requestType == typeof(UpdateOrderCommand)
+            || requestType == typeof(ApproveOrderCommand);
+
+        if (!isOrderRequest || resourceId is not Guid orderId)
+        {
+            return Right<EncinaError, Option<string>>(None); // unrecognised request type: denied
+        }
+
+        var tenantId = tenants.GetCurrentTenantId();
+        if (tenantId is null)
+        {
+            return Right<EncinaError, Option<string>>(None); // no current tenant: do not query
+        }
+
+        var owner = await db.Orders
+            .Where(o => o.Id == orderId && o.TenantId == tenantId)
+            .Select(o => o.OwnerId)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return Right<EncinaError, Option<string>>(Optional(owner));
+    }
+}
+
+services.AddScoped<IResourceOwnerResolver, OrderOwnerResolver>();
+```
+
+Three rules apply to every resolver:
+
+- **Use the id that was checked.** The handler must use the same resource id the check saw. Read it from the request instance the pipeline received, and never re-read a different value (for example from the route or the body) after the check. Register sanitization before security, so the id the check reads is the sanitized one.
+- **A collection id reaches the resolver whole.** The pipeline treats only `null`, a blank string and `Guid.Empty` as a missing resource id; an empty collection is not blank and is passed to the resolver as it is. The resolver must define what an empty or partial collection means (for example `Right(None)` unless every element resolves to the current user's resource).
+- **Register security before the cache behavior.** Behaviors run in registration order (see [#2184](https://github.com/dlrivada/Encina/issues/2184) for the execution-order contract). Call `AddEncinaSecurity` before `AddEncinaCaching`, so the security checks run on every request, and do not give the cache behavior an earlier stage than security.
+
 ### Custom Ownership Evaluator
+
+`IsOwnerAsync(context, ownerId, ct)` receives the owner id that the resolver returned. The pipeline calls it only when the resolver returned an owner; without one the request is denied first.
 
 ```csharp
 public sealed class TeamOwnershipEvaluator : IResourceOwnershipEvaluator
@@ -269,11 +331,10 @@ public sealed class TeamOwnershipEvaluator : IResourceOwnershipEvaluator
 
     public TeamOwnershipEvaluator(ITeamService teamService) => _teamService = teamService;
 
-    public async ValueTask<bool> IsOwnerAsync<TResource>(
-        ISecurityContext context, TResource resource, string propertyName, CancellationToken ct)
+    public async ValueTask<bool> IsOwnerAsync(
+        ISecurityContext context, string? ownerId, CancellationToken ct)
     {
         // Support team-based ownership
-        var ownerId = typeof(TResource).GetProperty(propertyName)?.GetValue(resource)?.ToString();
         if (context.UserId is null || ownerId is null) return false;
 
         // Direct ownership
@@ -346,8 +407,9 @@ Meter: `Encina.Security`
 | 50600 | Debug | Authorization started |
 | 50601 | Information | Authorization allowed |
 | 50602 | Warning | Authorization denied |
-| 50603 | Debug | AllowAnonymous bypass |
+| 50603 | Debug | AllowAnonymous skips the checks |
 | 50604 | Warning | Missing security context |
+| 50608 | Warning | Ownership check denied (reason and error code only) |
 
 All log messages use `LoggerMessage.Define` for zero-allocation structured logging.
 
@@ -360,6 +422,8 @@ Enable via `SecurityOptions.AddHealthCheck = true`. The health check verifies th
 - `ISecurityContextAccessor`
 - `IPermissionEvaluator`
 - `IResourceOwnershipEvaluator`
+
+The health check does not check `IResourceOwnerResolver`.
 
 ```text
 GET /health
@@ -391,7 +455,7 @@ Authorization failures return `EncinaError` via Railway Oriented Programming (no
 
 `Encina.Security` emits only `encina.authorization.*` codes, defined as `EncinaErrorCodes.Authorization*` constants in the core package. A missing security context is treated as unauthenticated.
 
-All errors include structured metadata: `requestType`, `stage` and `requirement`; the 403 errors also include `userId`.
+All errors include structured metadata: `requestType`, `stage` and `requirement`; the 403 errors also include `userId`, except `encina.authorization.not_owner`, whose `userId` is always `null`.
 
 ---
 
@@ -415,7 +479,7 @@ Details of the entry are in the [decision audit reference](abac/reference/decisi
 3. **Use `RequireAuthenticatedByDefault = true`** in production: Opt out public endpoints with `[AllowAnonymous]`
 4. **Prefer `[RequirePermission]` over `[RequireRole]`**: Permissions are more granular and easier to manage at scale
 5. **Use `[RequireOwnership]` for resource-level access control**: Ensures users can only access their own resources
-6. **Monitor `security.authorization.denied` metric**: Alerts on unusual denial patterns can indicate attacks
+6. **Monitor `security.authorization.denied` metric**: Alerts on unusual denial patterns can point to unusual access patterns
 
 ---
 
@@ -458,6 +522,6 @@ Yes. ASP.NET Core authorization runs at the HTTP middleware level (before the re
 
 By default, requests without security attributes pass through without checks. Set `RequireAuthenticatedByDefault = true` to require authentication for all requests, then use `[AllowAnonymous]` to opt out specific request types.
 
-### How do I handle admin users who bypass ownership checks?
+### How do I handle admin users who are exempt from ownership checks?
 
-Combine attributes with role checks. The current implementation evaluates all attributes (AND logic between attributes), so you would need a custom evaluator or a separate admin-specific request type. Future versions may support attribute-level bypass policies.
+Combine attributes with role checks. The current implementation evaluates all attributes (AND logic between attributes), so you would need a custom `IResourceOwnershipEvaluator` (see [Custom Ownership Evaluator](#custom-ownership-evaluator)) or a separate admin-specific request type. Future versions may support attribute-level exemption policies.
