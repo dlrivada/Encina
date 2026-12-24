@@ -476,7 +476,7 @@ public sealed class SecurityPipelineBehavior<TRequest, TResponse> : IPipelineBeh
         catch (Exception ex)
 #pragma warning restore CA1031
         {
-            return DenyOwnership(requestTypeName, OwnershipReasonResolverThrew, null, ex.ForLogging());
+            return DenyOwnership(requestTypeName, OwnershipReasonResolverThrew, null, ex);
         }
     }
 
@@ -513,7 +513,7 @@ public sealed class SecurityPipelineBehavior<TRequest, TResponse> : IPipelineBeh
 
     private bool DenyOwnership(string requestTypeName, string reason, string? errorCode = null, Exception? exception = null)
     {
-        _logger.OwnershipCheckDenied(requestTypeName, reason, errorCode, exception);
+        _logger.OwnershipCheckDenied(requestTypeName, reason, errorCode, exception?.ForLogging());
         return false;
     }
 
