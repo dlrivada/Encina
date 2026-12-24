@@ -77,7 +77,8 @@
         rows.push({
           area: m.name,
           name: s.name,
-          rps: s.rps || 0,
+          // Throughput: null = unknown (shown as a dash, -1 here); 0 is a measured zero and shows as 0.
+          rps: s.rps != null ? s.rps : -1,
           // Offered rate is optional: -1 means unknown (closed model, or a run that did not record it).
           offered: s.offeredRps != null ? s.offeredRps : -1,
           mean: s.meanMs || 0,
@@ -111,7 +112,7 @@
       return `<tr>
         <td>${escape(r.area)}</td>
         <td>${escape(r.name)}</td>
-        <td class="num">${r.rps.toLocaleString()}</td>
+        <td class="num">${r.rps >= 0 ? r.rps.toLocaleString() : '&mdash;'}</td>
         <td class="num">${r.offered >= 0 ? r.offered.toLocaleString() : '&mdash;'}</td>
         <td class="num">${r.mean.toFixed(2)}</td>
         <td class="num">${r.p50.toFixed(2)}</td>
@@ -156,7 +157,7 @@
       const lines = [header.join('\t')];
       for (const m of (state.latest.modules || [])) {
         for (const s of (m.scenarios || [])) {
-          lines.push([m.name, s.name, s.rps, s.offeredRps ?? '', s.meanMs, s.p50Ms, s.p95Ms, s.p99Ms, (s.errorRate * 100).toFixed(3) + '%', s.requestCount].join('\t'));
+          lines.push([m.name, s.name, s.rps ?? '', s.offeredRps ?? '', s.meanMs, s.p50Ms, s.p95Ms, s.p99Ms, (s.errorRate * 100).toFixed(3) + '%', s.requestCount].join('\t'));
         }
       }
       navigator.clipboard.writeText(lines.join('\n')).then(() => {

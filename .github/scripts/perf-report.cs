@@ -777,11 +777,11 @@ static int RunLoadReportSelfTest(string root)
     // 4. Throughput is completed requests over the measured time, not the ok_rps column.
     Write("rate", "load-metrics/nbomber-r", Header, "Encina,msg-x,x-flow,00:00:10,global information,1000,1000,0,999999,0,1,2,1,1,1,1,0");
     var rate = Collect("rate", out _);
-    Check(rate.Count == 1 && Math.Abs(rate[0].Rps - 100.0) < 0.01, $"throughput must be ok/duration = 100, got {(rate.Count > 0 ? rate[0].Rps : double.NaN)}");
+    Check(rate.Count == 1 && Math.Abs((rate[0].Rps ?? double.NaN) - 100.0) < 0.01, $"throughput must be ok/duration = 100, got {(rate.Count > 0 ? rate[0].Rps : null)}");
 
     // 4b. On the real row, NBomber's ok_rps equals ok / duration (within tolerance).
     var real = Collect("dup", out _);
-    Check(real.Count == 1 && Math.Abs(real[0].Rps - 7200000.0 / 30.0) < 1.0, "the real row must give 240000 ops/s from ok/duration");
+    Check(real.Count == 1 && Math.Abs((real[0].Rps ?? double.NaN) - 7200000.0 / 30.0) < 1.0, "the real row must give 240000 ops/s from ok/duration");
 
     // 5. The offered rate is empty when absent and read when the harness wrote it.
     Check(dup.Count == 1 && dup[0].OfferedRps is null, "offered rate must be empty when the CSV has no offered_rate column");
@@ -824,6 +824,42 @@ static int RunLoadReportSelfTest(string root)
           && cachingScenarios.Any(s => s["provider"]?.GetValue<string>() == "redis" && s["rps"]?.GetValue<double>() == 100),
         "the redis scenario must be replaced by the fresh one (100 ops/s), not carried next to it");
     Check(!carriedModules.Any(m => m?["name"]?.GetValue<string>() == "caching (redis)"), "an old-style module name must be discarded");
+
+    // 7. A failed scenario (ok = 0, positive duration) has a measured throughput of 0 and LOWERS the mean;
+    // a scenario whose throughput is unknown (no duration, no ok_rps) is null and is left out of the mean;
+    // a carried-forward entry without rps stays unknown, one with rps 0 is a measured zero.
+    const string BareHeader = "test_suite,test_name,scenario,step_name,request_count,ok,failed,ok_mean";
+    var meanInput = Path.Combine(root, "mean", "in");
+    Write("mean/in", "load-metrics/nbomber-a", Header,
+        "Encina,mean-a,a-flow,00:00:10,global information,1000,1000,0,1,0,1,2,1,1,1,1,0",
+        "Encina,mean-b,b-flow,00:00:10,global information,0,0,100,0,0,0,0,0,0,0,0,0");
+    Write("mean/in", "load-metrics/nbomber-c", BareHeader, "Encina,mean-c,c-flow,global information,10,10,0,1");
+    var meanPrevious = Path.Combine(root, "mean", "previous.json");
+    File.WriteAllText(meanPrevious,
+        "{\"modules\":[{\"name\":\"keep\",\"carriedForward\":false,\"scenarios\":[" +
+        "{\"name\":\"no-rps (memory)\",\"provider\":\"memory\",\"errorRate\":0,\"p95Ms\":1}," +
+        "{\"name\":\"zero-rps (redis)\",\"provider\":\"redis\",\"rps\":0,\"errorRate\":0,\"p95Ms\":1}]}]}");
+    var meanOut = Path.Combine(root, "mean", "out");
+    Directory.CreateDirectory(meanOut);
+    GenerateLoadTestsReport(meanInput, meanOut, new JsonObject(), 0, "", meanPrevious);
+    var meanDoc = JsonNode.Parse(File.ReadAllText(Path.Combine(meanOut, "latest.json")));
+    var meanScenarios = meanDoc?["modules"]?.AsArray().SelectMany(m => m!["scenarios"]!.AsArray()).Select(s => s!.AsObject()).ToList() ?? new List<JsonObject>();
+    JsonObject? Find(string name) => meanScenarios.FirstOrDefault(s => s["name"]?.GetValue<string>() == name);
+    Check(Find("b-flow")?["rps"]?.GetValue<double>() == 0, "a failed scenario (ok = 0) must show a measured throughput of 0");
+    Check(Find("c-flow") is { } unknownRow && unknownRow.ContainsKey("rps") && unknownRow["rps"] is null, "a scenario with unknown throughput must emit rps null, not 0");
+    Check(Find("no-rps (memory)") is { } carriedNoRps && carriedNoRps["rps"] is null, "a carried-forward entry without rps must stay unknown (null)");
+    Check(Find("zero-rps (redis)")?["rps"]?.GetValue<double>() == 0, "a carried-forward entry with rps 0 is a measured zero");
+    var meanOps = meanDoc?["overall"]?["meanThroughputOps"]?.GetValue<double>();
+    Check(meanOps == 33.33, $"the mean must count the measured zeros (100, 0, 0 => 33.33) and skip the unknown, got {meanOps}");
+
+    // 8. The same-key conflict check compares the parsed values, not the rounded JSON: offered rates
+    // 100.001 and 100.002 are different measurements, and the message shows them unrounded.
+    Write("round", "load-metrics/nbomber-a", Header + ",offered_rate", RealRow + ",100.001");
+    Write("round", "harness/nbomber-a", Header + ",offered_rate", RealRow + ",100.002");
+    Collect("round", out var roundConflict);
+    Check(roundConflict is not null, "offered rates 100.001 and 100.002 must conflict (rounding must not hide a difference)");
+    Check(roundConflict is not null && roundConflict.Contains("100.001", StringComparison.Ordinal) && roundConflict.Contains("100.002", StringComparison.Ordinal),
+        $"the conflict message must show the original unrounded values, got '{roundConflict}'");
 
     return failures;
 }
@@ -1087,7 +1123,8 @@ static void GenerateLoadTestsReport(string inputDir, string outputDir, JsonObjec
     int countRps = 0, countP95 = 0, countErr = 0;
     foreach (var s in scenarios)
     {
-        if (s.Rps > 0) { sumRps += s.Rps; countRps++; }
+        // Unknown throughput (null) is left out; a measured zero counts.
+        if (s.Rps is { } measuredRps) { sumRps += measuredRps; countRps++; }
         if (s.P95Ms > 0) { sumP95 += s.P95Ms; countP95++; }
         sumErr += s.ErrorRate;
         countErr++;
@@ -1131,9 +1168,9 @@ static void GenerateLoadTestsReport(string inputDir, string outputDir, JsonObjec
                 totalScenarios++;
                 var csErr = cs["errorRate"]?.GetValue<double>() ?? 0;
                 if (csErr < 0.01) passing++; else failing++;
-                var csRps = cs["rps"]?.GetValue<double>() ?? 0;
+                var csRps = cs["rps"]?.GetValue<double>();
                 var csP95 = cs["p95Ms"]?.GetValue<double>() ?? 0;
-                if (csRps > 0) { sumRps += csRps; countRps++; }
+                if (csRps is { } carriedRps) { sumRps += carriedRps; countRps++; }
                 if (csP95 > 0) { sumP95 += csP95; countP95++; }
                 sumErr += csErr; countErr++;
             }
@@ -1297,9 +1334,13 @@ static List<LoadScenario> CollectLoadScenarios(List<string> csvFiles, string inp
                 // Throughput = completed requests / measured time. NBomber's ok_rps is the same
                 // quotient; recomputing it here keeps the number tied to the counts of the row.
                 var durationText = iDuration >= 0 && iDuration < cols.Length ? cols[iDuration] : "";
-                var throughput = iOk >= 0 && TimeSpan.TryParse(durationText, CultureInfo.InvariantCulture, out var measured) && measured > TimeSpan.Zero
+                // Null = unknown (no usable duration and no ok_rps column); 0 = measured zero.
+                double? throughput = iOk >= 0 && TimeSpan.TryParse(durationText, CultureInfo.InvariantCulture, out var measured) && measured > TimeSpan.Zero
                     ? okCount / measured.TotalSeconds
-                    : ParseDbl(cols, iOkRps);
+                    : (iOkRps >= 0 && iOkRps < cols.Length
+                        && double.TryParse(cols[iOkRps], NumberStyles.Any, CultureInfo.InvariantCulture, out var reportedRps)
+                        ? reportedRps
+                        : null);
 
                 // The offered rate is written by the harness; blank or absent stays unknown (null).
                 // NBomber owns nbomber-report.csv, so the harness writes the rate either as an
@@ -1335,10 +1376,11 @@ static List<LoadScenario> CollectLoadScenarios(List<string> csvFiles, string inp
                 var key = $"{sc.Module}|{sc.Name}|{sc.Provider}";
                 if (byKey.TryGetValue(key, out var existing))
                 {
-                    var a = existing.ToJson().ToJsonString();
-                    var b = sc.ToJson().ToJsonString();
-                    if (a != b)
+                    // Compare the parsed values: the JSON rounds, and rounding must not hide a difference.
+                    if (!existing.SameValuesAs(sc))
                     {
+                        var a = existing.Describe();
+                        var b = sc.Describe();
                         conflict = $"Conflicting load-test rows for module '{sc.Module}', scenario '{sc.Name}', provider '{sc.Provider}':{Environment.NewLine}" +
                                    $"  first : {a}{Environment.NewLine}  second: {b} (from '{file}'){Environment.NewLine}" +
                                    "Refusing to choose one silently.";
@@ -1579,8 +1621,11 @@ sealed class LoadScenario
     public long RequestCount { get; set; }
     public long FailCount { get; set; }
 
-    /// <summary>Measured throughput: completed (ok) requests divided by the measured time.</summary>
-    public double Rps { get; set; }
+    /// <summary>
+    /// Measured throughput: completed (ok) requests divided by the measured time. Null = unknown,
+    /// 0 = measured zero (for example every request failed).
+    /// </summary>
+    public double? Rps { get; set; }
 
     /// <summary>
     /// Rate the harness offered (open-model injection), written by the harness into the optional
@@ -1596,13 +1641,29 @@ sealed class LoadScenario
     public double MaxMs { get; set; }
     public double ErrorRate { get; set; }
 
+    /// <summary>True when every parsed value is identical (no rounding).</summary>
+    public bool SameValuesAs(LoadScenario o) =>
+        Name == o.Name && Module == o.Module && Provider == o.Provider
+        && RequestCount == o.RequestCount && FailCount == o.FailCount
+        && Rps == o.Rps && OfferedRps == o.OfferedRps
+        && MeanMs == o.MeanMs && P50Ms == o.P50Ms && P95Ms == o.P95Ms && P99Ms == o.P99Ms
+        && StdDevMs == o.StdDevMs && MinMs == o.MinMs && MaxMs == o.MaxMs && ErrorRate == o.ErrorRate;
+
+    /// <summary>The original, unrounded values, for error messages.</summary>
+    public string Describe()
+    {
+        static string F(double? v) => v is { } d ? d.ToString("R", CultureInfo.InvariantCulture) : "null";
+        return $"requestCount={RequestCount}, failCount={FailCount}, rps={F(Rps)}, offeredRps={F(OfferedRps)}, meanMs={F(MeanMs)}, " +
+               $"p50Ms={F(P50Ms)}, p95Ms={F(P95Ms)}, p99Ms={F(P99Ms)}, stdDevMs={F(StdDevMs)}, minMs={F(MinMs)}, maxMs={F(MaxMs)}, errorRate={F(ErrorRate)}";
+    }
+
     public JsonObject ToJson() => new()
     {
         ["name"] = Name,
         ["provider"] = Provider,
         ["requestCount"] = RequestCount,
         ["failCount"] = FailCount,
-        ["rps"] = Math.Round(Rps, 2),
+        ["rps"] = Rps is { } measured ? JsonValue.Create(Math.Round(measured, 2)) : null,
         ["offeredRps"] = OfferedRps is { } offered ? JsonValue.Create(Math.Round(offered, 2)) : null,
         ["meanMs"] = Math.Round(MeanMs, 3),
         ["p50Ms"] = Math.Round(P50Ms, 3),
