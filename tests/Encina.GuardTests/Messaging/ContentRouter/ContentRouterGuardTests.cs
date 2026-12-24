@@ -129,6 +129,70 @@ public class ContentRouterGuardTests
         (await Should.ThrowAsync<ArgumentNullException>(act)).ParamName.ShouldBe("message");
     }
 
+    [Fact]
+    public async Task RouteAsync_ValidArguments_NoMatchWithDefaultRoute_ExecutesTheDefaultRoute()
+    {
+        var router = CreateRouter();
+        var definition = ContentRouterBuilder.Create<TestMessage, string>()
+            .When("never", _ => false)
+            .RouteTo(_ => Either<EncinaError, string>.Right("matched"))
+            .Default(_ => Either<EncinaError, string>.Right("fallback"))
+            .Build();
+
+        var result = await router.RouteAsync(definition, new TestMessage());
+
+        var routed = result.RightAsEnumerable().First().RouteResults.ShouldHaveSingleItem();
+        routed.Result.ShouldBe("fallback");
+    }
+
+    [Fact]
+    public async Task RouteAsync_ValidArguments_NoMatchWithThrowOnNoMatch_ReturnsNoMatchingRouteError()
+    {
+        var router = new ContentRouterClass(
+            new ContentRouterOptions { ThrowOnNoMatch = true },
+            NullLogger<ContentRouterClass>.Instance);
+        var definition = ContentRouterBuilder.Create<TestMessage, string>()
+            .When("never", _ => false)
+            .RouteTo(_ => Either<EncinaError, string>.Right("matched"))
+            .Build();
+
+        var result = await router.RouteAsync(definition, new TestMessage());
+
+        result.IsLeft.ShouldBeTrue();
+        result.LeftAsEnumerable().First().GetCode().IfNone(string.Empty)
+            .ShouldBe(ContentRouterErrorCodes.NoMatchingRoute);
+    }
+
+    [Fact]
+    public async Task RouteAsync_ValidArguments_HandlerThrows_ReturnsRouteExecutionFailedError()
+    {
+        var router = CreateRouter();
+        var definition = ContentRouterBuilder.Create<TestMessage, string>()
+            .When("boom", _ => true)
+            .RouteTo((Func<TestMessage, Either<EncinaError, string>>)(_ => throw new InvalidOperationException("boom")))
+            .Build();
+
+        var result = await router.RouteAsync(definition, new TestMessage());
+
+        result.IsLeft.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task RouteAsync_ValidArguments_HandlerCancelled_ReturnsRouterCancelledError()
+    {
+        var router = CreateRouter();
+        var definition = ContentRouterBuilder.Create<TestMessage, string>()
+            .When("cancel", _ => true)
+            .RouteTo((Func<TestMessage, Either<EncinaError, string>>)(_ => throw new OperationCanceledException()))
+            .Build();
+
+        var result = await router.RouteAsync(definition, new TestMessage());
+
+        result.IsLeft.ShouldBeTrue();
+        result.LeftAsEnumerable().First().GetCode().IfNone(string.Empty)
+            .ShouldBe(ContentRouterErrorCodes.RouterCancelled);
+    }
+
     #endregion
 
     #region ContentRouterBuilder<TMessage, TResult>.When
