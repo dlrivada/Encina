@@ -110,7 +110,10 @@ public sealed class NBomberArgumentErrorTests
         // A workflow step that starts failing with exit 2 must be caught here, not in a nightly run.
         var invocations = ReadWorkflowHarnessInvocations();
 
-        invocations.Count.ShouldBeGreaterThan(5);
+        var harnessLines = File.ReadAllLines(Path.Combine(FindRepositoryRoot(), ".github", "workflows", "load-tests.yml"))
+            .Count(line => line.Contains("Encina.NBomber.csproj", StringComparison.Ordinal));
+        invocations.Count.ShouldBe(harnessLines);
+        invocations.Count.ShouldBeGreaterThan(0);
         foreach (var arguments in invocations)
         {
             var options = NbomberOptions.Parse(arguments);

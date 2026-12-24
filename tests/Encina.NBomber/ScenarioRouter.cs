@@ -116,7 +116,7 @@ internal static class ScenarioRouter
     }
 
     /// <summary>Exit code of a run whose command line has an unknown option or an option without its value.</summary>
-    internal const int ArgumentErrorExitCode = 2;
+    internal const int ArgumentErrorExitCode = InvalidArgumentsExitCode;
 
     /// <summary>Writes every command line error and returns <see cref="ArgumentErrorExitCode"/>.</summary>
     /// <param name="errors">The errors collected by <c>NbomberOptions.Parse</c>; they name options, never values.</param>
