@@ -143,7 +143,8 @@ public class AIActCompliancePipelineBehaviorTests
         // Arrange
         SetupValidator(requiresOversight: true);
         var logger = new FakeLogger<AIActCompliancePipelineBehavior<SampleHighRiskRequest, Unit>>();
-        var behavior = CreateGatedBehavior(null, logger, o => o.EnforcementMode = AIActEnforcementMode.Warn);
+        var gate = Substitute.For<IHumanOversightGate>();
+        var behavior = CreateGatedBehavior(gate, logger, o => o.EnforcementMode = AIActEnforcementMode.Warn);
         var handlerCalls = 0;
 
         // Act
@@ -154,6 +155,7 @@ public class AIActCompliancePipelineBehaviorTests
         result.IsRight.ShouldBeTrue();
         handlerCalls.ShouldBe(1);
         ShouldHaveWarnedOversightNotEnforced(logger);
+        gate.ReceivedCalls().ShouldBeEmpty();
     }
 
     [Fact]
