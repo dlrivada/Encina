@@ -166,7 +166,6 @@ public sealed class SoftDeleteInterceptor : SaveChangesInterceptor
         }
     }
 
-
     /// <summary>
     /// Resolves the caller identity from the ambient request context (the one
     /// <c>IEncina.Send/Publish/Stream</c> or <c>UseEncinaContext()</c> put on the accessor).

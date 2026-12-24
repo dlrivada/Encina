@@ -437,10 +437,11 @@ public static class ServiceCollectionExtensions
     {
         if (!config.UseAuditing && !config.UseSoftDelete) return;
 
-        services.TryAddSingleton(new InterceptorWiringExpectations<TDbContext>(
+        // The last registration wins, like the keyed interceptors it describes.
+        services.Replace(ServiceDescriptor.Singleton(new InterceptorWiringExpectations<TDbContext>(
             config.UseAuditing,
             config.UseSoftDelete,
-            config.UseAuditing && config.AuditingOptions.LogChangesToStore));
+            config.UseAuditing && config.AuditingOptions.LogChangesToStore)));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<
             Microsoft.Extensions.Hosting.IHostedService, InterceptorWiringStartupCheck<TDbContext>>());
     }

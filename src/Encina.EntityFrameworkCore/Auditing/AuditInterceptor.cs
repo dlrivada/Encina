@@ -74,6 +74,7 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
     // completed save of one context never touches another context's entries (#2477).
     private static readonly ConditionalWeakTable<DbContext, List<PendingAuditEntry>> PendingEntries = new();
     private readonly ConcurrentDictionary<Type, byte> _warnedContextTypes = new();
+    private readonly ConcurrentDictionary<Type, byte> _warnedUnacceptedContextTypes = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AuditInterceptor"/> class.
@@ -312,6 +313,9 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
             .Where(static e => ActionOf(e.State) is not null && e.Entity is not AuditLogEntryEntity)
             .ToList();
 
+        // The entries of this save replace whatever an earlier save of the context left behind (for example a save
+        // that a later interceptor aborted before it began): they never accumulate across saves.
+        PendingEntries.Remove(context);
         if (entries.Count == 0)
         {
             return;
@@ -428,6 +432,12 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
         PendingEntries.Remove(context);
         try
         {
+            if (HasUnacceptedChanges(context))
+            {
+                WarnUnacceptedOnce(context);
+                return (null, taken);
+            }
+
             return (ResolveStore(context), taken);
         }
         catch (Exception ex)
@@ -448,6 +458,14 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
             OldValues: pending.OldValues,
             NewValues: pending.NewValues,
             CorrelationId: pending.CorrelationId);
+
+    private void WarnUnacceptedOnce(DbContext context)
+    {
+        if (_warnedUnacceptedContextTypes.TryAdd(context.GetType(), 0))
+        {
+            Log.AuditLogSkippedForUnacceptedChanges(_logger, context.GetType());
+        }
+    }
 
     // A failed audit write leaves its row tracked as Added in the business context, where every later save would
     // retry it; it is detached so the failure stays that one entry's.
@@ -476,8 +494,31 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
 
     // The changes are captured only when a store can be resolved: serializing every entity of every save for a
     // store that does not exist would be wasted work.
-    private bool ShouldCaptureForStore(DbContext? context) =>
-        _options.LogChangesToStore && context is not null && ResolveStore(context) is not null;
+    // A store that cannot be built (a custom store whose constructor throws) never aborts the business save.
+    private bool ShouldCaptureForStore(DbContext? context)
+    {
+        if (!_options.LogChangesToStore || context is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            return ResolveStore(context) is not null;
+        }
+        catch (Exception ex)
+        {
+            Log.FailedToPersistAuditEntries(_logger, ex.ForLogging());
+            return false;
+        }
+    }
+
+    // SaveChanges(acceptAllChangesOnSuccess: false) leaves the saved entities tracked as Added/Modified/Deleted; the
+    // store saves through the same context, so it would send them again. Nothing is persisted for such a save
+    // (the issue that tracks a proper write is linked in the changelog and the audit page).
+    private static bool HasUnacceptedChanges(DbContext context) =>
+        context.ChangeTracker.Entries().Any(static e =>
+            e.Entity is not AuditLogEntryEntity && e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted);
 
     // The store that receives the rows of a save (#2477, F2):
     //  - a store passed to the constructor wins;
@@ -606,4 +647,10 @@ internal static partial class Log
         Level = LogLevel.Warning,
         Message = "No audit log store can be used for {ContextType}: LogChangesToStore is enabled but no IAuditLogStore is registered, or the context does not map AuditLogEntryEntity, so no audit log rows are written for it")]
     public static partial void AuditLogStoreUnavailable(ILogger logger, Type contextType);
+
+    [LoggerMessage(
+        EventId = 20177,
+        Level = LogLevel.Warning,
+        Message = "Audit log rows skipped for {ContextType}: the save did not accept its changes (acceptAllChangesOnSuccess: false), so writing the rows through the same context would send them again")]
+    public static partial void AuditLogSkippedForUnacceptedChanges(ILogger logger, Type contextType);
 }

@@ -1,3 +1,4 @@
+using Encina.Diagnostics;
 using Encina.DomainModeling.Auditing;
 using Encina.EntityFrameworkCore.Auditing;
 using Encina.EntityFrameworkCore.SoftDelete;
@@ -6,6 +7,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace Encina.EntityFrameworkCore;
 
@@ -30,9 +32,12 @@ internal sealed record InterceptorWiringExpectations<TDbContext>(bool Auditing, 
 /// <typeparam name="TDbContext">The context type the interceptors are attached to.</typeparam>
 internal sealed class InterceptorWiringStartupCheck<TDbContext>(
     IServiceProvider services,
-    InterceptorWiringExpectations<TDbContext> expectations) : IHostedService
+    InterceptorWiringExpectations<TDbContext> expectations,
+    ILogger<InterceptorWiringStartupCheck<TDbContext>> logger) : IHostedService
     where TDbContext : DbContext
 {
+    private sealed record Inspection(List<IInterceptor> Interceptors, bool RootOptions, bool MapsAuditLog);
+
     /// <inheritdoc/>
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -46,7 +51,56 @@ internal sealed class InterceptorWiringStartupCheck<TDbContext>(
     internal void Verify()
     {
         VerifyStore();
-        VerifyInterceptors();
+        if (Inspect() is not { } inspection)
+        {
+            return;
+        }
+
+        Require(expectations.Auditing, inspection.Interceptors.OfType<AuditInterceptor>().Any(), "UseAuditing", nameof(AuditInterceptor));
+        Require(expectations.SoftDelete, inspection.Interceptors.OfType<SoftDeleteInterceptor>().Any(), "UseSoftDelete", nameof(SoftDeleteInterceptor));
+        VerifyAuditLogWrite(inspection);
+    }
+
+    // Builds the options (and, for the audit log, the context) in a fresh scope. A resolution error that is not about
+    // the interceptors (an AddDbContext lambda that needs a per-request service) must not stop the host: it is
+    // reported once by a warning and the wiring is left unchecked.
+    private Inspection? Inspect()
+    {
+        try
+        {
+            using var scope = services.CreateScope();
+            var core = scope.ServiceProvider.GetService<DbContextOptions<TDbContext>>()?.FindExtension<CoreOptionsExtension>();
+            var maps = !expectations.LogChangesToStore || MapsAuditLog(scope.ServiceProvider);
+            return new Inspection(core?.Interceptors?.ToList() ?? [], ReferenceEquals(core?.ApplicationServiceProvider, services), maps);
+        }
+        catch (Exception ex)
+        {
+            Log.WiringCheckSkipped(logger, typeof(TDbContext), ex.ForLogging());
+            return null;
+        }
+    }
+
+    private static bool MapsAuditLog(IServiceProvider scopedServices) =>
+        scopedServices.GetService<TDbContext>()?.Model.FindEntityType(typeof(AuditLogEntryEntity)) is not null;
+
+    private void VerifyAuditLogWrite(Inspection inspection)
+    {
+        if (!expectations.LogChangesToStore)
+        {
+            return;
+        }
+
+        if (!inspection.MapsAuditLog)
+        {
+            throw new InvalidOperationException(
+                $"AuditingOptions.LogChangesToStore is enabled for {typeof(TDbContext).Name} but the context does not map AuditLogEntryEntity: call modelBuilder.ApplyConfiguration(new AuditLogEntryEntityConfiguration()) in OnModelCreating.");
+        }
+
+        if (inspection.RootOptions && services.GetService<AuditLogStoreEFRegistration>() is null)
+        {
+            throw new InvalidOperationException(
+                $"AuditingOptions.LogChangesToStore is enabled for {typeof(TDbContext).Name}, registered with AddDbContextPool or AddDbContextFactory, but UseAuditLogStore is off: such contexts only write audit rows through the built-in store, so a custom IAuditLogStore would never be used.");
+        }
     }
 
     private void VerifyStore()
@@ -57,18 +111,6 @@ internal sealed class InterceptorWiringStartupCheck<TDbContext>(
                 $"AuditingOptions.LogChangesToStore is enabled for {typeof(TDbContext).Name} but no IAuditLogStore is registered: enable UseAuditLogStore or register your own store.");
         }
     }
-
-    private void VerifyInterceptors()
-    {
-        using var scope = services.CreateScope();
-        var interceptors = InterceptorsOf(scope.ServiceProvider);
-        Require(expectations.Auditing, interceptors.OfType<AuditInterceptor>().Any(), "UseAuditing", nameof(AuditInterceptor));
-        Require(expectations.SoftDelete, interceptors.OfType<SoftDeleteInterceptor>().Any(), "UseSoftDelete", nameof(SoftDeleteInterceptor));
-    }
-
-    private static List<IInterceptor> InterceptorsOf(IServiceProvider scopeServices) =>
-        scopeServices.GetService<DbContextOptions<TDbContext>>()?.FindExtension<CoreOptionsExtension>()?.Interceptors?.ToList()
-        ?? [];
 
     private static void Require(bool enabled, bool attached, string option, string interceptor)
     {

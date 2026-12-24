@@ -60,6 +60,10 @@ internal static partial class Log
 
     // Outbox Processor: EventIds 20176-20184 were retired when the EF Core processor moved onto
     // Encina.Messaging.Outbox.OutboxProcessorBase, which logs through MessagingLog (11577-11583, 11708).
+    // 20176-20178 were then reused: 20176 and 20177 by the audit interceptor (Auditing/AuditInterceptor.cs) and 20178
+    // below by the wiring start check; 20179-20184 stay free.
+    [LoggerMessage(EventId = 20178, Level = LogLevel.Warning, Message = "The audit and soft delete wiring of {ContextType} could not be checked at host start because its options or context could not be built; the interceptors are not verified")]
+    public static partial void WiringCheckSkipped(ILogger logger, Type contextType, Exception exception);
 
     // Module Isolation (40-49)
     [LoggerMessage(EventId = 20185, Level = LogLevel.Error, Message = "Module isolation violation detected: Module '{ModuleName}' attempted to access unauthorized schemas [{UnauthorizedSchemas}]. Allowed schemas: [{AllowedSchemas}]")]
