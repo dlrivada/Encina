@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.EntityFrameworkCore.Benchmarks.ScheduledMessageStoreEFBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+INTEL XEON PLATINUM 8573C 3.48GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 10.26 GB Available
+.NET SDK 11.0.101
+  [Host]   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  ShortRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>Job=ShortRun  InvocationCount=1  IterationCount=3  
+LaunchCount=1  UnrollFactor=1  WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method             </th><th>Mean </th><th>Error</th><th>StdDev</th><th>Ratio</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>GetDueMessagesAsync</td><td>1,091.13 μs</td><td>440.58 μs</td><td>24.150 μs</td><td>1.00</td><td>340.23 KB</td><td>1.000</td>
+</tr><tr><td>AddAsync</td><td>74.58 μs</td><td>23.78 μs</td><td>1.303 μs</td><td>0.07</td><td>3.34 KB</td><td>0.010</td>
+</tr><tr><td>RescheduleRecurringAsync</td><td>196.33 μs</td><td>138.79 μs</td><td>7.608 μs</td><td>0.18</td><td>12.94 KB</td><td>0.038</td>
+</tr><tr><td>MarkAsFailedAsync</td><td>198.10 μs</td><td>110.26 μs</td><td>6.044 μs</td><td>0.18</td><td>12.84 KB</td><td>0.038</td>
+</tr><tr><td>GetRecurringMessagesAsync</td><td>658.32 μs</td><td>127.05 μs</td><td>6.964 μs</td><td>0.60</td><td>162.04 KB</td><td>0.476</td>
+</tr></tbody></table>
+</body>
+</html>
