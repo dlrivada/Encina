@@ -1,0 +1,499 @@
+// Validating benchmarks:
+// ***** BenchmarkRunner: Start   *****
+// ***** Found 2 benchmark(s) in total *****
+// ***** Building 1 exe(s) in Parallel: Start   *****
+// start dotnet restore gen.csproj /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Dapper.PostgreSQL.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Dapper.PostgreSQL.Benchmarks/.bdn/1
+// command took 2.33 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Dapper.PostgreSQL.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --no-restore --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Dapper.PostgreSQL.Benchmarks/.bdn/1
+// command took 106.64 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Dapper.PostgreSQL.Benchmarks/.bdn/1/a --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Dapper.PostgreSQL.Benchmarks/.bdn/1
+// command took 6.75 sec and exited with 0
+// ***** Done, took 00:01:56 (116 sec)   *****
+// Found 2 benchmarks:
+//   OutboxStoreBenchmarks.AddAsync_Single: MediumRun(IterationCount=15, LaunchCount=2, WarmupCount=10)
+//   OutboxStoreBenchmarks.GetPendingMessagesAsync_Batch100: MediumRun(IterationCount=15, LaunchCount=2, WarmupCount=10)
+
+// **************************
+// Benchmark: OutboxStoreBenchmarks.AddAsync_Single: MediumRun(IterationCount=15, LaunchCount=2, WarmupCount=10)
+// *** Execute ***
+// Launch: 1 / 2
+// Execute: dotnet Encina.Dapper.PostgreSQL.Benchmarks-gen.dll --ipcPort 38255 --benchmarkName Encina.Dapper.PostgreSQL.Benchmarks.Benchmarks.OutboxStoreBenchmarks.AddAsync_Single --job MediumRun --diagnoserRunMode 0 --benchmarkId 0 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Dapper.PostgreSQL.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: MediumRun(IterationCount=15, LaunchCount=2, WarmupCount=10)
+
+[testcontainers.org 00:00:00.20] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 29.4.2
+  Kernel Version: 7.0.0-1024-azure
+  API Version: 1.54
+  Operating System: Ubuntu 26.04.1 LTS
+  Total Memory: 15.61 GB
+[testcontainers.org 00:00:00.29] Searching Docker registry credential in CredsStore
+[testcontainers.org 00:00:00.29] Searching Docker registry credential in CredHelpers
+[testcontainers.org 00:00:00.29] Searching Docker registry credential in Auths
+[testcontainers.org 00:00:00.29] Searching Docker registry credential in Auths
+[testcontainers.org 00:00:00.29] Docker registry credential https://index.docker.io/v1/ found
+[testcontainers.org 00:00:01.20] Docker image testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0 created
+[testcontainers.org 00:00:01.36] Docker container 8e95036a4b2b created
+[testcontainers.org 00:00:01.43] Start Docker container 8e95036a4b2b
+[testcontainers.org 00:00:02.17] Wait for Docker container 8e95036a4b2b to complete readiness checks
+[testcontainers.org 00:00:03.20] Docker container 8e95036a4b2b ready
+[testcontainers.org 00:00:06.08] Docker image postgres:17-alpine created
+[testcontainers.org 00:00:07.70] Docker container 62d19abb7e92 created
+[testcontainers.org 00:00:07.70] Start Docker container 62d19abb7e92
+[testcontainers.org 00:00:07.80] Wait for Docker container 62d19abb7e92 to complete readiness checks
+[testcontainers.org 00:00:07.81] Execute "pg_isready --host localhost --dbname encina_bench --username postgres" at Docker container 62d19abb7e92
+[testcontainers.org 00:00:08.89] Execute "pg_isready --host localhost --dbname encina_bench --username postgres" at Docker container 62d19abb7e92
+[testcontainers.org 00:00:09.92] Execute "pg_isready --host localhost --dbname encina_bench --username postgres" at Docker container 62d19abb7e92
+[testcontainers.org 00:00:09.95] Docker container 62d19abb7e92 ready
+WorkloadJitting  1: 1 op, 803066.00 ns, 803.0660 us/op
+
+WorkloadPilot    1: 1 op, 281657.00 ns, 281.6570 us/op
+
+WorkloadPilot    1: 16 op, 2557269.00 ns, 159.8293 us/op
+WorkloadPilot    2: 32 op, 4280252.00 ns, 133.7579 us/op
+WorkloadPilot    3: 64 op, 8879398.00 ns, 138.7406 us/op
+WorkloadPilot    4: 128 op, 16952944.00 ns, 132.4449 us/op
+WorkloadPilot    5: 256 op, 32968204.00 ns, 128.7820 us/op
+WorkloadPilot    6: 512 op, 60891117.00 ns, 118.9280 us/op
+WorkloadPilot    7: 1024 op, 121233619.00 ns, 118.3922 us/op
+WorkloadPilot    8: 2048 op, 246185196.00 ns, 120.2076 us/op
+WorkloadPilot    9: 4096 op, 481967488.00 ns, 117.6678 us/op
+WorkloadPilot   10: 8192 op, 975067150.00 ns, 119.0268 us/op
+
+WorkloadWarmup   1: 8192 op, 995832665.00 ns, 121.5616 us/op
+WorkloadWarmup   2: 8192 op, 985461773.00 ns, 120.2956 us/op
+WorkloadWarmup   3: 8192 op, 1045947050.00 ns, 127.6791 us/op
+WorkloadWarmup   4: 8192 op, 970783474.00 ns, 118.5038 us/op
+WorkloadWarmup   5: 8192 op, 962321764.00 ns, 117.4709 us/op
+WorkloadWarmup   6: 8192 op, 963072195.00 ns, 117.5625 us/op
+WorkloadWarmup   7: 8192 op, 974642357.00 ns, 118.9749 us/op
+WorkloadWarmup   8: 8192 op, 996843906.00 ns, 121.6850 us/op
+WorkloadWarmup   9: 8192 op, 971170401.00 ns, 118.5511 us/op
+WorkloadWarmup  10: 8192 op, 1004654343.00 ns, 122.6385 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 8192 op, 1039963586.00 ns, 126.9487 us/op
+WorkloadActual   2: 8192 op, 1022874882.00 ns, 124.8627 us/op
+WorkloadActual   3: 8192 op, 1015805881.00 ns, 123.9997 us/op
+WorkloadActual   4: 8192 op, 1070735263.00 ns, 130.7050 us/op
+WorkloadActual   5: 8192 op, 1046022627.00 ns, 127.6883 us/op
+WorkloadActual   6: 8192 op, 1035802320.00 ns, 126.4407 us/op
+WorkloadActual   7: 8192 op, 1015134824.00 ns, 123.9178 us/op
+WorkloadActual   8: 8192 op, 1058682353.00 ns, 129.2337 us/op
+WorkloadActual   9: 8192 op, 1028197563.00 ns, 125.5124 us/op
+WorkloadActual  10: 8192 op, 1043616223.00 ns, 127.3946 us/op
+WorkloadActual  11: 8192 op, 1017362194.00 ns, 124.1897 us/op
+WorkloadActual  12: 8192 op, 1050066391.00 ns, 128.1819 us/op
+WorkloadActual  13: 8192 op, 1034487103.00 ns, 126.2802 us/op
+WorkloadActual  14: 8192 op, 1011556227.00 ns, 123.4810 us/op
+WorkloadActual  15: 8192 op, 1037604391.00 ns, 126.6607 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 8192 op, 1047476843.00 ns, 127.8658 us/op
+[testcontainers.org 00:00:39.04] Delete Docker container 62d19abb7e92
+WorkloadResult   1: 8192 op, 1039963586.00 ns, 126.9487 us/op
+WorkloadResult   2: 8192 op, 1022874882.00 ns, 124.8627 us/op
+WorkloadResult   3: 8192 op, 1015805881.00 ns, 123.9997 us/op
+WorkloadResult   4: 8192 op, 1070735263.00 ns, 130.7050 us/op
+WorkloadResult   5: 8192 op, 1046022627.00 ns, 127.6883 us/op
+WorkloadResult   6: 8192 op, 1035802320.00 ns, 126.4407 us/op
+WorkloadResult   7: 8192 op, 1015134824.00 ns, 123.9178 us/op
+WorkloadResult   8: 8192 op, 1058682353.00 ns, 129.2337 us/op
+WorkloadResult   9: 8192 op, 1028197563.00 ns, 125.5124 us/op
+WorkloadResult  10: 8192 op, 1043616223.00 ns, 127.3946 us/op
+WorkloadResult  11: 8192 op, 1017362194.00 ns, 124.1897 us/op
+WorkloadResult  12: 8192 op, 1050066391.00 ns, 128.1819 us/op
+WorkloadResult  13: 8192 op, 1034487103.00 ns, 126.2802 us/op
+WorkloadResult  14: 8192 op, 1011556227.00 ns, 123.4810 us/op
+WorkloadResult  15: 8192 op, 1037604391.00 ns, 126.6607 us/op
+// GC:  2 0 0 42597784 8192
+
+// AfterAll
+// Benchmark Process 3604 has exited with code 0.
+// Launch: 2 / 2
+// Execute: dotnet Encina.Dapper.PostgreSQL.Benchmarks-gen.dll --ipcPort 34597 --benchmarkName Encina.Dapper.PostgreSQL.Benchmarks.Benchmarks.OutboxStoreBenchmarks.AddAsync_Single --job MediumRun --diagnoserRunMode 3 --benchmarkId 0 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Dapper.PostgreSQL.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: MediumRun(IterationCount=15, LaunchCount=2, WarmupCount=10)
+
+[testcontainers.org 00:00:00.20] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 29.4.2
+  Kernel Version: 7.0.0-1024-azure
+  API Version: 1.54
+  Operating System: Ubuntu 26.04.1 LTS
+  Total Memory: 15.61 GB
+[testcontainers.org 00:00:00.43] Docker container 455e5c2a4c2e created
+[testcontainers.org 00:00:00.50] Start Docker container 455e5c2a4c2e
+[testcontainers.org 00:00:00.62] Wait for Docker container 455e5c2a4c2e to complete readiness checks
+[testcontainers.org 00:00:01.65] Docker container 455e5c2a4c2e ready
+[testcontainers.org 00:00:01.73] Docker container f472b2e89a53 created
+[testcontainers.org 00:00:01.73] Start Docker container f472b2e89a53
+[testcontainers.org 00:00:01.83] Wait for Docker container f472b2e89a53 to complete readiness checks
+[testcontainers.org 00:00:01.84] Execute "pg_isready --host localhost --dbname encina_bench --username postgres" at Docker container f472b2e89a53
+[testcontainers.org 00:00:02.91] Execute "pg_isready --host localhost --dbname encina_bench --username postgres" at Docker container f472b2e89a53
+[testcontainers.org 00:00:02.95] Docker container f472b2e89a53 ready
+WorkloadJitting  1: 1 op, 1091382.00 ns, 1.0914 ms/op
+
+WorkloadPilot    1: 1 op, 585707.00 ns, 585.7070 us/op
+
+WorkloadPilot    1: 16 op, 10349042.00 ns, 646.8151 us/op
+WorkloadPilot    2: 32 op, 11985194.00 ns, 374.5373 us/op
+WorkloadPilot    3: 64 op, 10774797.00 ns, 168.3562 us/op
+WorkloadPilot    4: 128 op, 15619683.00 ns, 122.0288 us/op
+WorkloadPilot    5: 256 op, 33450430.00 ns, 130.6657 us/op
+WorkloadPilot    6: 512 op, 61752293.00 ns, 120.6099 us/op
+WorkloadPilot    7: 1024 op, 124816833.00 ns, 121.8914 us/op
+WorkloadPilot    8: 2048 op, 248061690.00 ns, 121.1239 us/op
+WorkloadPilot    9: 4096 op, 469217096.00 ns, 114.5550 us/op
+WorkloadPilot   10: 8192 op, 906151880.00 ns, 110.6142 us/op
+
+WorkloadWarmup   1: 8192 op, 957590500.00 ns, 116.8934 us/op
+WorkloadWarmup   2: 8192 op, 1001066733.00 ns, 122.2005 us/op
+WorkloadWarmup   3: 8192 op, 976099899.00 ns, 119.1528 us/op
+WorkloadWarmup   4: 8192 op, 948233949.00 ns, 115.7512 us/op
+WorkloadWarmup   5: 8192 op, 1123464801.00 ns, 137.1417 us/op
+WorkloadWarmup   6: 8192 op, 929286188.00 ns, 113.4383 us/op
+WorkloadWarmup   7: 8192 op, 947104765.00 ns, 115.6134 us/op
+WorkloadWarmup   8: 8192 op, 945269102.00 ns, 115.3893 us/op
+WorkloadWarmup   9: 8192 op, 947044157.00 ns, 115.6060 us/op
+WorkloadWarmup  10: 8192 op, 947230304.00 ns, 115.6287 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 8192 op, 956189726.00 ns, 116.7224 us/op
+WorkloadActual   2: 8192 op, 976353566.00 ns, 119.1838 us/op
+WorkloadActual   3: 8192 op, 911663397.00 ns, 111.2870 us/op
+WorkloadActual   4: 8192 op, 932189496.00 ns, 113.7927 us/op
+WorkloadActual   5: 8192 op, 931788073.00 ns, 113.7437 us/op
+WorkloadActual   6: 8192 op, 923415310.00 ns, 112.7216 us/op
+WorkloadActual   7: 8192 op, 926049104.00 ns, 113.0431 us/op
+WorkloadActual   8: 8192 op, 907776409.00 ns, 110.8125 us/op
+WorkloadActual   9: 8192 op, 943956447.00 ns, 115.2291 us/op
+WorkloadActual  10: 8192 op, 937315387.00 ns, 114.4184 us/op
+WorkloadActual  11: 8192 op, 930429657.00 ns, 113.5778 us/op
+WorkloadActual  12: 8192 op, 900376739.00 ns, 109.9093 us/op
+WorkloadActual  13: 8192 op, 935309487.00 ns, 114.1735 us/op
+WorkloadActual  14: 8192 op, 1039294252.00 ns, 126.8670 us/op
+WorkloadActual  15: 8192 op, 1027193676.00 ns, 125.3899 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 8192 op, 1030432235.00 ns, 125.7852 us/op
+[testcontainers.org 00:00:30.47] Delete Docker container f472b2e89a53
+WorkloadResult   1: 8192 op, 956189726.00 ns, 116.7224 us/op
+WorkloadResult   2: 8192 op, 976353566.00 ns, 119.1838 us/op
+WorkloadResult   3: 8192 op, 911663397.00 ns, 111.2870 us/op
+WorkloadResult   4: 8192 op, 932189496.00 ns, 113.7927 us/op
+WorkloadResult   5: 8192 op, 931788073.00 ns, 113.7437 us/op
+WorkloadResult   6: 8192 op, 923415310.00 ns, 112.7216 us/op
+WorkloadResult   7: 8192 op, 926049104.00 ns, 113.0431 us/op
+WorkloadResult   8: 8192 op, 907776409.00 ns, 110.8125 us/op
+WorkloadResult   9: 8192 op, 943956447.00 ns, 115.2291 us/op
+WorkloadResult  10: 8192 op, 937315387.00 ns, 114.4184 us/op
+WorkloadResult  11: 8192 op, 930429657.00 ns, 113.5778 us/op
+WorkloadResult  12: 8192 op, 900376739.00 ns, 109.9093 us/op
+WorkloadResult  13: 8192 op, 935309487.00 ns, 114.1735 us/op
+// GC:  2 0 0 42607248 8192
+
+// AfterAll
+// Benchmark Process 4054 has exited with code 0.
+
+Mean = 120.504 μs, StdErr = 1.283 μs (1.06%), N = 28, StdDev = 6.787 μs
+Min = 109.909 μs, Q1 = 113.780 μs, Median = 123.699 μs, Q3 = 126.496 μs, Max = 130.705 μs
+IQR = 12.715 μs, LowerFence = 94.707 μs, UpperFence = 145.569 μs
+ConfidenceInterval = [115.771 μs; 125.237 μs] (CI 99.9%), Margin = 4.733 μs (3.93% of Mean)
+Skewness = -0.14, Kurtosis = 1.31, MValue = 3.57
+
+// ** Remained 1 (50.0 %) benchmark(s) to run. Estimated finish 2026-12-25 2:55 (0h 1m from now) **
+// **************************
+// Benchmark: OutboxStoreBenchmarks.GetPendingMessagesAsync_Batch100: MediumRun(IterationCount=15, LaunchCount=2, WarmupCount=10)
+// *** Execute ***
+// Launch: 1 / 2
+// Execute: dotnet Encina.Dapper.PostgreSQL.Benchmarks-gen.dll --ipcPort 42089 --benchmarkName Encina.Dapper.PostgreSQL.Benchmarks.Benchmarks.OutboxStoreBenchmarks.GetPendingMessagesAsync_Batch100 --job MediumRun --diagnoserRunMode 0 --benchmarkId 1 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Dapper.PostgreSQL.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: MediumRun(IterationCount=15, LaunchCount=2, WarmupCount=10)
+
+[testcontainers.org 00:00:00.21] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 29.4.2
+  Kernel Version: 7.0.0-1024-azure
+  API Version: 1.54
+  Operating System: Ubuntu 26.04.1 LTS
+  Total Memory: 15.61 GB
+[testcontainers.org 00:00:00.47] Docker container 51c0d8137641 created
+[testcontainers.org 00:00:00.54] Start Docker container 51c0d8137641
+[testcontainers.org 00:00:00.67] Wait for Docker container 51c0d8137641 to complete readiness checks
+[testcontainers.org 00:00:01.70] Docker container 51c0d8137641 ready
+[testcontainers.org 00:00:01.77] Docker container 6013eebe792d created
+[testcontainers.org 00:00:01.77] Start Docker container 6013eebe792d
+[testcontainers.org 00:00:01.87] Wait for Docker container 6013eebe792d to complete readiness checks
+[testcontainers.org 00:00:01.88] Execute "pg_isready --host localhost --dbname encina_bench --username postgres" at Docker container 6013eebe792d
+[testcontainers.org 00:00:02.95] Execute "pg_isready --host localhost --dbname encina_bench --username postgres" at Docker container 6013eebe792d
+[testcontainers.org 00:00:02.99] Docker container 6013eebe792d ready
+WorkloadJitting  1: 1 op, 68252408.00 ns, 68.2524 ms/op
+
+WorkloadPilot    1: 1 op, 817448.00 ns, 817.4480 us/op
+
+WorkloadPilot    1: 16 op, 5611888.00 ns, 350.7430 us/op
+WorkloadPilot    2: 32 op, 10019853.00 ns, 313.1204 us/op
+WorkloadPilot    3: 64 op, 18856566.00 ns, 294.6338 us/op
+WorkloadPilot    4: 128 op, 37291363.00 ns, 291.3388 us/op
+WorkloadPilot    5: 256 op, 70001666.00 ns, 273.4440 us/op
+WorkloadPilot    6: 512 op, 134250622.00 ns, 262.2082 us/op
+WorkloadPilot    7: 1024 op, 263721972.00 ns, 257.5410 us/op
+WorkloadPilot    8: 2048 op, 519933153.00 ns, 253.8736 us/op
+
+WorkloadWarmup   1: 2048 op, 518632719.00 ns, 253.2386 us/op
+WorkloadWarmup   2: 2048 op, 519411656.00 ns, 253.6190 us/op
+WorkloadWarmup   3: 2048 op, 519110101.00 ns, 253.4717 us/op
+WorkloadWarmup   4: 2048 op, 514324343.00 ns, 251.1349 us/op
+WorkloadWarmup   5: 2048 op, 531713352.00 ns, 259.6257 us/op
+WorkloadWarmup   6: 2048 op, 514777400.00 ns, 251.3562 us/op
+WorkloadWarmup   7: 2048 op, 538200451.00 ns, 262.7932 us/op
+WorkloadWarmup   8: 2048 op, 530602761.00 ns, 259.0834 us/op
+WorkloadWarmup   9: 2048 op, 534152732.00 ns, 260.8168 us/op
+WorkloadWarmup  10: 2048 op, 590823694.00 ns, 288.4881 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 2048 op, 538599300.00 ns, 262.9879 us/op
+WorkloadActual   2: 2048 op, 534578697.00 ns, 261.0248 us/op
+WorkloadActual   3: 2048 op, 543636814.00 ns, 265.4477 us/op
+WorkloadActual   4: 2048 op, 536737095.00 ns, 262.0787 us/op
+WorkloadActual   5: 2048 op, 531428001.00 ns, 259.4863 us/op
+WorkloadActual   6: 2048 op, 537643689.00 ns, 262.5213 us/op
+WorkloadActual   7: 2048 op, 541379210.00 ns, 264.3453 us/op
+WorkloadActual   8: 2048 op, 544369533.00 ns, 265.8054 us/op
+WorkloadActual   9: 2048 op, 538373257.00 ns, 262.8776 us/op
+WorkloadActual  10: 2048 op, 570269196.00 ns, 278.4518 us/op
+WorkloadActual  11: 2048 op, 536085684.00 ns, 261.7606 us/op
+WorkloadActual  12: 2048 op, 546365045.00 ns, 266.7798 us/op
+WorkloadActual  13: 2048 op, 541710081.00 ns, 264.5069 us/op
+WorkloadActual  14: 2048 op, 563106384.00 ns, 274.9543 us/op
+WorkloadActual  15: 2048 op, 536962662.00 ns, 262.1888 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 2048 op, 532169994.00 ns, 259.8486 us/op
+[testcontainers.org 00:00:18.77] Delete Docker container 6013eebe792d
+WorkloadResult   1: 2048 op, 538599300.00 ns, 262.9879 us/op
+WorkloadResult   2: 2048 op, 534578697.00 ns, 261.0248 us/op
+WorkloadResult   3: 2048 op, 543636814.00 ns, 265.4477 us/op
+WorkloadResult   4: 2048 op, 536737095.00 ns, 262.0787 us/op
+WorkloadResult   5: 2048 op, 531428001.00 ns, 259.4863 us/op
+WorkloadResult   6: 2048 op, 537643689.00 ns, 262.5213 us/op
+WorkloadResult   7: 2048 op, 541379210.00 ns, 264.3453 us/op
+WorkloadResult   8: 2048 op, 544369533.00 ns, 265.8054 us/op
+WorkloadResult   9: 2048 op, 538373257.00 ns, 262.8776 us/op
+WorkloadResult  10: 2048 op, 536085684.00 ns, 261.7606 us/op
+WorkloadResult  11: 2048 op, 546365045.00 ns, 266.7798 us/op
+WorkloadResult  12: 2048 op, 541710081.00 ns, 264.5069 us/op
+WorkloadResult  13: 2048 op, 536962662.00 ns, 262.1888 us/op
+// GC:  6 0 0 105598456 2048
+
+// AfterAll
+// Benchmark Process 4458 has exited with code 0.
+// Launch: 2 / 2
+// Execute: dotnet Encina.Dapper.PostgreSQL.Benchmarks-gen.dll --ipcPort 41673 --benchmarkName Encina.Dapper.PostgreSQL.Benchmarks.Benchmarks.OutboxStoreBenchmarks.GetPendingMessagesAsync_Batch100 --job MediumRun --diagnoserRunMode 3 --benchmarkId 1 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.Dapper.PostgreSQL.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: MediumRun(IterationCount=15, LaunchCount=2, WarmupCount=10)
+
+[testcontainers.org 00:00:00.21] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 29.4.2
+  Kernel Version: 7.0.0-1024-azure
+  API Version: 1.54
+  Operating System: Ubuntu 26.04.1 LTS
+  Total Memory: 15.61 GB
+[testcontainers.org 00:00:00.44] Docker container c7b4012f953c created
+[testcontainers.org 00:00:00.51] Start Docker container c7b4012f953c
+[testcontainers.org 00:00:00.66] Wait for Docker container c7b4012f953c to complete readiness checks
+[testcontainers.org 00:00:01.69] Docker container c7b4012f953c ready
+[testcontainers.org 00:00:01.78] Docker container f816b4e05bf7 created
+[testcontainers.org 00:00:01.78] Start Docker container f816b4e05bf7
+[testcontainers.org 00:00:01.88] Wait for Docker container f816b4e05bf7 to complete readiness checks
+[testcontainers.org 00:00:01.89] Execute "pg_isready --host localhost --dbname encina_bench --username postgres" at Docker container f816b4e05bf7
+[testcontainers.org 00:00:02.97] Execute "pg_isready --host localhost --dbname encina_bench --username postgres" at Docker container f816b4e05bf7
+[testcontainers.org 00:00:03.01] Docker container f816b4e05bf7 ready
+WorkloadJitting  1: 1 op, 66096073.00 ns, 66.0961 ms/op
+
+WorkloadPilot    1: 1 op, 811339.00 ns, 811.3390 us/op
+
+WorkloadPilot    1: 16 op, 5314774.00 ns, 332.1734 us/op
+WorkloadPilot    2: 32 op, 10095960.00 ns, 315.4988 us/op
+WorkloadPilot    3: 64 op, 19406411.00 ns, 303.2252 us/op
+WorkloadPilot    4: 128 op, 37219805.00 ns, 290.7797 us/op
+WorkloadPilot    5: 256 op, 74752517.00 ns, 292.0020 us/op
+WorkloadPilot    6: 512 op, 139409165.00 ns, 272.2835 us/op
+WorkloadPilot    7: 1024 op, 276524434.00 ns, 270.0434 us/op
+WorkloadPilot    8: 2048 op, 531615645.00 ns, 259.5780 us/op
+
+WorkloadWarmup   1: 2048 op, 539192760.00 ns, 263.2777 us/op
+WorkloadWarmup   2: 2048 op, 537470973.00 ns, 262.4370 us/op
+WorkloadWarmup   3: 2048 op, 540651058.00 ns, 263.9898 us/op
+WorkloadWarmup   4: 2048 op, 530433204.00 ns, 259.0006 us/op
+WorkloadWarmup   5: 2048 op, 540840180.00 ns, 264.0821 us/op
+WorkloadWarmup   6: 2048 op, 551810359.00 ns, 269.4387 us/op
+WorkloadWarmup   7: 2048 op, 529186205.00 ns, 258.3917 us/op
+WorkloadWarmup   8: 2048 op, 528943163.00 ns, 258.2730 us/op
+WorkloadWarmup   9: 2048 op, 533879162.00 ns, 260.6832 us/op
+WorkloadWarmup  10: 2048 op, 594012981.00 ns, 290.0454 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 2048 op, 532696880.00 ns, 260.1059 us/op
+WorkloadActual   2: 2048 op, 534543541.00 ns, 261.0076 us/op
+WorkloadActual   3: 2048 op, 533979567.00 ns, 260.7322 us/op
+WorkloadActual   4: 2048 op, 575350672.00 ns, 280.9329 us/op
+WorkloadActual   5: 2048 op, 550425945.00 ns, 268.7627 us/op
+WorkloadActual   6: 2048 op, 541933303.00 ns, 264.6159 us/op
+WorkloadActual   7: 2048 op, 532177924.00 ns, 259.8525 us/op
+WorkloadActual   8: 2048 op, 540260129.00 ns, 263.7989 us/op
+WorkloadActual   9: 2048 op, 529868081.00 ns, 258.7246 us/op
+WorkloadActual  10: 2048 op, 538559333.00 ns, 262.9684 us/op
+WorkloadActual  11: 2048 op, 534298425.00 ns, 260.8879 us/op
+WorkloadActual  12: 2048 op, 569615486.00 ns, 278.1326 us/op
+WorkloadActual  13: 2048 op, 574061029.00 ns, 280.3032 us/op
+WorkloadActual  14: 2048 op, 534133771.00 ns, 260.8075 us/op
+WorkloadActual  15: 2048 op, 527308007.00 ns, 257.4746 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 2048 op, 536454209.00 ns, 261.9405 us/op
+[testcontainers.org 00:00:18.97] Delete Docker container f816b4e05bf7
+WorkloadResult   1: 2048 op, 532696880.00 ns, 260.1059 us/op
+WorkloadResult   2: 2048 op, 534543541.00 ns, 261.0076 us/op
+WorkloadResult   3: 2048 op, 533979567.00 ns, 260.7322 us/op
+WorkloadResult   4: 2048 op, 550425945.00 ns, 268.7627 us/op
+WorkloadResult   5: 2048 op, 541933303.00 ns, 264.6159 us/op
+WorkloadResult   6: 2048 op, 532177924.00 ns, 259.8525 us/op
+WorkloadResult   7: 2048 op, 540260129.00 ns, 263.7989 us/op
+WorkloadResult   8: 2048 op, 529868081.00 ns, 258.7246 us/op
+WorkloadResult   9: 2048 op, 538559333.00 ns, 262.9684 us/op
+WorkloadResult  10: 2048 op, 534298425.00 ns, 260.8879 us/op
+WorkloadResult  11: 2048 op, 534133771.00 ns, 260.8075 us/op
+WorkloadResult  12: 2048 op, 527308007.00 ns, 257.4746 us/op
+// GC:  6 0 0 105586744 2048
+
+// AfterAll
+// Benchmark Process 4850 has exited with code 0.
+
+Mean = 262.462 μs, StdErr = 0.527 μs (0.20%), N = 25, StdDev = 2.634 μs
+Min = 257.475 μs, Q1 = 260.808 μs, Median = 262.189 μs, Q3 = 264.345 μs, Max = 268.763 μs
+IQR = 3.538 μs, LowerFence = 255.501 μs, UpperFence = 269.652 μs
+ConfidenceInterval = [260.489 μs; 264.435 μs] (CI 99.9%), Margin = 1.973 μs (0.75% of Mean)
+Skewness = 0.37, Kurtosis = 2.65, MValue = 2
+
+// ** Remained 0 (0.0 %) benchmark(s) to run. Estimated finish 2026-12-25 2:54 (0h 0m from now) **
+// ***** BenchmarkRunner: Finish  *****
+
+// * Export *
+  artifacts/performance/DapperPostgreSQL/results/Encina.Dapper.PostgreSQL.Benchmarks.Benchmarks.OutboxStoreBenchmarks-report.csv
+  artifacts/performance/DapperPostgreSQL/results/Encina.Dapper.PostgreSQL.Benchmarks.Benchmarks.OutboxStoreBenchmarks-report-github.md
+  artifacts/performance/DapperPostgreSQL/results/Encina.Dapper.PostgreSQL.Benchmarks.Benchmarks.OutboxStoreBenchmarks-report.html
+  artifacts/performance/DapperPostgreSQL/results/Encina.Dapper.PostgreSQL.Benchmarks.Benchmarks.OutboxStoreBenchmarks-report-full-compressed.json
+
+// * Detailed results *
+OutboxStoreBenchmarks.AddAsync_Single: MediumRun(IterationCount=15, LaunchCount=2, WarmupCount=10)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 120.504 μs, StdErr = 1.283 μs (1.06%), N = 28, StdDev = 6.787 μs
+Min = 109.909 μs, Q1 = 113.780 μs, Median = 123.699 μs, Q3 = 126.496 μs, Max = 130.705 μs
+IQR = 12.715 μs, LowerFence = 94.707 μs, UpperFence = 145.569 μs
+ConfidenceInterval = [115.771 μs; 125.237 μs] (CI 99.9%), Margin = 4.733 μs (3.93% of Mean)
+Skewness = -0.14, Kurtosis = 1.31, MValue = 3.57
+-------------------- Histogram --------------------
+[109.636 μs ; 115.503 μs) | @@@@@@@@@@@
+[115.503 μs ; 120.887 μs) | @@
+[120.887 μs ; 123.424 μs) | 
+[123.424 μs ; 129.291 μs) | @@@@@@@@@@@@@@
+[129.291 μs ; 133.639 μs) | @
+---------------------------------------------------
+
+OutboxStoreBenchmarks.GetPendingMessagesAsync_Batch100: MediumRun(IterationCount=15, LaunchCount=2, WarmupCount=10)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 262.462 μs, StdErr = 0.527 μs (0.20%), N = 25, StdDev = 2.634 μs
+Min = 257.475 μs, Q1 = 260.808 μs, Median = 262.189 μs, Q3 = 264.345 μs, Max = 268.763 μs
+IQR = 3.538 μs, LowerFence = 255.501 μs, UpperFence = 269.652 μs
+ConfidenceInterval = [260.489 μs; 264.435 μs] (CI 99.9%), Margin = 1.973 μs (0.75% of Mean)
+Skewness = 0.37, Kurtosis = 2.65, MValue = 2
+-------------------- Histogram --------------------
+[256.292 μs ; 264.479 μs) | @@@@@@@@@@@@@@@@@@@
+[264.479 μs ; 269.945 μs) | @@@@@@
+---------------------------------------------------
+
+// * Summary *
+
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V45 4.11GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 10.11 GB Available
+.NET SDK 11.0.101
+  [Host]    : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  MediumRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+Job=MediumRun  IterationCount=15  LaunchCount=2  
+WarmupCount=10  
+
+| Method                           | Mean     | Error   | StdDev  | Ratio | RatioSD | Gen0   | Allocated | Alloc Ratio |
+|--------------------------------- |---------:|--------:|--------:|------:|--------:|-------:|----------:|------------:|
+| AddAsync_Single                  | 120.5 μs | 4.73 μs | 6.79 μs |  1.00 |    0.00 | 0.2441 |   5.08 KB |        1.00 |
+| GetPendingMessagesAsync_Batch100 | 262.5 μs | 1.97 μs | 2.63 μs |  2.18 |    0.12 | 2.9297 |  50.35 KB |        9.91 |
+
+// * Warnings *
+MultimodalDistribution
+  OutboxStoreBenchmarks.AddAsync_Single: MediumRun -> It seems that the distribution is bimodal (mValue = 3.57)
+
+// * Hints *
+Outliers
+  OutboxStoreBenchmarks.GetPendingMessagesAsync_Batch100: MediumRun -> 5 outliers were removed (274.95 μs..280.93 μs)
+
+// * Legends *
+  Mean        : Arithmetic mean of all measurements
+  Error       : Half of 99.9% confidence interval
+  StdDev      : Standard deviation of all measurements
+  Ratio       : Mean of the ratio distribution ([Current]/[Baseline])
+  RatioSD     : Standard deviation of the ratio distribution ([Current]/[Baseline])
+  Gen0        : GC Generation 0 collects per 1000 operations
+  Allocated   : Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)
+  Alloc Ratio : Allocated memory ratio distribution ([Current]/[Baseline])
+  1 μs        : 1 Microsecond (0.000001 sec)
+
+// * Diagnostic Output - MemoryDiagnoser *
+
+
+// ***** BenchmarkRunner: End *****
+Run time: 00:01:51 (111.02 sec), executed benchmarks: 2
+
+Global total time: 00:03:47 (227.33 sec), executed benchmarks: 2
+// * Artifacts cleanup *
+Artifacts cleanup is finished

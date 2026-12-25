@@ -1,0 +1,16 @@
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V74 3.68GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 8.04 GB Available
+.NET SDK 11.0.101
+  [Host]    : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  MediumRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+Job=MediumRun  InvocationCount=1  IterationCount=15  
+LaunchCount=2  UnrollFactor=1  WarmupCount=10  
+
+```
+| Method             | Mean     | Error     | StdDev    | Ratio | Allocated | Alloc Ratio |
+|------------------- |---------:|----------:|----------:|------:|----------:|------------:|
+| BulkInsert_100Rows | 4.853 ms | 0.3703 ms | 0.5311 ms |  1.00 | 102.95 KB |        1.00 |

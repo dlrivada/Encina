@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.AwsLambda.Benchmarks.ApiGatewayResponseBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V45 3.60GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.35 GB Available
+.NET SDK 11.0.101
+  [Host]     : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  DefaultJob : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  MediumRun  : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code></code></pre>
+
+<table>
+<thead><tr><th>Method                </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>WarmupCount</th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>ToCreatedResponse_Success</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>483.871 ns</td><td>4.8673 ns</td><td>4.5529 ns</td><td>1.12</td><td>0.01</td><td>0.0277</td><td>472 B</td><td>0.98</td>
+</tr><tr><td>ToNoContentResponse_Success</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>9.440 ns</td><td>0.1749 ns</td><td>0.1636 ns</td><td>0.02</td><td>0.00</td><td>0.0029</td><td>48 B</td><td>0.10</td>
+</tr><tr><td>ToHttpApiResponse_Success</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>458.879 ns</td><td>8.5785 ns</td><td>8.0243 ns</td><td>1.06</td><td>0.02</td><td>0.0286</td><td>480 B</td><td>1.00</td>
+</tr><tr><td>ToHttpApiResponse_Error</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>938.364 ns</td><td>15.3339 ns</td><td>14.3434 ns</td><td>2.17</td><td>0.04</td><td>0.0687</td><td>1160 B</td><td>2.42</td>
+</tr><tr><td>ToApiGatewayResponse_Error</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>913.085 ns</td><td>9.4850 ns</td><td>8.8722 ns</td><td>2.11</td><td>0.03</td><td>0.0687</td><td>1160 B</td><td>2.42</td>
+</tr><tr><td>ToApiGatewayResponse_Success</td><td>DefaultJob</td><td>Default</td><td>Default</td><td>Default</td><td>433.070 ns</td><td>4.3744 ns</td><td>3.8778 ns</td><td>1.00</td><td>0.00</td><td>0.0286</td><td>480 B</td><td>1.00</td>
+</tr><tr><td>ToCreatedResponse_Success</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>498.374 ns</td><td>5.7441 ns</td><td>8.4197 ns</td><td>1.13</td><td>0.03</td><td>0.0277</td><td>472 B</td><td>0.98</td>
+</tr><tr><td>ToNoContentResponse_Success</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>9.836 ns</td><td>0.2865 ns</td><td>0.4289 ns</td><td>0.02</td><td>0.00</td><td>0.0029</td><td>48 B</td><td>0.10</td>
+</tr><tr><td>ToHttpApiResponse_Success</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>441.534 ns</td><td>4.8088 ns</td><td>7.0487 ns</td><td>1.00</td><td>0.03</td><td>0.0286</td><td>480 B</td><td>1.00</td>
+</tr><tr><td>ToHttpApiResponse_Error</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>944.805 ns</td><td>4.9173 ns</td><td>7.2077 ns</td><td>2.15</td><td>0.05</td><td>0.0687</td><td>1160 B</td><td>2.42</td>
+</tr><tr><td>ToApiGatewayResponse_Error</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>892.233 ns</td><td>9.1294 ns</td><td>13.3818 ns</td><td>2.03</td><td>0.05</td><td>0.0687</td><td>1160 B</td><td>2.42</td>
+</tr><tr><td>ToApiGatewayResponse_Success</td><td>MediumRun</td><td>15</td><td>2</td><td>10</td><td>440.310 ns</td><td>6.0110 ns</td><td>8.9969 ns</td><td>1.00</td><td>0.00</td><td>0.0286</td><td>480 B</td><td>1.00</td>
+</tr></tbody></table>
+</body>
+</html>

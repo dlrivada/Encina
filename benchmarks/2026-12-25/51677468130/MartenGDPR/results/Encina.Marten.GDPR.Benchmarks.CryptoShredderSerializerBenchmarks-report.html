@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Marten.GDPR.Benchmarks.CryptoShredderSerializerBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V45 4.19GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.15 GB Available
+.NET SDK 11.0.101
+  [Host]    : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  MediumRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>Job=MediumRun  IterationCount=15  LaunchCount=2  
+WarmupCount=10  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                     </th><th>Mean </th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Rank</th><th>Gen0</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>InnerSerializer_NonPii</td><td>355.8 ns</td><td>9.92 ns</td><td>14.22 ns</td><td>1.00</td><td>0.00</td><td>1</td><td>0.0153</td><td>256 B</td><td>1.00</td>
+</tr><tr><td>CryptoSerializer_NonPii</td><td>527.5 ns</td><td>7.11 ns</td><td>9.97 ns</td><td>1.48</td><td>0.06</td><td>2</td><td>0.0553</td><td>936 B</td><td>3.66</td>
+</tr><tr><td>CryptoDeserializer_NestedPiiEvent</td><td>16,079.0 ns</td><td>303.51 ns</td><td>435.28 ns</td><td>45.27</td><td>2.15</td><td>5</td><td>0.6104</td><td>10272 B</td><td>40.12</td>
+</tr><tr><td>CryptoSerializer_NestedPiiEvent</td><td>22,577.6 ns</td><td>395.53 ns</td><td>567.26 ns</td><td>63.56</td><td>2.95</td><td>6</td><td>0.6714</td><td>11280 B</td><td>44.06</td>
+</tr><tr><td>CryptoSerializer_NonPiiNested</td><td>2,725.2 ns</td><td>52.89 ns</td><td>75.85 ns</td><td>7.67</td><td>0.37</td><td>3</td><td>0.2174</td><td>3648 B</td><td>14.25</td>
+</tr><tr><td>CryptoSerializer_PiiEvent</td><td>3,532.3 ns</td><td>73.41 ns</td><td>107.60 ns</td><td>9.94</td><td>0.49</td><td>4</td><td>0.1297</td><td>2272 B</td><td>8.88</td>
+</tr></tbody></table>
+</body>
+</html>

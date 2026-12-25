@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Caching.Redis.Benchmarks.Benchmarks.RedisCacheProviderBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Xeon 6975P-C 3.03GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.33 GB Total, 10.64 GB Available
+.NET SDK 11.0.101
+  [Host]     : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  Job-NUBXJZ : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  MediumRun  : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  Job-ZDPOZY : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code></code></pre>
+
+<table>
+<thead><tr><th>Method                 </th><th>Job </th><th>InvocationCount</th><th>IterationCount</th><th>LaunchCount</th><th>UnrollFactor</th><th>WarmupCount</th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>ExistsAsync_False</td><td>Job-NUBXJZ</td><td>Default</td><td>20</td><td>Default</td><td>16</td><td>5</td><td>87.14 μs</td><td>0.861 μs</td><td>0.957 μs</td><td>0.92</td><td>0.01</td><td>520 B</td><td>0.49</td>
+</tr><tr><td>ExistsAsync_True</td><td>Job-NUBXJZ</td><td>Default</td><td>20</td><td>Default</td><td>16</td><td>5</td><td>87.30 μs</td><td>0.924 μs</td><td>1.027 μs</td><td>0.92</td><td>0.01</td><td>528 B</td><td>0.50</td>
+</tr><tr><td>GetAsync_CacheHit</td><td>Job-NUBXJZ</td><td>Default</td><td>20</td><td>Default</td><td>16</td><td>5</td><td>94.72 μs</td><td>0.746 μs</td><td>0.829 μs</td><td>1.00</td><td>0.00</td><td>1064 B</td><td>1.00</td>
+</tr><tr><td>GetAsync_CacheMiss</td><td>Job-NUBXJZ</td><td>Default</td><td>20</td><td>Default</td><td>16</td><td>5</td><td>89.94 μs</td><td>0.590 μs</td><td>0.656 μs</td><td>0.95</td><td>0.01</td><td>576 B</td><td>0.54</td>
+</tr><tr><td>GetOrSetAsync_CacheHit</td><td>Job-NUBXJZ</td><td>Default</td><td>20</td><td>Default</td><td>16</td><td>5</td><td>96.69 μs</td><td>0.385 μs</td><td>0.428 μs</td><td>1.02</td><td>0.01</td><td>1360 B</td><td>1.28</td>
+</tr><tr><td>SetAsync</td><td>Job-NUBXJZ</td><td>Default</td><td>20</td><td>Default</td><td>16</td><td>5</td><td>96.79 μs</td><td>0.624 μs</td><td>0.694 μs</td><td>1.02</td><td>0.01</td><td>808 B</td><td>0.76</td>
+</tr><tr><td>SetWithSlidingExpirationAsync</td><td>Job-NUBXJZ</td><td>Default</td><td>20</td><td>Default</td><td>16</td><td>5</td><td>198.76 μs</td><td>1.006 μs</td><td>1.118 μs</td><td>2.10</td><td>0.02</td><td>1432 B</td><td>1.35</td>
+</tr><tr><td>ExistsAsync_False</td><td>MediumRun</td><td>Default</td><td>15</td><td>2</td><td>16</td><td>10</td><td>88.26 μs</td><td>0.690 μs</td><td>1.032 μs</td><td>0.94</td><td>0.01</td><td>520 B</td><td>0.49</td>
+</tr><tr><td>ExistsAsync_True</td><td>MediumRun</td><td>Default</td><td>15</td><td>2</td><td>16</td><td>10</td><td>88.65 μs</td><td>0.647 μs</td><td>0.968 μs</td><td>0.94</td><td>0.01</td><td>528 B</td><td>0.50</td>
+</tr><tr><td>GetAsync_CacheHit</td><td>MediumRun</td><td>Default</td><td>15</td><td>2</td><td>16</td><td>10</td><td>94.39 μs</td><td>0.530 μs</td><td>0.760 μs</td><td>1.00</td><td>0.00</td><td>1064 B</td><td>1.00</td>
+</tr><tr><td>GetAsync_CacheMiss</td><td>MediumRun</td><td>Default</td><td>15</td><td>2</td><td>16</td><td>10</td><td>89.00 μs</td><td>0.618 μs</td><td>0.906 μs</td><td>0.94</td><td>0.01</td><td>576 B</td><td>0.54</td>
+</tr><tr><td>GetOrSetAsync_CacheHit</td><td>MediumRun</td><td>Default</td><td>15</td><td>2</td><td>16</td><td>10</td><td>96.83 μs</td><td>0.852 μs</td><td>1.248 μs</td><td>1.03</td><td>0.02</td><td>1360 B</td><td>1.28</td>
+</tr><tr><td>SetAsync</td><td>MediumRun</td><td>Default</td><td>15</td><td>2</td><td>16</td><td>10</td><td>96.47 μs</td><td>0.376 μs</td><td>0.563 μs</td><td>1.02</td><td>0.01</td><td>808 B</td><td>0.76</td>
+</tr><tr><td>SetWithSlidingExpirationAsync</td><td>MediumRun</td><td>Default</td><td>15</td><td>2</td><td>16</td><td>10</td><td>196.13 μs</td><td>1.011 μs</td><td>1.513 μs</td><td>2.08</td><td>0.02</td><td>1432 B</td><td>1.35</td>
+</tr><tr><td>GetOrSetAsync_CacheMiss</td><td>Job-ZDPOZY</td><td>1</td><td>20</td><td>Default</td><td>1</td><td>5</td><td>622.96 μs</td><td>37.918 μs</td><td>42.146 μs</td><td>?</td><td>?</td><td>3888 B</td><td>?</td>
+</tr><tr><td>RemoveAsync</td><td>Job-ZDPOZY</td><td>1</td><td>20</td><td>Default</td><td>1</td><td>5</td><td>226.05 μs</td><td>15.624 μs</td><td>17.993 μs</td><td>?</td><td>?</td><td>1504 B</td><td>?</td>
+</tr><tr><td>RemoveByPatternAsync</td><td>Job-ZDPOZY</td><td>1</td><td>20</td><td>Default</td><td>1</td><td>5</td><td>791.35 μs</td><td>71.289 μs</td><td>82.097 μs</td><td>?</td><td>?</td><td>3848 B</td><td>?</td>
+</tr><tr><td>GetOrSetAsync_CacheMiss</td><td>MediumRun</td><td>1</td><td>15</td><td>2</td><td>1</td><td>10</td><td>634.13 μs</td><td>36.714 μs</td><td>54.952 μs</td><td>?</td><td>?</td><td>3888 B</td><td>?</td>
+</tr><tr><td>RemoveAsync</td><td>MediumRun</td><td>1</td><td>15</td><td>2</td><td>1</td><td>10</td><td>206.13 μs</td><td>15.181 μs</td><td>22.252 μs</td><td>?</td><td>?</td><td>1504 B</td><td>?</td>
+</tr><tr><td>RemoveByPatternAsync</td><td>MediumRun</td><td>1</td><td>15</td><td>2</td><td>1</td><td>10</td><td>773.62 μs</td><td>42.532 μs</td><td>62.343 μs</td><td>?</td><td>?</td><td>3848 B</td><td>?</td>
+</tr></tbody></table>
+</body>
+</html>
