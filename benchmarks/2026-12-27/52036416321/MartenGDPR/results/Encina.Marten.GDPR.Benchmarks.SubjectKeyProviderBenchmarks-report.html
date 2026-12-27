@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Marten.GDPR.Benchmarks.SubjectKeyProviderBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 3.24GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.43 GB Available
+.NET SDK 11.0.101
+  [Host]    : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  MediumRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>Job=MediumRun  IterationCount=15  LaunchCount=2  
+WarmupCount=10  
+</code></pre>
+
+<table>
+<thead><tr><th>Method          </th><th>SubjectCount</th><th>Mean </th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Rank</th><th>Gen0</th><th>Gen1</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>GetOrCreateExistingKey</td><td>10</td><td>190.46 ns</td><td>6.644 ns</td><td>9.944 ns</td><td>0.97</td><td>0.05</td><td>2</td><td>0.0191</td><td>-</td><td>320 B</td><td>1.03</td>
+</tr><tr><td>CreateNewKey</td><td>10</td><td>3,612.70 ns</td><td>100.362 ns</td><td>143.937 ns</td><td>18.31</td><td>0.75</td><td>3</td><td>0.0534</td><td>0.0496</td><td>936 B</td><td>3.00</td>
+</tr><tr><td>CheckIsForgotten</td><td>10</td><td>95.48 ns</td><td>1.128 ns</td><td>1.654 ns</td><td>0.48</td><td>0.01</td><td>1</td><td>0.0095</td><td>-</td><td>160 B</td><td>0.51</td>
+</tr><tr><td>GetExistingKey</td><td>10</td><td>197.30 ns</td><td>1.640 ns</td><td>2.454 ns</td><td>1.00</td><td>0.00</td><td>2</td><td>0.0186</td><td>-</td><td>312 B</td><td>1.00</td>
+</tr><tr><td>GetOrCreateExistingKey</td><td>100</td><td>176.10 ns</td><td>2.684 ns</td><td>4.017 ns</td><td>0.90</td><td>0.02</td><td>2</td><td>0.0191</td><td>-</td><td>320 B</td><td>1.03</td>
+</tr><tr><td>CreateNewKey</td><td>100</td><td>3,664.76 ns</td><td>95.871 ns</td><td>137.495 ns</td><td>18.67</td><td>0.72</td><td>4</td><td>0.0534</td><td>0.0496</td><td>936 B</td><td>3.00</td>
+</tr><tr><td>CheckIsForgotten</td><td>100</td><td>99.97 ns</td><td>4.190 ns</td><td>6.271 ns</td><td>0.51</td><td>0.03</td><td>1</td><td>0.0095</td><td>-</td><td>160 B</td><td>0.51</td>
+</tr><tr><td>GetExistingKey</td><td>100</td><td>196.33 ns</td><td>1.602 ns</td><td>2.397 ns</td><td>1.00</td><td>0.00</td><td>3</td><td>0.0186</td><td>-</td><td>312 B</td><td>1.00</td>
+</tr></tbody></table>
+</body>
+</html>

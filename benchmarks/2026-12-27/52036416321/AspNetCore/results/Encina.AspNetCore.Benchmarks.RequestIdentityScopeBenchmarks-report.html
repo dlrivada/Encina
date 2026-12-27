@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.AspNetCore.Benchmarks.RequestIdentityScopeBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V74 3.13GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 10.97 GB Available
+.NET SDK 11.0.101
+  [Host]    : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  MediumRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>Job=MediumRun  IterationCount=15  LaunchCount=2  
+WarmupCount=10  
+</code></pre>
+
+<table>
+<thead><tr><th>Method             </th><th>Mean </th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Gen1</th><th>Gen2</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>RequestWithoutScope</td><td>600.4 ns</td><td>4.95 ns</td><td>7.41 ns</td><td>1.00</td><td>0.00</td><td>0.1659</td><td>-</td><td>-</td><td>1.29 KB</td><td>1.00</td>
+</tr><tr><td>AnonymousRequestScope</td><td>3,895.8 ns</td><td>60.85 ns</td><td>89.19 ns</td><td>6.49</td><td>0.17</td><td>0.4120</td><td>0.0076</td><td>0.0076</td><td>3.64 KB</td><td>2.82</td>
+</tr><tr><td>AuthenticatedRequestScope</td><td>12,596.2 ns</td><td>307.30 ns</td><td>459.96 ns</td><td>20.98</td><td>0.80</td><td>1.9684</td><td>-</td><td>-</td><td>9.86 KB</td><td>7.65</td>
+</tr><tr><td>CircuitActivityScope</td><td>9,029.8 ns</td><td>97.10 ns</td><td>142.32 ns</td><td>15.04</td><td>0.30</td><td>1.2054</td><td>0.0153</td><td>0.0153</td><td>7.31 KB</td><td>5.67</td>
+</tr></tbody></table>
+</body>
+</html>

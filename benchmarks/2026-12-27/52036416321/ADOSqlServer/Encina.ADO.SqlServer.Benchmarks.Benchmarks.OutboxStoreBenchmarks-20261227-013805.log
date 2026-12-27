@@ -1,0 +1,497 @@
+// Validating benchmarks:
+// ***** BenchmarkRunner: Start   *****
+// ***** Found 2 benchmark(s) in total *****
+// ***** Building 1 exe(s) in Parallel: Start   *****
+// start dotnet restore gen.csproj /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.SqlServer.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.SqlServer.Benchmarks/.bdn/1
+// command took 2.2 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.SqlServer.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --no-restore --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.SqlServer.Benchmarks/.bdn/1
+// command took 95.51 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.SqlServer.Benchmarks/.bdn/1/a --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.SqlServer.Benchmarks/.bdn/1
+// command took 6.53 sec and exited with 0
+// ***** Done, took 00:01:44 (104.49 sec)   *****
+// Found 2 benchmarks:
+//   OutboxStoreBenchmarks.AddAsync_Single: MediumRun(IterationCount=15, LaunchCount=2, WarmupCount=10)
+//   OutboxStoreBenchmarks.GetPendingMessagesAsync_Batch100: MediumRun(IterationCount=15, LaunchCount=2, WarmupCount=10)
+
+// **************************
+// Benchmark: OutboxStoreBenchmarks.AddAsync_Single: MediumRun(IterationCount=15, LaunchCount=2, WarmupCount=10)
+// *** Execute ***
+// Launch: 1 / 2
+// Execute: dotnet Encina.ADO.SqlServer.Benchmarks-gen.dll --ipcPort 42983 --benchmarkName Encina.ADO.SqlServer.Benchmarks.Benchmarks.OutboxStoreBenchmarks.AddAsync_Single --job MediumRun --diagnoserRunMode 0 --benchmarkId 0 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.SqlServer.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: MediumRun(IterationCount=15, LaunchCount=2, WarmupCount=10)
+
+[testcontainers.org 00:00:00.21] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 29.4.2
+  Kernel Version: 7.0.0-1024-azure
+  API Version: 1.54
+  Operating System: Ubuntu 26.04.1 LTS
+  Total Memory: 15.61 GB
+[testcontainers.org 00:00:00.29] Searching Docker registry credential in CredsStore
+[testcontainers.org 00:00:00.30] Searching Docker registry credential in CredHelpers
+[testcontainers.org 00:00:00.30] Searching Docker registry credential in Auths
+[testcontainers.org 00:00:00.30] Searching Docker registry credential in Auths
+[testcontainers.org 00:00:00.30] Docker registry credential https://index.docker.io/v1/ found
+[testcontainers.org 00:00:00.73] Docker image testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0 created
+[testcontainers.org 00:00:00.89] Docker container 1ab25789d9f0 created
+[testcontainers.org 00:00:00.96] Start Docker container 1ab25789d9f0
+[testcontainers.org 00:00:01.27] Wait for Docker container 1ab25789d9f0 to complete readiness checks
+[testcontainers.org 00:00:02.30] Docker container 1ab25789d9f0 ready
+[testcontainers.org 00:00:02.33] Searching Docker registry credential in CredHelpers
+[testcontainers.org 00:00:02.33] Searching Docker registry credential in CredsStore
+[testcontainers.org 00:00:02.33] Searching Docker registry credential in Auths
+[testcontainers.org 00:00:02.33] Searching Docker registry credential in Auths
+[testcontainers.org 00:00:02.33] Docker registry credential mcr.microsoft.com not found
+[testcontainers.org 00:00:08.73] Docker image mcr.microsoft.com/mssql/server:2022-latest created
+[testcontainers.org 00:00:15.68] Docker container 3a5195660250 created
+[testcontainers.org 00:00:15.68] Start Docker container 3a5195660250
+[testcontainers.org 00:00:15.78] Wait for Docker container 3a5195660250 to complete readiness checks
+[testcontainers.org 00:00:15.79] Execute "/bin/sh -c find /opt/mssql-tools*/bin/sqlcmd -type f -print -quit" at Docker container 3a5195660250
+[testcontainers.org 00:00:15.85] Execute "/opt/mssql-tools18/bin/sqlcmd -C -b -r 1 -d master -Q SELECT 1;" at Docker container 3a5195660250
+[testcontainers.org 00:00:19.40] Docker container 3a5195660250 ready
+WorkloadJitting  1: 1 op, 1443633.00 ns, 1.4436 ms/op
+
+WorkloadPilot    1: 1 op, 806885.00 ns, 806.8850 us/op
+
+WorkloadPilot    1: 16 op, 9422453.00 ns, 588.9033 us/op
+WorkloadPilot    2: 32 op, 20677932.00 ns, 646.1854 us/op
+WorkloadPilot    3: 64 op, 35446313.00 ns, 553.8486 us/op
+WorkloadPilot    4: 128 op, 72295285.00 ns, 564.8069 us/op
+WorkloadPilot    5: 256 op, 143662745.00 ns, 561.1826 us/op
+WorkloadPilot    6: 512 op, 300043924.00 ns, 586.0233 us/op
+WorkloadPilot    7: 1024 op, 580805171.00 ns, 567.1925 us/op
+
+WorkloadWarmup   1: 1024 op, 555474499.00 ns, 542.4556 us/op
+WorkloadWarmup   2: 1024 op, 549338433.00 ns, 536.4633 us/op
+WorkloadWarmup   3: 1024 op, 566418745.00 ns, 553.1433 us/op
+WorkloadWarmup   4: 1024 op, 555660578.00 ns, 542.6373 us/op
+WorkloadWarmup   5: 1024 op, 577187227.00 ns, 563.6594 us/op
+WorkloadWarmup   6: 1024 op, 551491333.00 ns, 538.5658 us/op
+WorkloadWarmup   7: 1024 op, 546354285.00 ns, 533.5491 us/op
+WorkloadWarmup   8: 1024 op, 550071246.00 ns, 537.1790 us/op
+WorkloadWarmup   9: 1024 op, 551283876.00 ns, 538.3632 us/op
+WorkloadWarmup  10: 1024 op, 547985343.00 ns, 535.1419 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1024 op, 545158828.00 ns, 532.3817 us/op
+WorkloadActual   2: 1024 op, 552293155.00 ns, 539.3488 us/op
+WorkloadActual   3: 1024 op, 588144122.00 ns, 574.3595 us/op
+WorkloadActual   4: 1024 op, 547524626.00 ns, 534.6920 us/op
+WorkloadActual   5: 1024 op, 542139302.00 ns, 529.4329 us/op
+WorkloadActual   6: 1024 op, 564864988.00 ns, 551.6260 us/op
+WorkloadActual   7: 1024 op, 548472201.00 ns, 535.6174 us/op
+WorkloadActual   8: 1024 op, 572771646.00 ns, 559.3473 us/op
+WorkloadActual   9: 1024 op, 562877775.00 ns, 549.6853 us/op
+WorkloadActual  10: 1024 op, 540281491.00 ns, 527.6186 us/op
+WorkloadActual  11: 1024 op, 559669496.00 ns, 546.5522 us/op
+WorkloadActual  12: 1024 op, 560341751.00 ns, 547.2087 us/op
+WorkloadActual  13: 1024 op, 560390647.00 ns, 547.2565 us/op
+WorkloadActual  14: 1024 op, 546491429.00 ns, 533.6830 us/op
+WorkloadActual  15: 1024 op, 559908117.00 ns, 546.7853 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1024 op, 550560060.00 ns, 537.6563 us/op
+[testcontainers.org 00:00:35.76] Delete Docker container 3a5195660250
+WorkloadResult   1: 1024 op, 545158828.00 ns, 532.3817 us/op
+WorkloadResult   2: 1024 op, 552293155.00 ns, 539.3488 us/op
+WorkloadResult   3: 1024 op, 547524626.00 ns, 534.6920 us/op
+WorkloadResult   4: 1024 op, 542139302.00 ns, 529.4329 us/op
+WorkloadResult   5: 1024 op, 564864988.00 ns, 551.6260 us/op
+WorkloadResult   6: 1024 op, 548472201.00 ns, 535.6174 us/op
+WorkloadResult   7: 1024 op, 572771646.00 ns, 559.3473 us/op
+WorkloadResult   8: 1024 op, 562877775.00 ns, 549.6853 us/op
+WorkloadResult   9: 1024 op, 540281491.00 ns, 527.6186 us/op
+WorkloadResult  10: 1024 op, 559669496.00 ns, 546.5522 us/op
+WorkloadResult  11: 1024 op, 560341751.00 ns, 547.2087 us/op
+WorkloadResult  12: 1024 op, 560390647.00 ns, 547.2565 us/op
+WorkloadResult  13: 1024 op, 546491429.00 ns, 533.6830 us/op
+WorkloadResult  14: 1024 op, 559908117.00 ns, 546.7853 us/op
+// GC:  1 0 0 18444800 1024
+
+// AfterAll
+// Benchmark Process 3594 has exited with code 0.
+// Launch: 2 / 2
+// Execute: dotnet Encina.ADO.SqlServer.Benchmarks-gen.dll --ipcPort 45867 --benchmarkName Encina.ADO.SqlServer.Benchmarks.Benchmarks.OutboxStoreBenchmarks.AddAsync_Single --job MediumRun --diagnoserRunMode 3 --benchmarkId 0 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.SqlServer.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: MediumRun(IterationCount=15, LaunchCount=2, WarmupCount=10)
+
+[testcontainers.org 00:00:00.20] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 29.4.2
+  Kernel Version: 7.0.0-1024-azure
+  API Version: 1.54
+  Operating System: Ubuntu 26.04.1 LTS
+  Total Memory: 15.61 GB
+[testcontainers.org 00:00:00.42] Docker container 23a61a6debf7 created
+[testcontainers.org 00:00:00.49] Start Docker container 23a61a6debf7
+[testcontainers.org 00:00:00.60] Wait for Docker container 23a61a6debf7 to complete readiness checks
+[testcontainers.org 00:00:01.62] Docker container 23a61a6debf7 ready
+[testcontainers.org 00:00:01.67] Docker container 26ae6c2478fe created
+[testcontainers.org 00:00:01.67] Start Docker container 26ae6c2478fe
+[testcontainers.org 00:00:01.77] Wait for Docker container 26ae6c2478fe to complete readiness checks
+[testcontainers.org 00:00:01.78] Execute "/bin/sh -c find /opt/mssql-tools*/bin/sqlcmd -type f -print -quit" at Docker container 26ae6c2478fe
+[testcontainers.org 00:00:01.84] Execute "/opt/mssql-tools18/bin/sqlcmd -C -b -r 1 -d master -Q SELECT 1;" at Docker container 26ae6c2478fe
+[testcontainers.org 00:00:05.39] Docker container 26ae6c2478fe ready
+WorkloadJitting  1: 1 op, 1379406.00 ns, 1.3794 ms/op
+
+WorkloadPilot    1: 1 op, 820044.00 ns, 820.0440 us/op
+
+WorkloadPilot    1: 16 op, 9299804.00 ns, 581.2378 us/op
+WorkloadPilot    2: 32 op, 19406182.00 ns, 606.4432 us/op
+WorkloadPilot    3: 64 op, 36112421.00 ns, 564.2566 us/op
+WorkloadPilot    4: 128 op, 69179801.00 ns, 540.4672 us/op
+WorkloadPilot    5: 256 op, 133670535.00 ns, 522.1505 us/op
+WorkloadPilot    6: 512 op, 286251732.00 ns, 559.0854 us/op
+WorkloadPilot    7: 1024 op, 564049418.00 ns, 550.8295 us/op
+
+WorkloadWarmup   1: 1024 op, 565960549.00 ns, 552.6958 us/op
+WorkloadWarmup   2: 1024 op, 583145883.00 ns, 569.4784 us/op
+WorkloadWarmup   3: 1024 op, 547778045.00 ns, 534.9395 us/op
+WorkloadWarmup   4: 1024 op, 558786865.00 ns, 545.6903 us/op
+WorkloadWarmup   5: 1024 op, 604052779.00 ns, 589.8953 us/op
+WorkloadWarmup   6: 1024 op, 536223026.00 ns, 523.6553 us/op
+WorkloadWarmup   7: 1024 op, 572818262.00 ns, 559.3928 us/op
+WorkloadWarmup   8: 1024 op, 548105229.00 ns, 535.2590 us/op
+WorkloadWarmup   9: 1024 op, 575235494.00 ns, 561.7534 us/op
+WorkloadWarmup  10: 1024 op, 558777696.00 ns, 545.6813 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1024 op, 559379957.00 ns, 546.2695 us/op
+WorkloadActual   2: 1024 op, 542908121.00 ns, 530.1837 us/op
+WorkloadActual   3: 1024 op, 542362586.00 ns, 529.6510 us/op
+WorkloadActual   4: 1024 op, 556632366.00 ns, 543.5863 us/op
+WorkloadActual   5: 1024 op, 554124593.00 ns, 541.1373 us/op
+WorkloadActual   6: 1024 op, 573865321.00 ns, 560.4154 us/op
+WorkloadActual   7: 1024 op, 548598077.00 ns, 535.7403 us/op
+WorkloadActual   8: 1024 op, 545619544.00 ns, 532.8316 us/op
+WorkloadActual   9: 1024 op, 585864315.00 ns, 572.1331 us/op
+WorkloadActual  10: 1024 op, 564592780.00 ns, 551.3601 us/op
+WorkloadActual  11: 1024 op, 533293610.00 ns, 520.7945 us/op
+WorkloadActual  12: 1024 op, 601634840.00 ns, 587.5340 us/op
+WorkloadActual  13: 1024 op, 546812400.00 ns, 533.9965 us/op
+WorkloadActual  14: 1024 op, 566838030.00 ns, 553.5528 us/op
+WorkloadActual  15: 1024 op, 562182153.00 ns, 549.0060 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1024 op, 554898591.00 ns, 541.8932 us/op
+[testcontainers.org 00:00:21.72] Delete Docker container 26ae6c2478fe
+WorkloadResult   1: 1024 op, 559379957.00 ns, 546.2695 us/op
+WorkloadResult   2: 1024 op, 542908121.00 ns, 530.1837 us/op
+WorkloadResult   3: 1024 op, 542362586.00 ns, 529.6510 us/op
+WorkloadResult   4: 1024 op, 556632366.00 ns, 543.5863 us/op
+WorkloadResult   5: 1024 op, 554124593.00 ns, 541.1373 us/op
+WorkloadResult   6: 1024 op, 573865321.00 ns, 560.4154 us/op
+WorkloadResult   7: 1024 op, 548598077.00 ns, 535.7403 us/op
+WorkloadResult   8: 1024 op, 545619544.00 ns, 532.8316 us/op
+WorkloadResult   9: 1024 op, 585864315.00 ns, 572.1331 us/op
+WorkloadResult  10: 1024 op, 564592780.00 ns, 551.3601 us/op
+WorkloadResult  11: 1024 op, 533293610.00 ns, 520.7945 us/op
+WorkloadResult  12: 1024 op, 546812400.00 ns, 533.9965 us/op
+WorkloadResult  13: 1024 op, 566838030.00 ns, 553.5528 us/op
+WorkloadResult  14: 1024 op, 562182153.00 ns, 549.0060 us/op
+// GC:  1 0 0 18430512 1024
+
+// AfterAll
+// Benchmark Process 4140 has exited with code 0.
+
+Mean = 542.210 μs, StdErr = 2.196 μs (0.40%), N = 28, StdDev = 11.619 μs
+Min = 520.795 μs, Q1 = 533.470 μs, Median = 542.362 μs, Q3 = 549.176 μs, Max = 572.133 μs
+IQR = 15.706 μs, LowerFence = 509.912 μs, UpperFence = 572.734 μs
+ConfidenceInterval = [534.109 μs; 550.312 μs] (CI 99.9%), Margin = 8.102 μs (1.49% of Mean)
+Skewness = 0.44, Kurtosis = 2.74, MValue = 2
+
+// ** Remained 1 (50.0 %) benchmark(s) to run. Estimated finish 2026-12-27 1:41 (0h 0m from now) **
+// **************************
+// Benchmark: OutboxStoreBenchmarks.GetPendingMessagesAsync_Batch100: MediumRun(IterationCount=15, LaunchCount=2, WarmupCount=10)
+// *** Execute ***
+// Launch: 1 / 2
+// Execute: dotnet Encina.ADO.SqlServer.Benchmarks-gen.dll --ipcPort 44747 --benchmarkName Encina.ADO.SqlServer.Benchmarks.Benchmarks.OutboxStoreBenchmarks.GetPendingMessagesAsync_Batch100 --job MediumRun --diagnoserRunMode 0 --benchmarkId 1 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.SqlServer.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: MediumRun(IterationCount=15, LaunchCount=2, WarmupCount=10)
+
+[testcontainers.org 00:00:00.20] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 29.4.2
+  Kernel Version: 7.0.0-1024-azure
+  API Version: 1.54
+  Operating System: Ubuntu 26.04.1 LTS
+  Total Memory: 15.61 GB
+[testcontainers.org 00:00:00.42] Docker container f777ad64080e created
+[testcontainers.org 00:00:00.48] Start Docker container f777ad64080e
+[testcontainers.org 00:00:00.60] Wait for Docker container f777ad64080e to complete readiness checks
+[testcontainers.org 00:00:01.63] Docker container f777ad64080e ready
+[testcontainers.org 00:00:01.68] Docker container 3667f770c537 created
+[testcontainers.org 00:00:01.68] Start Docker container 3667f770c537
+[testcontainers.org 00:00:01.77] Wait for Docker container 3667f770c537 to complete readiness checks
+[testcontainers.org 00:00:01.78] Execute "/bin/sh -c find /opt/mssql-tools*/bin/sqlcmd -type f -print -quit" at Docker container 3667f770c537
+[testcontainers.org 00:00:01.85] Execute "/opt/mssql-tools18/bin/sqlcmd -C -b -r 1 -d master -Q SELECT 1;" at Docker container 3667f770c537
+[testcontainers.org 00:00:05.41] Execute "/opt/mssql-tools18/bin/sqlcmd -C -b -r 1 -d master -Q SELECT 1;" at Docker container 3667f770c537
+[testcontainers.org 00:00:05.44] Docker container 3667f770c537 ready
+WorkloadJitting  1: 1 op, 65697940.00 ns, 65.6979 ms/op
+
+WorkloadPilot    1: 1 op, 1146395.00 ns, 1.1464 ms/op
+
+WorkloadPilot    1: 16 op, 12623134.00 ns, 788.9459 us/op
+WorkloadPilot    2: 32 op, 25153955.00 ns, 786.0611 us/op
+WorkloadPilot    3: 64 op, 48489931.00 ns, 757.6552 us/op
+WorkloadPilot    4: 128 op, 91212478.00 ns, 712.5975 us/op
+WorkloadPilot    5: 256 op, 165773303.00 ns, 647.5520 us/op
+WorkloadPilot    6: 512 op, 327648163.00 ns, 639.9378 us/op
+WorkloadPilot    7: 1024 op, 646170271.00 ns, 631.0257 us/op
+
+WorkloadWarmup   1: 1024 op, 637119470.00 ns, 622.1870 us/op
+WorkloadWarmup   2: 1024 op, 644186328.00 ns, 629.0882 us/op
+WorkloadWarmup   3: 1024 op, 642009543.00 ns, 626.9624 us/op
+WorkloadWarmup   4: 1024 op, 706279791.00 ns, 689.7264 us/op
+WorkloadWarmup   5: 1024 op, 653421342.00 ns, 638.1068 us/op
+WorkloadWarmup   6: 1024 op, 664862106.00 ns, 649.2794 us/op
+WorkloadWarmup   7: 1024 op, 660693537.00 ns, 645.2085 us/op
+WorkloadWarmup   8: 1024 op, 672906283.00 ns, 657.1350 us/op
+WorkloadWarmup   9: 1024 op, 655979923.00 ns, 640.6054 us/op
+WorkloadWarmup  10: 1024 op, 656140947.00 ns, 640.7626 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1024 op, 659658020.00 ns, 644.1973 us/op
+WorkloadActual   2: 1024 op, 649047814.00 ns, 633.8358 us/op
+WorkloadActual   3: 1024 op, 660198402.00 ns, 644.7250 us/op
+WorkloadActual   4: 1024 op, 662729809.00 ns, 647.1971 us/op
+WorkloadActual   5: 1024 op, 654145987.00 ns, 638.8144 us/op
+WorkloadActual   6: 1024 op, 635228909.00 ns, 620.3407 us/op
+WorkloadActual   7: 1024 op, 645967415.00 ns, 630.8276 us/op
+WorkloadActual   8: 1024 op, 649775132.00 ns, 634.5460 us/op
+WorkloadActual   9: 1024 op, 653694081.00 ns, 638.3731 us/op
+WorkloadActual  10: 1024 op, 649294321.00 ns, 634.0765 us/op
+WorkloadActual  11: 1024 op, 648576978.00 ns, 633.3760 us/op
+WorkloadActual  12: 1024 op, 665769437.00 ns, 650.1655 us/op
+WorkloadActual  13: 1024 op, 648396561.00 ns, 633.1998 us/op
+WorkloadActual  14: 1024 op, 649646016.00 ns, 634.4199 us/op
+WorkloadActual  15: 1024 op, 654444090.00 ns, 639.1056 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1024 op, 663573919.00 ns, 648.0214 us/op
+[testcontainers.org 00:00:24.53] Delete Docker container 3667f770c537
+WorkloadResult   1: 1024 op, 659658020.00 ns, 644.1973 us/op
+WorkloadResult   2: 1024 op, 649047814.00 ns, 633.8358 us/op
+WorkloadResult   3: 1024 op, 660198402.00 ns, 644.7250 us/op
+WorkloadResult   4: 1024 op, 662729809.00 ns, 647.1971 us/op
+WorkloadResult   5: 1024 op, 654145987.00 ns, 638.8144 us/op
+WorkloadResult   6: 1024 op, 635228909.00 ns, 620.3407 us/op
+WorkloadResult   7: 1024 op, 645967415.00 ns, 630.8276 us/op
+WorkloadResult   8: 1024 op, 649775132.00 ns, 634.5460 us/op
+WorkloadResult   9: 1024 op, 653694081.00 ns, 638.3731 us/op
+WorkloadResult  10: 1024 op, 649294321.00 ns, 634.0765 us/op
+WorkloadResult  11: 1024 op, 648576978.00 ns, 633.3760 us/op
+WorkloadResult  12: 1024 op, 665769437.00 ns, 650.1655 us/op
+WorkloadResult  13: 1024 op, 648396561.00 ns, 633.1998 us/op
+WorkloadResult  14: 1024 op, 649646016.00 ns, 634.4199 us/op
+WorkloadResult  15: 1024 op, 654444090.00 ns, 639.1056 us/op
+// GC:  7 1 0 131676992 1024
+
+// AfterAll
+// Benchmark Process 4694 has exited with code 0.
+// Launch: 2 / 2
+// Execute: dotnet Encina.ADO.SqlServer.Benchmarks-gen.dll --ipcPort 41839 --benchmarkName Encina.ADO.SqlServer.Benchmarks.Benchmarks.OutboxStoreBenchmarks.GetPendingMessagesAsync_Batch100 --job MediumRun --diagnoserRunMode 3 --benchmarkId 1 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.SqlServer.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: MediumRun(IterationCount=15, LaunchCount=2, WarmupCount=10)
+
+[testcontainers.org 00:00:00.20] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 29.4.2
+  Kernel Version: 7.0.0-1024-azure
+  API Version: 1.54
+  Operating System: Ubuntu 26.04.1 LTS
+  Total Memory: 15.61 GB
+[testcontainers.org 00:00:00.43] Docker container 1a993e64d92c created
+[testcontainers.org 00:00:00.49] Start Docker container 1a993e64d92c
+[testcontainers.org 00:00:00.62] Wait for Docker container 1a993e64d92c to complete readiness checks
+[testcontainers.org 00:00:01.65] Docker container 1a993e64d92c ready
+[testcontainers.org 00:00:01.70] Docker container 0c5b8dbafbcc created
+[testcontainers.org 00:00:01.70] Start Docker container 0c5b8dbafbcc
+[testcontainers.org 00:00:01.80] Wait for Docker container 0c5b8dbafbcc to complete readiness checks
+[testcontainers.org 00:00:01.80] Execute "/bin/sh -c find /opt/mssql-tools*/bin/sqlcmd -type f -print -quit" at Docker container 0c5b8dbafbcc
+[testcontainers.org 00:00:01.87] Execute "/opt/mssql-tools18/bin/sqlcmd -C -b -r 1 -d master -Q SELECT 1;" at Docker container 0c5b8dbafbcc
+[testcontainers.org 00:00:05.41] Docker container 0c5b8dbafbcc ready
+WorkloadJitting  1: 1 op, 62087793.00 ns, 62.0878 ms/op
+
+WorkloadPilot    1: 1 op, 1022109.00 ns, 1.0221 ms/op
+
+WorkloadPilot    1: 16 op, 11624743.00 ns, 726.5464 us/op
+WorkloadPilot    2: 32 op, 22510695.00 ns, 703.4592 us/op
+WorkloadPilot    3: 64 op, 43813166.00 ns, 684.5807 us/op
+WorkloadPilot    4: 128 op, 85072872.00 ns, 664.6318 us/op
+WorkloadPilot    5: 256 op, 161614863.00 ns, 631.3081 us/op
+WorkloadPilot    6: 512 op, 337688353.00 ns, 659.5476 us/op
+WorkloadPilot    7: 1024 op, 647001714.00 ns, 631.8376 us/op
+
+WorkloadWarmup   1: 1024 op, 652057816.00 ns, 636.7752 us/op
+WorkloadWarmup   2: 1024 op, 648091708.00 ns, 632.9021 us/op
+WorkloadWarmup   3: 1024 op, 647146887.00 ns, 631.9794 us/op
+WorkloadWarmup   4: 1024 op, 698325311.00 ns, 681.9583 us/op
+WorkloadWarmup   5: 1024 op, 643027043.00 ns, 627.9561 us/op
+WorkloadWarmup   6: 1024 op, 652066001.00 ns, 636.7832 us/op
+WorkloadWarmup   7: 1024 op, 650159242.00 ns, 634.9211 us/op
+WorkloadWarmup   8: 1024 op, 652170258.00 ns, 636.8850 us/op
+WorkloadWarmup   9: 1024 op, 649189583.00 ns, 633.9742 us/op
+WorkloadWarmup  10: 1024 op, 649676406.00 ns, 634.4496 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1024 op, 648253770.00 ns, 633.0603 us/op
+WorkloadActual   2: 1024 op, 655034852.00 ns, 639.6825 us/op
+WorkloadActual   3: 1024 op, 646161604.00 ns, 631.0172 us/op
+WorkloadActual   4: 1024 op, 655887589.00 ns, 640.5152 us/op
+WorkloadActual   5: 1024 op, 658276986.00 ns, 642.8486 us/op
+WorkloadActual   6: 1024 op, 645748529.00 ns, 630.6138 us/op
+WorkloadActual   7: 1024 op, 650479766.00 ns, 635.2341 us/op
+WorkloadActual   8: 1024 op, 658667359.00 ns, 643.2298 us/op
+WorkloadActual   9: 1024 op, 670438840.00 ns, 654.7254 us/op
+WorkloadActual  10: 1024 op, 689573771.00 ns, 673.4119 us/op
+WorkloadActual  11: 1024 op, 669099776.00 ns, 653.4178 us/op
+WorkloadActual  12: 1024 op, 662663711.00 ns, 647.1325 us/op
+WorkloadActual  13: 1024 op, 665698261.00 ns, 650.0960 us/op
+WorkloadActual  14: 1024 op, 660887611.00 ns, 645.3981 us/op
+WorkloadActual  15: 1024 op, 661316298.00 ns, 645.8167 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1024 op, 673939785.00 ns, 658.1443 us/op
+[testcontainers.org 00:00:24.54] Delete Docker container 0c5b8dbafbcc
+WorkloadResult   1: 1024 op, 648253770.00 ns, 633.0603 us/op
+WorkloadResult   2: 1024 op, 655034852.00 ns, 639.6825 us/op
+WorkloadResult   3: 1024 op, 646161604.00 ns, 631.0172 us/op
+WorkloadResult   4: 1024 op, 655887589.00 ns, 640.5152 us/op
+WorkloadResult   5: 1024 op, 658276986.00 ns, 642.8486 us/op
+WorkloadResult   6: 1024 op, 645748529.00 ns, 630.6138 us/op
+WorkloadResult   7: 1024 op, 650479766.00 ns, 635.2341 us/op
+WorkloadResult   8: 1024 op, 658667359.00 ns, 643.2298 us/op
+WorkloadResult   9: 1024 op, 670438840.00 ns, 654.7254 us/op
+WorkloadResult  10: 1024 op, 669099776.00 ns, 653.4178 us/op
+WorkloadResult  11: 1024 op, 662663711.00 ns, 647.1325 us/op
+WorkloadResult  12: 1024 op, 665698261.00 ns, 650.0960 us/op
+WorkloadResult  13: 1024 op, 660887611.00 ns, 645.3981 us/op
+WorkloadResult  14: 1024 op, 661316298.00 ns, 645.8167 us/op
+// GC:  7 1 0 131677832 1024
+
+// AfterAll
+// Benchmark Process 5271 has exited with code 0.
+
+Mean = 639.655 μs, StdErr = 1.473 μs (0.23%), N = 29, StdDev = 7.934 μs
+Min = 620.341 μs, Q1 = 633.836 μs, Median = 639.106 μs, Q3 = 645.398 μs, Max = 654.725 μs
+IQR = 11.562 μs, LowerFence = 616.492 μs, UpperFence = 662.742 μs
+ConfidenceInterval = [634.242 μs; 645.067 μs] (CI 99.9%), Margin = 5.413 μs (0.85% of Mean)
+Skewness = -0.06, Kurtosis = 2.51, MValue = 2
+
+// ** Remained 0 (0.0 %) benchmark(s) to run. Estimated finish 2026-12-27 1:41 (0h 0m from now) **
+// ***** BenchmarkRunner: Finish  *****
+
+// * Export *
+  artifacts/performance/ADOSqlServer/results/Encina.ADO.SqlServer.Benchmarks.Benchmarks.OutboxStoreBenchmarks-report.csv
+  artifacts/performance/ADOSqlServer/results/Encina.ADO.SqlServer.Benchmarks.Benchmarks.OutboxStoreBenchmarks-report-github.md
+  artifacts/performance/ADOSqlServer/results/Encina.ADO.SqlServer.Benchmarks.Benchmarks.OutboxStoreBenchmarks-report.html
+  artifacts/performance/ADOSqlServer/results/Encina.ADO.SqlServer.Benchmarks.Benchmarks.OutboxStoreBenchmarks-report-full-compressed.json
+
+// * Detailed results *
+OutboxStoreBenchmarks.AddAsync_Single: MediumRun(IterationCount=15, LaunchCount=2, WarmupCount=10)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 542.210 μs, StdErr = 2.196 μs (0.40%), N = 28, StdDev = 11.619 μs
+Min = 520.795 μs, Q1 = 533.470 μs, Median = 542.362 μs, Q3 = 549.176 μs, Max = 572.133 μs
+IQR = 15.706 μs, LowerFence = 509.912 μs, UpperFence = 572.734 μs
+ConfidenceInterval = [534.109 μs; 550.312 μs] (CI 99.9%), Margin = 8.102 μs (1.49% of Mean)
+Skewness = 0.44, Kurtosis = 2.74, MValue = 2
+-------------------- Histogram --------------------
+[515.772 μs ; 526.363 μs) | @
+[526.363 μs ; 543.084 μs) | @@@@@@@@@@@@@
+[543.084 μs ; 565.480 μs) | @@@@@@@@@@@@@
+[565.480 μs ; 577.155 μs) | @
+---------------------------------------------------
+
+OutboxStoreBenchmarks.GetPendingMessagesAsync_Batch100: MediumRun(IterationCount=15, LaunchCount=2, WarmupCount=10)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 639.655 μs, StdErr = 1.473 μs (0.23%), N = 29, StdDev = 7.934 μs
+Min = 620.341 μs, Q1 = 633.836 μs, Median = 639.106 μs, Q3 = 645.398 μs, Max = 654.725 μs
+IQR = 11.562 μs, LowerFence = 616.492 μs, UpperFence = 662.742 μs
+ConfidenceInterval = [634.242 μs; 645.067 μs] (CI 99.9%), Margin = 5.413 μs (0.85% of Mean)
+Skewness = -0.06, Kurtosis = 2.51, MValue = 2
+-------------------- Histogram --------------------
+[616.951 μs ; 630.008 μs) | @
+[630.008 μs ; 658.115 μs) | @@@@@@@@@@@@@@@@@@@@@@@@@@@@
+---------------------------------------------------
+
+// * Summary *
+
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V45 3.98GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 8.41 GB Available
+.NET SDK 11.0.101
+  [Host]    : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  MediumRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+Job=MediumRun  IterationCount=15  LaunchCount=2  
+WarmupCount=10  
+
+| Method                           | Mean     | Error   | StdDev   | Ratio | RatioSD | Gen0   | Gen1   | Allocated | Alloc Ratio |
+|--------------------------------- |---------:|--------:|---------:|------:|--------:|-------:|-------:|----------:|------------:|
+| AddAsync_Single                  | 542.2 μs | 8.10 μs | 11.62 μs |  1.00 |    0.00 | 0.9766 |      - |  17.58 KB |        1.00 |
+| GetPendingMessagesAsync_Batch100 | 639.7 μs | 5.41 μs |  7.93 μs |  1.18 |    0.03 | 6.8359 | 0.9766 | 125.58 KB |        7.14 |
+
+// * Hints *
+Outliers
+  OutboxStoreBenchmarks.AddAsync_Single: MediumRun                  -> 1 outlier  was  removed (587.53 μs)
+  OutboxStoreBenchmarks.GetPendingMessagesAsync_Batch100: MediumRun -> 1 outlier  was  removed (673.41 μs)
+
+// * Legends *
+  Mean        : Arithmetic mean of all measurements
+  Error       : Half of 99.9% confidence interval
+  StdDev      : Standard deviation of all measurements
+  Ratio       : Mean of the ratio distribution ([Current]/[Baseline])
+  RatioSD     : Standard deviation of the ratio distribution ([Current]/[Baseline])
+  Gen0        : GC Generation 0 collects per 1000 operations
+  Gen1        : GC Generation 1 collects per 1000 operations
+  Allocated   : Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)
+  Alloc Ratio : Allocated memory ratio distribution ([Current]/[Baseline])
+  1 μs        : 1 Microsecond (0.000001 sec)
+
+// * Diagnostic Output - MemoryDiagnoser *
+
+
+// ***** BenchmarkRunner: End *****
+Run time: 00:01:48 (108.62 sec), executed benchmarks: 2
+
+Global total time: 00:03:33 (213.41 sec), executed benchmarks: 2
+// * Artifacts cleanup *
+Artifacts cleanup is finished
