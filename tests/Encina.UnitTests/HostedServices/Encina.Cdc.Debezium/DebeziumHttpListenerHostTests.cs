@@ -522,7 +522,8 @@ public sealed class DebeziumHttpListenerHostTests
             var failures = new List<string>();
             for (var attempt = 1; attempt <= MaxStartAttempts; attempt++)
             {
-                var port = GetFreePort();                var channel =System.Threading.Channels.Channel.CreateBounded<JsonElement>(10);
+                var port = GetFreePort();
+                var channel = System.Threading.Channels.Channel.CreateBounded<JsonElement>(10);
                 var logger = new FakeLogger<DebeziumHttpListener>();
                 var host = new HostBuilder()
                     .ConfigureServices(services =>
