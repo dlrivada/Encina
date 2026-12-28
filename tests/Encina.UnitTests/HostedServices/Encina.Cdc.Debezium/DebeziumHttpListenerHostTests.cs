@@ -61,13 +61,15 @@ public sealed class DebeziumHttpListenerHostTests
     public async Task StopAsync_EndsPromptlyWithoutThrowing()
     {
         await using var sut = await HostHarness.StartAsync();
+        using var holder = HoldPort(sut.Port);
 
         using var cts = new CancellationTokenSource(Bound);
         await sut.Host.StopAsync(cts.Token);
 
         sut.Service.ExecuteTask!.IsCompletedSuccessfully.ShouldBeTrue();
 
-        // The port is released: another listener can bind the same prefix.
+        // The prefix is released: another listener can bind it. The holder keeps the port taken meanwhile,
+        // so no other process can grab it between the stop and this bind.
         using var rebind = new HttpListener();
         rebind.Prefixes.Add($"http://127.0.0.1:{sut.Port}{Path}/");
         Should.NotThrow(rebind.Start);
@@ -100,6 +102,9 @@ public sealed class DebeziumHttpListenerHostTests
         using var slow = new TcpClient { SendBufferSize = BodyChunk.Length };
         await StartSlowBodyAsync(slow, sut.Port);
 
+        // The loop is reading the slow body, so every earlier request has been received and counted.
+        var receivedBeforeQueued = accept.Received;
+
         // The loop is busy with the slow body, so this complete request stays held, unserved, until the stop.
         using var queued = new TcpClient();
         await queued.ConnectAsync(IPAddress.Loopback, sut.Port).WaitAsync(Bound);
@@ -108,8 +113,8 @@ public sealed class DebeziumHttpListenerHostTests
         var request = $"POST {Path}/ HTTP/1.1\r\nHost: 127.0.0.1:{sut.Port}\r\nContent-Type: application/json\r\nContent-Length: {body.Length}\r\n\r\n{body}";
         await queuedStream.WriteAsync(Encoding.ASCII.GetBytes(request)).AsTask().WaitAsync(Bound);
 
-        // The probe, the slow request and this one: the third context is held before the stop begins.
-        await accept.WaitForReceivedAsync(3);
+        // This request's context is held before the stop begins.
+        await accept.WaitForReceivedAsync(receivedBeforeQueued + 1);
 
         await StopWhileReadingBodyAsync(sut);
 
@@ -183,7 +188,7 @@ public sealed class DebeziumHttpListenerHostTests
     }
 
     [Fact]
-    public async Task StartRetry_PortFreedAfterFirstFailure_LaterAttemptStartsAndServes()
+    public async Task StartRetry_PrefixFreedAfterFirstFailure_LaterAttemptStartsAndServes()
     {
         var (held, port) = OccupyFreePort();
         using var occupier = held;
@@ -198,28 +203,20 @@ public sealed class DebeziumHttpListenerHostTests
 
         try
         {
-            // The first attempt fails while the port is held (ListenerRetrying, EventId 11956).
+            // The first attempt fails while the prefix is held (ListenerRetrying, EventId 11956).
             await WaitForLogAsync(logger, 11956);
-            occupier.Close();
+
+            // Only the listener's prefix is released: the occupier's other prefix keeps the port taken,
+            // so no other process can grab it before the next attempt.
+            occupier.Prefixes.Remove(prefix).ShouldBeTrue();
+            (await WaitForStartAsync(service, logger)).ShouldBeNull();
 
             using var client = new HttpClient();
             using var cts = new CancellationTokenSource(Bound);
-            HttpStatusCode? status = null;
-            while (status is null)
-            {
-                try
-                {
-                    using var content = new StringContent("""{"id":"retried"}""", Encoding.UTF8, "application/json");
-                    using var response = await client.PostAsync(prefix, content, cts.Token);
-                    status = response.StatusCode;
-                }
-                catch (HttpRequestException)
-                {
-                    await Task.Delay(25, cts.Token);
-                }
-            }
+            using var content = new StringContent("""{"id":"retried"}""", Encoding.UTF8, "application/json");
+            using var response = await client.PostAsync(prefix, content, cts.Token);
 
-            status.ShouldBe(HttpStatusCode.OK);
+            response.StatusCode.ShouldBe(HttpStatusCode.OK);
             channel.Reader.TryRead(out var element).ShouldBeTrue();
             element.GetProperty("id").GetString().ShouldBe("retried");
         }
@@ -272,6 +269,9 @@ public sealed class DebeziumHttpListenerHostTests
         private Task? _pump;
         private int _received;
 
+        /// <summary>How many requests the listener has handed over so far.</summary>
+        public int Received => Volatile.Read(ref _received);
+
         public Task<HttpListenerContext> AcceptAsync(HttpListener listener)
         {
             // The service calls this from one loop at a time (then from the drain), so the pump starts once.
@@ -282,7 +282,7 @@ public sealed class DebeziumHttpListenerHostTests
         public async Task WaitForReceivedAsync(int count)
         {
             using var cts = new CancellationTokenSource(Bound);
-            while (Volatile.Read(ref _received) < count)
+            while (Received < count)
             {
                 await Task.Delay(10, cts.Token);
             }
@@ -295,8 +295,9 @@ public sealed class DebeziumHttpListenerHostTests
                 while (true)
                 {
                     var context = await listener.GetContextAsync();
-                    _held.Writer.TryWrite(context);
+                    // Counted before it is handed over: a request being served is always already counted.
                     Interlocked.Increment(ref _received);
+                    _held.Writer.TryWrite(context);
                 }
             }
             catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException or InvalidOperationException)
@@ -397,8 +398,20 @@ public sealed class DebeziumHttpListenerHostTests
     }
 
     /// <summary>
-    /// Binds an <see cref="HttpListener"/> on a free port to hold it, retrying on a new port when another process
-    /// took the chosen one first.
+    /// Starts a listener on a second prefix of <paramref name="port"/>, which keeps the port taken while the
+    /// listener's own prefix is free.
+    /// </summary>
+    private static HttpListener HoldPort(int port)
+    {
+        var holder = new HttpListener();
+        holder.Prefixes.Add($"http://127.0.0.1:{port}{Path}-holder/");
+        holder.Start();
+        return holder;
+    }
+
+    /// <summary>
+    /// Binds an <see cref="HttpListener"/> on a free port to hold the listener's prefix and a second one (see
+    /// <see cref="HoldPort"/>), retrying on a new port when another process took the chosen one first.
     /// </summary>
     private static (HttpListener Occupier, int Port) OccupyFreePort()
     {
@@ -408,6 +421,7 @@ public sealed class DebeziumHttpListenerHostTests
             var port = HostHarness.GetFreePort();
             var occupier = new HttpListener();
             occupier.Prefixes.Add($"http://127.0.0.1:{port}{Path}/");
+            occupier.Prefixes.Add($"http://127.0.0.1:{port}{Path}-holder/");
             try
             {
                 occupier.Start();
@@ -525,8 +539,17 @@ public sealed class DebeziumHttpListenerHostTests
                     }
                 }
 
+                try
+                {
+                    await harness.DisposeAsync();
+                }
+                catch (Exception ex)
+                {
+                    // Since .NET 11 the host's stop rethrows a failed background service: report it, then retry.
+                    failure = $"{failure}{Environment.NewLine}stop of the failed host: {ex.Message}";
+                }
+
                 failures.Add($"attempt {attempt}, port {port}: {failure}");
-                await harness.DisposeAsync();
             }
 
             throw new InvalidOperationException(
@@ -577,8 +600,14 @@ public sealed class DebeziumHttpListenerHostTests
         public async ValueTask DisposeAsync()
         {
             _client.Dispose();
-            await Host.StopAsync();
-            Host.Dispose();
+            try
+            {
+                await Host.StopAsync();
+            }
+            finally
+            {
+                Host.Dispose();
+            }
         }
     }
 }
