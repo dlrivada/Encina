@@ -276,7 +276,18 @@ public sealed class DebeziumHttpListenerHostTests
         {
             // The service calls this from one loop at a time (then from the drain), so the pump starts once.
             _pump ??= PumpAsync(listener);
-            return _held.Reader.ReadAsync().AsTask();
+            return HandOverAsync();
+        }
+
+        /// <summary>
+        /// Hands over a held context asynchronously even when it is already there, as the managed listener does
+        /// with a queued request: a drain that does not wait for the accept must not find a completed task.
+        /// </summary>
+        private async Task<HttpListenerContext> HandOverAsync()
+        {
+            var context = await _held.Reader.ReadAsync();
+            await Task.Delay(1);
+            return context;
         }
 
         public async Task WaitForReceivedAsync(int count)
@@ -302,7 +313,9 @@ public sealed class DebeziumHttpListenerHostTests
             }
             catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException or InvalidOperationException)
             {
-                // The service closed the listener.
+                // Normally the service closed the listener. The service gets the failure from the next accept,
+                // so an earlier one is logged by it instead of leaving it waiting.
+                _held.Writer.TryComplete(ex);
             }
         }
     }
@@ -343,9 +356,9 @@ public sealed class DebeziumHttpListenerHostTests
 
     /// <summary>
     /// Waits for the listener's own "started" log (EventId 11950); returns <c>null</c> once it is written, or the
-    /// reason the start failed. Probing over HTTP instead could be answered by whatever else holds the port.
+    /// failure of the start. Probing over HTTP instead could be answered by whatever else holds the port.
     /// </summary>
-    private static async Task<string?> WaitForStartAsync(DebeziumHttpListener service, FakeLogger<DebeziumHttpListener> logger)
+    private static async Task<Exception?> WaitForStartAsync(DebeziumHttpListener service, FakeLogger<DebeziumHttpListener> logger)
     {
         var waited = Stopwatch.StartNew();
         while (!logger.Collector.GetSnapshot().Any(r => r.Id.Id == ListenerStartedEventId))
@@ -353,12 +366,12 @@ public sealed class DebeziumHttpListenerHostTests
             var task = service.ExecuteTask!;
             if (task.IsCompleted)
             {
-                return task.Exception?.GetBaseException().ToString() ?? "the service ended without starting";
+                return task.Exception?.GetBaseException() ?? new InvalidOperationException("the service ended without starting");
             }
 
             if (waited.Elapsed > Bound)
             {
-                return $"no start within {Bound}";
+                return new TimeoutException($"no start within {Bound}");
             }
 
             await Task.Delay(10);
@@ -370,6 +383,7 @@ public sealed class DebeziumHttpListenerHostTests
     /// <summary>
     /// Starts a service built by <paramref name="create"/> for a free port, retrying on a new port when the
     /// bind fails (see <see cref="HostHarness.StartAsync"/>). The options it builds must not retry the start.
+    /// Any other failure of the start is thrown at once.
     /// </summary>
     private static async Task<DebeziumHttpListener> StartServiceAsync(
         Func<int, DebeziumHttpListener> create,
@@ -385,6 +399,12 @@ public sealed class DebeziumHttpListenerHostTests
             if (failure is null)
             {
                 return service;
+            }
+
+            if (failure is not HttpListenerException)
+            {
+                service.Dispose();
+                throw new InvalidOperationException("The Debezium listener failed to start.", failure);
             }
 
             failures.Add($"attempt {attempt}, port {port}: {failure}");
@@ -494,15 +514,15 @@ public sealed class DebeziumHttpListenerHostTests
         /// <summary>
         /// Starts the host on a free port. <see cref="HttpListener"/> rejects port 0, so another process can take
         /// the port between <see cref="GetFreePort"/> and the bind: a failed start is retried on a new port, a
-        /// bounded number of times, and the last failure lists every attempt with its port and cause (as #5496).
+        /// bounded number of times, and the last failure lists every attempt with its port and cause. Only a bind
+        /// failure (<see cref="HttpListenerException"/>) is retried.
         /// </summary>
         public static async Task<HostHarness> StartAsync(Func<HttpListener, Task<HttpListenerContext>>? accept = null)
         {
             var failures = new List<string>();
             for (var attempt = 1; attempt <= MaxStartAttempts; attempt++)
             {
-                var port = GetFreePort();
-                var channel = System.Threading.Channels.Channel.CreateBounded<JsonElement>(10);
+                var port = GetFreePort();                var channel =System.Threading.Channels.Channel.CreateBounded<JsonElement>(10);
                 var logger = new FakeLogger<DebeziumHttpListener>();
                 var host = new HostBuilder()
                     .ConfigureServices(services =>
@@ -514,16 +534,9 @@ public sealed class DebeziumHttpListenerHostTests
                     .Build();
 
                 var harness = new HostHarness(host, port, channel, logger);
-                string? failure;
-                try
-                {
-                    await host.StartAsync();
-                    failure = await WaitForStartAsync(harness.Service, logger);
-                }
-                catch (Exception ex)
-                {
-                    failure = ex.ToString();
-                }
+                // The service runs in the background: a failed bind shows on its task, not as a throw of the start.
+                await host.StartAsync();
+                var failure = await WaitForStartAsync(harness.Service, logger);
 
                 if (failure is null)
                 {
@@ -539,17 +552,23 @@ public sealed class DebeziumHttpListenerHostTests
                     }
                 }
 
+                var report = $"attempt {attempt}, port {port}: {failure}";
                 try
                 {
                     await harness.DisposeAsync();
                 }
                 catch (Exception ex)
                 {
-                    // Since .NET 11 the host's stop rethrows a failed background service: report it, then retry.
-                    failure = $"{failure}{Environment.NewLine}stop of the failed host: {ex.Message}";
+                    // Since .NET 11 the host's stop rethrows a failed background service: the failure reported above.
+                    report = $"{report}{Environment.NewLine}stop of the failed host: {ex.Message}";
                 }
 
-                failures.Add($"attempt {attempt}, port {port}: {failure}");
+                if (failure is not HttpListenerException)
+                {
+                    throw new InvalidOperationException($"The Debezium listener failed to start.{Environment.NewLine}{report}", failure);
+                }
+
+                failures.Add(report);
             }
 
             throw new InvalidOperationException(
