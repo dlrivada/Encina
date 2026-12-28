@@ -1,10 +1,11 @@
 using Encina.Caching.Redis;
-using Encina.DistributedLock.Redis;
 using Encina.NBomber.Scenarios;
 using Encina.NBomber.Scenarios.Caching;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using StackExchange.Redis;
+using RedisDistributedLockProvider = Encina.DistributedLock.Redis.RedisDistributedLockProvider;
+using RedisLockOptions = Encina.DistributedLock.Redis.RedisLockOptions;
 
 namespace Encina.UnitTests.LoadTests;
 
