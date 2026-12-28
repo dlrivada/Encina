@@ -1,0 +1,1 @@
+- `Encina.Audit.Marten`: `TemporalKeyInfo` is now written by System.Text.Json without its key material (a converter replaces the default, because `[JsonIgnore]` cannot be combined with `required`) and its `ToString()` omits the key, so System.Text.Json never writes the key and `ToString()` masks it; deserializing the type now throws `NotSupportedException` (#3853)
