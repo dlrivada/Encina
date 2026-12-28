@@ -341,8 +341,8 @@ internal static partial class DSRLogMessages
     [LoggerMessage(
         EventId = 8346,
         Level = LogLevel.Warning,
-        Message = "Restriction check service error — restriction status unknown. RequestType={RequestType}, ErrorCode={ErrorCode}")]
-    internal static partial void RestrictionCheckStoreError(this ILogger logger, string requestType, string errorCode);
+        Message = "Restriction check service error — restriction status unknown. RequestType={RequestType}, ErrorCode={ErrorCode}, EnforcementMode={EnforcementMode}")]
+    internal static partial void RestrictionCheckStoreError(this ILogger logger, string requestType, string errorCode, string enforcementMode);
 
     // ========================================================================
     // Service-level errors (8347-8349)

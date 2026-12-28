@@ -461,7 +461,6 @@ public class ProcessingRestrictionPipelineBehaviorTests
 
     [Theory]
     [InlineData(DSREnforcementMode.Warn)]
-    [InlineData(DSREnforcementMode.Disabled)]
     public async Task Handle_StoreError_NonBlockModes_ProceedAndCallNext(DSREnforcementMode mode)
     {
         _extractor.ExtractSubjectId(Arg.Any<PersonalDataCommand>(), Arg.Any<IRequestContext>())

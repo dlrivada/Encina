@@ -211,8 +211,8 @@ public sealed class ProcessingRestrictionPipelineBehavior<TRequest, TResponse> :
                 if (_options.RestrictionEnforcementMode == DSREnforcementMode.Block)
                 {
                     var tenantMissing = errorCode == DSRErrors.TenantRequiredCode;
-                    _logger.RestrictionCheckStoreError(requestTypeName, errorCode);
-                    DataSubjectRightsDiagnostics.RecordFailed(activity, ActivityStatusDescriptions.ForError(error));
+                    _logger.RestrictionCheckStoreError(requestTypeName, errorCode, nameof(DSREnforcementMode.Block));
+                    DataSubjectRightsDiagnostics.RecordBlocked(activity, ActivityStatusDescriptions.ForError(error));
                     DataSubjectRightsDiagnostics.RestrictionChecksTotal.Add(1,
                         new KeyValuePair<string, object?>(
                             DataSubjectRightsDiagnostics.TagOutcome,
@@ -223,7 +223,7 @@ public sealed class ProcessingRestrictionPipelineBehavior<TRequest, TResponse> :
                 }
 
                 // Warn mode: documented behavior, the request proceeds with the failure logged by code.
-                _logger.RestrictionCheckStoreError(requestTypeName, errorCode);
+                _logger.RestrictionCheckStoreError(requestTypeName, errorCode, _options.RestrictionEnforcementMode.ToString());
                 DataSubjectRightsDiagnostics.RecordFailed(activity, ActivityStatusDescriptions.ForError(error));
                 DataSubjectRightsDiagnostics.RestrictionChecksTotal.Add(1,
                     new KeyValuePair<string, object?>(DataSubjectRightsDiagnostics.TagOutcome, "error"));
