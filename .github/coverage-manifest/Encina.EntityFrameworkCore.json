@@ -1183,7 +1183,13 @@
         "guard"
       ],
       "defaultRule": "*Factory.cs",
-      "reason": "Factory with creation logic"
+      "reason": "Factory with creation logic",
+      "targets": { "unit": 100, "guard": 60, "integration": 45 },
+      "justifications": {
+        "unit": "Unit tests drive every resolution path (current tenant, explicit id, connection string, design-time ConfigureOptions, unknown, blank and store failure) with substitutes, so every line is reachable.",
+        "guard": "Guard tests cover the constructor, the blank and unknown explicit id and the required-tenant failure of ConfigureOptions; the async current-tenant paths belong to the unit flag (measured 61.5 %).",
+        "integration": "The SQL Server and PostgreSQL cases run the current and explicit id paths with a delegate against real databases; the design-time and no-delegate paths touch no database (measured 47.7 %)."
+      }
     },
     "Transactions/DbContextTransactionAccessor.cs": {
       "defaultTests": [
