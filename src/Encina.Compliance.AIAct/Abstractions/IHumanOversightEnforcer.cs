@@ -71,12 +71,13 @@ public interface IHumanOversightEnforcer
     /// <param name="decisionId">The unique identifier of the decision to check.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>
-    /// <c>true</c> if a human decision with the specified ID exists and was approved;
-    /// <c>false</c> otherwise; or an <see cref="EncinaError"/> on failure.
+    /// <c>true</c> if the implementation considers the decision with the specified ID approved (the default
+    /// one: if it exists); <c>false</c> otherwise; or an <see cref="EncinaError"/> on failure.
     /// </returns>
     /// <remarks>
-    /// Used by the pipeline behavior to verify that human oversight has been completed
-    /// before allowing a high-risk AI operation to proceed.
+    /// Do not use it as an approval decision: the pipeline behavior asks <see cref="IHumanOversightGate"/>,
+    /// and the default implementation returns <c>true</c> when a decision with that ID exists, without reading
+    /// its outcome, so a rejection counts too.
     /// </remarks>
     ValueTask<Either<EncinaError, bool>> HasHumanApprovalAsync(
         Guid decisionId,
