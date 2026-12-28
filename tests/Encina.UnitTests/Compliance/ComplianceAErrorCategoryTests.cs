@@ -44,7 +44,7 @@ public sealed class ComplianceAErrorCategoryTests
         yield return R("AIAct.SystemNotRegistered", AIActErrors.SystemNotRegistered(RequestType, "s"), AIActErrors.SystemNotRegisteredCode, ErrorCategory.Internal, 500);
         yield return R("AIAct.ValidatorError", AIActErrors.ValidatorError(RequestType, EncinaErrors.Create("x.y", "inner")), AIActErrors.ValidatorErrorCode, ErrorCategory.Internal, 500);
         yield return R("AIAct.HumanOversightNotConfigured", AIActErrors.HumanOversightNotConfigured(RequestType, "s"), AIActErrors.HumanOversightNotConfiguredCode, ErrorCategory.Internal, 500);
-        yield return R("AIAct.HumanOversightRequired (held D30)",AIActErrors.HumanOversightRequired(RequestType, "s"), AIActErrors.HumanOversightRequiredCode, ErrorCategory.Internal, 500);
+        yield return R("AIAct.HumanOversightRequired (held D30)", AIActErrors.HumanOversightRequired(RequestType, "s"), AIActErrors.HumanOversightRequiredCode, ErrorCategory.Internal, 500);
         yield return R("AIAct.TransparencyRequired (held D30)", AIActErrors.TransparencyRequired(RequestType, "s"), AIActErrors.TransparencyRequiredCode, ErrorCategory.Internal, 500);
 
         // Anonymization
