@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Security.AntiTampering.Benchmarks.NonceStoreBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 2.94GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.26 GB Available
+.NET SDK 11.0.101
+  [Host]     : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  Job-NUBXJZ : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  ShortRun   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code></code></pre>
+
+<table>
+<thead><tr><th>Method</th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>WarmupCount</th><th>Mean     </th><th>Error   </th><th>StdDev </th><th>Median   </th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Gen1</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>Add</td><td>Job-NUBXJZ</td><td>20</td><td>Default</td><td>5</td><td>931.00 ns</td><td>86.790 ns</td><td>85.239 ns</td><td>968.41 ns</td><td>1.00</td><td>0.00</td><td>0.0086</td><td>0.0076</td><td>144 B</td><td>1.00</td>
+</tr><tr><td>Exists_Hit</td><td>Job-NUBXJZ</td><td>20</td><td>Default</td><td>5</td><td>57.83 ns</td><td>0.227 ns</td><td>0.243 ns</td><td>57.84 ns</td><td>0.06</td><td>0.01</td><td>-</td><td>-</td><td>-</td><td>0.00</td>
+</tr><tr><td>Exists_Miss</td><td>Job-NUBXJZ</td><td>20</td><td>Default</td><td>5</td><td>24.27 ns</td><td>0.074 ns</td><td>0.076 ns</td><td>24.25 ns</td><td>0.03</td><td>0.00</td><td>-</td><td>-</td><td>-</td><td>0.00</td>
+</tr><tr><td>Cleanup</td><td>Job-NUBXJZ</td><td>20</td><td>Default</td><td>5</td><td>5,394,376.53 ns</td><td>16,913.135 ns</td><td>19,477.191 ns</td><td>5,396,129.07 ns</td><td>5,844.55</td><td>571.80</td><td>7.8125</td><td>-</td><td>209572 B</td><td>1,455.36</td>
+</tr><tr><td>Add</td><td>ShortRun</td><td>3</td><td>1</td><td>3</td><td>1,101.54 ns</td><td>12,935.060 ns</td><td>709.014 ns</td><td>721.08 ns</td><td>1.00</td><td>0.00</td><td>0.0086</td><td>0.0076</td><td>144 B</td><td>1.00</td>
+</tr><tr><td>Exists_Hit</td><td>ShortRun</td><td>3</td><td>1</td><td>3</td><td>57.44 ns</td><td>0.380 ns</td><td>0.021 ns</td><td>57.45 ns</td><td>0.07</td><td>0.03</td><td>-</td><td>-</td><td>-</td><td>0.00</td>
+</tr><tr><td>Exists_Miss</td><td>ShortRun</td><td>3</td><td>1</td><td>3</td><td>24.38 ns</td><td>1.154 ns</td><td>0.063 ns</td><td>24.41 ns</td><td>0.03</td><td>0.01</td><td>-</td><td>-</td><td>-</td><td>0.00</td>
+</tr><tr><td>Cleanup</td><td>ShortRun</td><td>3</td><td>1</td><td>3</td><td>5,385,795.55 ns</td><td>279,576.583 ns</td><td>15,324.536 ns</td><td>5,377,562.13 ns</td><td>6,128.75</td><td>2,507.80</td><td>7.8125</td><td>-</td><td>209572 B</td><td>1,455.36</td>
+</tr></tbody></table>
+</body>
+</html>
