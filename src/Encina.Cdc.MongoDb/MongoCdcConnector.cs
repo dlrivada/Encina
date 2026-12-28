@@ -168,8 +168,11 @@ internal sealed class MongoCdcConnector : ICdcConnector
         IAsyncCursor<ChangeStreamDocument<BsonDocument>> cursor,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        while (!cancellationToken.IsCancellationRequested)
+        // Cancellation always throws, never ends the stream: a cancelled stream is not a finished one (ADR-052).
+        while (true)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             bool hasMore;
             Either<EncinaError, ChangeEvent>? streamError = null;
 
@@ -196,10 +199,7 @@ internal sealed class MongoCdcConnector : ICdcConnector
 
             foreach (var change in cursor.Current)
             {
-                if (cancellationToken.IsCancellationRequested)
-                {
-                    yield break;
-                }
+                cancellationToken.ThrowIfCancellationRequested();
 
                 yield return MapChangeEvent(change);
             }

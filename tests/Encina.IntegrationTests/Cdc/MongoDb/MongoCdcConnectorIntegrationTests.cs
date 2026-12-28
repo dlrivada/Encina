@@ -224,7 +224,6 @@ public sealed class MongoCdcConnectorIntegrationTests
         var stream = await scope.StartStreamAsync(new InMemoryCdcPositionStore());
 
         // Act
-        // Known race: a cancel seen at MongoCdcConnector.cs line 152 (the loop condition) ends the stream without throwing.
         var failure = await stream.CancelAndGetFailureAsync();
 
         // Assert
