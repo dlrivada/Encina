@@ -149,46 +149,60 @@ internal sealed class MongoCdcConnector : ICdcConnector
 
         try
         {
-            while (!cancellationToken.IsCancellationRequested)
+            await foreach (var item in ReadChangesAsync(cursor, cancellationToken).ConfigureAwait(false))
             {
-                bool hasMore;
-                Either<EncinaError, ChangeEvent>? streamError = null;
-
-                try
-                {
-                    hasMore = await cursor.MoveNextAsync(cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    streamError = Left(CdcErrors.StreamInterrupted(ex));
-                    hasMore = false;
-                }
-
-                if (streamError is not null)
-                {
-                    yield return streamError.Value;
-                    yield break;
-                }
-
-                if (!hasMore)
-                {
-                    continue;
-                }
-
-                foreach (var change in cursor.Current)
-                {
-                    if (cancellationToken.IsCancellationRequested)
-                    {
-                        yield break;
-                    }
-
-                    yield return MapChangeEvent(change);
-                }
+                yield return item;
             }
         }
         finally
         {
             cursor.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Reads the batches of an open change stream cursor. Separate from <see cref="StreamChangesAsync"/> so that
+    /// tests can drive it with a fake cursor.
+    /// </summary>
+    internal async IAsyncEnumerable<Either<EncinaError, ChangeEvent>> ReadChangesAsync(
+        IAsyncCursor<ChangeStreamDocument<BsonDocument>> cursor,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            bool hasMore;
+            Either<EncinaError, ChangeEvent>? streamError = null;
+
+            try
+            {
+                hasMore = await cursor.MoveNextAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                streamError = Left(CdcErrors.StreamInterrupted(ex));
+                hasMore = false;
+            }
+
+            if (streamError is not null)
+            {
+                yield return streamError.Value;
+                yield break;
+            }
+
+            if (!hasMore)
+            {
+                continue;
+            }
+
+            foreach (var change in cursor.Current)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    yield break;
+                }
+
+                yield return MapChangeEvent(change);
+            }
         }
     }
 
