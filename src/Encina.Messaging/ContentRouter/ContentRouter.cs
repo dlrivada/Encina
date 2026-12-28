@@ -92,7 +92,7 @@ public sealed class ContentRouter : IContentRouter
 
             return BuildRoutingResult(results, matchingRoutes.Count, routingId, stopwatch);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             ContentRouterLog.RoutingCancelled(_logger, routingId);
             return EncinaErrors.Create(ContentRouterErrorCodes.RouterCancelled, ErrorCategory.Cancelled, "Routing was cancelled");
@@ -269,6 +269,13 @@ public sealed class ContentRouter : IContentRouter
                     return Left<EncinaError, ContentRouterResult<TResult>>(error); // NOSONAR S6966: LanguageExt Left is a pure function
                 });
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            stepStopwatch.Stop();
+            stopwatch.Stop();
+            ContentRouterLog.RoutingCancelled(_logger, routingId);
+            return EncinaErrors.Create(ContentRouterErrorCodes.RouterCancelled, ErrorCategory.Cancelled, "Default route execution was cancelled");
+        }
         catch (Exception ex)
         {
             stepStopwatch.Stop();
@@ -376,7 +383,7 @@ public sealed class ContentRouter : IContentRouter
                     return InternalRouteResult<TResult>.Failure(route.Name, error, stopwatch.Elapsed, executedAt);
                 });
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             stopwatch.Stop();
             ContentRouterLog.RoutingCancelled(_logger, routingId);

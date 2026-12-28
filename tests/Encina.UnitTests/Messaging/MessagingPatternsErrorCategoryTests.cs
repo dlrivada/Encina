@@ -92,11 +92,13 @@ public sealed class MessagingPatternsErrorCategoryTests
     [Fact]
     public async Task ContentRouter_RouteHandlerCancelled_IsCancelled()
     {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
         var definition = ContentRouterBuilder.Create<TestMessage, string>()
-            .When(_ => true).RouteTo((Func<TestMessage, string>)(_ => throw new OperationCanceledException()))
+            .When(_ => true).RouteTo((Func<TestMessage, string>)(_ => throw new OperationCanceledException(cts.Token)))
             .Build();
 
-        var result = await NewRouter(new ContentRouterOptions()).RouteAsync(definition, new TestMessage("A"));
+        var result = await NewRouter(new ContentRouterOptions()).RouteAsync(definition, new TestMessage("A"), cts.Token);
 
         CodeOf(result).ShouldBe(ContentRouterErrorCodes.RouterCancelled);
         CategoryOf(result).ShouldBe(ErrorCategory.Cancelled);
