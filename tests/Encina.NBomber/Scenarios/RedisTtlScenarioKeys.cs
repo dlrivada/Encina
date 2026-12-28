@@ -15,8 +15,10 @@ internal static class RedisTtlScenarioKeys
     /// <returns>The key to write through the provider and the key to read the TTL of.</returns>
     internal static (string WriteKey, string StoredKey) NextCacheTtlKeys(CacheScenarioContext context)
     {
-        var key = context.NextCacheKeyWithPrefix("ttl");
-        return (key, key);
+        // The provider adds the key prefix itself, so the written key must not carry it.
+        var key = context.NextUnprefixedKey("ttl");
+        var keyPrefix = context.Options.KeyPrefix;
+        return (key, string.IsNullOrEmpty(keyPrefix) ? key : $"{keyPrefix}:{key}");
     }
 
     /// <summary>
@@ -25,5 +27,6 @@ internal static class RedisTtlScenarioKeys
     /// <param name="keyPrefix">The provider key prefix; may be empty.</param>
     /// <param name="resource">The locked resource.</param>
     /// <returns>The stored Redis key.</returns>
-    internal static string LockStoredKey(string keyPrefix, string resource) => $"{keyPrefix}:{resource}";
+    internal static string LockStoredKey(string keyPrefix, string resource) =>
+        string.IsNullOrEmpty(keyPrefix) ? $"lock:{resource}" : $"{keyPrefix}:lock:{resource}";
 }
