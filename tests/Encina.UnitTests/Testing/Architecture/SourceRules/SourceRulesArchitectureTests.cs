@@ -19,7 +19,7 @@ public sealed class SourceRulesArchitectureTests
     /// entries it lowers the number in the same change, and adding an entry (or regenerating a bigger file) fails
     /// <see cref="Baseline_CountEqualsTheCeiling"/>.
     /// </summary>
-    private static readonly Dictionary<string, int> Ceilings = new(StringComparer.Ordinal) { ["R1"] = 684 };
+    private static readonly Dictionary<string, int> Ceilings = new(StringComparer.Ordinal) { ["R1"] = 672 };
 
     private static readonly Lazy<(SourceAnalysis Analysis, SourceRuleBaseline Baseline)> Loaded = new(Analyze);
 

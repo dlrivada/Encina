@@ -301,15 +301,46 @@
     },
     "Repository/FunctionalRepositoryDapper.cs": {
       "defaultTests": [
+        "unit",
+        "guard",
         "integration"
       ],
       "defaultRule": "*RepositoryDapper.cs",
-      "reason": "Dapper repository — needs real database"
+      "reason": "Dapper repository — needs real database",
+      "targets": {
+        "unit": 26,
+        "guard": 13,
+        "integration": 38
+      },
+      "justifications": {
+        "unit": "Unit tests run the Add and AddRange insert paths and the duplicate-key mapping through a fake connection (measured about 27%); the other SQL paths need a real database.",
+        "guard": "Guard tests cover the constructor and the AddAsync and AddRangeAsync null-argument checks (measured about 13.7%); the other methods are not guard-tested yet.",
+        "integration": "MySQL integration tests run CRUD, specification and duplicate-key paths against a real server (measured about 42%)."
+      }
     },
     "Repository/IEntityMapping.cs": {
       "defaultTests": [],
       "defaultRule": "^I[A-Z].*\\.cs$",
       "reason": "Interfaces have no implementation to test"
+    },
+    "Repository/MySqlUniqueViolation.cs": {
+      "defaultTests": [
+        "unit",
+        "guard",
+        "integration"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Internal static helper, pure logic",
+      "targets": {
+        "unit": 100,
+        "guard": 12,
+        "integration": 80
+      },
+      "justifications": {
+        "unit": "Unit tests cover every branch: direct, nested-aggregate, other error number and message-only exceptions.",
+        "guard": "Guard tests cover the null-argument check of IsUniqueViolation (CI measured 12.5%); the rest is the exception-chain walk covered by unit tests.",
+        "integration": "The real-MySQL duplicate-key integration tests of the three Dapper repositories run the helper against a MySqlException raised by the server (measured about 90%)."
+      }
     },
     "Repository/SpecificationSqlBuilder.cs": {
       "defaultTests": [
@@ -597,10 +628,22 @@
     },
     "Tenancy/TenantAwareFunctionalRepositoryDapper.cs": {
       "defaultTests": [
+        "unit",
+        "guard",
         "integration"
       ],
       "defaultRule": "*RepositoryDapper.cs",
-      "reason": "Dapper repository — needs real database"
+      "reason": "Dapper repository — needs real database",
+      "targets": {
+        "unit": 19,
+        "guard": 8,
+        "integration": 36
+      },
+      "justifications": {
+        "unit": "Unit tests run the Add and AddRange insert paths and the duplicate-key mapping through a fake connection (measured about 19.7%); the other SQL paths need a real database.",
+        "guard": "Guard tests cover the constructor and the AddAsync and AddRangeAsync null-argument checks (measured about 8.6%); the other methods are not guard-tested yet.",
+        "integration": "MySQL integration tests run CRUD, specification and duplicate-key paths against a real server (measured about 39%)."
+      }
     },
     "Tenancy/TenantAwareSpecificationSqlBuilder.cs": {
       "defaultTests": [
@@ -707,10 +750,22 @@
     },
     "UnitOfWork/UnitOfWorkRepositoryDapper.cs": {
       "defaultTests": [
+        "unit",
+        "guard",
         "integration"
       ],
       "defaultRule": "*RepositoryDapper.cs",
-      "reason": "Dapper repository — needs real database"
+      "reason": "Dapper repository — needs real database",
+      "targets": {
+        "unit": 21,
+        "guard": 11,
+        "integration": 20
+      },
+      "justifications": {
+        "unit": "Unit tests run the Add and AddRange insert paths and the duplicate-key mapping through a fake connection (measured about 21.7%); the other SQL paths need a real database.",
+        "guard": "Guard tests cover the constructor and the null-argument checks of every public method that has one (measured about 13.8%); the SQL paths need a real database.",
+        "integration": "The unit-of-work integration tests only call AddAsync (commit and rollback) and AddRangeAsync (plus the new duplicate-key tests), which is why it measures about 22% against a real server."
+      }
     }
   }
 }
