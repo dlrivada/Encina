@@ -1,0 +1,22 @@
+
+=== GDPR Compliance Load Tests ===
+Workers: 50, Operations/worker: 10,000
+
+  [Registry — Concurrent Lookups (Registered Activity)] ...  500,000 concurrent registry lookups, 0 failures
+ PASS (80ms)
+  [Registry — Concurrent Lookups (Unregistered Activity)] ...  500,000 concurrent unregistered lookups, 0 errors
+ PASS (39ms)
+  [Pipeline — Enforce Mode (Compliant Path)] ...  50,000 pipeline validations: 50,000 passed, 0 failed
+ PASS (5416ms)
+  [Pipeline — WarnOnly Mode (Non-Compliant Path)] ...  50,000 warn-only pipeline validations (all proceeded)
+ PASS (5612ms)
+  [Pipeline — No Attribute (Skip Branch)] ...  500,000 no-attribute skip-branch operations
+ PASS (1731ms)
+  [Mixed Lawful Basis Scenarios — Concurrent] ...  500,000 mixed operations: GetAll=125,000, RegistryHit=125,000, RegistryLookup=125,000, RegistryMiss=125,000
+ PASS (136ms)
+  [RoPA Export — Concurrent JSON/CSV Exports] ...  250,000 JSON + 250,000 CSV exports, 0 failures
+ PASS (18664ms)
+  [Latency Distribution — P50/P95/P99] ...  500,000 operations — mean: 0.2µs, P50: 0.0µs, P95: 0.1µs, P99: 0.1µs, min: 0.0µs, max: 19031.2µs
+ PASS (205ms)
+
+=== All GDPR compliance load tests completed ===

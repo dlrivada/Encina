@@ -1,0 +1,27 @@
+
+========================================
+  ABAC Decision Audit Load Tests
+========================================
+
+Scenario: ConcurrentEvaluations (audit on, counting store)
+Workers: 4 | Elapsed: 30.00s | Evaluations: 7730089 (257661/s)
+Latency ms: P50 0.008 | P95 0.010 | P99 0.044
+Permits: 3865043 | Denials: 3865046 | Denied by audit failure: 0 | Thrown: 0 | Handler calls: 3865043 | Records: 7730089
+
+Scenario: DenialsUnderStoreFailure (ReturnsLeft)
+Workers: 4 | Elapsed: 30.00s | Evaluations: 9136200 (304541/s)
+Latency ms: P50 0.009 | P95 0.010 | P99 0.023
+Permits: 0 | Denials: 4568102 | Denied by audit failure: 4568098 | Thrown: 0 | Handler calls: 0 | Records: 0
+
+Scenario: DenialsUnderStoreFailure (Throws)
+Workers: 4 | Elapsed: 30.00s | Evaluations: 1322923 (44096/s)
+Latency ms: P50 0.077 | P95 0.126 | P99 0.546
+Permits: 0 | Denials: 661462 | Denied by audit failure: 661461 | Thrown: 0 | Handler calls: 0 | Records: 0
+
+Scenario: BoundedWrites (NeverAnswers: the store ignores its token)
+Workers: 4 | Requests: 20 | Elapsed: 0.51s | Max latency: 105 ms (write bound 100 ms)
+Denied by audit failure: 20 | Thrown: 0 | Handler calls: 0
+
+Scenario: BoundedWrites (NeverAnswersIncludingLookup: the store ignores its token)
+Workers: 4 | Requests: 20 | Elapsed: 1.01s | Max latency: 203 ms (write bound 100 ms)
+Denied by audit failure: 20 | Thrown: 0 | Handler calls: 0
