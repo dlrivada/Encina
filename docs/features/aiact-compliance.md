@@ -372,6 +372,7 @@ result.Match(
         "aiact.prohibited_use" => HandleProhibitedUse(error),
         "aiact.compliance_validation_failed" => HandleViolations(error),
         "aiact.human_oversight_not_configured" => HandleMissingGate(error),
+        "aiact.validator_error" => HandleValidatorFailure(error),
         "loan.approval_missing" => HandleOversightRequired(error), // your gate's own code
         _ => HandleGenericError(error)
     }
