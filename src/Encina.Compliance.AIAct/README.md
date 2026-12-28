@@ -73,7 +73,7 @@ Warn mode lets such a request run without calling the gate and logs `aiact.human
 
 A system registered as high risk requires oversight, so `[HighRiskAI]` alone (auto-registered as high risk) also needs the gate. `[RequireHumanOversight]` alone is enough: in Block mode, a request type that carries it is held for oversight, with or without `[HighRiskAI]` or a `SystemId`. If you set a `SystemId`, register that system in `IAISystemRegistry` (auto-registration reads only `[HighRiskAI]`): with the default validator, an unregistered system is a violation, refused in Block mode before the gate is asked.
 
-Known limitation until [#5408](https://github.com/dlrivada/Encina/issues/5408) is fixed: if a custom `IHumanOversightEnforcer` returns `Left` from `RequiresHumanReviewAsync`, the default validator treats the answer as "no" and logs nothing. The request is then not held for oversight when its system is not high risk and its type has no `[RequireHumanOversight]`.
+A failed oversight lookup denies the request: the default validator asks `IHumanOversightEnforcer.RequiresHumanReviewAsync` for a registered system, and if a custom enforcer returns `Left` there, the pipeline returns `aiact.validator_error` in Block and Warn mode alike.
 
 ### `[AITransparency]`
 
@@ -125,6 +125,7 @@ services.AddEncinaAIAct(options =>
 | `aiact.system_not_registered` | AI system not found in registry |
 | `aiact.prohibited_use` | Prohibited practice detected (Art. 5) |
 | `aiact.compliance_validation_failed` | Compliance violations found |
+| `aiact.validator_error` | The compliance validator returned an error; the request is denied in Block and Warn mode (Internal) |
 | `aiact.human_oversight_not_configured` | Human oversight required and no `IHumanOversightGate` registered (Internal) |
 | `aiact.human_oversight_required` | Logged at Warning when oversight is skipped (Warn mode); not returned by the pipeline |
 | `aiact.transparency_required` | Transparency obligation not met; not returned by the pipeline |
