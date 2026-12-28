@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Messaging.Encryption.Benchmarks.EncryptDecryptBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 2.63GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.21 GB Available
+.NET SDK 11.0.101
+  [Host]     : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  Job-YFEFPZ : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  ShortRun   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method   </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>Encrypt_Medium</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>8.262 μs</td><td>0.1630 μs</td><td>0.0970 μs</td><td>1.04</td><td>0.01</td><td>0.2441</td><td>4.19 KB</td><td>3.21</td>
+</tr><tr><td>Encrypt_Large</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>36.638 μs</td><td>1.2628 μs</td><td>0.8353 μs</td><td>4.60</td><td>0.10</td><td>11.7188</td><td>193.19 KB</td><td>148.07</td>
+</tr><tr><td>Decrypt_Medium</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>6.593 μs</td><td>0.0729 μs</td><td>0.0482 μs</td><td>0.83</td><td>0.01</td><td>0.1755</td><td>2.95 KB</td><td>2.26</td>
+</tr><tr><td>Decrypt_Large</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>29.486 μs</td><td>0.5724 μs</td><td>0.3406 μs</td><td>3.70</td><td>0.04</td><td>7.8735</td><td>128.95 KB</td><td>98.83</td>
+</tr><tr><td>Decrypt_Short</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>6.048 μs</td><td>0.0406 μs</td><td>0.0241 μs</td><td>0.76</td><td>0.00</td><td>0.0610</td><td>1.02 KB</td><td>0.78</td>
+</tr><tr><td>Encrypt_Short</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>7.963 μs</td><td>0.0150 μs</td><td>0.0089 μs</td><td>1.00</td><td>0.00</td><td>0.0763</td><td>1.3 KB</td><td>1.00</td>
+</tr><tr><td>Roundtrip_Short</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>14.721 μs</td><td>0.1261 μs</td><td>0.0834 μs</td><td>1.85</td><td>0.01</td><td>0.1373</td><td>2.33 KB</td><td>1.78</td>
+</tr><tr><td>Encrypt_Medium</td><td>ShortRun</td><td>3</td><td>1</td><td>8.390 μs</td><td>1.6761 μs</td><td>0.0919 μs</td><td>1.08</td><td>0.01</td><td>0.2441</td><td>4.19 KB</td><td>3.21</td>
+</tr><tr><td>Encrypt_Large</td><td>ShortRun</td><td>3</td><td>1</td><td>35.910 μs</td><td>6.3476 μs</td><td>0.3479 μs</td><td>4.62</td><td>0.04</td><td>11.7188</td><td>193.19 KB</td><td>148.07</td>
+</tr><tr><td>Decrypt_Medium</td><td>ShortRun</td><td>3</td><td>1</td><td>6.920 μs</td><td>1.4013 μs</td><td>0.0768 μs</td><td>0.89</td><td>0.01</td><td>0.1755</td><td>2.95 KB</td><td>2.26</td>
+</tr><tr><td>Decrypt_Large</td><td>ShortRun</td><td>3</td><td>1</td><td>30.376 μs</td><td>12.8415 μs</td><td>0.7039 μs</td><td>3.91</td><td>0.08</td><td>7.8735</td><td>128.95 KB</td><td>98.83</td>
+</tr><tr><td>Decrypt_Short</td><td>ShortRun</td><td>3</td><td>1</td><td>6.568 μs</td><td>0.5850 μs</td><td>0.0321 μs</td><td>0.84</td><td>0.00</td><td>0.0610</td><td>1.02 KB</td><td>0.78</td>
+</tr><tr><td>Encrypt_Short</td><td>ShortRun</td><td>3</td><td>1</td><td>7.776 μs</td><td>0.5589 μs</td><td>0.0306 μs</td><td>1.00</td><td>0.00</td><td>0.0763</td><td>1.3 KB</td><td>1.00</td>
+</tr><tr><td>Roundtrip_Short</td><td>ShortRun</td><td>3</td><td>1</td><td>14.200 μs</td><td>1.9514 μs</td><td>0.1070 μs</td><td>1.83</td><td>0.01</td><td>0.1373</td><td>2.33 KB</td><td>1.78</td>
+</tr></tbody></table>
+</body>
+</html>

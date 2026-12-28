@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Benchmarks.Compliance.GDPR.GDPRExportBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Xeon Platinum 8370C CPU 2.80GHz (Max: 2.79GHz), 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 10.48 GB Available
+.NET SDK 11.0.101
+  [Host]   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  ShortRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                 </th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Rank</th><th>Gen0</th><th>Gen1</th><th>Gen2</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>&#39;JSON export: 10 activities&#39;</td><td>30.95 μs</td><td>2.227 μs</td><td>0.122 μs</td><td>1.00</td><td>0.00</td><td>2</td><td>0.4883</td><td>-</td><td>-</td><td>12.05 KB</td><td>1.00</td>
+</tr><tr><td>&#39;JSON export: 50 activities&#39;</td><td>145.28 μs</td><td>17.508 μs</td><td>0.960 μs</td><td>4.69</td><td>0.03</td><td>4</td><td>2.1973</td><td>-</td><td>-</td><td>55.77 KB</td><td>4.63</td>
+</tr><tr><td>&#39;JSON export: 200 activities&#39;</td><td>705.17 μs</td><td>117.219 μs</td><td>6.425 μs</td><td>22.79</td><td>0.20</td><td>6</td><td>54.6875</td><td>54.6875</td><td>54.6875</td><td>219.91 KB</td><td>18.24</td>
+</tr><tr><td>&#39;CSV export: 10 activities&#39;</td><td>16.67 μs</td><td>2.712 μs</td><td>0.149 μs</td><td>0.54</td><td>0.00</td><td>1</td><td>2.2278</td><td>0.1221</td><td>-</td><td>54.92 KB</td><td>4.56</td>
+</tr><tr><td>&#39;CSV export: 50 activities&#39;</td><td>76.81 μs</td><td>7.522 μs</td><td>0.412 μs</td><td>2.48</td><td>0.01</td><td>3</td><td>9.3994</td><td>1.7090</td><td>-</td><td>232.99 KB</td><td>19.33</td>
+</tr><tr><td>&#39;CSV export: 200 activities&#39;</td><td>423.98 μs</td><td>287.588 μs</td><td>15.764 μs</td><td>13.70</td><td>0.44</td><td>5</td><td>49.8047</td><td>49.8047</td><td>49.8047</td><td>912.48 KB</td><td>75.70</td>
+</tr></tbody></table>
+</body>
+</html>
