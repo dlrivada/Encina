@@ -32,6 +32,9 @@ namespace Encina.Messaging.Inbox;
 /// </remarks>
 public sealed class InboxOrchestrator
 {
+    // The longest client idempotency key the pipeline accepts (the length of the HTTP header limit).
+    private const int MaxClientKeyLength = 255;
+
     // The error code of a processing attempt that threw.
     private const string InboxProcessingFailed = "inbox.processing_failed";
 
@@ -42,6 +45,7 @@ public sealed class InboxOrchestrator
     private readonly IMessageSerializer _messageSerializer;
     private readonly TimeProvider _timeProvider;
     private readonly DeadLetterSourceCapture? _deadLetterCapture;
+    private readonly MultiTenancyMarker? _tenancy;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="InboxOrchestrator"/> class.
@@ -58,6 +62,11 @@ public sealed class InboxOrchestrator
     /// <see cref="InboxOptions.MaxRetries"/> captures the request (keyed by the inbox message id), and a
     /// redelivery rejected afterwards captures it again idempotently, so a failed capture is repaired.
     /// </param>
+    /// <param name="tenancy">
+    /// The multi-tenancy marker, present when <c>AddEncinaTenancy</c> ran; when it is, a request with no tenant is
+    /// refused with <see cref="InboxErrorCodes.TenantRequired"/>. Without it a request with no tenant is scoped to the
+    /// fixed <see cref="InboxMessageKey.DefaultTenant"/>; a request that has a tenant always uses it.
+    /// </param>
     public InboxOrchestrator(
         IInboxStore store,
         InboxOptions options,
@@ -65,9 +74,11 @@ public sealed class InboxOrchestrator
         IInboxMessageFactory messageFactory,
         IMessageSerializer messageSerializer,
         TimeProvider? timeProvider = null,
-        DeadLetterSourceCapture? deadLetterCapture = null)
+        DeadLetterSourceCapture? deadLetterCapture = null,
+        MultiTenancyMarker? tenancy = null)
     {
         _deadLetterCapture = deadLetterCapture;
+        _tenancy = tenancy;
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(logger);
@@ -89,15 +100,25 @@ public sealed class InboxOrchestrator
     /// <param name="request">
     /// The request being processed; it is what the dead letter queue stores when the message uses up its retries.
     /// </param>
-    /// <param name="messageId">The message ID (idempotency key).</param>
-    /// <param name="requestType">The type of the request.</param>
+    /// <param name="messageId">
+    /// The idempotency key the client sent. The store keeps the message under the key composed from it, the
+    /// tenant, the runtime type of <paramref name="request"/> and, for a user identity, the user (see
+    /// <see cref="InboxMessageKey"/>), not under this value.
+    /// </param>
+    /// <param name="requestType">The type of the request, stored as given.</param>
     /// <param name="correlationId">The correlation ID for logging.</param>
-    /// <param name="metadata">Additional metadata to store.</param>
+    /// <param name="metadata">
+    /// Additional metadata to store; its tenant and, when its identity kind is a user, its user id scope the key.
+    /// </param>
     /// <param name="processCallback">The callback to process the request.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
-    /// The result of processing or the cached response. When the dead letter capture of a message that used
-    /// up its retries fails, its <c>Left</c> is returned instead of the processing error.
+    /// The result of processing or the cached response. A <c>Left</c> with <see cref="ErrorCategory.InvalidRequest"/>
+    /// before any store call when multi-tenancy is on and the request has no tenant
+    /// (<see cref="InboxErrorCodes.TenantRequired"/>), a user identity carries no user id
+    /// (<see cref="InboxErrorCodes.UserRequired"/>) or an anonymous identity carries one
+    /// (<see cref="InboxErrorCodes.IdentityInvalid"/>). When the dead letter capture of a message
+    /// that used up its retries fails, its <c>Left</c> is returned instead of the processing error.
     /// </returns>
     public ValueTask<Either<EncinaError, TResponse>> ProcessAsync<TResponse>(
         object request,
@@ -113,9 +134,86 @@ public sealed class InboxOrchestrator
         ArgumentException.ThrowIfNullOrWhiteSpace(requestType);
         ArgumentNullException.ThrowIfNull(processCallback);
 
-        Log.ProcessingIdempotentRequest(_logger, requestType, messageId, correlationId);
+        var composed = ComposeMessageId(request, messageId, metadata);
+        if (composed.IsLeft)
+            return ValueTask.FromResult<Either<EncinaError, TResponse>>(composed.LeftToArray()[0]);
 
-        return ProcessCoreAsync(request, messageId, requestType, correlationId, metadata, processCallback, cancellationToken);
+        Log.ProcessingIdempotentRequest(_logger, requestType, correlationId);
+
+        return ProcessCoreAsync(
+            request, composed.RightToArray()[0], requestType, correlationId, metadata, processCallback, cancellationToken);
+    }
+
+    // The one place the key is composed: the tenant (the fixed default when multi-tenancy is off, a refusal when
+    // it is on and the request has none), the runtime type of the request and the user id of a user identity only.
+    private Either<EncinaError, string> ComposeMessageId(object request, string clientKey, InboxMetadata? metadata)
+    {
+        var tenantId = ResolveTenant(metadata);
+        if (tenantId.IsLeft)
+            return tenantId.LeftToArray()[0];
+
+        var userId = ResolveUser(metadata);
+        if (userId.IsLeft)
+            return userId.LeftToArray()[0];
+
+        return InboxMessageKey.Create(
+            tenantId.RightToArray()[0],
+            request.GetType(),
+            clientKey,
+            userId.RightToArray()[0].IfNoneUnsafe((string?)null)); // IfNone refuses a null result: no user is null here
+    }
+
+    // The user id that scopes the key: only a user identity adds it. Fails closed, so the user scope is never lost
+    // silently: a user identity with no user id would share a key with service and anonymous callers, and an
+    // anonymous identity that carries a user id contradicts itself. A service identity carries its own subject
+    // (service:<name>), which is deliberately not part of the key.
+    private static Either<EncinaError, Option<string>> ResolveUser(InboxMetadata? metadata)
+    {
+        if (metadata is null)
+            return Option<string>.None;
+
+        var inconsistent = InconsistentIdentity(metadata);
+        if (inconsistent.IsSome)
+            return (EncinaError)inconsistent;
+
+        return metadata.IdentityKind == IdentityKind.User ? Some(metadata.UserId!) : Option<string>.None;
+    }
+
+    // A user identity with no user id, or an anonymous identity that carries one.
+    private static Option<EncinaError> InconsistentIdentity(InboxMetadata metadata)
+    {
+        var hasUserId = !string.IsNullOrWhiteSpace(metadata.UserId);
+
+        if (metadata.IdentityKind == IdentityKind.User && !hasUserId)
+        {
+            return Some(EncinaErrors.Create(
+                InboxErrorCodes.UserRequired, ErrorCategory.InvalidRequest,
+                "A user identity requires a user id to process an idempotent request"));
+        }
+
+        if (metadata.IdentityKind == IdentityKind.Anonymous && hasUserId)
+        {
+            return Some(EncinaErrors.Create(
+                InboxErrorCodes.IdentityInvalid, ErrorCategory.InvalidRequest,
+                "An anonymous identity cannot carry a user id"));
+        }
+
+        return None;
+    }
+
+    // The request's tenant; the fixed default when multi-tenancy is off; a refusal when it is on and there is none.
+    private Either<EncinaError, string> ResolveTenant(InboxMetadata? metadata)
+    {
+        var tenantId = metadata?.TenantId;
+        if (!string.IsNullOrWhiteSpace(tenantId))
+            return tenantId;
+
+        if (_tenancy is null)
+            return InboxMessageKey.DefaultTenant;
+
+        return EncinaErrors.Create(
+            InboxErrorCodes.TenantRequired, ErrorCategory.InvalidRequest,
+            "A tenant is required to process an idempotent request when multi-tenancy is enabled");
     }
 
     private async ValueTask<Either<EncinaError, TResponse>> ProcessCoreAsync<TResponse>(
@@ -181,10 +279,13 @@ public sealed class InboxOrchestrator
     /// <summary>
     /// Validates that a message ID is present for idempotent processing.
     /// </summary>
-    /// <param name="messageId">The message ID to validate.</param>
+    /// <param name="messageId">The client idempotency key to validate.</param>
     /// <param name="requestType">The request type for error messages.</param>
     /// <param name="correlationId">The correlation ID for logging.</param>
-    /// <returns>An error if the message ID is missing, otherwise None.</returns>
+    /// <returns>
+    /// An error if the key is missing (<see cref="InboxErrorCodes.MissingMessageId"/>) or longer than
+    /// <see cref="MaxClientKeyLength"/> characters (<see cref="InboxErrorCodes.MessageIdTooLong"/>), otherwise None.
+    /// </returns>
     public Option<EncinaError> ValidateMessageId(string? messageId, string requestType, string correlationId)
     {
         if (string.IsNullOrWhiteSpace(messageId))
@@ -193,6 +294,15 @@ public sealed class InboxOrchestrator
             return Some(EncinaErrors.Create(
                 InboxErrorCodes.MissingMessageId, ErrorCategory.InvalidRequest,
                 "Idempotent requests require a MessageId (IdempotencyKey)"));
+        }
+
+        // The key is hashed into a fixed-width id, so the stored column never limits it; the cap bounds the work and
+        // the memory of the hash input, as the HTTP header limit does.
+        if (messageId.Length > MaxClientKeyLength)
+        {
+            return Some(EncinaErrors.Create(
+                InboxErrorCodes.MessageIdTooLong, ErrorCategory.InvalidRequest,
+                "The idempotency key is longer than the allowed maximum"));
         }
 
         return None;
@@ -403,6 +513,11 @@ public sealed class InboxOrchestrator
 /// <summary>
 /// Metadata to store with an inbox message.
 /// </summary>
+/// <remarks>
+/// Within one tenant, anonymous and service callers share the idempotency key of a request type: only a user
+/// identity adds its user id to the key, so two services (or an anonymous caller and a service) that send the same
+/// client key receive the same cached response.
+/// </remarks>
 public sealed class InboxMetadata
 {
     /// <summary>
@@ -419,6 +534,12 @@ public sealed class InboxMetadata
     /// Gets or sets the tenant ID.
     /// </summary>
     public string? TenantId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the kind of caller. Only a <see cref="Encina.IdentityKind.User"/> adds its
+    /// <see cref="UserId"/> to the idempotency key; the default is <see cref="Encina.IdentityKind.Anonymous"/>.
+    /// </summary>
+    public IdentityKind IdentityKind { get; set; }
 
     /// <summary>
     /// Gets or sets the timestamp.
@@ -462,6 +583,11 @@ public static class InboxErrorCodes
     public const string MissingMessageId = "inbox.missing_message_id";
 
     /// <summary>
+    /// The client idempotency key is longer than the allowed maximum (255 characters).
+    /// </summary>
+    public const string MessageIdTooLong = "inbox.message_id_too_long";
+
+    /// <summary>
     /// Maximum retries exceeded.
     /// </summary>
     public const string MaxRetriesExceeded = "inbox.max_retries_exceeded";
@@ -475,6 +601,21 @@ public static class InboxErrorCodes
     /// Cached error from previous processing.
     /// </summary>
     public const string CachedError = "inbox.cached_error";
+
+    /// <summary>
+    /// Multi-tenancy is enabled and the request has no tenant.
+    /// </summary>
+    public const string TenantRequired = "inbox.tenant_required";
+
+    /// <summary>
+    /// The identity is a user but carries no user id.
+    /// </summary>
+    public const string UserRequired = "inbox.user_required";
+
+    /// <summary>
+    /// The identity contradicts itself: an anonymous identity carries a user id.
+    /// </summary>
+    public const string IdentityInvalid = "inbox.identity_invalid";
 }
 
 /// <summary>
@@ -492,8 +633,8 @@ internal static partial class Log
     [LoggerMessage(
         EventId = 11563,
         Level = LogLevel.Debug,
-        Message = "Processing idempotent request {RequestType} with MessageId {MessageId} (correlation: {CorrelationId})")]
-    public static partial void ProcessingIdempotentRequest(ILogger logger, string requestType, string messageId, string correlationId);
+        Message = "Processing idempotent request {RequestType} (correlation: {CorrelationId})")]
+    public static partial void ProcessingIdempotentRequest(ILogger logger, string requestType, string correlationId);
 
     [LoggerMessage(
         EventId = 11564,
