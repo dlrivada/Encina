@@ -17,13 +17,6 @@ public sealed class DebeziumHttpListenerTests
 {
     private const string Path = "/debezium";
 
-    private const int MaxStartAttempts = 5;
-
-    /// <summary>EventId of <c>DebeziumCdcLog.ListenerStarted</c>.</summary>
-    private const int ListenerStartedEventId = 11950;
-
-    private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(30);
-
     [Fact]
     public async Task Post_ValidJson_Returns200AndWritesEventToChannel()
     {
@@ -114,10 +107,26 @@ public sealed class DebeziumHttpListenerTests
         var failure = await Should.ThrowAsync<InvalidOperationException>(
             () => StartAsync(capacity: 10, pickPort: () => taken));
 
-        failure.Message.ShouldContain($"attempt {MaxStartAttempts}, port {taken}");
-        failure.Message.ShouldContain("System.Net.");
-        failure.Message.ShouldContain("bind probe");
+        for (var attempt = 1; attempt <= MaxStartAttempts; attempt++)
+        {
+            failure.Message.ShouldContain($"attempt {attempt}, port {taken}");
+        }
+
+        failure.Message.ShouldContain($"log {ListenerStartFailedEventId}:");
+        failure.Message.ShouldContain("bind probe: System.Net.");
     }
+
+    private const int MaxStartAttempts = 5;
+
+    /// <summary>EventId of <c>DebeziumCdcLog.ListenerStarted</c>.</summary>
+    private const int ListenerStartedEventId = 11950;
+
+    /// <summary>EventId of <c>DebeziumCdcLog.ListenerStartFailed</c>.</summary>
+    private const int ListenerStartFailedEventId = 11957;
+
+    private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(30);
+
+    private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(5);
 
     /// <summary>
     /// Starts a listener. <see cref="HttpListener"/> rejects port 0, so the port cannot be chosen by the
@@ -157,7 +166,9 @@ public sealed class DebeziumHttpListenerTests
             }
 
             failures.Add($"attempt {attempt}, port {port}: {DescribeFailure(listener, logger, url)}");
-            await listener.StopAsync(CancellationToken.None);
+            // Bounded: a listener stuck inside its own start must not hide the collected failures.
+            using var stopTimeout = new CancellationTokenSource(StopTimeout);
+            await listener.StopAsync(stopTimeout.Token);
             listener.Dispose();
         }
 
@@ -202,8 +213,8 @@ public sealed class DebeziumHttpListenerTests
     }
 
     /// <summary>
-    /// The listener logs the start exception without its message and may fault with a later one, so bind the
-    /// same prefix again to show the operating system's reason.
+    /// The listener logs the start exception without its message, so bind the same prefix again to show the
+    /// operating system's reason.
     /// </summary>
     private static string ProbeBind(string prefix)
     {
