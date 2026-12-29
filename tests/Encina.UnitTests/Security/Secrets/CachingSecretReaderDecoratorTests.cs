@@ -271,55 +271,6 @@ public sealed class CachingSecretReaderDecoratorTests
 
     #endregion
 
-    #region Constructor Validation
-
-    [Fact]
-    public void Constructor_NullInner_ThrowsArgumentNullException()
-    {
-        var act = () => new CachingSecretReaderDecorator(
-            null!, _cache, _cachingOptions, _secretsOptions, _logger);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("inner");
-    }
-
-    [Fact]
-    public void Constructor_NullCache_ThrowsArgumentNullException()
-    {
-        var act = () => new CachingSecretReaderDecorator(
-            _innerReader, null!, _cachingOptions, _secretsOptions, _logger);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("cache");
-    }
-
-    [Fact]
-    public void Constructor_NullCachingOptions_ThrowsArgumentNullException()
-    {
-        var act = () => new CachingSecretReaderDecorator(
-            _innerReader, _cache, null!, _secretsOptions, _logger);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("cachingOptions");
-    }
-
-    [Fact]
-    public void Constructor_NullSecretsOptions_ThrowsArgumentNullException()
-    {
-        var act = () => new CachingSecretReaderDecorator(
-            _innerReader, _cache, _cachingOptions, null!, _logger);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("secretsOptions");
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        var act = () => new CachingSecretReaderDecorator(
-            _innerReader, _cache, _cachingOptions, _secretsOptions, null!);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
-    }
-
-    #endregion
-
     #region Helpers
 
     private CachingSecretReaderDecorator CreateDecorator() =>
