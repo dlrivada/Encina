@@ -33,6 +33,7 @@ namespace Encina.Compliance.AIAct;
 /// <para>
 /// A <c>Left</c> from the classifier or from <see cref="IHumanOversightEnforcer"/> is returned as the
 /// result of the validation: a compliance question that cannot be answered is not answered with "no".
+/// The enforcer is not asked about a prohibited system, whose result already denies the request.
 /// </para>
 /// <para>
 /// When a system ID is resolved but is not registered in <see cref="IAISystemRegistry"/>, the system
@@ -101,14 +102,17 @@ public sealed class DefaultAIActComplianceValidator : IAIActComplianceValidator
             Left: error => error);
     }
 
-    // Fails closed (#5408): an oversight lookup that cannot be answered is returned to the caller,
-    // whatever the classification says.
+    // Fails closed (#5408): an oversight lookup that cannot be answered is returned to the caller.
+    // A prohibited system is not asked about: it is denied anyway (Art. 5), and a failed lookup
+    // must not replace that denial with a validator error.
     private async Task<Either<EncinaError, AIActComplianceResult>> ApplyRequestObligationsAsync<TRequest>(
         TRequest request,
         AIActComplianceResult compliance,
         CancellationToken cancellationToken)
     {
-        var oversightResult = await _oversightEnforcer.RequiresHumanReviewAsync(request, cancellationToken);
+        var oversightResult = compliance.IsProhibited
+            ? Right<EncinaError, bool>(false)
+            : await _oversightEnforcer.RequiresHumanReviewAsync(request, cancellationToken);
         var transparencyAttr = typeof(TRequest).GetCustomAttribute<AITransparencyAttribute>();
 
         return oversightResult.Map(reviewRequired => compliance with
