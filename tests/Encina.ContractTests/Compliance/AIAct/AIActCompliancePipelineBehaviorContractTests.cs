@@ -61,7 +61,9 @@ public sealed class AIActCompliancePipelineBehaviorContractTests
         result.IsRight.ShouldBeTrue();
     }
 
-    private AIActCompliancePipelineBehavior<TRequest, Unit> Behavior<TRequest>(AIActEnforcementMode mode)
+    private AIActCompliancePipelineBehavior<TRequest, Unit> Behavior<TRequest>(
+        AIActEnforcementMode mode,
+        IHumanOversightGate? gate = null)
         where TRequest : IRequest<Unit>
     {
         var classifier = new DefaultAIActClassifier(_registry, _time);
@@ -70,7 +72,7 @@ public sealed class AIActCompliancePipelineBehaviorContractTests
         var options = Options.Create(new AIActOptions { EnforcementMode = mode });
 
         return new AIActCompliancePipelineBehavior<TRequest, Unit>(
-            validator, options, NullLogger<AIActCompliancePipelineBehavior<TRequest, Unit>>.Instance);
+            validator, options, NullLogger<AIActCompliancePipelineBehavior<TRequest, Unit>>.Instance, gate);
     }
 
     private RequestHandlerCallback<Unit> Next() => () =>
@@ -99,9 +101,9 @@ public sealed class AIActCompliancePipelineBehaviorContractTests
     [Theory]
     [InlineData(AIActEnforcementMode.Block)]
     [InlineData(AIActEnforcementMode.Warn)]
-    public async Task Handle_CompliantRegisteredSystem_ProceedsToHandler(AIActEnforcementMode mode)
+    public async Task Handle_CompliantRegisteredSystem_WithApprovingGate_ProceedsToHandler(AIActEnforcementMode mode)
     {
-        var sut = Behavior<CompliantRequest>(mode);
+        var sut = Behavior<CompliantRequest>(mode, new FixedGate(approved: true));
 
         var result = await sut.Handle(new CompliantRequest(), RequestContext.CreateForTest(), Next(), CancellationToken.None);
 
@@ -110,14 +112,69 @@ public sealed class AIActCompliancePipelineBehaviorContractTests
     }
 
     [Fact]
-    public async Task Handle_OversightAttributeOnRegisteredSystem_ProceedsToHandler()
+    public async Task Handle_HighRiskSystemWithoutOversightAttribute_BlockModeWithoutGate_IsRefused()
+    {
+        var sut = Behavior<CompliantRequest>(AIActEnforcementMode.Block);
+
+        var result = await sut.Handle(new CompliantRequest(), RequestContext.CreateForTest(), Next(), CancellationToken.None);
+
+        CodeOf(result).ShouldBe(AIActErrors.HumanOversightNotConfiguredCode);
+        _nextCalls.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Handle_OversightRequired_BlockModeWithoutGate_RefusesAndDoesNotCallHandler()
     {
         var sut = Behavior<OversightRequest>(AIActEnforcementMode.Block);
 
         var result = await sut.Handle(new OversightRequest(), RequestContext.CreateForTest(), Next(), CancellationToken.None);
 
+        result.IsLeft.ShouldBeTrue();
+        CodeOf(result).ShouldBe(AIActErrors.HumanOversightNotConfiguredCode);
+        _nextCalls.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Handle_OversightRequired_WarnMode_ProceedsToHandler()
+    {
+        var sut = Behavior<OversightRequest>(AIActEnforcementMode.Warn);
+
+        var result = await sut.Handle(new OversightRequest(), RequestContext.CreateForTest(), Next(), CancellationToken.None);
+
         result.IsRight.ShouldBeTrue();
         _nextCalls.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Handle_OversightRequired_GateDecidesWhetherTheHandlerRuns(bool approved)
+    {
+        var gate = new FixedGate(approved);
+        var sut = Behavior<OversightRequest>(AIActEnforcementMode.Block, gate);
+
+        var result = await sut.Handle(new OversightRequest(), RequestContext.CreateForTest(), Next(), CancellationToken.None);
+
+        result.IsRight.ShouldBe(approved);
+        _nextCalls.ShouldBe(approved ? 1 : 0);
+        gate.Seen.ShouldNotBeNull();
+        gate.Seen.SystemId.ShouldBe("contract-oversight");
+        gate.Seen.Reason.ShouldBe("Decisions need review");
+    }
+
+    /// <summary>A real <see cref="IHumanOversightGate"/> with a fixed answer.</summary>
+    private sealed class FixedGate(bool approved) : IHumanOversightGate
+    {
+        public HumanOversightGateContext? Seen { get; private set; }
+
+        public ValueTask<Either<EncinaError, Unit>> EnsureApprovedAsync(
+            HumanOversightGateContext context,
+            CancellationToken cancellationToken)
+        {
+            Seen = context;
+            return ValueTask.FromResult<Either<EncinaError, Unit>>(
+                approved ? Unit.Default : EncinaError.New("not approved"));
+        }
     }
 
     [Fact]
@@ -171,7 +228,7 @@ public sealed class AIActCompliancePipelineBehaviorContractTests
     [Fact]
     public async Task Handle_HandlerResultIsReturnedUnchanged_WhenCheckPasses()
     {
-        var sut = Behavior<CompliantRequest>(AIActEnforcementMode.Block);
+        var sut = Behavior<CompliantRequest>(AIActEnforcementMode.Block, new FixedGate(approved: true));
         var handlerError = EncinaError.New("handler failed");
 
         var result = await sut.Handle(
