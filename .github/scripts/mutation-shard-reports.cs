@@ -174,6 +174,8 @@ internal static class ShardReports
         return files;
     }
 
+    private static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
+
     public static string SplitFilesJson(IReadOnlyList<SplitFile> files) =>
         JsonSerializer.Serialize(
             new
@@ -187,7 +189,7 @@ internal static class ShardReports
                     partial = file.Partial
                 })
             },
-            new JsonSerializerOptions { WriteIndented = true });
+            IndentedJson);
 
     private readonly record struct ScopeTerm(string Path, bool Exclude, bool HasSpan);
 
