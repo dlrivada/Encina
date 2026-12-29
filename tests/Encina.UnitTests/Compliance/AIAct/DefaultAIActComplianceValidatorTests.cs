@@ -252,7 +252,31 @@ public class DefaultAIActComplianceValidatorTests
         handlerCalls.ShouldBe(0);
     }
 
-    private EncinaError SetupFailingOversightLookup(bool classifiedRequiresOversight)
+    [Fact]
+    public async Task Pipeline_ProhibitedSystem_WithFailingOversightLookup_ShouldDenyAsProhibitedUse()
+    {
+        // Arrange
+        SetupFailingOversightLookup(classifiedRequiresOversight: false, classifiedProhibited: true);
+        var behavior = new AIActCompliancePipelineBehavior<SampleHighRiskWithIdRequest, Unit>(
+            _sut,
+            Options.Create(new AIActOptions { EnforcementMode = AIActEnforcementMode.Block }),
+            new NullLogger<AIActCompliancePipelineBehavior<SampleHighRiskWithIdRequest, Unit>>());
+
+        // Act
+        var result = await behavior.Handle(
+            new SampleHighRiskWithIdRequest(),
+            RequestContext.CreateForTest(),
+            () => ValueTask.FromResult<Either<EncinaError, Unit>>(Unit.Default),
+            CancellationToken.None);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(AIActErrors.ProhibitedUseCode);
+    }
+
+    private EncinaError SetupFailingOversightLookup(
+        bool classifiedRequiresOversight,
+        bool classifiedProhibited = false)
     {
         _registry.IsRegistered("cv-screener").Returns(true);
         var lookupError = EncinaError.New("Oversight lookup failed");
@@ -260,7 +284,7 @@ public class DefaultAIActComplianceValidatorTests
         {
             SystemId = "cv-screener",
             RiskLevel = AIRiskLevel.LimitedRisk,
-            IsProhibited = false,
+            IsProhibited = classifiedProhibited,
             RequiresHumanOversight = classifiedRequiresOversight,
             RequiresTransparency = false,
             EvaluatedAtUtc = _timeProvider.GetUtcNow()
