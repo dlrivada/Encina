@@ -1,0 +1,1 @@
+- `RoutingSlipRunner` reports `routingslip.handler.cancelled` only when the caller's token was cancelled. A cancellation exception a step throws on its own (an HTTP client timeout, for example) now returns `routingslip.handler.failed` after the compensations (#3307).
