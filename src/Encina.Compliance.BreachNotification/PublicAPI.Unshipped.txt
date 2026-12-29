@@ -53,6 +53,11 @@ Encina.Compliance.BreachNotification.Model.BreachDetectionEnforcementMode
 Encina.Compliance.BreachNotification.Model.BreachDetectionEnforcementMode.Block = 0 -> Encina.Compliance.BreachNotification.Model.BreachDetectionEnforcementMode
 Encina.Compliance.BreachNotification.Model.BreachDetectionEnforcementMode.Disabled = 2 -> Encina.Compliance.BreachNotification.Model.BreachDetectionEnforcementMode
 Encina.Compliance.BreachNotification.Model.BreachDetectionEnforcementMode.Warn = 1 -> Encina.Compliance.BreachNotification.Model.BreachDetectionEnforcementMode
+Encina.Compliance.BreachNotification.Model.BreachDetectionResult
+Encina.Compliance.BreachNotification.Model.BreachDetectionResult.BreachDetectionResult(System.Collections.Generic.IReadOnlyList<Encina.Compliance.BreachNotification.Model.PotentialBreach!>! breaches, System.Collections.Generic.IReadOnlyList<string!>! failedRuleNames) -> void
+Encina.Compliance.BreachNotification.Model.BreachDetectionResult.Breaches.get -> System.Collections.Generic.IReadOnlyList<Encina.Compliance.BreachNotification.Model.PotentialBreach!>!
+Encina.Compliance.BreachNotification.Model.BreachDetectionResult.FailedRuleNames.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Encina.Compliance.BreachNotification.Model.BreachDetectionResult.HasFailedRules.get -> bool
 Encina.Compliance.BreachNotification.Model.BreachRecord
 Encina.Compliance.BreachNotification.Model.BreachRecord.ApproximateSubjectsAffected.get -> int
 Encina.Compliance.BreachNotification.Model.BreachRecord.ApproximateSubjectsAffected.init -> void
@@ -216,6 +221,7 @@ const Encina.Compliance.BreachNotification.BreachNotificationErrors.AlreadyResol
 const Encina.Compliance.BreachNotification.BreachNotificationErrors.AuthorityNotificationFailedCode = "breach.authority_notification_failed" -> string!
 const Encina.Compliance.BreachNotification.BreachNotificationErrors.DeadlineExpiredCode = "breach.deadline_expired" -> string!
 const Encina.Compliance.BreachNotification.BreachNotificationErrors.DetectionFailedCode = "breach.detection_failed" -> string!
+const Encina.Compliance.BreachNotification.BreachNotificationErrors.DetectionRulesFailedCode = "breach.detection_rules_failed" -> string!
 const Encina.Compliance.BreachNotification.BreachNotificationErrors.ExemptionInvalidCode = "breach.exemption_invalid" -> string!
 const Encina.Compliance.BreachNotification.BreachNotificationErrors.InvalidParameterCode = "breach.invalid_parameter" -> string!
 const Encina.Compliance.BreachNotification.BreachNotificationErrors.NotFoundCode = "breach.not_found" -> string!
@@ -230,6 +236,7 @@ static Encina.Compliance.BreachNotification.BreachNotificationErrors.BreachDetec
 static Encina.Compliance.BreachNotification.BreachNotificationErrors.AuthorityNotificationFailed(string! breachId, string! reason, System.Exception? exception = null) -> Encina.EncinaError!
 static Encina.Compliance.BreachNotification.BreachNotificationErrors.DeadlineExpired(string! breachId, double hoursOverdue) -> Encina.EncinaError!
 static Encina.Compliance.BreachNotification.BreachNotificationErrors.DetectionFailed(string! reason, System.Exception? exception = null) -> Encina.EncinaError!
+static Encina.Compliance.BreachNotification.BreachNotificationErrors.DetectionRulesFailed(string! requestType, System.Collections.Generic.IReadOnlyList<string!>! failedRuleNames) -> Encina.EncinaError!
 static Encina.Compliance.BreachNotification.BreachNotificationErrors.ExemptionInvalid(string! breachId, string! reason) -> Encina.EncinaError!
 static Encina.Compliance.BreachNotification.BreachNotificationErrors.InvalidParameter(string! parameterName, string! message) -> Encina.EncinaError!
 static Encina.Compliance.BreachNotification.BreachNotificationErrors.NotFound(string! breachId) -> Encina.EncinaError!
@@ -242,7 +249,7 @@ Encina.Compliance.BreachNotification.IBreachDetectionRule
 Encina.Compliance.BreachNotification.IBreachDetectionRule.EvaluateAsync(Encina.Compliance.BreachNotification.Model.SecurityEvent! securityEvent, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, LanguageExt.Option<Encina.Compliance.BreachNotification.Model.PotentialBreach!>>>
 Encina.Compliance.BreachNotification.IBreachDetectionRule.Name.get -> string!
 Encina.Compliance.BreachNotification.IBreachDetector
-Encina.Compliance.BreachNotification.IBreachDetector.DetectAsync(Encina.Compliance.BreachNotification.Model.SecurityEvent! securityEvent, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<Encina.Compliance.BreachNotification.Model.PotentialBreach!>!>>
+Encina.Compliance.BreachNotification.IBreachDetector.DetectAsync(Encina.Compliance.BreachNotification.Model.SecurityEvent! securityEvent, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Compliance.BreachNotification.Model.BreachDetectionResult!>>
 Encina.Compliance.BreachNotification.IBreachDetector.GetRegisteredRulesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<string!>!>>
 Encina.Compliance.BreachNotification.IBreachDetector.RegisterDetectionRule(Encina.Compliance.BreachNotification.IBreachDetectionRule! rule) -> void
 Encina.Compliance.BreachNotification.IBreachNotifier
@@ -282,7 +289,7 @@ Encina.Compliance.BreachNotification.DefaultBreachNotifier.NotifyAuthorityAsync(
 Encina.Compliance.BreachNotification.DefaultBreachNotifier.NotifyDataSubjectsAsync(Encina.Compliance.BreachNotification.Model.BreachRecord! breach, System.Collections.Generic.IEnumerable<string!>! subjectIds, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Compliance.BreachNotification.Model.NotificationResult!>>
 Encina.Compliance.BreachNotification.Detection.DefaultBreachDetector
 Encina.Compliance.BreachNotification.Detection.DefaultBreachDetector.DefaultBreachDetector(System.Collections.Generic.IEnumerable<Encina.Compliance.BreachNotification.IBreachDetectionRule!>! rules, Microsoft.Extensions.Logging.ILogger<Encina.Compliance.BreachNotification.Detection.DefaultBreachDetector!>! logger) -> void
-Encina.Compliance.BreachNotification.Detection.DefaultBreachDetector.DetectAsync(Encina.Compliance.BreachNotification.Model.SecurityEvent! securityEvent, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<Encina.Compliance.BreachNotification.Model.PotentialBreach!>!>>
+Encina.Compliance.BreachNotification.Detection.DefaultBreachDetector.DetectAsync(Encina.Compliance.BreachNotification.Model.SecurityEvent! securityEvent, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, Encina.Compliance.BreachNotification.Model.BreachDetectionResult!>>
 Encina.Compliance.BreachNotification.Detection.DefaultBreachDetector.GetRegisteredRulesAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<LanguageExt.Either<Encina.EncinaError!, System.Collections.Generic.IReadOnlyList<string!>!>>
 Encina.Compliance.BreachNotification.Detection.DefaultBreachDetector.RegisterDetectionRule(Encina.Compliance.BreachNotification.IBreachDetectionRule! rule) -> void
 Encina.Compliance.BreachNotification.Detection.Rules.AnomalousQueryPatternRule
