@@ -53,7 +53,7 @@ public static class InboxRetryScenario
         rejected.LeftToArray()[0].GetCode().IfNone(string.Empty).ShouldBe(InboxErrorCodes.MaxRetriesExceeded);
         runs.ShouldBe(maxRetries);
 
-        var stored = (await store.GetMessageAsync(messageId)).ShouldBeRight();
+        var stored = (await store.GetMessageAsync(StoredKey(messageId))).ShouldBeRight();
         stored.IsSome.ShouldBeTrue();
         stored.IfSome(m => m.RetryCount.ShouldBe(maxRetries));
     }
@@ -88,9 +88,14 @@ public static class InboxRetryScenario
         second.LeftToArray()[0].GetCategory().ShouldBe(ErrorCategory.Validation);
         runs.ShouldBe(1);
 
-        var stored = (await store.GetMessageAsync(messageId)).ShouldBeRight();
+        var stored = (await store.GetMessageAsync(StoredKey(messageId))).ShouldBeRight();
+        stored.IsSome.ShouldBeTrue();
         stored.IfSome(m => m.RetryCount.ShouldBe(0));
     }
+
+    // The id the row is stored under: the client key scoped to the default tenant (tenancy is off) and the request type.
+    private static string StoredKey(string clientKey) =>
+        InboxMessageKey.Create(InboxMessageKey.DefaultTenant, typeof(object), clientKey);
 
     private static InboxOrchestrator Create(IInboxStore store, IInboxMessageFactory factory, int maxRetries) =>
         new(store,

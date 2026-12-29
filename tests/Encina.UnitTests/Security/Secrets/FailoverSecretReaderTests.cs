@@ -22,26 +22,6 @@ public sealed class FailoverSecretReaderTests
     #region Constructor Validation
 
     [Fact]
-    public void Constructor_NullProviders_ThrowsArgumentNullException()
-    {
-        var act = () => new FailoverSecretReader(null!, _logger);
-
-        Should.Throw<ArgumentNullException>(act)
-            .ParamName.ShouldBe("providers");
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        var providers = new[] { Substitute.For<ISecretReader>() };
-
-        var act = () => new FailoverSecretReader(providers, null!);
-
-        Should.Throw<ArgumentNullException>(act)
-            .ParamName.ShouldBe("logger");
-    }
-
-    [Fact]
     public void Constructor_EmptyProviders_ThrowsArgumentException()
     {
         var act = () => new FailoverSecretReader([], _logger);
@@ -235,54 +215,6 @@ public sealed class FailoverSecretReaderTests
         result.IsRight.ShouldBeTrue();
         result.IfRight(v => v.ShouldBe("primary-value"));
         await fallback.DidNotReceive().GetSecretAsync("key", Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public void WithFailover_NullPrimary_ThrowsArgumentNullException()
-    {
-        ISecretReader primary = null!;
-
-        var act = () => primary.WithFailover(_logger);
-
-        Should.Throw<ArgumentNullException>(act)
-            .ParamName.ShouldBe("primary");
-    }
-
-    [Fact]
-    public void WithFailover_NullLogger_ThrowsArgumentNullException()
-    {
-        var primary = Substitute.For<ISecretReader>();
-
-        var act = () => primary.WithFailover(null!);
-
-        Should.Throw<ArgumentNullException>(act)
-            .ParamName.ShouldBe("logger");
-    }
-
-    #endregion
-
-    #region Input Validation
-
-    [Fact]
-    public async Task GetSecretAsync_NullSecretName_ThrowsArgumentException()
-    {
-        var provider = Substitute.For<ISecretReader>();
-        var reader = new FailoverSecretReader([provider], _logger);
-
-        var act = () => reader.GetSecretAsync(null!).AsTask();
-
-        await Should.ThrowAsync<ArgumentException>(act);
-    }
-
-    [Fact]
-    public async Task GetSecretAsync_EmptySecretName_ThrowsArgumentException()
-    {
-        var provider = Substitute.For<ISecretReader>();
-        var reader = new FailoverSecretReader([provider], _logger);
-
-        var act = () => reader.GetSecretAsync("").AsTask();
-
-        await Should.ThrowAsync<ArgumentException>(act);
     }
 
     #endregion

@@ -57,7 +57,8 @@ public sealed class FailoverSecretReaderGuardTests
             [provider], NullLogger<FailoverSecretReader>.Instance);
 
         var act = () => sut.GetSecretAsync(secretName!).AsTask();
-        await Should.ThrowAsync<ArgumentException>(act);
+        var ex = await Should.ThrowAsync<ArgumentException>(act);
+        ex.ParamName.ShouldBe("secretName");
     }
 
     [Theory]
@@ -71,7 +72,8 @@ public sealed class FailoverSecretReaderGuardTests
             [provider], NullLogger<FailoverSecretReader>.Instance);
 
         var act = () => sut.GetSecretAsync<object>(secretName!).AsTask();
-        await Should.ThrowAsync<ArgumentException>(act);
+        var ex = await Should.ThrowAsync<ArgumentException>(act);
+        ex.ParamName.ShouldBe("secretName");
     }
 
     [Fact]

@@ -42,6 +42,8 @@ namespace Encina.Compliance.BreachNotification;
 /// <see cref="BreachDetectionEnforcementMode.Block"/> returns an error if a breach is detected,
 /// <see cref="BreachDetectionEnforcementMode.Warn"/> logs a warning but returns the response,
 /// <see cref="BreachDetectionEnforcementMode.Disabled"/> skips all breach detection entirely.
+/// When rules fail and no other rule found a breach, detection is incomplete: Block mode returns
+/// <c>breach.detection_rules_failed</c> and Warn mode logs and returns the response.
 /// </para>
 /// </remarks>
 /// <example>
@@ -145,7 +147,12 @@ public sealed class BreachDetectionPipelineBehavior<TRequest, TResponse> : IPipe
             return await DetectAndEnforceAsync(requestTypeName, tenantId, securityEvent, result, cancellationToken)
                 .ConfigureAwait(false);
         }
-        catch (Exception ex)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning("Breach detection abandoned for '{RequestType}'", requestTypeName);
+            throw;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             return HandleUnhandledException(ex, requestTypeName, result);
         }
@@ -167,18 +174,39 @@ public sealed class BreachDetectionPipelineBehavior<TRequest, TResponse> : IPipe
             return HandleDetectionFailure((EncinaError)detectResult, requestTypeName, result);
         }
 
-        var breaches = detectResult.Match(
-            Right: r => r,
-            Left: _ => (IReadOnlyList<PotentialBreach>)[]);
+        var detection = (BreachDetectionResult)detectResult;
 
-        // No breaches detected — return the original response
-        if (breaches.Count == 0)
+        // No breaches: "no breach" only if every rule could be evaluated
+        if (detection.Breaches.Count == 0)
+        {
+            return HandleNoBreaches(detection, requestTypeName, result);
+        }
+
+        if (detection.HasFailedRules)
+        {
+            _logger.LogWarning(
+                "Breach detection for '{RequestType}' could not evaluate rules [{FailedRuleNames}]",
+                requestTypeName, string.Join(", ", detection.FailedRuleNames));
+        }
+
+        return await EnforceBreachesAsync(requestTypeName, tenantId, detection.Breaches, result, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private Either<EncinaError, TResponse> HandleNoBreaches(
+        BreachDetectionResult detection,
+        string requestTypeName,
+        Either<EncinaError, TResponse> result)
+    {
+        if (!detection.HasFailedRules)
         {
             return result;
         }
 
-        return await EnforceBreachesAsync(requestTypeName, tenantId, breaches, result, cancellationToken)
-            .ConfigureAwait(false);
+        return HandleDetectionFailure(
+            BreachNotificationErrors.DetectionRulesFailed(requestTypeName, detection.FailedRuleNames),
+            requestTypeName,
+            result);
     }
 
     private async ValueTask<Either<EncinaError, TResponse>> EnforceBreachesAsync(

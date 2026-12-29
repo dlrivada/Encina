@@ -1,0 +1,1 @@
+- **ContentRouter cancellation classification** (#3809). A handler or default route `OperationCanceledException` is reported as `content_router.cancelled` only when the caller's cancellation token is cancelled; otherwise it is a route execution failure.

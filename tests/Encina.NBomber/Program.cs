@@ -16,7 +16,18 @@ using NBomber.CSharp;
 using static LanguageExt.Prelude;
 
 var options = NbomberOptions.Parse(Environment.GetCommandLineArgs().Skip(1).ToArray());
+if (options.HelpRequested)
+{
+    Console.WriteLine(NbomberOptions.Usage);
+    return 0;
+}
+
 options.Normalize();
+
+if (options.ArgumentErrors.Count > 0)
+{
+    return ScenarioRouter.ReportArgumentErrors(options.ArgumentErrors, Console.Error);
+}
 
 if (!ScenarioRouter.TryResolve(options.Scenario, out var scenarioFamily))
 {
@@ -130,35 +141,18 @@ if (buildExitCode != 0)
     return buildExitCode;
 }
 
-var nodeStats = NBomberRunner
-    .RegisterScenarios(scenarios)
-    .WithTestSuite("Encina")
-    .WithTestName(options.Scenario)
-    .WithReportFolder(reportDirectory)
-    .WithReportFileName("nbomber-report")
-    .WithReportingInterval(options.ReportingInterval)
-    .Run();
+var runExitCode = ScenarioExecutor.RunAndGetExitCode(
+    scenarios, options.Scenario, reportDirectory, options.ReportingInterval, Console.Error);
 
 await DisposeRunnersAsync().ConfigureAwait(false);
 
 Console.WriteLine();
 Console.WriteLine("NBomber run completed.");
 
+// The artifacts are written before the exit code is returned, whatever the code is.
 ArtifactWriter.WriteArtifacts(reportDirectory, options);
 
-if (scenarioFamily == ScenarioFamily.Database
-    && ScenarioRouter.ExitCodeForRunStats(nodeStats.ScenarioStats.Select(s => s.Ok.Request.Count)) != 0)
-{
-    // A scenario with no successful request measured nothing: the run is not green (names and counts only).
-    foreach (var stats in nodeStats.ScenarioStats.Where(s => s.Ok.Request.Count <= 0))
-    {
-        Console.Error.WriteLine($"Scenario '{stats.ScenarioName}' measured nothing: {stats.Ok.Request.Count} successful and {stats.Fail.Request.Count} failed requests.");
-    }
-
-    return ScenarioRouter.NoScenariosExitCode;
-}
-
-return 0;
+return runExitCode;
 
 // Cleanup messaging/caching/locking/broker/id generation resources
 async Task DisposeRunnersAsync()
@@ -354,6 +348,14 @@ internal sealed class NbomberOptions
         PropertyNameCaseInsensitive = true
     };
 
+    private static readonly System.Collections.Generic.HashSet<string> KnownFlags = new(StringComparer.Ordinal)
+    {
+        "--profile", "--scenario", "--duration", "--warmup", "--send-rate", "--publish-rate",
+        "--reporting-interval", "--output", "--provider", "--messaging-feature",
+        "--caching-feature", "--caching-provider", "--locking-feature", "--locking-provider",
+        "--broker-feature", "--broker-provider", "--idgen-feature"
+    };
+
     public string Scenario { get; set; } = NbomberScenarios.SendBurst;
 
     public TimeSpan Duration { get; set; } = TimeSpan.FromMinutes(1);
@@ -369,6 +371,23 @@ internal sealed class NbomberOptions
     public string? OutputDirectory { get; set; }
 
     public string? ProfilePath { get; private set; }
+
+    /// <summary>
+    /// Gets the command line errors found by <see cref="Parse"/> (unknown option, option without its value).
+    /// They name options only, never values, which may be secrets.
+    /// </summary>
+    public List<string> ArgumentErrors { get; } = [];
+
+    /// <summary>Gets a value indicating whether <c>--help</c> (or <c>-h</c>) was given.</summary>
+    public bool HelpRequested { get; private set; }
+
+    /// <summary>Gets the usage text printed for <c>--help</c>.</summary>
+    public static string Usage =>
+        "Usage: Encina.NBomber [options]" + Environment.NewLine
+        + "Options (each takes a value): " + string.Join(", ", KnownFlags.Order(StringComparer.Ordinal)) + Environment.NewLine
+        + "  -h, --help   Print this text and exit with 0." + Environment.NewLine
+        + "Scenarios (--scenario): " + string.Join(", ", ScenarioRouter.KnownNames) + Environment.NewLine
+        + "Exit codes: 0 run finished, 1 nothing measured or a provider/profile failed, 2 invalid arguments.";
 
     /// <summary>
     /// Database providers to test (comma-separated, e.g., "efcore-postgresql,dapper-mysql").
@@ -472,6 +491,9 @@ internal sealed class NbomberOptions
             var current = args[index];
             switch (current)
             {
+                case "--help" or "-h":
+                    options.HelpRequested = true;
+                    break;
                 case "--profile" when TryReadValue(args, ref index, out var profileValue):
                     profile = profileValue;
                     break;
@@ -523,10 +545,19 @@ internal sealed class NbomberOptions
                 case "--idgen-feature" when TryReadValue(args, ref index, out var idGenFeature):
                     overrides[current] = idGenFeature;
                     break;
+                default:
+                    // Names only, never the argument itself: a stray value may be a secret.
+                    options.ArgumentErrors.Add(KnownFlags.Contains(current)
+                        ? $"Option '{current}' is missing its value."
+                        : current.StartsWith("--", StringComparison.Ordinal)
+                            ? $"Unknown option '{OptionName(current)}'."
+                            : $"Unexpected argument at position {index + 1} (not an option name or the value of one).");
+                    break;
             }
         }
 
-        if (!string.IsNullOrEmpty(profile))
+        // A bad command line is exit 2 before anything else: a profile that cannot load would exit 1 first.
+        if (!string.IsNullOrEmpty(profile) && options.ArgumentErrors.Count == 0)
         {
             options.LoadProfile(profile!);
         }
@@ -575,31 +606,31 @@ internal sealed class NbomberOptions
                     options.Providers = value;
                     break;
                 case "--messaging-feature":
-                    options.MessagingFeature = ParseMessagingFeature(value);
+                    options.Guarded(key, () => options.MessagingFeature = ParseMessagingFeature(value));
                     break;
                 case "--caching-feature":
-                    options.CachingFeature = ParseCachingFeature(value);
+                    options.Guarded(key, () => options.CachingFeature = ParseCachingFeature(value));
                     break;
                 case "--caching-provider":
                     options.CachingProvider = value;
                     ValidateCachingProvider(value);
                     break;
                 case "--locking-feature":
-                    options.LockingFeature = ParseLockingFeature(value);
+                    options.Guarded(key, () => options.LockingFeature = ParseLockingFeature(value));
                     break;
                 case "--locking-provider":
                     options.LockingProvider = value;
                     ValidateLockingProvider(value);
                     break;
                 case "--broker-feature":
-                    options.BrokerFeature = ParseBrokerFeature(value);
+                    options.Guarded(key, () => options.BrokerFeature = ParseBrokerFeature(value));
                     break;
                 case "--broker-provider":
                     options.BrokerProvider = value;
                     ValidateBrokerProvider(value);
                     break;
                 case "--idgen-feature":
-                    options.IdGenerationFeature = ParseIdGenerationFeature(value);
+                    options.Guarded(key, () => options.IdGenerationFeature = ParseIdGenerationFeature(value));
                     break;
             }
         }
@@ -862,11 +893,32 @@ internal sealed class NbomberOptions
         }
     }
 
+    /// <summary>Applies a value parse; an invalid value is an argument error that names the option, never the value.</summary>
+    private void Guarded(string optionName, Action apply)
+    {
+        try
+        {
+            apply();
+        }
+        catch (ArgumentException)
+        {
+            ArgumentErrors.Add($"Invalid value for option '{optionName}'.");
+        }
+    }
+
+    /// <summary>Cuts an <c>--name=value</c> token at the first '=' so only the name is ever reported.</summary>
+    private static string OptionName(string token)
+    {
+        var equals = token.IndexOf('=', StringComparison.Ordinal);
+        return equals < 0 ? token : token[..equals];
+    }
+
     private static bool TryReadValue(string[] args, ref int index, out string value)
     {
         value = string.Empty;
-        if (index + 1 >= args.Length)
+        if (index + 1 >= args.Length || args[index + 1].StartsWith("--", StringComparison.Ordinal))
         {
+            // The next token is another option (known or not), so this one has no value.
             return false;
         }
 

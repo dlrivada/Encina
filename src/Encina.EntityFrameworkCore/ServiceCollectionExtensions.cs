@@ -277,9 +277,9 @@ public static class ServiceCollectionExtensions
         };
         services.AddSingleton(Options.Create(efCoreTenancyOptions));
 
-        // Register core tenancy options if not already registered
-        // These are needed by DefaultTenantSchemaConfigurator
-        services.TryAddSingleton(Options.Create(new TenancyOptions()));
+        // DefaultTenantSchemaConfigurator needs IOptions<TenancyOptions>, which the options system
+        // provides. Registering a closed instance here would override the application's Configure calls.
+        services.AddOptions();
 
         // Register default schema configurator if not already registered
         services.TryAddScoped<ITenantSchemaConfigurator, DefaultTenantSchemaConfigurator>();

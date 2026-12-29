@@ -504,6 +504,83 @@ public sealed class ContentRouterTests
     }
 
     [Fact]
+    public async Task RouteAsync_WhenMatchedRouteThrowsHandlerTimeout_ReturnsRouteExecutionFailed()
+    {
+        // Arrange: OperationCanceledException from the handler while the caller's token is still live
+        var router = CreateRouter();
+        var definition = CreateDefinition<TestMessage, string>(
+            routes:
+            [
+                CreateRouteWithException<TestMessage, string>(
+                    "Route1",
+                    _ => true,
+                    new TaskCanceledException("handler timeout"))
+            ]);
+
+        var message = new TestMessage("A", 1);
+
+        // Act
+        var result = await router.RouteAsync(definition, message, CancellationToken.None);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        var error = result.LeftAsEnumerable().First();
+        error.GetCode().Match(
+            code => code.ShouldBe(ContentRouterErrorCodes.RouteExecutionFailed),
+            () => throw new InvalidOperationException("Expected error code"));
+    }
+
+    [Fact]
+    public async Task RouteAsync_WhenDefaultRouteThrowsHandlerTimeout_ReturnsRouteExecutionFailed()
+    {
+        // Arrange: same handler timeout on the default route must produce the same code as the matched route
+        var router = CreateRouter();
+        var defaultRoute = CreateRouteWithException<TestMessage, string>(
+            "Default",
+            _ => true,
+            new TaskCanceledException("handler timeout"));
+        var definition = CreateDefinition<TestMessage, string>(defaultRoute: defaultRoute);
+
+        var message = new TestMessage("A", 1);
+
+        // Act
+        var result = await router.RouteAsync(definition, message, CancellationToken.None);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        var error = result.LeftAsEnumerable().First();
+        error.GetCode().Match(
+            code => code.ShouldBe(ContentRouterErrorCodes.RouteExecutionFailed),
+            () => throw new InvalidOperationException("Expected error code"));
+    }
+
+    [Fact]
+    public async Task RouteAsync_WhenDefaultRouteCancelledByCaller_ReturnsRouterCancelled()
+    {
+        // Arrange
+        var router = CreateRouter();
+        var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        var defaultRoute = CreateRouteWithException<TestMessage, string>(
+            "Default",
+            _ => true,
+            new OperationCanceledException(cts.Token));
+        var definition = CreateDefinition<TestMessage, string>(defaultRoute: defaultRoute);
+
+        var message = new TestMessage("A", 1);
+
+        // Act
+        var result = await router.RouteAsync(definition, message, cts.Token);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        var error = result.LeftAsEnumerable().First();
+        error.GetCode().Match(
+            code => code.ShouldBe(ContentRouterErrorCodes.RouterCancelled),
+            () => throw new InvalidOperationException("Expected error code"));
+    }
+
+    [Fact]
     public async Task RouteAsync_WhenMultipleRoutesAndFirstFails_StopsOnError()
     {
         // Arrange

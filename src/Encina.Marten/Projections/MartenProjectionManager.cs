@@ -211,6 +211,9 @@ public sealed class MartenProjectionManager : IProjectionManager
         await using var session = _store.LightweightSession();
         var projection = _serviceProvider.GetRequiredService(registration.ProjectionType);
 
+        // The batch saves once, so the applier remembers what it has queued for later events of a row
+        var applier = new ReadModelEventApplier(_logger, trackQueuedRows: true);
+
         var events = await session.Events
             .QueryAllRawEvents()
             .Where(e => e.Sequence > position)
@@ -231,7 +234,7 @@ public sealed class MartenProjectionManager : IProjectionManager
                 return BatchResult.Cancelled;
             }
 
-            await ProcessSingleEventAsync(session, projection, eventData, registration, cancellationToken)
+            await ProcessSingleEventAsync(applier, session, projection, eventData, registration, cancellationToken)
                 .ConfigureAwait(false);
 
             position = eventData.Sequence;
@@ -243,19 +246,18 @@ public sealed class MartenProjectionManager : IProjectionManager
     }
 
     private static async Task ProcessSingleEventAsync(
+        ReadModelEventApplier applier,
         IDocumentSession session,
         object projection,
         IEvent eventData,
         ProjectionRegistration registration,
         CancellationToken cancellationToken)
     {
-        var eventType = eventData.Data.GetType();
-        var handlerInfo = registration.GetHandlerInfo(eventType);
-
-        if (handlerInfo != null)
+        // An event the projection does not handle loads nothing
+        if (registration.GetHandlerInfo(eventData.Data.GetType()) != null)
         {
-            var context = CreateContext(eventData);
-            await ApplyEventAsync(session, projection, eventData.Data, context, registration, handlerInfo.Value, cancellationToken)
+            var context = ProjectionContextFactory.FromEvent(eventData);
+            await applier.ApplyAsync(session, projection, eventData.Data, context, registration, cancellationToken)
                 .ConfigureAwait(false);
         }
     }
@@ -490,90 +492,4 @@ public sealed class MartenProjectionManager : IProjectionManager
             });
     }
 
-    private static ProjectionContext CreateContext(IEvent eventData) => ProjectionContextFactory.FromEvent(eventData);
-
-    private static async Task ApplyEventAsync(
-        IDocumentSession session,
-        object projection,
-        object domainEvent,
-        ProjectionContext context,
-        ProjectionRegistration registration,
-        ProjectionHandlerInfo handlerInfo,
-        CancellationToken cancellationToken)
-    {
-        // Load existing read model
-        var existingReadModel = await LoadReadModelAsync(
-            session,
-            registration.ReadModelType,
-            context.StreamId,
-            cancellationToken).ConfigureAwait(false);
-
-        switch (handlerInfo.HandlerType)
-        {
-            case ProjectionHandlerType.Creator:
-                if (existingReadModel == null)
-                {
-                    var created = handlerInfo.InvokeCreate(projection, domainEvent, context);
-                    StoreReadModel(session, created);
-                }
-
-                break;
-
-            case ProjectionHandlerType.Handler:
-                if (existingReadModel != null)
-                {
-                    var updated = handlerInfo.InvokeApply(projection, domainEvent, existingReadModel, context);
-                    StoreReadModel(session, updated);
-                }
-
-                break;
-
-            case ProjectionHandlerType.Deleter:
-                if (existingReadModel != null)
-                {
-                    var shouldDelete = handlerInfo.InvokeShouldDelete(projection, domainEvent, existingReadModel, context);
-                    if (shouldDelete)
-                    {
-                        DeleteReadModel(session, registration.ReadModelType, context.StreamId);
-                    }
-                }
-
-                break;
-        }
-    }
-
-    private static async Task<object?> LoadReadModelAsync(
-        IDocumentSession session,
-        Type readModelType,
-        Guid id,
-        CancellationToken cancellationToken)
-    {
-        var loadMethod = typeof(IDocumentSession).GetMethod(
-            nameof(IDocumentSession.LoadAsync),
-            [typeof(Guid), typeof(CancellationToken)]);
-
-        var genericLoadMethod = loadMethod!.MakeGenericMethod(readModelType);
-
-        var task = (Task)genericLoadMethod.Invoke(session, [id, cancellationToken])!;
-        await task.ConfigureAwait(false);
-
-        var resultProperty = task.GetType().GetProperty("Result");
-        return resultProperty!.GetValue(task);
-    }
-
-    private static void StoreReadModel(IDocumentSession session, object readModel)
-    {
-        var storeMethod = typeof(IDocumentSession).GetMethod(nameof(IDocumentSession.Store))!;
-        var genericStoreMethod = storeMethod.MakeGenericMethod(readModel.GetType());
-        genericStoreMethod.Invoke(session, [new[] { readModel }]);
-    }
-
-    private static void DeleteReadModel(IDocumentSession session, Type readModelType, Guid id)
-    {
-        var deleteMethod = typeof(IDocumentSession).GetMethods()
-            .First(m => m.Name == nameof(IDocumentSession.Delete) && m.IsGenericMethod);
-
-        var genericDeleteMethod = deleteMethod.MakeGenericMethod(readModelType);
-        genericDeleteMethod.Invoke(session, [id]);
-    }
 }

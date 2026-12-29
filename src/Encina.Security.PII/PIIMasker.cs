@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using System.Text.RegularExpressions;
 using Encina.Diagnostics;
 using Encina.Security.Audit;
@@ -52,6 +54,7 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
     private readonly ILogger<PIIMasker> _logger;
     private readonly JsonSerializerOptions _jsonOptions;
     private readonly ConcurrentDictionary<PIIType, byte> _hashRedactionLogged = new();
+    private readonly ConcurrentDictionary<Type, JsonKeys> _jsonKeys = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PIIMasker"/> class.
@@ -333,31 +336,16 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
 
         try
         {
-            // Serialize to JSON for deep copy
-            var json = JsonSerializer.Serialize(obj, type, _jsonOptions);
-            var node = JsonNode.Parse(json);
-
-            if (!TryGetObjectRoot(node, type, properties, logContextOnly, out var jsonObj))
+            var masked = MaskNode(obj!, type, properties, logContextOnly);
+            if (masked is null)
             {
                 return obj;
             }
 
-            var applied = new List<(PropertyMaskingMetadata Property, string MaskedValue)>();
-            foreach (var prop in properties)
-            {
-                if (TryMaskNodeProperty(jsonObj, prop, logContextOnly, out var maskedValue))
-                {
-                    applied.Add((prop, maskedValue));
-                }
-            }
+            maskedCount = masked.Applied.Count;
 
-            maskedCount = applied.Count;
-
-            // Also apply sensitive field pattern matching
-            MaskSensitiveFieldsInNode(jsonObj);
-
-            var result = node.Deserialize<T>(_jsonOptions) ?? obj;
-            EnsureMasked(result!, type, ExpectAfterFieldPatterns(applied));
+            var result = masked.Node.Deserialize<T>(_jsonOptions) ?? obj;
+            VerifyCopy(masked, result!);
             return result;
         }
         catch (JsonException ex)
@@ -369,24 +357,222 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
     }
 
     /// <summary>
+    /// The JSON copy of one object after masking, with what the verification of the deserialized copy
+    /// needs: the properties masked by attribute, the root-level members redacted by a field pattern and
+    /// the decorated properties that apply to the context.
+    /// </summary>
+    private sealed record MaskedNode(
+        JsonNode Node,
+        object Original,
+        Type Type,
+        PropertyMaskingMetadata[] Properties,
+        bool LogContextOnly,
+        List<(PropertyMaskingMetadata Property, string MaskedValue)> Applied,
+        List<PropertyInfo> RedactedMembers,
+        bool FieldsRedacted);
+
+    /// <summary>
+    /// Serializes <paramref name="obj"/>, masks the decorated properties and then the sensitive field
+    /// patterns in the JSON node. Returns <c>null</c> when the root is not an object that needs masking
+    /// (the caller returns the object unchanged).
+    /// </summary>
+    private MaskedNode? MaskNode(
+        object obj,
+        Type type,
+        PropertyMaskingMetadata[] properties,
+        bool logContextOnly)
+    {
+        // Fail closed: a serialization failure propagates (the callers log and fail the operation);
+        // the unmasked object is never returned.
+        var json = JsonSerializer.Serialize(obj, type, _jsonOptions);
+        var node = JsonNode.Parse(json);
+
+        if (!TryGetObjectRoot(node, type, properties, logContextOnly, out var jsonObj))
+        {
+            return null;
+        }
+
+        EnsureObjectContract(type, properties, logContextOnly);
+
+        var applied = new List<(PropertyMaskingMetadata Property, string MaskedValue)>();
+        foreach (var prop in properties)
+        {
+            if (TryMaskNodeProperty(jsonObj, type, prop, logContextOnly, out var maskedValue))
+            {
+                applied.Add((prop, maskedValue));
+            }
+        }
+
+        // The patterns run last and win: note the root-level members they will redact before they do.
+        var redactedMembers = FindRedactedRootMembers(jsonObj, type);
+        var fieldsRedacted = MaskSensitiveFieldsInNode(jsonObj);
+
+        return new MaskedNode(node!, obj, type, properties, logContextOnly, applied, redactedMembers, fieldsRedacted);
+    }
+
+    /// <summary>
+    /// Fails closed when a type that has decorated members applying to the context is not serialized
+    /// through the object contract of the serializer (for example a type with its own
+    /// <c>JsonConverter</c>): its members cannot be located in the JSON, and the copy may not be an
+    /// instance of the type (declared as <c>object</c>), so nothing could verify the result.
+    /// </summary>
+    private void EnsureObjectContract(Type type, PropertyMaskingMetadata[] properties, bool logContextOnly)
+    {
+        if (GetJsonKeys(type).IsObjectContract)
+        {
+            return;
+        }
+
+        var applicable = properties
+            .Where(p => AppliesToContext(p, logContextOnly))
+            .Select(p => p.Property.Name)
+            .ToArray();
+
+        if (applicable.Length > 0)
+        {
+            throw new InvalidOperationException(
+                $"Type '{type.Name}' is not serialized through the object contract, so its decorated "
+                + $"members ({string.Join(", ", applicable)}) cannot be located and masked.");
+        }
+    }
+
+    /// <summary>
+    /// Fails closed when the deserialized copy does not hold what masking promised: an attribute-masked
+    /// property that did not take effect, a decorated property that could not be located and still holds a
+    /// value, or a member redacted by a field pattern that the copy recomputed (a get-only property).
+    /// </summary>
+    private void VerifyCopy(MaskedNode masked, object copy)
+    {
+        EnsureMasked(copy, masked.Type, ExpectAfterFieldPatterns(masked.Type, masked.Applied));
+        EnsureLocatedOrEmpty(masked, copy);
+        EnsureRedacted(copy, masked.Type, masked.RedactedMembers);
+    }
+
+    /// <summary>
     /// Returns the value each attribute-masked property must hold once the sensitive field patterns have
     /// run. The patterns run last and win (they redact the whole root-level key whose name matches), so a
-    /// property whose name matches a pattern must end up as <see cref="RedactedValue"/>; any other keeps its
-    /// attribute mask. Nothing else is accepted, so a located and masked property that did not take effect
-    /// on the copy still fails the check. A property that is not located in the JSON (custom JSON name,
-    /// #1834) is not in the list and is not checked.
+    /// property whose JSON key matches a pattern must end up as <see cref="RedactedValue"/>; any other keeps
+    /// its attribute mask. Nothing else is accepted, so a located and masked property that did not take
+    /// effect on the copy still fails the check. A property that could not be located in the JSON is not
+    /// in the list: <see cref="EnsureLocatedOrEmpty"/> covers it.
     /// </summary>
     private List<(PropertyMaskingMetadata Property, string MaskedValue)> ExpectAfterFieldPatterns(
+        Type type,
         List<(PropertyMaskingMetadata Property, string MaskedValue)> applied)
     {
         var expected = new List<(PropertyMaskingMetadata Property, string MaskedValue)>(applied.Count);
         foreach (var (property, maskedValue) in applied)
         {
-            var final = IsSensitiveField(ResolveJsonPropertyName(property)) ? RedactedValue : maskedValue;
+            var key = ResolveJsonKey(type, property.Property);
+            var final = key is not null && IsSensitiveField(key) ? RedactedValue : maskedValue;
             expected.Add((property, final));
         }
 
         return expected;
+    }
+
+    /// <summary>
+    /// Fails closed for a decorated property that applies to the context, had a non-empty value on the
+    /// original, was not masked and still holds a non-empty value on the copy. Such a property was not
+    /// located in the JSON (<c>[JsonIgnore]</c>, a converter that does not write a string) or is computed
+    /// by its getter, so the copy shows what the original showed. Equality with the original is not
+    /// required: an ignored property with a setter is empty on the copy and does not fail. A property whose
+    /// copy holds a non-empty default value also fails (accepted cost: it cannot be told from a leak).
+    /// </summary>
+    private static void EnsureLocatedOrEmpty(MaskedNode masked, object copy)
+    {
+        foreach (var property in masked.Properties)
+        {
+            if (LeavesAValueOnCopy(masked, property, copy))
+            {
+                throw new InvalidOperationException(
+                    $"PII property '{property.Property.Name}' of type '{masked.Type.Name}' is marked "
+                    + $"[{DescribeAttribute(property)}] but could not be located and masked, and the copy still holds a value.");
+            }
+        }
+    }
+
+    private static bool LeavesAValueOnCopy(MaskedNode masked, PropertyMaskingMetadata property, object copy)
+    {
+        // An indexer has no value to read without arguments and is never serialized.
+        if (!AppliesToContext(property, masked.LogContextOnly)
+            || IsApplied(masked.Applied, property)
+            || property.Property.GetIndexParameters().Length > 0)
+        {
+            return false;
+        }
+
+        return property.Property.DeclaringType!.IsInstanceOfType(copy)
+            && HasStringValue(property, masked.Original)
+            && HasStringValue(property, copy);
+    }
+
+    private static bool HasStringValue(PropertyMaskingMetadata property, object instance) =>
+        !string.IsNullOrEmpty(property.GetValue(instance) as string);
+
+    private static bool IsApplied(
+        List<(PropertyMaskingMetadata Property, string MaskedValue)> applied,
+        PropertyMaskingMetadata property)
+    {
+        foreach (var (appliedProperty, _) in applied)
+        {
+            if (appliedProperty.Property == property.Property)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Returns the string members, by their CLR property, whose root-level JSON key matches a sensitive
+    /// field pattern and holds a non-empty value: the pattern replaces the value in the node, and the
+    /// copy must hold <see cref="RedactedValue"/>. A key that no property of the type produces (an
+    /// extension-data entry, a dictionary key) is not mapped and not checked; nested members are not
+    /// checked either.
+    /// </summary>
+    private List<PropertyInfo> FindRedactedRootMembers(JsonObject root, Type type)
+    {
+        var members = new List<PropertyInfo>();
+        foreach (var (key, value) in root)
+        {
+            if (TryGetRedactedMember(key, value, type, out var member))
+            {
+                members.Add(member);
+            }
+        }
+
+        return members;
+    }
+
+    private bool TryGetRedactedMember(
+        string key,
+        JsonNode? value,
+        Type type,
+        [NotNullWhen(true)] out PropertyInfo? member)
+    {
+        member = null;
+        return value is JsonValue jsonValue
+            && IsSensitiveField(key)
+            && !string.IsNullOrEmpty(jsonValue.ToString())
+            && GetJsonKeys(type).ByKey.TryGetValue(key, out member)
+            && member.PropertyType == typeof(string);
+    }
+
+    private static void EnsureRedacted(object copy, Type type, List<PropertyInfo> members)
+    {
+        foreach (var member in members)
+        {
+            // A member declared on a derived type does not exist on a copy deserialized as its base type.
+            if (member.DeclaringType!.IsInstanceOfType(copy)
+                && !string.Equals(member.GetValue(copy) as string, RedactedValue, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $"Property '{member.Name}' of type '{type.Name}' matches a sensitive field pattern "
+                    + "but could not be redacted on the copy.");
+            }
+        }
     }
 
     /// <summary>
@@ -420,6 +606,7 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
     /// </summary>
     private bool TryMaskNodeProperty(
         JsonObject jsonObj,
+        Type type,
         PropertyMaskingMetadata prop,
         bool logContextOnly,
         out string maskedValue)
@@ -431,9 +618,17 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
             return false;
         }
 
-        var propertyName = ResolveJsonPropertyName(prop);
+        // Not serialized ([JsonIgnore]) or serialized under no key of this property: nothing to mask here,
+        // EnsureLocatedOrEmpty decides on the copy.
+        var propertyName = ResolveJsonKey(type, prop.Property);
+        if (propertyName is null)
+        {
+            return false;
+        }
 
-        var originalValue = (jsonObj[propertyName] as JsonValue)?.ToString();
+        EnsureValueNode(jsonObj[propertyName], type, prop);
+
+        var originalValue = ReadStringValue(jsonObj, propertyName);
         if (string.IsNullOrEmpty(originalValue))
         {
             return false;
@@ -450,6 +645,23 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
 
         return true;
     }
+
+    // A node that is not a JSON value (a converter writing an object or an array) cannot be masked here,
+    // whatever type the copy is deserialized as.
+    private static void EnsureValueNode(JsonNode? node, Type type, PropertyMaskingMetadata prop)
+    {
+        if (node is null or JsonValue)
+        {
+            return;
+        }
+
+        throw new InvalidOperationException(
+            $"PII property '{prop.Property.Name}' of type '{type.Name}' is marked "
+            + $"[{DescribeAttribute(prop)}] but is serialized as a JSON {node.GetValueKind()}, not a value, so it cannot be masked.");
+    }
+
+    private static string? ReadStringValue(JsonObject jsonObj, string key) =>
+        (jsonObj[key] as JsonValue)?.ToString();
 
     // Log-only properties are skipped outside the log context. A decorated value that cannot be masked
     // (not a string) must never reach a response, audit record or log in clear: fail closed, whatever
@@ -484,7 +696,7 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
     /// and fails closed otherwise, whatever the member values (null included).
     /// </summary>
     /// <remarks>
-    /// Interim guard (#3332) until #1834 masks non-object roots. The message names the type, the root
+    /// Interim guard (#3332) until #5670 masks non-object roots. The message names the type, the root
     /// kind and the member names, never a value.
     /// </remarks>
     private static bool TryGetObjectRoot(
@@ -526,8 +738,45 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
         return Attribute.IsDefined(prop.Property, typeof(Attributes.PIIAttribute), inherit: true) ? "PII" : "SensitiveData";
     }
 
-    private string ResolveJsonPropertyName(PropertyMaskingMetadata prop) =>
-        _jsonOptions.PropertyNamingPolicy?.ConvertName(prop.Property.Name) ?? prop.Property.Name;
+    /// <summary>
+    /// Returns the JSON key under which the serializer writes <paramref name="property"/> of
+    /// <paramref name="type"/> (<c>[JsonPropertyName]</c>, then the naming policy), or <c>null</c> when it
+    /// is not serialized. The serializer's own contract answers, so inherited and hidden members, ignored
+    /// members and any contract change are honored.
+    /// </summary>
+    private string? ResolveJsonKey(Type type, PropertyInfo property) =>
+        GetJsonKeys(type).ByMember.GetValueOrDefault((property.DeclaringType!, property.MetadataToken));
+
+    private JsonKeys GetJsonKeys(Type type) =>
+        _jsonKeys.GetOrAdd(type, static (t, self) => self.BuildJsonKeys(t), this);
+
+    private JsonKeys BuildJsonKeys(Type type)
+    {
+        var byMember = new Dictionary<(Type Declaring, int Token), string>();
+        var byKey = new Dictionary<string, PropertyInfo>(StringComparer.Ordinal);
+
+        var typeInfo = _jsonOptions.GetTypeInfo(type);
+        var isObject = typeInfo.Kind == JsonTypeInfoKind.Object;
+        if (isObject)
+        {
+            foreach (var info in typeInfo.Properties)
+            {
+                if (info.AttributeProvider is PropertyInfo member)
+                {
+                    byMember[(member.DeclaringType!, member.MetadataToken)] = info.Name;
+                    byKey[info.Name] = member;
+                }
+            }
+        }
+
+        return new JsonKeys(byMember, byKey, isObject);
+    }
+
+    /// <summary>The JSON keys the serializer uses for the properties of one type.</summary>
+    private sealed record JsonKeys(
+        Dictionary<(Type Declaring, int Token), string> ByMember,
+        Dictionary<string, PropertyInfo> ByKey,
+        bool IsObjectContract);
 
     private void LogStrategyApplied(PropertyMaskingMetadata prop) =>
         PIILogMessages.StrategyApplied(
@@ -543,24 +792,15 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
             return obj;
         }
 
-        // Fail closed: a serialization failure propagates (the callers log and fail the operation);
-        // the unmasked object is never returned.
-        var json = JsonSerializer.Serialize(obj, type, _jsonOptions);
-        var node = JsonNode.Parse(json);
-
-        if (node is not JsonObject jsonObj)
+        var masked = MaskNode(obj!, type, [], logContextOnly: false);
+        if (masked is not { FieldsRedacted: true })
         {
             return obj;
         }
 
-        var modified = MaskSensitiveFieldsInNode(jsonObj);
-        if (!modified)
-        {
-            return obj;
-        }
-
-        var result = node.Deserialize<T>(_jsonOptions);
-        return result ?? obj;
+        var result = masked.Node.Deserialize<T>(_jsonOptions) ?? obj;
+        VerifyCopy(masked, result!);
+        return result;
     }
 
     // An unmaskable log-only ([MaskInLogs]) property only matters to the log context (it fails closed
@@ -578,29 +818,14 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
         var properties = PIIPropertyScanner.GetProperties(type);
 
         // Fail closed: a serialization failure propagates (MaskForAudit logs and rethrows).
-        var json = JsonSerializer.Serialize(obj, type, _jsonOptions);
-        var node = JsonNode.Parse(json);
-
-        if (!TryGetObjectRoot(node, type, properties, logContextOnly, out var jsonObj))
+        var masked = MaskNode(obj, type, properties, logContextOnly);
+        if (masked is null)
         {
             return obj;
         }
 
-        // Apply attribute-based masking
-        var applied = new List<(PropertyMaskingMetadata Property, string MaskedValue)>();
-        foreach (var prop in properties)
-        {
-            if (TryMaskNodeProperty(jsonObj, prop, logContextOnly, out var maskedValue))
-            {
-                applied.Add((prop, maskedValue));
-            }
-        }
-
-        // Apply sensitive field pattern matching
-        MaskSensitiveFieldsInNode(jsonObj);
-
-        var result = node.Deserialize(type, _jsonOptions) ?? obj;
-        EnsureMasked(result, type, ExpectAfterFieldPatterns(applied));
+        var result = masked.Node.Deserialize(type, _jsonOptions) ?? obj;
+        VerifyCopy(masked, result);
         return result;
     }
 

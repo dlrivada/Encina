@@ -253,7 +253,7 @@ public sealed class DeadLetterSourcesCaptureTests
         (await ProcessInboxAsync(orchestrator)).ShouldBeErrorWithCode(InboxErrorCodes.MaxRetriesExceeded);
 
         var deadLetter = host.DeadLettersOf(DeadLetterSourcePatterns.Inbox).ShouldHaveSingleItem();
-        deadLetter.SourceMessageId.ShouldBe("inbox-1");
+        deadLetter.SourceMessageId.ShouldBe(InboxMessageKey.Create("tenant-a", typeof(SampleCommand), "inbox-1"));
         deadLetter.TenantId.ShouldBe("tenant-a");
         deadLetter.CorrelationId.ShouldBe("corr-1");
         deadLetter.ExceptionType.ShouldBe(typeof(InvalidOperationException).FullName);
@@ -292,10 +292,10 @@ public sealed class DeadLetterSourcesCaptureTests
         using var host = DeadLetterCaptureHost.Create();
         var orchestrator = Inbox(host);
 
-        // A message id with edge white space is accepted by the inbox but rejected by the dead letter queue.
-        (await ProcessInboxAsync(orchestrator, " inbox-2 ")).ShouldBeErrorWithCode("inbox.processing_failed");
-        (await ProcessInboxAsync(orchestrator, " inbox-2 ")).ShouldBeErrorWithCode("inbox.processing_failed");
-        (await ProcessInboxAsync(orchestrator, " inbox-2 ")).ShouldBeErrorWithCode(InboxErrorCodes.MaxRetriesExceeded);
+        // A tenant id with edge white space is accepted by the inbox but rejected by the dead letter queue.
+        (await ProcessInboxAsync(orchestrator, "inbox-2", " tenant-a ")).ShouldBeErrorWithCode("inbox.processing_failed");
+        (await ProcessInboxAsync(orchestrator, "inbox-2", " tenant-a ")).ShouldBeErrorWithCode("inbox.processing_failed");
+        (await ProcessInboxAsync(orchestrator, "inbox-2", " tenant-a ")).ShouldBeErrorWithCode(InboxErrorCodes.MaxRetriesExceeded);
 
         host.Store.GetMessages().ShouldBeEmpty();
     }
@@ -309,13 +309,14 @@ public sealed class DeadLetterSourcesCaptureTests
         host.Clock,
         host.Capture);
 
-    private static async Task<Either<EncinaError, int>> ProcessInboxAsync(InboxOrchestrator orchestrator, string messageId = "inbox-1")
+    private static async Task<Either<EncinaError, int>> ProcessInboxAsync(
+        InboxOrchestrator orchestrator, string messageId = "inbox-1", string tenantId = "tenant-a")
         => await orchestrator.ProcessAsync<int>(
             new SampleCommand(5),
             messageId,
             typeof(SampleCommand).AssemblyQualifiedName!,
             "corr-1",
-            new InboxMetadata { TenantId = "tenant-a", CorrelationId = "corr-1" },
+            new InboxMetadata { TenantId = tenantId, CorrelationId = "corr-1" },
             () => throw new InvalidOperationException("handler crashed"));
 
     #endregion
