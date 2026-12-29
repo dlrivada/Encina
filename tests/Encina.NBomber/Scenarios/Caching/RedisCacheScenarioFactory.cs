@@ -195,7 +195,7 @@ public sealed class RedisCacheScenarioFactory
                     }
 
                     var database = _redisFactory.GetDatabase()!;
-                    var key = _context.NextCacheKeyWithPrefix("ttl");
+                    var (key, storedKey) = RedisTtlScenarioKeys.NextCacheTtlKeys(_context);
                     var value = "ttl-test";
 
                     // Set with known TTL
@@ -203,8 +203,8 @@ public sealed class RedisCacheScenarioFactory
                     await _cacheProvider.SetAsync(key, value, expirationTtl, CancellationToken.None)
                         .ConfigureAwait(false);
 
-                    // Get actual TTL from Redis
-                    var ttl = await database.KeyTimeToLiveAsync(key).ConfigureAwait(false);
+                    // Get actual TTL from Redis, from the key the provider stored
+                    var ttl = await database.KeyTimeToLiveAsync(storedKey).ConfigureAwait(false);
 
                     if (ttl.HasValue)
                     {
