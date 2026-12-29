@@ -1,0 +1,1 @@
+- `Encina.Security.PII`: a member that hides a decorated member of the same name with `new` and carries no masking attribute of its own now inherits the treatment of the hidden member instead of being serialized in clear; an attribute on the hiding member wins, and a hiding member that cannot be masked (not a `string`) fails closed (#5860).
