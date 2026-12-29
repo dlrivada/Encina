@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Security.PII.Benchmarks.SerializationBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V74 2.85GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.23 GB Available
+.NET SDK 11.0.101
+  [Host]     : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  Job-YFEFPZ : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  ShortRun   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method            </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>Mean </th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Gen1</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>Serialize_Small</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>397.2 ns</td><td>4.42 ns</td><td>2.93 ns</td><td>1.00</td><td>0.00</td><td>0.0067</td><td>-</td><td>112 B</td><td>1.00</td>
+</tr><tr><td>Serialize_Medium</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>856.1 ns</td><td>4.67 ns</td><td>3.09 ns</td><td>2.16</td><td>0.02</td><td>0.0229</td><td>-</td><td>392 B</td><td>3.50</td>
+</tr><tr><td>Serialize_Large</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>1,907.9 ns</td><td>23.55 ns</td><td>15.58 ns</td><td>4.80</td><td>0.05</td><td>0.2251</td><td>-</td><td>3784 B</td><td>33.79</td>
+</tr><tr><td>SerializeRoundtrip_Small</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>824.8 ns</td><td>4.94 ns</td><td>3.27 ns</td><td>2.08</td><td>0.02</td><td>0.0134</td><td>-</td><td>232 B</td><td>2.07</td>
+</tr><tr><td>SerializeRoundtrip_Large</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>4,588.5 ns</td><td>55.03 ns</td><td>36.40 ns</td><td>11.55</td><td>0.12</td><td>0.4578</td><td>0.0076</td><td>7688 B</td><td>68.64</td>
+</tr><tr><td>ParseAndModify_Small</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>1,585.6 ns</td><td>8.98 ns</td><td>5.35 ns</td><td>3.99</td><td>0.03</td><td>0.0496</td><td>-</td><td>840 B</td><td>7.50</td>
+</tr><tr><td>MaskObject_Small</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>5,653.7 ns</td><td>65.69 ns</td><td>43.45 ns</td><td>14.23</td><td>0.14</td><td>0.1526</td><td>-</td><td>2600 B</td><td>23.21</td>
+</tr><tr><td>MaskObject_Medium</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>16,877.4 ns</td><td>66.25 ns</td><td>34.65 ns</td><td>42.49</td><td>0.31</td><td>0.4578</td><td>-</td><td>7968 B</td><td>71.14</td>
+</tr><tr><td>MaskObject_Large</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>30,501.1 ns</td><td>219.42 ns</td><td>145.13 ns</td><td>76.79</td><td>0.64</td><td>1.2207</td><td>-</td><td>20880 B</td><td>186.43</td>
+</tr><tr><td>Serialize_Small</td><td>ShortRun</td><td>3</td><td>1</td><td>379.1 ns</td><td>28.82 ns</td><td>1.58 ns</td><td>1.00</td><td>0.00</td><td>0.0067</td><td>-</td><td>112 B</td><td>1.00</td>
+</tr><tr><td>Serialize_Medium</td><td>ShortRun</td><td>3</td><td>1</td><td>837.6 ns</td><td>57.88 ns</td><td>3.17 ns</td><td>2.21</td><td>0.01</td><td>0.0229</td><td>-</td><td>392 B</td><td>3.50</td>
+</tr><tr><td>Serialize_Large</td><td>ShortRun</td><td>3</td><td>1</td><td>1,890.4 ns</td><td>1,128.36 ns</td><td>61.85 ns</td><td>4.99</td><td>0.14</td><td>0.2251</td><td>-</td><td>3784 B</td><td>33.79</td>
+</tr><tr><td>SerializeRoundtrip_Small</td><td>ShortRun</td><td>3</td><td>1</td><td>837.0 ns</td><td>68.13 ns</td><td>3.73 ns</td><td>2.21</td><td>0.01</td><td>0.0134</td><td>-</td><td>232 B</td><td>2.07</td>
+</tr><tr><td>SerializeRoundtrip_Large</td><td>ShortRun</td><td>3</td><td>1</td><td>4,394.9 ns</td><td>837.44 ns</td><td>45.90 ns</td><td>11.59</td><td>0.11</td><td>0.4578</td><td>0.0076</td><td>7688 B</td><td>68.64</td>
+</tr><tr><td>ParseAndModify_Small</td><td>ShortRun</td><td>3</td><td>1</td><td>1,614.6 ns</td><td>155.70 ns</td><td>8.53 ns</td><td>4.26</td><td>0.02</td><td>0.0496</td><td>-</td><td>840 B</td><td>7.50</td>
+</tr><tr><td>MaskObject_Small</td><td>ShortRun</td><td>3</td><td>1</td><td>5,555.6 ns</td><td>869.68 ns</td><td>47.67 ns</td><td>14.65</td><td>0.12</td><td>0.1526</td><td>-</td><td>2600 B</td><td>23.21</td>
+</tr><tr><td>MaskObject_Medium</td><td>ShortRun</td><td>3</td><td>1</td><td>16,894.3 ns</td><td>2,369.07 ns</td><td>129.86 ns</td><td>44.56</td><td>0.34</td><td>0.4578</td><td>-</td><td>7968 B</td><td>71.14</td>
+</tr><tr><td>MaskObject_Large</td><td>ShortRun</td><td>3</td><td>1</td><td>30,401.8 ns</td><td>1,847.06 ns</td><td>101.24 ns</td><td>80.19</td><td>0.37</td><td>1.2207</td><td>-</td><td>20880 B</td><td>186.43</td>
+</tr></tbody></table>
+</body>
+</html>
