@@ -185,7 +185,7 @@ A gate must not base its decision on `IHumanOversightEnforcer.HasHumanApprovalAs
 
 A request requires human oversight when its type carries `[RequireHumanOversight]` or its compliance result asks for it. In Block mode, such a request runs only when the registered `IHumanOversightGate` returns `Right`. No gate is registered by default, so the request is refused with `aiact.human_oversight_not_configured` (category Internal). A `Left` from your gate is returned to the caller unchanged. A system registered as high risk requires oversight, so `[HighRiskAI]` alone (auto-registered as high risk) also needs the gate.
 
-A failed oversight lookup denies the request: the default `IAIActComplianceValidator` asks `IHumanOversightEnforcer.RequiresHumanReviewAsync` for a registered system, and if a custom enforcer returns `Left` there, the pipeline returns `aiact.validator_error` in Block and Warn mode alike.
+A failed oversight lookup denies the request: the default `IAIActComplianceValidator` asks `IHumanOversightEnforcer.RequiresHumanReviewAsync` for a registered, non-prohibited system (a prohibited one is denied with `aiact.prohibited_use` without asking), and if a custom enforcer returns `Left` there, the pipeline returns `aiact.validator_error` in Block and Warn mode alike.
 
 This example approves only `ApproveLoanCommand` and refuses every other request type; your gate must handle each request that needs oversight, such as the Quick Start's `ScreenCandidateCommand`.
 

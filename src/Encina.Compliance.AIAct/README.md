@@ -73,7 +73,7 @@ Warn mode lets such a request run without calling the gate and logs `aiact.human
 
 A system registered as high risk requires oversight, so `[HighRiskAI]` alone (auto-registered as high risk) also needs the gate. `[RequireHumanOversight]` alone is enough: in Block mode, a request type that carries it is held for oversight, with or without `[HighRiskAI]` or a `SystemId`. If you set a `SystemId`, register that system in `IAISystemRegistry` (auto-registration reads only `[HighRiskAI]`): with the default validator, an unregistered system is a violation, refused in Block mode before the gate is asked.
 
-A failed oversight lookup denies the request: the default validator asks `IHumanOversightEnforcer.RequiresHumanReviewAsync` for a registered system, and if a custom enforcer returns `Left` there, the pipeline returns `aiact.validator_error` in Block and Warn mode alike.
+A failed oversight lookup denies the request: the default validator asks `IHumanOversightEnforcer.RequiresHumanReviewAsync` for a registered, non-prohibited system (a prohibited one is denied with `aiact.prohibited_use` without asking), and if a custom enforcer returns `Left` there, the pipeline returns `aiact.validator_error` in Block and Warn mode alike.
 
 ### `[AITransparency]`
 
