@@ -108,6 +108,23 @@ public sealed class RoutingSlipRunnerCancellationAndTimeoutTests
         _compensated.ShouldBe(["Step1"]);
     }
 
+    /// <summary>By design: the error a step answers with wins over a caller cancellation.</summary>
+    [Fact]
+    public async Task RunAsync_CallerCancelsAndTheStepReturnsALeft_ReturnsTheStepError()
+    {
+        using var cts = new CancellationTokenSource();
+        var definition = Slip((_, _) =>
+        {
+            cts.Cancel();
+            return Fail();
+        });
+
+        var result = await NewRunner().RunAsync(definition, new TestData(), cts.Token);
+
+        CodeOf(result).ShouldBe("STEP_FAILED");
+        _compensated.ShouldBe(["Step1"]);
+    }
+
     #endregion
 
     #region Timeout (#3305)
@@ -538,23 +555,6 @@ public sealed class RoutingSlipRunnerCancellationAndTimeoutTests
         var result = await NewRunner(timeProvider: time).RunAsync(definition, new TestData(), cts.Token);
 
         CodeOf(result).ShouldBe(RoutingSlipErrorCodes.HandlerCancelled);
-        _compensated.ShouldBe(["Step1"]);
-    }
-
-    /// <summary>By design: the error a step answers with wins over a caller cancellation.</summary>
-    [Fact]
-    public async Task RunAsync_CallerCancelsAndTheStepReturnsALeft_ReturnsTheStepError()
-    {
-        using var cts = new CancellationTokenSource();
-        var definition = Slip((_, _) =>
-        {
-            cts.Cancel();
-            return Fail();
-        });
-
-        var result = await NewRunner().RunAsync(definition, new TestData(), cts.Token);
-
-        CodeOf(result).ShouldBe("STEP_FAILED");
         _compensated.ShouldBe(["Step1"]);
     }
 
