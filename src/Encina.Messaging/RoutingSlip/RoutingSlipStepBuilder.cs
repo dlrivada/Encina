@@ -146,7 +146,11 @@ public sealed class RoutingSlipStepBuilder<TData>
     /// </summary>
     /// <param name="timeout">The timeout duration.</param>
     /// <returns>The parent builder for fluent chaining.</returns>
+    /// <remarks>See <see cref="RoutingSlipBuilder{TData}.WithTimeout"/>.</remarks>
     /// <exception cref="InvalidOperationException">Thrown when this step has no Execute function.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="timeout"/> is zero, negative or longer than a timer supports (about 49.7 days).
+    /// </exception>
     public RoutingSlipBuilder<TData> WithTimeout(TimeSpan timeout)
     {
         EnsureHasExecute();
