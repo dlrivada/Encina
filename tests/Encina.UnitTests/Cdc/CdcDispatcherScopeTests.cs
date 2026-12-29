@@ -121,6 +121,14 @@ public sealed class CdcDispatcherScopeTests
             new(Right<EncinaError, Unit>(unit));
     }
 
+    private sealed class UnresolvableInterceptor(IUnregistered missing) : ICdcEventInterceptor
+    {
+        public ValueTask<Either<EncinaError, Unit>> OnEventDispatchedAsync(
+            ChangeEvent changeEvent,
+            CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException(missing.ToString());
+    }
+
     private sealed class RecordingInterceptor : ICdcEventInterceptor
     {
         private readonly ScopedDependency _dependency;
@@ -200,7 +208,7 @@ public sealed class CdcDispatcherScopeTests
     public async Task DispatchAsync_ScopedInterceptor_IsResolvedPerEventInTheHandlerScope()
     {
         await using var provider = BuildProvider<OrderHandler>(
-            new ServiceProviderOptions(),
+            Validated(),
             services => services.AddScoped<ICdcEventInterceptor, RecordingInterceptor>());
         var dispatcher = provider.GetRequiredService<ICdcDispatcher>();
         var recorder = provider.GetRequiredService<Recorder>();
@@ -258,6 +266,19 @@ public sealed class CdcDispatcherScopeTests
 
         var error = result.Match(Right: _ => throw new InvalidOperationException("expected Left"), Left: e => e);
         // CdcErrors carries its code as the message prefix.
+        error.Message.ShouldStartWith($"[{CdcErrorCodes.HandlerFailed}]");
+    }
+
+    [Fact]
+    public async Task DispatchAsync_InterceptorCannotBeResolved_ReturnsHandlerFailed()
+    {
+        await using var provider = BuildProvider<OrderHandler>(
+            new ServiceProviderOptions(),
+            services => services.AddScoped<ICdcEventInterceptor, UnresolvableInterceptor>());
+
+        var result = await provider.GetRequiredService<ICdcDispatcher>().DispatchAsync(Insert(1));
+
+        var error = result.Match(Right: _ => throw new InvalidOperationException("expected Left"), Left: e => e);
         error.Message.ShouldStartWith($"[{CdcErrorCodes.HandlerFailed}]");
     }
 }
