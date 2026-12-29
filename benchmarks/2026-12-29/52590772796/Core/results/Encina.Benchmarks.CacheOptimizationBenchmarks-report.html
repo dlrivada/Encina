@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Benchmarks.CacheOptimizationBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 3.09GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 10.5 GB Available
+.NET SDK 11.0.101
+  [Host]   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  ShortRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                  </th><th>Mean  </th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>Cache_TryGetValue_ThenGetOrAdd</td><td>42.937 ns</td><td>5.0235 ns</td><td>0.2754 ns</td><td>0.87</td><td>0.01</td><td>-</td><td>-</td><td>NA</td>
+</tr><tr><td>TypeCheck_Cached</td><td>15.448 ns</td><td>3.5914 ns</td><td>0.1969 ns</td><td>0.31</td><td>0.00</td><td>-</td><td>-</td><td>NA</td>
+</tr><tr><td>TypeCheck_Direct</td><td>1.306 ns</td><td>0.0633 ns</td><td>0.0035 ns</td><td>0.03</td><td>0.00</td><td>-</td><td>-</td><td>NA</td>
+</tr><tr><td>Send_Command_CacheHit</td><td>3,720.333 ns</td><td>468.4768 ns</td><td>25.6788 ns</td><td>75.65</td><td>0.59</td><td>0.1602</td><td>2704 B</td><td>NA</td>
+</tr><tr><td>Cache_GetOrAdd_Direct</td><td>49.177 ns</td><td>5.2739 ns</td><td>0.2891 ns</td><td>1.00</td><td>0.00</td><td>-</td><td>-</td><td>NA</td>
+</tr><tr><td>Publish_Notification_CacheHit</td><td>2,750.009 ns</td><td>86.1463 ns</td><td>4.7220 ns</td><td>55.92</td><td>0.30</td><td>0.1221</td><td>2064 B</td><td>NA</td>
+</tr><tr><td>Send_Query_CacheHit</td><td>3,761.632 ns</td><td>245.5560 ns</td><td>13.4598 ns</td><td>76.49</td><td>0.46</td><td>0.1564</td><td>2680 B</td><td>NA</td>
+</tr></tbody></table>
+</body>
+</html>
