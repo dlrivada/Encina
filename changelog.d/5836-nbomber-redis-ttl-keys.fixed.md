@@ -1,0 +1,1 @@
+- The NBomber Redis TTL accuracy scenarios (cache and distributed lock) now read the TTL of the key the Redis providers actually stored, so Redis, Valkey, Dragonfly, Garnet and KeyDB no longer report an empty TTL measurement (#5836).
