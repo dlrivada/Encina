@@ -35,7 +35,9 @@ public sealed class RoutingSlipOptions
     /// <remarks>
     /// When true, if a compensation step fails, the runner will continue
     /// with the remaining compensation steps. When false, it will stop
-    /// immediately and mark the routing slip as failed.
+    /// immediately: the remaining compensations are not run. In both cases the run returns a
+    /// <c>Left</c> with <see cref="RoutingSlipErrorCodes.CompensationFailed"/> that lists the
+    /// steps left undone (see <see cref="RoutingSlipErrorDetails"/>).
     /// </remarks>
     /// <value>Defaults to true.</value>
     public bool ContinueCompensationOnFailure { get; set; } = true;

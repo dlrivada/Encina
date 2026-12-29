@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using BenchmarkDotNet.Attributes;
+using Encina.Benchmarks.Infrastructure;
 using Encina.Compliance.GDPR;
 using Encina.Compliance.GDPR.Export;
 
@@ -65,6 +66,19 @@ public class GDPRExportBenchmarks
             "privacy@benchmark.com",
             DateTimeOffset.UtcNow,
             new DataProtectionOfficer("Jane Smith", "dpo@benchmark.com", "+1-555-0100"));
+
+        AssertExpectedBranch();
+    }
+
+    // Runs every scenario once outside the measured loop: each body throws when its export returns a Left.
+    private void AssertExpectedBranch()
+    {
+        JsonExport_10Activities().GetAwaiter().GetResult();
+        JsonExport_50Activities().GetAwaiter().GetResult();
+        JsonExport_200Activities().GetAwaiter().GetResult();
+        CsvExport_10Activities().GetAwaiter().GetResult();
+        CsvExport_50Activities().GetAwaiter().GetResult();
+        CsvExport_200Activities().GetAwaiter().GetResult();
     }
 
     // ────────────────────────────────────────────────────────────
@@ -75,7 +89,7 @@ public class GDPRExportBenchmarks
     public async Task<int> JsonExport_10Activities()
     {
         var result = await _jsonExporter.ExportAsync(_activities10, _metadata);
-        return result.Match(Left: _ => -1, Right: r => r.Content.Length);
+        return BenchmarkResult.Unwrap(result).Content.Length;
     }
 
     // ────────────────────────────────────────────────────────────
@@ -86,7 +100,7 @@ public class GDPRExportBenchmarks
     public async Task<int> JsonExport_50Activities()
     {
         var result = await _jsonExporter.ExportAsync(_activities50, _metadata);
-        return result.Match(Left: _ => -1, Right: r => r.Content.Length);
+        return BenchmarkResult.Unwrap(result).Content.Length;
     }
 
     // ────────────────────────────────────────────────────────────
@@ -97,7 +111,7 @@ public class GDPRExportBenchmarks
     public async Task<int> JsonExport_200Activities()
     {
         var result = await _jsonExporter.ExportAsync(_activities200, _metadata);
-        return result.Match(Left: _ => -1, Right: r => r.Content.Length);
+        return BenchmarkResult.Unwrap(result).Content.Length;
     }
 
     // ────────────────────────────────────────────────────────────
@@ -108,7 +122,7 @@ public class GDPRExportBenchmarks
     public async Task<int> CsvExport_10Activities()
     {
         var result = await _csvExporter.ExportAsync(_activities10, _metadata);
-        return result.Match(Left: _ => -1, Right: r => r.Content.Length);
+        return BenchmarkResult.Unwrap(result).Content.Length;
     }
 
     // ────────────────────────────────────────────────────────────
@@ -119,7 +133,7 @@ public class GDPRExportBenchmarks
     public async Task<int> CsvExport_50Activities()
     {
         var result = await _csvExporter.ExportAsync(_activities50, _metadata);
-        return result.Match(Left: _ => -1, Right: r => r.Content.Length);
+        return BenchmarkResult.Unwrap(result).Content.Length;
     }
 
     // ────────────────────────────────────────────────────────────
@@ -130,7 +144,7 @@ public class GDPRExportBenchmarks
     public async Task<int> CsvExport_200Activities()
     {
         var result = await _csvExporter.ExportAsync(_activities200, _metadata);
-        return result.Match(Left: _ => -1, Right: r => r.Content.Length);
+        return BenchmarkResult.Unwrap(result).Content.Length;
     }
 
     // ────────────────────────────────────────────────────────────

@@ -212,25 +212,18 @@ public sealed class ScatterGatherRunner : IScatterGatherRunner
 
         var tasks = definition.ScatterHandlers.Select(async handler =>
         {
-            try
+            var result = await ExecuteScatterHandlerAsync(handler, request, operationId, linkedCts.Token).ConfigureAwait(false);
+            if (result.IsSuccess)
             {
-                var result = await ExecuteScatterHandlerAsync(handler, request, operationId, linkedCts.Token).ConfigureAwait(false);
-                if (result.IsSuccess)
+                ScatterGatherLog.FirstResultReceived(_logger, operationId, handler.Name);
+                tcs.TrySetResult(result);
+                if (_options.CancelRemainingOnStrategyComplete)
                 {
-                    ScatterGatherLog.FirstResultReceived(_logger, operationId, handler.Name);
-                    tcs.TrySetResult(result);
-                    if (_options.CancelRemainingOnStrategyComplete)
-                    {
-                        await linkedCts.CancelAsync().ConfigureAwait(false);
-                    }
+                    await linkedCts.CancelAsync().ConfigureAwait(false);
                 }
+            }
 
-                return result;
-            }
-            catch (OperationCanceledException)
-            {
-                return CreateCancelledResult<TResponse>(handler.Name);
-            }
+            return result;
         }).ToList();
 
         // Wait for first successful or all to complete
@@ -243,15 +236,8 @@ public sealed class ScatterGatherRunner : IScatterGatherRunner
         {
             results.Add(await firstSuccessTask.ConfigureAwait(false));
             // Wait for remaining to finish (they should be cancelled)
-            try
-            {
-                var remainingResults = await allTask.ConfigureAwait(false);
-                results.AddRange(remainingResults.Where(r => r != results[0]));
-            }
-            catch (OperationCanceledException)
-            {
-                // Expected
-            }
+            var remainingResults = await allTask.ConfigureAwait(false);
+            results.AddRange(remainingResults.Where(r => r != results[0]));
         }
         else
         {
@@ -273,7 +259,7 @@ public sealed class ScatterGatherRunner : IScatterGatherRunner
         var tracker = new QuorumTracker(quorumCount);
 
         var tasks = CreateQuorumHandlerTasks(definition, request, operationId, linkedCts, tracker);
-        var results = await CollectQuorumResults(tasks).ConfigureAwait(false);
+        var results = (await Task.WhenAll(tasks).ConfigureAwait(false)).ToList();
 
         return ValidateQuorumReached(results, quorumCount, operationId, timeoutToken);
     }
@@ -299,49 +285,18 @@ public sealed class ScatterGatherRunner : IScatterGatherRunner
         int totalCount)
         where TRequest : class
     {
-        try
-        {
-            var result = await ExecuteScatterHandlerAsync(handler, request, operationId, linkedCts.Token).ConfigureAwait(false);
+        var result = await ExecuteScatterHandlerAsync(handler, request, operationId, linkedCts.Token).ConfigureAwait(false);
 
-            if (result.IsSuccess && tracker.RecordSuccess())
+        if (result.IsSuccess && tracker.RecordSuccess())
+        {
+            ScatterGatherLog.QuorumReached(_logger, operationId, tracker.SuccessCount, totalCount);
+            if (_options.CancelRemainingOnStrategyComplete)
             {
-                ScatterGatherLog.QuorumReached(_logger, operationId, tracker.SuccessCount, totalCount);
-                if (_options.CancelRemainingOnStrategyComplete)
-                {
-                    await linkedCts.CancelAsync().ConfigureAwait(false);
-                }
-            }
-
-            return result;
-        }
-        catch (OperationCanceledException)
-        {
-            return CreateCancelledResult<TResponse>(handler.Name);
-        }
-    }
-
-    private static async ValueTask<List<ScatterExecutionResult<TResponse>>> CollectQuorumResults<TResponse>(
-        List<Task<ScatterExecutionResult<TResponse>>> tasks)
-    {
-        var results = new List<ScatterExecutionResult<TResponse>>();
-
-        try
-        {
-            var completedResults = await Task.WhenAll(tasks).ConfigureAwait(false);
-            results.AddRange(completedResults);
-        }
-        catch (OperationCanceledException)
-        {
-            foreach (var task in tasks)
-            {
-                if (task.IsCompletedSuccessfully)
-                {
-                    results.Add(task.Result);
-                }
+                await linkedCts.CancelAsync().ConfigureAwait(false);
             }
         }
 
-        return results;
+        return result;
     }
 
     private Either<EncinaError, IReadOnlyList<ScatterExecutionResult<TResponse>>> ValidateQuorumReached<TResponse>(
@@ -411,7 +366,7 @@ public sealed class ScatterGatherRunner : IScatterGatherRunner
                 startedAt,
                 _timeProvider.GetUtcNow().UtcDateTime);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             stopwatch.Stop();
             ScatterGatherLog.ScatterCancelled(_logger, operationId, handler.Name);
@@ -462,7 +417,7 @@ public sealed class ScatterGatherRunner : IScatterGatherRunner
 
             return result;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             return Left<EncinaError, TResponse>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(ScatterGatherErrorCodes.Cancelled, ErrorCategory.Cancelled, "Gather handler was cancelled."));
@@ -505,17 +460,6 @@ public sealed class ScatterGatherRunner : IScatterGatherRunner
         }
 
         return Right<EncinaError, IReadOnlyList<ScatterExecutionResult<TResponse>>>(results); // NOSONAR S6966: LanguageExt Right is a pure function
-    }
-
-    private ScatterExecutionResult<TResponse> CreateCancelledResult<TResponse>(string handlerName)
-    {
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        return ScatterExecutionResult.Failure<TResponse>(
-            handlerName,
-            EncinaErrors.Create(ScatterGatherErrorCodes.Cancelled, ErrorCategory.Cancelled, "Handler was cancelled."),
-            TimeSpan.Zero,
-            now,
-            now);
     }
 
     private static bool IsCancelled<TResponse>(ScatterExecutionResult<TResponse> result)

@@ -43,63 +43,6 @@ public sealed class AuditedSecretRotatorDecoratorTests
             .Returns(ValueTask.FromResult<Either<EncinaError, Unit>>(Unit.Default));
     }
 
-    #region Constructor Validation
-
-    [Fact]
-    public void Constructor_NullInner_ThrowsArgumentNullException()
-    {
-        var options = CreateOptions(true);
-
-        var act = () => new AuditedSecretRotatorDecorator(null!, _scopeFactory, _requestContextAccessor, options, _logger);
-
-        Should.Throw<ArgumentNullException>(act)
-            .ParamName.ShouldBe("inner");
-    }
-
-    [Fact]
-    public void Constructor_NullScopeFactory_ThrowsArgumentNullException()
-    {
-        var options = CreateOptions(true);
-
-        var act = () => new AuditedSecretRotatorDecorator(_innerRotator, null!, _requestContextAccessor, options, _logger);
-
-        Should.Throw<ArgumentNullException>(act)
-            .ParamName.ShouldBe("scopeFactory");
-    }
-
-    [Fact]
-    public void Constructor_NullRequestContextAccessor_ThrowsArgumentNullException()
-    {
-        var options = CreateOptions(true);
-
-        var act = () => new AuditedSecretRotatorDecorator(_innerRotator, _scopeFactory, null!, options, _logger);
-
-        Should.Throw<ArgumentNullException>(act)
-            .ParamName.ShouldBe("requestContextAccessor");
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        var act = () => new AuditedSecretRotatorDecorator(_innerRotator, _scopeFactory, _requestContextAccessor, null!, _logger);
-
-        Should.Throw<ArgumentNullException>(act)
-            .ParamName.ShouldBe("options");
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        var options = CreateOptions(true);
-
-        var act = () => new AuditedSecretRotatorDecorator(_innerRotator, _scopeFactory, _requestContextAccessor, options, null!);
-
-        Should.Throw<ArgumentNullException>(act)
-            .ParamName.ShouldBe("logger");
-    }
-
-    #endregion
-
     #region RotateSecretAsync - Auditing Disabled
 
     [Fact]

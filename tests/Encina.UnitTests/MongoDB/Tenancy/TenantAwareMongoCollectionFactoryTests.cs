@@ -1,6 +1,7 @@
 using Encina.MongoDB;
 using Encina.MongoDB.Tenancy;
 using Encina.Tenancy;
+using Encina.Testing.Shouldly;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 using NSubstitute;
@@ -19,6 +20,7 @@ public sealed class TenantAwareMongoCollectionFactoryTests
     private readonly ITenantProvider _tenantProvider;
     private readonly ITenantStore _tenantStore;
     private readonly IMongoDatabase _database;
+    private readonly IMongoCollection<MongoCollectionFactoryTestDocument> _collection;
 
     public TenantAwareMongoCollectionFactoryTests()
     {
@@ -26,8 +28,10 @@ public sealed class TenantAwareMongoCollectionFactoryTests
         _tenantProvider = Substitute.For<ITenantProvider>();
         _tenantStore = Substitute.For<ITenantStore>();
         _database = Substitute.For<IMongoDatabase>();
+        _collection = Substitute.For<IMongoCollection<MongoCollectionFactoryTestDocument>>();
 
         _mongoClient.GetDatabase(Arg.Any<string>()).Returns(_database);
+        _database.GetCollection<MongoCollectionFactoryTestDocument>("orders").Returns(_collection);
     }
 
     [Fact]
@@ -88,167 +92,192 @@ public sealed class TenantAwareMongoCollectionFactoryTests
             new TenantAwareMongoCollectionFactory(_mongoClient, _tenantProvider, _tenantStore, mongoOptions, null!));
     }
 
-    [Fact]
-    public async Task GetCollectionAsync_NoTenantContext_ReturnsDefaultDatabase()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task GetCollectionAsync_BlankTenantAndTenantRequired_ReturnsTenantRequired(string? tenantId)
     {
-        // Arrange
-        var mongoOptions = Options.Create(new EncinaMongoDbOptions { DatabaseName = "DefaultDb" });
-        var tenancyOptions = Options.Create(new MongoDbTenancyOptions());
-        var mockCollection = Substitute.For<IMongoCollection<MongoCollectionFactoryTestDocument>>();
-        _database.GetCollection<MongoCollectionFactoryTestDocument>("orders").Returns(mockCollection);
-        _tenantProvider.GetCurrentTenantId().Returns((string?)null);
+        _tenantProvider.GetCurrentTenantId().Returns(tenantId);
+        var factory = CreateFactory(new MongoDbTenancyOptions { EnableDatabasePerTenant = true });
 
-        var factory = new TenantAwareMongoCollectionFactory(
-            _mongoClient, _tenantProvider, _tenantStore, mongoOptions, tenancyOptions);
+        var result = await factory.GetCollectionAsync<MongoCollectionFactoryTestDocument>("orders");
 
-        // Act
-        var collection = await factory.GetCollectionAsync<MongoCollectionFactoryTestDocument>("orders");
-
-        // Assert
-        collection.ShouldBe(mockCollection);
-        _mongoClient.Received(1).GetDatabase("DefaultDb");
+        result.ShouldBeErrorWithCode(TenancyErrors.TenantRequiredCode);
+        _mongoClient.DidNotReceiveWithAnyArgs().GetDatabase(default!);
+        await _tenantStore.DidNotReceiveWithAnyArgs().GetTenantAsync(default!, default);
     }
 
-    [Fact]
-    public async Task GetCollectionAsync_DatabasePerTenantDisabled_ReturnsDefaultDatabase()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task GetDatabaseNameAsync_BlankTenantAndTenantRequired_ReturnsTenantRequired(string? tenantId)
     {
-        // Arrange
-        var mongoOptions = Options.Create(new EncinaMongoDbOptions { DatabaseName = "DefaultDb" });
-        var tenancyOptions = Options.Create(new MongoDbTenancyOptions { EnableDatabasePerTenant = false });
-        var mockCollection = Substitute.For<IMongoCollection<MongoCollectionFactoryTestDocument>>();
-        _database.GetCollection<MongoCollectionFactoryTestDocument>("orders").Returns(mockCollection);
-        _tenantProvider.GetCurrentTenantId().Returns("tenant-123");
+        _tenantProvider.GetCurrentTenantId().Returns(tenantId);
+        var factory = CreateFactory(new MongoDbTenancyOptions());
 
-        var factory = new TenantAwareMongoCollectionFactory(
-            _mongoClient, _tenantProvider, _tenantStore, mongoOptions, tenancyOptions);
+        var result = await factory.GetDatabaseNameAsync();
 
-        // Act
-        var collection = await factory.GetCollectionAsync<MongoCollectionFactoryTestDocument>("orders");
-
-        // Assert
-        collection.ShouldBe(mockCollection);
-        _mongoClient.Received(1).GetDatabase("DefaultDb");
+        result.ShouldBeErrorWithCode(TenancyErrors.TenantRequiredCode);
     }
 
-    [Fact]
-    public async Task GetCollectionAsync_DatabasePerTenantEnabled_ReturnsTenantDatabase()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task GetCollectionAsync_BlankTenantAndTenantNotRequired_UsesDefaultDatabase(string? tenantId)
     {
-        // Arrange
-        var mongoOptions = Options.Create(new EncinaMongoDbOptions { DatabaseName = "DefaultDb" });
-        var tenancyOptions = Options.Create(new MongoDbTenancyOptions
+        _tenantProvider.GetCurrentTenantId().Returns(tenantId);
+        var factory = CreateFactory(new MongoDbTenancyOptions
         {
             EnableDatabasePerTenant = true,
-            DatabaseNamePattern = "{baseName}_{tenantId}"
+            RequireTenantContext = false
         });
-        var mockCollection = Substitute.For<IMongoCollection<MongoCollectionFactoryTestDocument>>();
-        _database.GetCollection<MongoCollectionFactoryTestDocument>("orders").Returns(mockCollection);
+
+        var result = await factory.GetCollectionAsync<MongoCollectionFactoryTestDocument>("orders");
+
+        result.ShouldBeSuccess().ShouldBe(_collection);
+        _mongoClient.Received(1).GetDatabase("DefaultDb");
+        await _tenantStore.DidNotReceiveWithAnyArgs().GetTenantAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task GetCollectionAsync_DatabasePerTenantDisabled_UsesDefaultDatabaseWithoutStoreLookup()
+    {
+        _tenantProvider.GetCurrentTenantId().Returns("unknown-tenant");
+        var factory = CreateFactory(new MongoDbTenancyOptions { EnableDatabasePerTenant = false });
+
+        var result = await factory.GetCollectionAsync<MongoCollectionFactoryTestDocument>("orders");
+
+        result.ShouldBeSuccess().ShouldBe(_collection);
+        _mongoClient.Received(1).GetDatabase("DefaultDb");
+        await _tenantStore.DidNotReceiveWithAnyArgs().GetTenantAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task GetCollectionAsync_KnownDatabasePerTenantTenant_UsesTenantDatabase()
+    {
         _tenantProvider.GetCurrentTenantId().Returns("tenant-123");
-        _tenantStore.GetTenantAsync("tenant-123", Arg.Any<CancellationToken>())
-            .Returns(new TenantInfo(
-                TenantId: "tenant-123",
-                Name: "Test Tenant",
-                Strategy: TenantIsolationStrategy.DatabasePerTenant));
+        StoreReturns("tenant-123", TenantIsolationStrategy.DatabasePerTenant);
+        var factory = CreateFactory(new MongoDbTenancyOptions { EnableDatabasePerTenant = true });
 
-        var factory = new TenantAwareMongoCollectionFactory(
-            _mongoClient, _tenantProvider, _tenantStore, mongoOptions, tenancyOptions);
+        var result = await factory.GetCollectionAsync<MongoCollectionFactoryTestDocument>("orders");
 
-        // Act
-        var collection = await factory.GetCollectionAsync<MongoCollectionFactoryTestDocument>("orders");
-
-        // Assert
-        collection.ShouldBe(mockCollection);
+        result.ShouldBeSuccess().ShouldBe(_collection);
         _mongoClient.Received(1).GetDatabase("DefaultDb_tenant-123");
     }
 
     [Fact]
-    public async Task GetCollectionAsync_SharedSchemaTenant_ReturnsDefaultDatabase()
+    public async Task GetCollectionAsync_SharedSchemaTenant_UsesDefaultDatabase()
     {
-        // Arrange
-        var mongoOptions = Options.Create(new EncinaMongoDbOptions { DatabaseName = "DefaultDb" });
-        var tenancyOptions = Options.Create(new MongoDbTenancyOptions { EnableDatabasePerTenant = true });
-        var mockCollection = Substitute.For<IMongoCollection<MongoCollectionFactoryTestDocument>>();
-        _database.GetCollection<MongoCollectionFactoryTestDocument>("orders").Returns(mockCollection);
+        _tenantProvider.GetCurrentTenantId().Returns("tenant-123");
+        StoreReturns("tenant-123", TenantIsolationStrategy.SharedSchema);
+        var factory = CreateFactory(new MongoDbTenancyOptions { EnableDatabasePerTenant = true });
+
+        var result = await factory.GetCollectionAsync<MongoCollectionFactoryTestDocument>("orders");
+
+        result.ShouldBeSuccess().ShouldBe(_collection);
+        _mongoClient.Received(1).GetDatabase("DefaultDb");
+    }
+
+    [Theory]
+    [InlineData("mongodb://localhost:27017/tenant_db", "tenant_db")]
+    [InlineData("mongodb+srv://cluster.example.net/tenant_db?retryWrites=true", "tenant_db")]
+    [InlineData("mongodb://localhost:27017", "DefaultDb_tenant-123")]
+    [InlineData("not a connection string", "DefaultDb_tenant-123")]
+    public async Task GetDatabaseNameAsync_TenantWithConnectionString_UsesItsDatabaseWhenNamed(
+        string connectionString, string expected)
+    {
         _tenantProvider.GetCurrentTenantId().Returns("tenant-123");
         _tenantStore.GetTenantAsync("tenant-123", Arg.Any<CancellationToken>())
             .Returns(new TenantInfo(
                 TenantId: "tenant-123",
                 Name: "Test Tenant",
-                Strategy: TenantIsolationStrategy.SharedSchema));
+                Strategy: TenantIsolationStrategy.DatabasePerTenant,
+                ConnectionString: connectionString));
+        var factory = CreateFactory(new MongoDbTenancyOptions { EnableDatabasePerTenant = true });
 
-        var factory = new TenantAwareMongoCollectionFactory(
-            _mongoClient, _tenantProvider, _tenantStore, mongoOptions, tenancyOptions);
+        var result = await factory.GetDatabaseNameAsync();
 
-        // Act
-        var collection = await factory.GetCollectionAsync<MongoCollectionFactoryTestDocument>("orders");
-
-        // Assert
-        collection.ShouldBe(mockCollection);
-        _mongoClient.Received(1).GetDatabase("DefaultDb");
+        result.ShouldBeSuccess().ShouldBe(expected);
     }
 
     [Fact]
-    public async Task GetCollectionAsync_TenantNotFound_ReturnsDefaultDatabase()
+    public async Task GetCollectionAsync_UnknownTenant_ReturnsTenantNotFoundWithoutTenantIdInMessage()
     {
-        // Arrange
-        var mongoOptions = Options.Create(new EncinaMongoDbOptions { DatabaseName = "DefaultDb" });
-        var tenancyOptions = Options.Create(new MongoDbTenancyOptions { EnableDatabasePerTenant = true });
-        var mockCollection = Substitute.For<IMongoCollection<MongoCollectionFactoryTestDocument>>();
-        _database.GetCollection<MongoCollectionFactoryTestDocument>("orders").Returns(mockCollection);
         _tenantProvider.GetCurrentTenantId().Returns("unknown-tenant");
-        _tenantStore.GetTenantAsync("unknown-tenant", Arg.Any<CancellationToken>())
-            .Returns((TenantInfo?)null);
+        var factory = CreateFactory(new MongoDbTenancyOptions { EnableDatabasePerTenant = true });
 
-        var factory = new TenantAwareMongoCollectionFactory(
-            _mongoClient, _tenantProvider, _tenantStore, mongoOptions, tenancyOptions);
+        var result = await factory.GetCollectionAsync<MongoCollectionFactoryTestDocument>("orders");
 
-        // Act
-        var collection = await factory.GetCollectionAsync<MongoCollectionFactoryTestDocument>("orders");
-
-        // Assert
-        collection.ShouldBe(mockCollection);
-        _mongoClient.Received(1).GetDatabase("DefaultDb");
+        var error = result.ShouldBeErrorWithCode(TenancyErrors.TenantNotFoundCode);
+        error.Message.ShouldNotContain("unknown-tenant");
+        _mongoClient.DidNotReceiveWithAnyArgs().GetDatabase(default!);
     }
 
     [Fact]
-    public async Task GetCollectionForTenantAsync_ReturnsCollectionForSpecificTenant()
+    public async Task GetDatabaseNameAsync_UnknownTenant_ReturnsTenantNotFound()
     {
-        // Arrange
-        var mongoOptions = Options.Create(new EncinaMongoDbOptions { DatabaseName = "DefaultDb" });
-        var tenancyOptions = Options.Create(new MongoDbTenancyOptions
-        {
-            EnableDatabasePerTenant = true,
-            DatabaseNamePattern = "{baseName}_{tenantId}"
-        });
-        var mockCollection = Substitute.For<IMongoCollection<MongoCollectionFactoryTestDocument>>();
-        _database.GetCollection<MongoCollectionFactoryTestDocument>("orders").Returns(mockCollection);
-        _tenantStore.GetTenantAsync("specific-tenant", Arg.Any<CancellationToken>())
-            .Returns(new TenantInfo(
-                TenantId: "specific-tenant",
-                Name: "Specific Tenant",
-                Strategy: TenantIsolationStrategy.DatabasePerTenant));
+        _tenantProvider.GetCurrentTenantId().Returns("unknown-tenant");
+        var factory = CreateFactory(new MongoDbTenancyOptions { EnableDatabasePerTenant = true });
 
-        var factory = new TenantAwareMongoCollectionFactory(
-            _mongoClient, _tenantProvider, _tenantStore, mongoOptions, tenancyOptions);
+        var result = await factory.GetDatabaseNameAsync();
 
-        // Act
-        var collection = await factory.GetCollectionForTenantAsync<MongoCollectionFactoryTestDocument>("orders", "specific-tenant");
+        result.ShouldBeErrorWithCode(TenancyErrors.TenantNotFoundCode);
+    }
 
-        // Assert
-        collection.ShouldBe(mockCollection);
+    [Fact]
+    public async Task GetCollectionForTenantAsync_UnknownTenant_ReturnsTenantNotFound()
+    {
+        var factory = CreateFactory(new MongoDbTenancyOptions { EnableDatabasePerTenant = true });
+
+        var result = await factory.GetCollectionForTenantAsync<MongoCollectionFactoryTestDocument>(
+            "orders", "unknown-tenant");
+
+        result.ShouldBeErrorWithCode(TenancyErrors.TenantNotFoundCode);
+        _mongoClient.DidNotReceiveWithAnyArgs().GetDatabase(default!);
+    }
+
+    [Fact]
+    public async Task GetCollectionForTenantAsync_KnownTenant_UsesTenantDatabase()
+    {
+        StoreReturns("specific-tenant", TenantIsolationStrategy.DatabasePerTenant);
+        var factory = CreateFactory(new MongoDbTenancyOptions { EnableDatabasePerTenant = true });
+
+        var result = await factory.GetCollectionForTenantAsync<MongoCollectionFactoryTestDocument>(
+            "orders", "specific-tenant");
+
+        result.ShouldBeSuccess().ShouldBe(_collection);
         _mongoClient.Received(1).GetDatabase("DefaultDb_specific-tenant");
+    }
+
+    [Fact]
+    public async Task GetCollectionForTenantAsync_WhitespaceTenantIdAndTenantRequired_ReturnsTenantRequired()
+    {
+        var factory = CreateFactory(new MongoDbTenancyOptions { EnableDatabasePerTenant = true });
+
+        var result = await factory.GetCollectionForTenantAsync<MongoCollectionFactoryTestDocument>("orders", "   ");
+
+        result.ShouldBeErrorWithCode(TenancyErrors.TenantRequiredCode);
+    }
+
+    [Fact]
+    public async Task GetCollectionForTenantAsync_WhitespaceTenantIdAndTenantNotRequired_UsesDefaultDatabase()
+    {
+        var factory = CreateFactory(new MongoDbTenancyOptions { RequireTenantContext = false });
+
+        var result = await factory.GetCollectionForTenantAsync<MongoCollectionFactoryTestDocument>("orders", "   ");
+
+        result.ShouldBeSuccess().ShouldBe(_collection);
+        _mongoClient.Received(1).GetDatabase("DefaultDb");
     }
 
     [Fact]
     public async Task GetCollectionForTenantAsync_NullCollectionName_ThrowsArgumentException()
     {
-        // Arrange
-        var mongoOptions = Options.Create(new EncinaMongoDbOptions { DatabaseName = "DefaultDb" });
-        var tenancyOptions = Options.Create(new MongoDbTenancyOptions());
+        var factory = CreateFactory(new MongoDbTenancyOptions());
 
-        var factory = new TenantAwareMongoCollectionFactory(
-            _mongoClient, _tenantProvider, _tenantStore, mongoOptions, tenancyOptions);
-
-        // Act & Assert
         await Should.ThrowAsync<ArgumentException>(() =>
             factory.GetCollectionForTenantAsync<MongoCollectionFactoryTestDocument>(null!, "tenant-123").AsTask());
     }
@@ -256,79 +285,48 @@ public sealed class TenantAwareMongoCollectionFactoryTests
     [Fact]
     public async Task GetCollectionForTenantAsync_EmptyTenantId_ThrowsArgumentException()
     {
-        // Arrange
-        var mongoOptions = Options.Create(new EncinaMongoDbOptions { DatabaseName = "DefaultDb" });
-        var tenancyOptions = Options.Create(new MongoDbTenancyOptions());
+        var factory = CreateFactory(new MongoDbTenancyOptions());
 
-        var factory = new TenantAwareMongoCollectionFactory(
-            _mongoClient, _tenantProvider, _tenantStore, mongoOptions, tenancyOptions);
-
-        // Act & Assert
         await Should.ThrowAsync<ArgumentException>(() =>
             factory.GetCollectionForTenantAsync<MongoCollectionFactoryTestDocument>("orders", string.Empty).AsTask());
     }
 
     [Fact]
-    public async Task GetDatabaseNameAsync_NoTenantContext_ReturnsDefaultDatabaseName()
+    public async Task GetDatabaseNameAsync_StoreThrows_PropagatesTheException()
     {
-        // Arrange
-        var mongoOptions = Options.Create(new EncinaMongoDbOptions { DatabaseName = "MyAppDb" });
-        var tenancyOptions = Options.Create(new MongoDbTenancyOptions());
-        _tenantProvider.GetCurrentTenantId().Returns((string?)null);
-
-        var factory = new TenantAwareMongoCollectionFactory(
-            _mongoClient, _tenantProvider, _tenantStore, mongoOptions, tenancyOptions);
-
-        // Act
-        var databaseName = await factory.GetDatabaseNameAsync();
-
-        // Assert
-        databaseName.ShouldBe("MyAppDb");
-    }
-
-    [Fact]
-    public async Task GetDatabaseNameAsync_WithTenantAndDatabasePerTenant_ReturnsTenantDatabaseName()
-    {
-        // Arrange
-        var mongoOptions = Options.Create(new EncinaMongoDbOptions { DatabaseName = "MyAppDb" });
-        var tenancyOptions = Options.Create(new MongoDbTenancyOptions
-        {
-            EnableDatabasePerTenant = true,
-            DatabaseNamePattern = "tenant_{tenantId}"
-        });
         _tenantProvider.GetCurrentTenantId().Returns("acme");
         _tenantStore.GetTenantAsync("acme", Arg.Any<CancellationToken>())
-            .Returns(new TenantInfo(
-                TenantId: "acme",
-                Name: "Acme Corp",
-                Strategy: TenantIsolationStrategy.DatabasePerTenant));
+            .Returns<TenantInfo?>(_ => throw new TimeoutException("store unavailable"));
+        var factory = CreateFactory(new MongoDbTenancyOptions { EnableDatabasePerTenant = true });
 
-        var factory = new TenantAwareMongoCollectionFactory(
-            _mongoClient, _tenantProvider, _tenantStore, mongoOptions, tenancyOptions);
-
-        // Act
-        var databaseName = await factory.GetDatabaseNameAsync();
-
-        // Assert
-        databaseName.ShouldBe("tenant_acme");
+        await Should.ThrowAsync<TimeoutException>(() => factory.GetDatabaseNameAsync().AsTask());
     }
 
     [Fact]
-    public void GetDatabaseNameAsync_NoDatabaseNameConfigured_ThrowsInvalidOperationException()
+    public async Task GetDatabaseNameAsync_NoDatabaseNameConfigured_ThrowsInvalidOperationException()
     {
-        // Arrange
-        var mongoOptions = Options.Create(new EncinaMongoDbOptions { DatabaseName = string.Empty });
-        var tenancyOptions = Options.Create(new MongoDbTenancyOptions());
         _tenantProvider.GetCurrentTenantId().Returns((string?)null);
-
         var factory = new TenantAwareMongoCollectionFactory(
-            _mongoClient, _tenantProvider, _tenantStore, mongoOptions, tenancyOptions);
+            _mongoClient,
+            _tenantProvider,
+            _tenantStore,
+            Options.Create(new EncinaMongoDbOptions { DatabaseName = string.Empty }),
+            Options.Create(new MongoDbTenancyOptions { RequireTenantContext = false }));
 
-        // Act & Assert
-        Should.ThrowAsync<InvalidOperationException>(async () =>
-            await factory.GetDatabaseNameAsync());
+        await Should.ThrowAsync<InvalidOperationException>(() => factory.GetDatabaseNameAsync().AsTask());
     }
 
+    private TenantAwareMongoCollectionFactory CreateFactory(MongoDbTenancyOptions tenancyOptions)
+        => new(
+            _mongoClient,
+            _tenantProvider,
+            _tenantStore,
+            Options.Create(new EncinaMongoDbOptions { DatabaseName = "DefaultDb" }),
+            Options.Create(tenancyOptions));
+
+    private void StoreReturns(string tenantId, TenantIsolationStrategy strategy)
+        => _tenantStore.GetTenantAsync(tenantId, Arg.Any<CancellationToken>())
+            .Returns(new TenantInfo(TenantId: tenantId, Name: "Test Tenant", Strategy: strategy));
 }
 
 /// <summary>

@@ -249,10 +249,22 @@
     },
     "BulkOperations/BulkOperationsEFMySql.cs": {
       "defaultTests": [
+        "unit",
+        "guard",
         "integration"
       ],
       "defaultRule": "*BulkOperations*.cs",
-      "reason": "Bulk operations need real DB"
+      "reason": "Bulk operations need real DB",
+      "targets": {
+        "unit": 2,
+        "guard": 1,
+        "integration": 0
+      },
+      "justifications": {
+        "unit": "Unit tests cover the duplicate-key predicate (measured about 2.2%); the bulk SQL paths need a real MySQL database.",
+        "guard": "Guard tests cover the constructor and predicate null-argument checks (measured about 1.2%), a few lines in a very large file whose SQL paths need a real MySQL database.",
+        "integration": "The MySQL EF bulk integration tests are skipped until Pomelo.EntityFrameworkCore.MySql supports EF Core 10 (measured 0%)."
+      }
     },
     "BulkOperations/BulkOperationsEFPostgreSql.cs": {
       "defaultTests": [
@@ -300,14 +312,16 @@
     "Caching/QueryCacheInterceptor.cs": {
       "defaultTests": [
         "unit",
-        "guard"
+        "guard",
+        "integration"
       ],
       "defaultRule": "*Interceptor.cs",
       "reason": "EF interceptor with mockeable context",
-      "targets": { "unit": 40, "guard": 5 },
+      "targets": { "unit": 50, "guard": 5, "integration": 60 },
       "justifications": {
-        "unit": "Request-context resolution, cache-miss keying and the uncached bypasses run without a database; no integration test touches this file, and its reader materialization on the async path cannot be reached until #1912 (the open bug: the cache is never populated on that path) is fixed (measured 43.7%).",
-        "guard": "Constructor guards only (measured 5.4%)."
+        "unit": "Request-context resolution, cache-miss keying, the command-source gate and the uncached bypasses run without a database; reader materialization on the async path cannot be reached until #1912 (the open bug: the cache is never populated on that path) is fixed (measured 53.1%).",
+        "guard": "Constructor guards only (measured 5.4%).",
+        "integration": "Writes, raw SQL and a cached LINQ query on real SQL Server and PostgreSQL run the command-source gate, lookup, synchronous population and SaveChanges invalidation; error handling, tenant bypasses and async population (#1912) are not driven here (measured 60.7%; MySQL is skipped until Pomelo supports EF Core 10)."
       }
     },
     "Caching/QueryCacheOptions.cs": {
@@ -1169,7 +1183,13 @@
         "guard"
       ],
       "defaultRule": "*Factory.cs",
-      "reason": "Factory with creation logic"
+      "reason": "Factory with creation logic",
+      "targets": { "unit": 100, "guard": 60, "integration": 45 },
+      "justifications": {
+        "unit": "Unit tests drive every resolution path (current tenant, explicit id, connection string, design-time ConfigureOptions, unknown, blank and store failure) with substitutes, so every line is reachable.",
+        "guard": "Guard tests cover the constructor, the blank and unknown explicit id and the required-tenant failure of ConfigureOptions; the async current-tenant paths belong to the unit flag (measured 61.5 %).",
+        "integration": "The SQL Server and PostgreSQL cases run the current and explicit id paths with a delegate against real databases; the design-time and no-delegate paths touch no database (measured 47.7 %)."
+      }
     },
     "Transactions/DbContextTransactionAccessor.cs": {
       "defaultTests": [

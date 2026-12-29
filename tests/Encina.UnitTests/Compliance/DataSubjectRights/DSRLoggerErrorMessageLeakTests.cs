@@ -184,6 +184,8 @@ public sealed class DSRLoggerErrorMessageLeakTests
         {
             EntityType = typeof(object),
             EntityId = "entity-1",
+            SubjectId = "subject-1",
+            Origin = PersonalDataOrigin.ApplicationStore,
             FieldName = "Email",
             Category = PersonalDataCategory.Contact,
             IsErasable = true,
@@ -311,6 +313,8 @@ public sealed class DSRLoggerErrorMessageLeakTests
         {
             EntityType = typeof(object),
             EntityId = "entity-1",
+            SubjectId = "subject-1",
+            Origin = PersonalDataOrigin.ApplicationStore,
             FieldName = "Email",
             Category = PersonalDataCategory.Contact,
             IsErasable = true,

@@ -28,6 +28,11 @@ on:
         required: false
         default: 'false'
         type: boolean
+      run_domain_tests:
+        description: 'Run the domain load tests of tests/Encina.LoadTests'
+        required: false
+        default: 'false'
+        type: boolean
       database_provider:
         description: 'Database provider to test (or "all")'
         required: false
@@ -122,24 +127,30 @@ jobs:
         run: dotnet restore Encina.slnx
 
       - name: Build
+        id: build
         run: dotnet build Encina.slnx --configuration Release --no-restore
 
       - name: Run load harness (metrics)
         run: dotnet run --file .github/scripts/collect-load-metrics.cs -- --duration 00:00:30 --send-workers 8 --publish-workers 4
 
       - name: Check load harness metrics
+        if: ${{ !cancelled() }}
         run: dotnet run --file .github/scripts/check-load-metrics.cs -- --config .github/ci/load-thresholds.json
 
       - name: Run NBomber harness
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: dotnet run --file .github/scripts/run-load-harness.cs -- --nbomber send-burst --duration 00:00:30
 
       - name: Summarize NBomber run
+        if: ${{ !cancelled() }}
         run: dotnet run --file .github/scripts/summarize-nbomber-run.cs -- --thresholds .github/ci/nbomber-thresholds.json
 
       - name: Aggregate performance history
+        if: ${{ !cancelled() }}
         run: dotnet run --file .github/scripts/aggregate-performance-history.cs
 
       - name: Publish performance history summary
+        if: ${{ !cancelled() }}
         run: |
           if [ -f docs/data/load-history.md ]; then
             {
@@ -149,6 +160,7 @@ jobs:
           fi
 
       - name: Upload load metrics artifacts
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: load-metrics
@@ -248,6 +260,7 @@ jobs:
         run: dotnet restore Encina.slnx
 
       - name: Build
+        id: build
         run: dotnet build Encina.slnx --configuration Release --no-restore
 
       - name: Run database load tests - UoW (${{ matrix.provider }})
@@ -255,52 +268,47 @@ jobs:
           dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj --configuration Release -- \
             --scenario db-uow \
             --provider ${{ matrix.provider }} \
-            --feature UnitOfWork \
             --duration 00:01:00
-        continue-on-error: true
 
       - name: Run database load tests - Tenancy (${{ matrix.provider }})
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj --configuration Release -- \
             --scenario db-tenancy \
             --provider ${{ matrix.provider }} \
-            --feature Tenancy \
             --duration 00:01:00
-        continue-on-error: true
 
       - name: Run database load tests - ReadWrite (${{ matrix.provider }})
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj --configuration Release -- \
             --scenario db-readwrite \
             --provider ${{ matrix.provider }} \
-            --feature ReadWrite \
             --duration 00:01:00
-        continue-on-error: true
 
       - name: Summarize database load test results
+        if: ${{ !cancelled() }}
         run: |
           echo "### Database Load Test Results - ${{ matrix.provider }}" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          if [ -d artifacts/nbomber ]; then
-            for report in artifacts/nbomber/*.json; do
-              if [ -f "$report" ]; then
-                echo "#### $(basename "$report" .json)" >> "$GITHUB_STEP_SUMMARY"
-                echo "\`\`\`json" >> "$GITHUB_STEP_SUMMARY"
-                head -100 "$report" >> "$GITHUB_STEP_SUMMARY"
-                echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
-              fi
+          set -- artifacts/load-metrics/nbomber-*/nbomber-summary.json
+          if [ -f "$1" ]; then
+            for report in "$@"; do
+              echo "#### $(basename "$(dirname "$report")")" >> "$GITHUB_STEP_SUMMARY"
+              echo "\`\`\`json" >> "$GITHUB_STEP_SUMMARY"
+              head -100 "$report" >> "$GITHUB_STEP_SUMMARY"
+              echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
             done
           else
             echo "No NBomber reports found." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload database load test artifacts
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: database-load-metrics-${{ matrix.provider }}
-          path: |
-            artifacts/nbomber
-            artifacts/load-metrics
+          path: artifacts/load-metrics
           if-no-files-found: ignore
 
   run-messaging-load-tests:
@@ -340,6 +348,7 @@ jobs:
         run: dotnet restore Encina.slnx
 
       - name: Build
+        id: build
         run: dotnet build Encina.slnx --configuration Release --no-restore
 
       - name: Run messaging load tests - InMemoryBus
@@ -348,45 +357,44 @@ jobs:
             --scenario messaging \
             --messaging-feature InMemoryBus \
             --duration 00:01:00
-        continue-on-error: true
 
       - name: Run messaging load tests - Dispatcher
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj --configuration Release -- \
             --scenario messaging \
             --messaging-feature Dispatcher \
             --duration 00:01:00
-        continue-on-error: true
 
       - name: Validate messaging thresholds
+        if: ${{ !cancelled() }}
         run: |
           dotnet run --file .github/scripts/check-load-metrics.cs -- --config .github/ci/nbomber-messaging-thresholds.json
         continue-on-error: true
 
       - name: Summarize messaging load test results
+        if: ${{ !cancelled() }}
         run: |
           echo "### Messaging Load Test Results" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          if [ -d artifacts/nbomber ]; then
-            for report in artifacts/nbomber/*.json; do
-              if [ -f "$report" ]; then
-                echo "#### $(basename "$report" .json)" >> "$GITHUB_STEP_SUMMARY"
-                echo "\`\`\`json" >> "$GITHUB_STEP_SUMMARY"
-                head -100 "$report" >> "$GITHUB_STEP_SUMMARY"
-                echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
-              fi
+          set -- artifacts/load-metrics/nbomber-*/nbomber-summary.json
+          if [ -f "$1" ]; then
+            for report in "$@"; do
+              echo "#### $(basename "$(dirname "$report")")" >> "$GITHUB_STEP_SUMMARY"
+              echo "\`\`\`json" >> "$GITHUB_STEP_SUMMARY"
+              head -100 "$report" >> "$GITHUB_STEP_SUMMARY"
+              echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
             done
           else
             echo "No NBomber reports found." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload messaging load test artifacts
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: messaging-load-metrics
-          path: |
-            artifacts/nbomber
-            artifacts/load-metrics
+          path: artifacts/load-metrics
           if-no-files-found: ignore
 
   run-caching-load-tests:
@@ -449,37 +457,36 @@ jobs:
             --scenario caching \
             --caching-provider ${{ matrix.provider }} \
             --duration 00:01:00
-        continue-on-error: true
 
       - name: Validate caching thresholds
+        if: ${{ !cancelled() }}
         run: |
           dotnet run --file .github/scripts/check-load-metrics.cs -- --config .github/ci/nbomber-caching-thresholds.json
         continue-on-error: true
 
       - name: Summarize caching load test results
+        if: ${{ !cancelled() }}
         run: |
           echo "### Caching Load Test Results - ${{ matrix.provider }}" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          if [ -d artifacts/nbomber ]; then
-            for report in artifacts/nbomber/*.json; do
-              if [ -f "$report" ]; then
-                echo "#### $(basename "$report" .json)" >> "$GITHUB_STEP_SUMMARY"
-                echo "\`\`\`json" >> "$GITHUB_STEP_SUMMARY"
-                head -100 "$report" >> "$GITHUB_STEP_SUMMARY"
-                echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
-              fi
+          set -- artifacts/load-metrics/nbomber-*/nbomber-summary.json
+          if [ -f "$1" ]; then
+            for report in "$@"; do
+              echo "#### $(basename "$(dirname "$report")")" >> "$GITHUB_STEP_SUMMARY"
+              echo "\`\`\`json" >> "$GITHUB_STEP_SUMMARY"
+              head -100 "$report" >> "$GITHUB_STEP_SUMMARY"
+              echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
             done
           else
             echo "No NBomber reports found." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload caching load test artifacts
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: caching-load-metrics-${{ matrix.provider }}
-          path: |
-            artifacts/nbomber
-            artifacts/load-metrics
+          path: artifacts/load-metrics
           if-no-files-found: ignore
 
   run-locking-load-tests:
@@ -555,37 +562,36 @@ jobs:
             --scenario locking \
             --locking-provider ${{ matrix.provider }} \
             --duration 00:01:00
-        continue-on-error: true
 
       - name: Validate locking thresholds
+        if: ${{ !cancelled() }}
         run: |
           dotnet run --file .github/scripts/check-load-metrics.cs -- --config .github/ci/nbomber-locking-thresholds.json
         continue-on-error: true
 
       - name: Summarize locking load test results
+        if: ${{ !cancelled() }}
         run: |
           echo "### Locking Load Test Results - ${{ matrix.provider }}" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          if [ -d artifacts/nbomber ]; then
-            for report in artifacts/nbomber/*.json; do
-              if [ -f "$report" ]; then
-                echo "#### $(basename "$report" .json)" >> "$GITHUB_STEP_SUMMARY"
-                echo "\`\`\`json" >> "$GITHUB_STEP_SUMMARY"
-                head -100 "$report" >> "$GITHUB_STEP_SUMMARY"
-                echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
-              fi
+          set -- artifacts/load-metrics/nbomber-*/nbomber-summary.json
+          if [ -f "$1" ]; then
+            for report in "$@"; do
+              echo "#### $(basename "$(dirname "$report")")" >> "$GITHUB_STEP_SUMMARY"
+              echo "\`\`\`json" >> "$GITHUB_STEP_SUMMARY"
+              head -100 "$report" >> "$GITHUB_STEP_SUMMARY"
+              echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
             done
           else
             echo "No NBomber reports found." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload locking load test artifacts
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: locking-load-metrics-${{ matrix.provider }}
-          path: |
-            artifacts/nbomber
-            artifacts/load-metrics
+          path: artifacts/load-metrics
           if-no-files-found: ignore
 
   run-broker-load-tests:
@@ -676,35 +682,99 @@ jobs:
             --scenario brokers \
             --broker-provider ${{ matrix.provider }} \
             --duration 00:01:00
-        continue-on-error: true
 
       - name: Validate broker thresholds
+        if: ${{ !cancelled() }}
         run: |
           dotnet run --file .github/scripts/check-load-metrics.cs -- --config .github/ci/nbomber-brokers-thresholds.json
         continue-on-error: true
 
       - name: Summarize broker load test results
+        if: ${{ !cancelled() }}
         run: |
           echo "### Broker Load Test Results - ${{ matrix.provider }}" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          if [ -d artifacts/nbomber ]; then
-            for report in artifacts/nbomber/*.json; do
-              if [ -f "$report" ]; then
-                echo "#### $(basename "$report" .json)" >> "$GITHUB_STEP_SUMMARY"
-                echo "\`\`\`json" >> "$GITHUB_STEP_SUMMARY"
-                head -100 "$report" >> "$GITHUB_STEP_SUMMARY"
-                echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
-              fi
+          set -- artifacts/load-metrics/nbomber-*/nbomber-summary.json
+          if [ -f "$1" ]; then
+            for report in "$@"; do
+              echo "#### $(basename "$(dirname "$report")")" >> "$GITHUB_STEP_SUMMARY"
+              echo "\`\`\`json" >> "$GITHUB_STEP_SUMMARY"
+              head -100 "$report" >> "$GITHUB_STEP_SUMMARY"
+              echo "\`\`\`" >> "$GITHUB_STEP_SUMMARY"
             done
           else
             echo "No NBomber reports found." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload broker load test artifacts
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: broker-load-metrics-${{ matrix.provider }}
-          path: |
-            artifacts/nbomber
-            artifacts/load-metrics
+          path: artifacts/load-metrics
           if-no-files-found: ignore
+
+  run-domain-load-tests:
+    name: Domain load tests (${{ matrix.scenario }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    needs: run-load-tests
+    timeout-minutes: 30
+    # Manual only (no schedule): the job stays manual until a failed scenario sets the exit code (#5551)
+    # and the latency bounds that depend on the machine are reviewed.
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.run_domain_tests == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario:
+          - abac-decision-audit
+          - anonymization
+          - breachnotification
+          - crossborder
+          - dataresidency
+          - dpia
+          - gdpr
+          - privacybydesign
+          - processor-agreements
+          - retention
+          # The scenarios audit-pipeline, audit-encrypt, cdc-processor, replicas and reference-table
+          # have no entry in the scenario table yet; they are added with #5552.
+    defaults:
+      run:
+        shell: bash
+    env:
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+      DOTNET_NOLOGO: true
+      DOTNET_SDK_VERSION: 11.0.x
+      # Single-line form of DOTNET_SDK_VERSION for cache keys (restore-keys is newline-separated)
+      DOTNET_SDK_CACHE_KEY: '11.0.x'
+      DOTNET_JitObjectStackAllocationConditionalEscape: '0'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_SDK_VERSION }}
+
+      - name: Restore
+        run: dotnet restore tests/Encina.LoadTests/Encina.LoadTests.csproj
+
+      - name: Run domain load test (${{ matrix.scenario }})
+        run: |
+          # pipefail keeps the exit code of dotnet run when its output goes through tee.
+          set -o pipefail
+          mkdir -p artifacts/load-metrics
+          dotnet run --project tests/Encina.LoadTests/Encina.LoadTests.csproj --configuration Release -- \
+            --scenario ${{ matrix.scenario }} \
+            --duration 00:00:30 2>&1 | tee artifacts/load-metrics/domain-${{ matrix.scenario }}.log
+
+      - name: Upload domain load test artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: domain-load-metrics-${{ matrix.scenario }}
+          path: artifacts/load-metrics
+          if-no-files-found: error

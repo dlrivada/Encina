@@ -1,4 +1,5 @@
 using Encina.Tenancy;
+using LanguageExt;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 
@@ -35,8 +36,9 @@ namespace Encina.MongoDB.Tenancy;
 /// // Usage
 /// public class OrderService(IMongoCollectionFactory collectionFactory)
 /// {
-///     public async Task&lt;IMongoCollection&lt;Order&gt;&gt; GetCollectionAsync(CancellationToken ct)
+///     public async ValueTask&lt;Either&lt;EncinaError, IMongoCollection&lt;Order&gt;&gt;&gt; GetOrdersAsync(CancellationToken ct)
 ///     {
+///         // Left(tenancy.tenant_not_found) or Left(tenancy.tenant_required) when the tenant does not resolve
 ///         return await collectionFactory.GetCollectionAsync&lt;Order&gt;("orders", ct);
 ///     }
 /// }
@@ -79,7 +81,7 @@ public sealed class TenantAwareMongoCollectionFactory : IMongoCollectionFactory
     }
 
     /// <inheritdoc/>
-    public async ValueTask<IMongoCollection<TEntity>> GetCollectionAsync<TEntity>(
+    public async ValueTask<Either<EncinaError, IMongoCollection<TEntity>>> GetCollectionAsync<TEntity>(
         string collectionName,
         CancellationToken cancellationToken = default)
         where TEntity : class
@@ -87,12 +89,11 @@ public sealed class TenantAwareMongoCollectionFactory : IMongoCollectionFactory
         ArgumentException.ThrowIfNullOrEmpty(collectionName);
 
         var databaseName = await GetDatabaseNameAsync(cancellationToken).ConfigureAwait(false);
-        var database = _mongoClient.GetDatabase(databaseName);
-        return database.GetCollection<TEntity>(collectionName);
+        return databaseName.Map(name => GetCollection<TEntity>(name, collectionName));
     }
 
     /// <inheritdoc/>
-    public async ValueTask<IMongoCollection<TEntity>> GetCollectionForTenantAsync<TEntity>(
+    public async ValueTask<Either<EncinaError, IMongoCollection<TEntity>>> GetCollectionForTenantAsync<TEntity>(
         string collectionName,
         string tenantId,
         CancellationToken cancellationToken = default)
@@ -101,30 +102,35 @@ public sealed class TenantAwareMongoCollectionFactory : IMongoCollectionFactory
         ArgumentException.ThrowIfNullOrEmpty(collectionName);
         ArgumentException.ThrowIfNullOrEmpty(tenantId);
 
-        var databaseName = await GetDatabaseNameForTenantAsync(tenantId, cancellationToken).ConfigureAwait(false);
-        var database = _mongoClient.GetDatabase(databaseName);
-        return database.GetCollection<TEntity>(collectionName);
+        var databaseName = await ResolveDatabaseNameAsync(tenantId, cancellationToken).ConfigureAwait(false);
+        return databaseName.Map(name => GetCollection<TEntity>(name, collectionName));
     }
 
     /// <inheritdoc/>
-    public async ValueTask<string> GetDatabaseNameAsync(CancellationToken cancellationToken = default)
-    {
-        var tenantId = _tenantProvider.GetCurrentTenantId();
+    public ValueTask<Either<EncinaError, string>> GetDatabaseNameAsync(CancellationToken cancellationToken = default)
+        => ResolveDatabaseNameAsync(_tenantProvider.GetCurrentTenantId(), cancellationToken);
 
-        // No tenant context - use default
-        if (string.IsNullOrEmpty(tenantId))
+    private IMongoCollection<TEntity> GetCollection<TEntity>(string databaseName, string collectionName)
+        where TEntity : class
+        => _mongoClient.GetDatabase(databaseName).GetCollection<TEntity>(collectionName);
+
+    private async ValueTask<Either<EncinaError, string>> ResolveDatabaseNameAsync(
+        string? tenantId,
+        CancellationToken cancellationToken)
+    {
+        // A blank identifier means there is no tenant.
+        // No ternaries here: EncinaError converts implicitly from string, so "error : name" would type as an error.
+        if (string.IsNullOrWhiteSpace(tenantId))
         {
+            if (_tenancyOptions.RequireTenantContext)
+            {
+                return TenancyErrors.TenantRequired();
+            }
+
             return GetDefaultDatabaseName();
         }
 
-        return await GetDatabaseNameForTenantAsync(tenantId, cancellationToken).ConfigureAwait(false);
-    }
-
-    private async ValueTask<string> GetDatabaseNameForTenantAsync(
-        string tenantId,
-        CancellationToken cancellationToken)
-    {
-        // If database-per-tenant is not enabled, always use default
+        // Without database-per-tenant every tenant shares the default database; the store is not consulted
         if (!_tenancyOptions.EnableDatabasePerTenant)
         {
             return GetDefaultDatabaseName();
@@ -132,28 +138,29 @@ public sealed class TenantAwareMongoCollectionFactory : IMongoCollectionFactory
 
         var tenant = await _tenantStore.GetTenantAsync(tenantId, cancellationToken).ConfigureAwait(false);
 
-        // Tenant not found - use default
         if (tenant is null)
+        {
+            return TenancyErrors.TenantNotFound();
+        }
+
+        return GetTenantDatabaseName(tenant, tenantId);
+    }
+
+    private string GetTenantDatabaseName(TenantInfo tenant, string tenantId)
+    {
+        // SharedSchema and SchemaPerTenant use the default database
+        if (tenant.Strategy != TenantIsolationStrategy.DatabasePerTenant)
         {
             return GetDefaultDatabaseName();
         }
 
-        // Check if tenant has DatabasePerTenant strategy
-        if (tenant.Strategy == TenantIsolationStrategy.DatabasePerTenant)
-        {
-            // Use tenant's connection string database if available
-            if (!string.IsNullOrEmpty(tenant.ConnectionString))
-            {
-                return ExtractDatabaseNameFromConnectionString(tenant.ConnectionString)
-                    ?? _tenancyOptions.GetDatabaseName(_mongoOptions.DatabaseName, tenantId);
-            }
+        // Use the database of the tenant's connection string if available, otherwise the configured pattern
+        var fromConnectionString = string.IsNullOrEmpty(tenant.ConnectionString)
+            ? null
+            : ExtractDatabaseNameFromConnectionString(tenant.ConnectionString);
 
-            // Use the configured pattern
-            return _tenancyOptions.GetDatabaseName(_mongoOptions.DatabaseName, tenantId);
-        }
-
-        // SharedSchema and SchemaPerTenant use the default database
-        return GetDefaultDatabaseName();
+        return fromConnectionString
+            ?? _tenancyOptions.GetDatabaseName(_mongoOptions.DatabaseName, tenantId);
     }
 
     private string GetDefaultDatabaseName()

@@ -514,6 +514,54 @@ public class SqlSchemaExtractorTests
 
     #endregion
 
+    #region Quoted and commented identifiers (#5513)
+
+    [Theory]
+    [InlineData("SELECT * FROM `billing`.`invoices`", "billing", "invoices")]
+    [InlineData("SELECT * FROM `bil``ling`.`in``voices`", "bil`ling", "in`voices")]
+    [InlineData("SELECT * FROM [bil]]ling].[in]]voices]", "bil]ling", "in]voices")]
+    [InlineData("SELECT * FROM \"bil\"\"ling\".\"in\"\"voices\"", "bil\"ling", "in\"voices")]
+    [InlineData("DELETE FROM billing /* a * b */ .\n `invoices`", "billing", "invoices")]
+    public void ExtractTableReferences_QuotedName_ShouldReturnUnescapedNames(string sql, string schema, string table)
+    {
+        // Act
+        var refs = SqlSchemaExtractor.ExtractTableReferences(sql);
+
+        // Assert
+        refs.ShouldBe([(schema, table)]);
+    }
+
+    [Theory]
+    [InlineData("SELECT * FROM Orders WHERE Note = 'Call Mr. Smith'")]
+    [InlineData("SELECT 1.5 FROM Orders")]
+    public void ExtractSchemas_DotOutsideQualifiedName_ShouldReturnEmpty(string sql)
+    {
+        // Act
+        var schemas = SqlSchemaExtractor.ExtractSchemas(sql);
+
+        // Assert
+        schemas.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("FROM `", "a", 200_000)]
+    [InlineData("FROM billing /*", "*", 200_000)]
+    [InlineData("FROM billing", "/**/", 50_000)]
+    [InlineData("SELECT ", "`", 200_000)]
+    [InlineData("SELECT ", "\"", 200_000)]
+    [InlineData("FROM billing", "--\n", 50_000)]
+    [InlineData("FROM billing #", "#-", 200_000)]
+    public void ExtractSchemas_LongHostileInput_ShouldNotBacktrackCatastrophically(string start, string unit, int count)
+    {
+        // Arrange
+        var sql = start + string.Concat(Enumerable.Repeat(unit, count));
+
+        // Act & Assert: the work is linear, so the one-second pattern timeout is never reached
+        Should.NotThrow(() => SqlSchemaExtractor.ExtractSchemas(sql));
+    }
+
+    #endregion
+
     #region Regex timeout
 
     // Every "FROM [" opens a bracketed identifier that never closes, so each match attempt scans to the

@@ -66,7 +66,7 @@ public static class CryptoShreddingErrors
     /// <summary>Error code when the Marten store serializer is not the crypto-shredding serializer.</summary>
     public const string SerializerUnsupportedCode = "crypto.serializer_unsupported";
 
-    /// <summary>Error code when a non-Marten location reached the erasure router and no other strategy is registered.</summary>
+    /// <summary>Error code when an application-store location reached the erasure router and no other strategy is registered.</summary>
     public const string ErasureStrategyMissingCode = "crypto.erasure_strategy_missing";
 
     /// <summary>
@@ -118,7 +118,7 @@ public static class CryptoShreddingErrors
             });
 
     /// <summary>
-    /// Creates an error when a location that is not crypto-shredded reached the erasure router and no other
+    /// Creates an error when a location of an application store reached the erasure router and no other
     /// erasure strategy is registered.
     /// </summary>
     /// <param name="entityType">The entity type of the location.</param>

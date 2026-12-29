@@ -35,7 +35,6 @@ public sealed class ServiceCollectionExtensionsTests
         services.AddEncinaSignalR(options =>
         {
             options.EnableNotificationBroadcast = false;
-            options.AuthorizationPolicy = "TestPolicy";
             options.IncludeDetailedErrors = true;
         });
 

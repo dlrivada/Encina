@@ -148,6 +148,71 @@ public sealed class TenantResolutionMiddlewareClaimWinsTests
     }
 
     [Fact]
+    public async Task ConflictingAuthenticatedTenantClaims_Answers403_AndDoesNotCallNext()
+    {
+        var context = Request(claim: null, header: null, peer: UntrustedPeer);
+        context.User = PrincipalWithTenants("tenant-a", "tenant-b");
+
+        await Create().InvokeAsync(context, _accessor, TimeProvider.System);
+
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
+        _nextCalled.ShouldBeFalse();
+        var body = await BodyOf(context);
+        body.ShouldContain("Tenant mismatch");
+        body.ShouldNotContain("tenant-a");
+        body.ShouldNotContain("tenant-b");
+        var record = _middlewareLogger.Collector.GetSnapshot().ShouldHaveSingleItem();
+        record.Id.Id.ShouldBe(11751);
+        record.Message.ShouldContain(nameof(ClaimTenantResolver));
+    }
+
+    [Fact]
+    public async Task ConflictingAuthenticatedTenantClaimsAndHeader_Answers403_HeaderNeverWins()
+    {
+        // The header agrees with the first claim, so only the conflict between the identities can deny.
+        var context = Request(claim: null, header: "tenant-a", peer: TrustedPeer);
+        context.User = PrincipalWithTenants("tenant-a", "tenant-b");
+
+        await Create().InvokeAsync(context, _accessor, TimeProvider.System);
+
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
+        _nextCalled.ShouldBeFalse();
+        (await BodyOf(context)).ShouldContain("Tenant mismatch");
+    }
+
+    [Fact]
+    public async Task TwoDifferentTenantClaimTypesInOneToken_Answers403()
+    {
+        var context = Request(claim: null, header: null, peer: UntrustedPeer);
+        context.User = PrincipalWithClaims(new Claim("tid", "tenant-a"), new Claim("tenant_id", "tenant-b"));
+
+        await Create().InvokeAsync(context, _accessor, TimeProvider.System);
+
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status403Forbidden);
+        _nextCalled.ShouldBeFalse();
+        (await BodyOf(context)).ShouldContain("Tenant mismatch");
+    }
+
+    [Fact]
+    public async Task ConflictBehindAWrappingResolver_DoesNotRunThePipeline()
+    {
+        // The wrapper hides the internal conflict interface, so the chain only sees a resolver.
+        _aspNetCoreOptions.RouteResolver.Enabled = true;
+        var options = Options.Create(_aspNetCoreOptions);
+        var context = Request(claim: null, header: null, peer: UntrustedPeer);
+        context.User = PrincipalWithClaims(new Claim("tid", "tenant-a"), new Claim("tenant_id", "tenant-b"));
+        context.Request.RouteValues["tenantId"] = "tenant-c";
+        var middleware = Create(new WrappingResolver(CreateClaimResolver(options)), new RouteTenantResolver(options));
+
+        var exception = await Record.ExceptionAsync(() => middleware.InvokeAsync(context, _accessor, TimeProvider.System));
+
+        _nextCalled.ShouldBeFalse();
+        var refusal = exception.ShouldBeOfType<InvalidOperationException>();
+        refusal.Message.ShouldNotContain("tenant-a");
+        refusal.Message.ShouldNotContain("tenant-b");
+    }
+
+    [Fact]
     public async Task Mismatch_IsCheckedBeforeTenantStoreValidation()
     {
         _tenancyOptions.ValidateTenantOnRequest = true; // the store is empty: "tenant-a" is unknown
@@ -219,7 +284,7 @@ public sealed class TenantResolutionMiddlewareClaimWinsTests
     {
         var options = Options.Create(_aspNetCoreOptions);
 
-        new ClaimTenantResolver(options).IsAuthoritative.ShouldBeTrue();
+        CreateClaimResolver(options).IsAuthoritative.ShouldBeTrue();
         new HeaderTenantResolver(options, _headerLogger).IsAuthoritative.ShouldBeFalse();
         new RouteTenantResolver(options).IsAuthoritative.ShouldBeFalse();
         new SubdomainTenantResolver(options).IsAuthoritative.ShouldBeFalse();
@@ -343,10 +408,17 @@ public sealed class TenantResolutionMiddlewareClaimWinsTests
         ITenantResolver[] resolvers =
         [
             new HeaderTenantResolver(options, _headerLogger),
-            new ClaimTenantResolver(options),
+            CreateClaimResolver(options),
             new RouteTenantResolver(options),
             new SubdomainTenantResolver(options),
         ];
+
+        return Create(resolvers);
+    }
+
+    private TenantResolutionMiddleware Create(params ITenantResolver[] resolvers)
+    {
+        var options = Options.Create(_aspNetCoreOptions);
 
         return new TenantResolutionMiddleware(
             _ =>
@@ -381,6 +453,25 @@ public sealed class TenantResolutionMiddlewareClaimWinsTests
 
         return context;
     }
+
+    private static ClaimTenantResolver CreateClaimResolver(IOptions<TenancyAspNetCoreOptions> options) =>
+        new(options, new ClaimsRequestIdentityFactory(Options.Create(new RequestIdentityOptions())));
+
+    private static ClaimsPrincipal PrincipalWithClaims(params Claim[] claims) =>
+        new(new ClaimsIdentity(claims, "test"));
+
+    private sealed class WrappingResolver(ITenantResolver inner) : ITenantResolver
+    {
+        public int Priority => inner.Priority;
+
+        public bool IsAuthoritative => inner.IsAuthoritative;
+
+        public ValueTask<string?> ResolveAsync(HttpContext context, CancellationToken cancellationToken = default) =>
+            inner.ResolveAsync(context, cancellationToken);
+    }
+
+    private static ClaimsPrincipal PrincipalWithTenants(params string[] tenants) =>
+        new(tenants.Select(tenant => new ClaimsIdentity([new Claim("tenant_id", tenant)], "test")));
 
     private static async Task<string> BodyOf(HttpContext context)
     {

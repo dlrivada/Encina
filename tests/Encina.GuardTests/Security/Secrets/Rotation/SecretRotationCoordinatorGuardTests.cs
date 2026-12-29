@@ -46,7 +46,8 @@ public sealed class SecretRotationCoordinatorGuardTests
             NullLogger<SecretRotationCoordinator>.Instance);
 
         var act = () => sut.RotateWithCallbacksAsync(secretName!).AsTask();
-        await Should.ThrowAsync<ArgumentException>(act);
+        var ex = await Should.ThrowAsync<ArgumentException>(act);
+        ex.ParamName.ShouldBe("secretName");
     }
 
     [Fact]

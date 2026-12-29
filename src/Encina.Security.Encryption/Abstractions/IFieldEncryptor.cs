@@ -16,6 +16,13 @@ namespace Encina.Security.Encryption.Abstractions;
 /// <see cref="Either{EncinaError, T}"/> to represent success or failure without exceptions.
 /// </para>
 /// <para>
+/// The default implementation derives the AES key of each value from the key provider's master key per
+/// <see cref="EncryptionContext.TenantId"/> and <see cref="EncryptionContext.Purpose"/>: the same tenant and
+/// purpose must be supplied to decrypt, and a value encrypted for one tenant or purpose cannot be decrypted
+/// under another. Encryption and decryption fail with <see cref="EncryptionErrors.TenantRequiredCode"/> when
+/// <see cref="EncryptionOptions.RequireTenant"/> applies and the context carries no tenant.
+/// </para>
+/// <para>
 /// Implementations must be thread-safe and suitable for use in concurrent pipeline execution.
 /// </para>
 /// </remarks>

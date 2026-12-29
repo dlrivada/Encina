@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 
@@ -69,8 +68,14 @@ public sealed class ContentRouter : IContentRouter
 
         try
         {
-            // Find matching routes
-            var matchingRoutes = FindMatchingRoutes(definition, message, routingId);
+            // Find matching routes; a condition that throws stops the routing
+            var matching = FindMatchingRoutes(definition, message, routingId, cancellationToken);
+            if (matching.IsLeft)
+            {
+                return (EncinaError)matching;
+            }
+
+            var matchingRoutes = matching.RightAsEnumerable().First();
 
             if (matchingRoutes.Count == 0)
             {
@@ -87,7 +92,7 @@ public sealed class ContentRouter : IContentRouter
 
             return BuildRoutingResult(results, matchingRoutes.Count, routingId, stopwatch);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             ContentRouterLog.RoutingCancelled(_logger, routingId);
             return EncinaErrors.Create(ContentRouterErrorCodes.RouterCancelled, ErrorCategory.Cancelled, "Routing was cancelled");
@@ -176,10 +181,11 @@ public sealed class ContentRouter : IContentRouter
             usedDefaultRoute: false);
     }
 
-    private List<RouteDefinition<TMessage, TResult>> FindMatchingRoutes<TMessage, TResult>(
+    private Either<EncinaError, List<RouteDefinition<TMessage, TResult>>> FindMatchingRoutes<TMessage, TResult>(
         BuiltContentRouterDefinition<TMessage, TResult> definition,
         TMessage message,
-        Guid routingId)
+        Guid routingId,
+        CancellationToken cancellationToken)
         where TMessage : class
     {
         var matchingRoutes = new List<RouteDefinition<TMessage, TResult>>();
@@ -200,10 +206,22 @@ public sealed class ContentRouter : IContentRouter
                     }
                 }
             }
-            catch (Exception ex)
+            // Cancellation of the caller's token is not a condition failure: it propagates to RouteAsync.
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
-                ContentRouterLog.ConditionEvaluationFailed(_logger, routingId, route.Name, ex.GetType().Name, ex.ForLogging());
-                // Skip this route on condition evaluation failure
+                var exceptionType = ex.GetType().Name;
+                ContentRouterLog.ConditionEvaluationFailed(_logger, routingId, route.Name, exceptionType, ex.ForLogging());
+
+                // Only the route name and exception type: the exception message can carry personal data.
+                return EncinaErrors.Create(
+                    ContentRouterErrorCodes.ConditionEvaluationFailed,
+                    ErrorCategory.Internal,
+                    $"Condition evaluation failed for route '{route.Name}' ({exceptionType})",
+                    details: new Dictionary<string, object?>
+                    {
+                        ["routeName"] = route.Name,
+                        ["exceptionType"] = exceptionType
+                    });
             }
         }
 
@@ -250,6 +268,13 @@ public sealed class ContentRouter : IContentRouter
                     stopwatch.Stop();
                     return Left<EncinaError, ContentRouterResult<TResult>>(error); // NOSONAR S6966: LanguageExt Left is a pure function
                 });
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            stepStopwatch.Stop();
+            stopwatch.Stop();
+            ContentRouterLog.RoutingCancelled(_logger, routingId);
+            return EncinaErrors.Create(ContentRouterErrorCodes.RouterCancelled, ErrorCategory.Cancelled, "Default route execution was cancelled");
         }
         catch (Exception ex)
         {
@@ -316,13 +341,13 @@ public sealed class ContentRouter : IContentRouter
             CancellationToken = cancellationToken
         };
 
-        var results = new ConcurrentBag<InternalRouteResult<TResult>>();
+        // Each result goes to its route's slot, so the list is in priority order whatever finishes first.
+        var results = new InternalRouteResult<TResult>[routes.Count];
 
-        await Parallel.ForEachAsync(routes, options, async (route, ct) =>
+        await Parallel.ForEachAsync(Enumerable.Range(0, routes.Count), options, async (index, ct) =>
         {
-            var result = await ExecuteRouteAsync(route, message, routingId, ct)
+            results[index] = await ExecuteRouteAsync(routes[index], message, routingId, ct)
                 .ConfigureAwait(false);
-            results.Add(result);
         }).ConfigureAwait(false);
 
         return [.. results];
@@ -358,7 +383,7 @@ public sealed class ContentRouter : IContentRouter
                     return InternalRouteResult<TResult>.Failure(route.Name, error, stopwatch.Elapsed, executedAt);
                 });
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             stopwatch.Stop();
             ContentRouterLog.RoutingCancelled(_logger, routingId);

@@ -725,7 +725,7 @@ The `SqlSchemaExtractor` class parses SQL statements to identify schema-qualifie
 // Extracts schemas from various SQL patterns
 var sql = "SELECT * FROM orders.Orders o JOIN shared.Statuses s ON o.StatusId = s.Id";
 var schemas = SqlSchemaExtractor.ExtractSchemas(sql);
-// Returns: ["orders", "shared"]
+// Returns: ["orders", "shared", "o", "s"] (unquoted aliases are reported too, see Limitations)
 
 // Handles bracketed and quoted identifiers
 var sql2 = "INSERT INTO [payments].[Payments] (Id, Amount) VALUES (@Id, @Amount)";
@@ -737,6 +737,19 @@ var sql3 = "UPDATE \"inventory\".\"Products\" SET Quantity = @Qty WHERE Id = @Id
 var schemas3 = SqlSchemaExtractor.ExtractSchemas(sql3);
 // Returns: ["inventory"]
 ```
+
+Each part of a `schema.table` name can take any of these forms:
+
+| Form | Example | Escape |
+| ---- | ------- | ------ |
+| Plain | `orders` | none |
+| Bracketed | `[orders]` | `]]` for `]` |
+| Double quoted | `"orders"` | `""` for `"` |
+| Backtick quoted (MySQL) | `` `orders` `` | ``` `` ``` for `` ` `` |
+
+After `FROM`, `JOIN`, `INTO`, `UPDATE`, `DELETE FROM` and `MERGE INTO`, whitespace and comments (`/* */`, and `--` or the MySQL `#` to the end of the line) are allowed between the keyword and the name, and on either side of the dot. No space is needed after the keyword, as in `` FROM`billing`.`Invoices` `` or `FROM/* c */billing.Invoices`.
+
+`ExtractSchemas` also finds references without one of these keywords, such as the second table in a comma-separated list. Nothing may surround the dot, and a plain name must start with a letter or underscore. Without a keyword, a quoted second name is detected only when a letter, digit or underscore follows it immediately, so this rule does not read quoted `alias.column` references such as `[o].[Id]` as schemas. The keyword rules do: a quoted `alias.column` that directly follows `FROM` or `UPDATE` is read as a schema, for example in ``EXTRACT(YEAR FROM `t`.`col`)``, ``TRIM(BOTH ' ' FROM `t`.`col`)`` or ``ON DUPLICATE KEY UPDATE `t`.`col` = 1``. The second table of a list is therefore found when its name is plain, not when it is quoted. `ExtractTableReferences` returns only references that follow a keyword.
 
 ### Validation
 
@@ -766,7 +779,11 @@ The SQL schema extractor is designed for development-time validation, not produc
 - Does not handle dynamic SQL or string concatenation
 - May produce false positives for schema-like patterns in strings
 - Does not parse CTEs or derived table aliases
-- Alias.column patterns may be matched as schema.table
+- Unquoted `alias.column` patterns may be matched as `schema.table`
+- After a table keyword, whitespace and comments are allowed on either side of the dot, so a sentence such as `from legacy. Check` inside a string literal or comment is reported as a schema (false positive)
+- Does not see a session schema change (`USE billing`, or `SET search_path TO billing`) followed by an unqualified table name. This limit is not solved
+
+`DevelopmentValidationOnly`, the default strategy, relies on these patterns and is a development aid. Real isolation comes from database permissions, as in [`SchemaWithPermissions`](#schemawithpermissions-recommended-for-production). Those permissions isolate nothing until they are applied in the database, and selecting the strategy does not apply them. Selecting it also turns off the SQL validation described here (see [#5207](https://github.com/dlrivada/Encina/issues/5207)).
 
 ---
 

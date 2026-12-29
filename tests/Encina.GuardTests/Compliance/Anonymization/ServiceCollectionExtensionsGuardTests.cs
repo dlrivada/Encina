@@ -9,6 +9,9 @@ public class ServiceCollectionExtensionsGuardTests
 {
     #region AddEncinaAnonymization Guards
 
+    // Indistinguishable (this test and the next): the first statement after the member's own check is
+    // services.Configure(...), which rejects a null collection with ArgumentNullException("services") before it
+    // looks at the configure delegate. Kept for the observable contract; not proof of the own check.
     [Fact]
     public void AddEncinaAnonymization_NullServices_ThrowsArgumentNullException()
     {

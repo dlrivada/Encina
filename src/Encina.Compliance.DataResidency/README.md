@@ -46,6 +46,10 @@ services.AddEncinaDataResidency(options =>
 });
 ```
 
+If you store the residency aggregates in Marten, also call `services.AddDataResidencyAggregates()`. It registers both aggregate repositories and the `ResidencyPolicyProjection` read model, which the policy lookup reads. The data location projection (`DataLocationProjection`) is not registered yet; it is registered with issue #5329. Without the projection the policy lookup finds nothing, and the startup seeding services fail to start if the projection infrastructure is missing.
+
+> **Warning**: while inline projections are enabled (`ProjectionOptions.UseInlineProjections`, the default) the read model stays in step with the event streams. With `UseInlineProjections = false` the read model is not written, so the policy lookup finds nothing and every start adds another policy. Rebuild the read model through `IProjectionManager`.
+
 ### 2. Mark Data with Residency Attributes
 
 ```csharp
@@ -89,6 +93,40 @@ services.AddEncinaDataResidency(options =>
     });
 });
 ```
+
+> **Warning**: startup policies are not seeded when tenant context is required: that is, when `RequireTenantContext = true`, or when `RequireTenantContext` is left at `null` and `Encina.Tenancy` is registered. Startup has no tenant. Each category logs a warning (EventId 8695). Create each tenant's policy with `IResidencyPolicyService.CreatePolicyAsync`, passing `tenantId`, as described in [Startup policies in multi-tenant applications](#startup-policies-in-multi-tenant-applications).
+
+#### Startup policies in multi-tenant applications
+
+Policy queries are scoped to the ambient tenant. With `RequireTenantContext` left at `null` (the default), a missing tenant fails closed when `Encina.Tenancy` is registered.
+
+At startup, a policy declared with `AddPolicy` or `[DataResidency]` is created only when the lookup answers `residency.policy_not_found`; any other error creates nothing. Startup has no tenant, so when tenant context is required nothing is seeded, and a warning (EventId 8695) is logged for each category. Startup policies are tenantless, so when the startup scope carries an ambient tenant (an `IRequestContextAccessor` with a `TenantId`), nothing is seeded either, and a warning (EventId 8698) is logged once. Create each tenant's policy yourself and pass `tenantId` explicitly (it is not taken from the ambient tenant):
+
+```csharp
+var policyService = scope.ServiceProvider.GetRequiredService<IResidencyPolicyService>();
+
+var created = await policyService.CreatePolicyAsync(
+    dataCategory: "healthcare-data",
+    allowedRegionCodes: ["DE", "FR", "NL"],
+    requireAdequacyDecision: true,
+    allowedTransferBases: [],
+    tenantId: tenantId,
+    cancellationToken: cancellationToken);
+
+created.IfLeft(error => logger.LogError("Policy not created: {Code}", error.GetCode().IfNone("encina.unknown")));
+```
+
+`CreatePolicyAsync` does not check for an existing policy, so call it once per tenant and category (for example, when you provision the tenant).
+
+> **Warning**: `CreatePolicyAsync` with an empty `allowedRegionCodes` list creates a policy that allows ALL regions, because `IsAllowedAsync` reads an empty list as "all regions allowed". Always pass at least one region.
+
+With `EnforcementMode` set to `Block`, a tenant without a policy has its `[DataResidency]` requests refused (`residency.policy_not_found`); with the default, `Warn`, a warning is logged and the request proceeds. If you set `RequireTenantContext = false`, startup policies are created without a tenant, and requests that carry a tenant do not see them.
+
+Known limits of startup seeding:
+
+- Two replicas starting at the same time can each seed the policy, and the lookup takes the first policy without a defined order (#5650).
+- A policy deleted by the operator can reappear at the next start; in `Block` mode this allows the declared regions again, even if the policy was deleted to stop all processing of a category (#5651).
+- Changing an attribute or `AddPolicy` declaration does not change a policy that was already created; the existing policy decides (#1921).
 
 ### 4. Cross-Border Transfer Validation
 
@@ -189,6 +227,7 @@ regionResult.Match(
 | `BlockNonCompliantTransfers` | `bool` | `true` | Deny transfers without adequate legal basis |
 | `AddHealthCheck` | `bool` | `false` | Register health check with `IHealthChecksBuilder` |
 | `AutoRegisterFromAttributes` | `bool` | `true` | Scan assemblies for `[DataResidency]` at startup |
+| `RequireTenantContext` | `bool?` | `null` | Fail policy queries closed without a tenant; `null` (auto-detect) means only when `Encina.Tenancy` is registered, `true` always, `false` never (logged as a warning; startup policies are created without a tenant and tenant requests do not see them) |
 | `AssembliesToScan` | `List<Assembly>` | `[]` | Assemblies to scan for `[DataResidency]` attributes |
 | `AdditionalAdequateRegions` | `List<Region>` | `[]` | Custom regions to treat as having adequacy decisions |
 

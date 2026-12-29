@@ -1,6 +1,7 @@
 using Encina.MongoDB;
 using Encina.MongoDB.Tenancy;
 using Encina.Tenancy;
+using Encina.Testing.Shouldly;
 using MongoDB.Driver;
 
 namespace Encina.GuardTests.MongoDB.Tenancy;
@@ -93,6 +94,60 @@ public class TenantAwareCollectionFactoryGuardTests
         var factory = CreateFactory();
         await Should.ThrowAsync<ArgumentException>(async () =>
             await factory.GetCollectionForTenantAsync<TestEntity>("coll", ""));
+    }
+
+    [Fact]
+    public async Task GetCollectionForTenantAsync_WhitespaceTenantId_ReturnsTenantRequired()
+    {
+        SetupMockClient();
+        var factory = CreateFactory();
+
+        var result = await factory.GetCollectionForTenantAsync<TestEntity>("coll", "   ");
+
+        result.ShouldBeErrorWithCode(TenancyErrors.TenantRequiredCode);
+    }
+
+    #endregion
+
+    #region Tenant resolution guards
+
+    [Fact]
+    public async Task GetCollectionAsync_BlankTenant_ReturnsTenantRequired()
+    {
+        var provider = Substitute.For<ITenantProvider>();
+        provider.GetCurrentTenantId().Returns((string?)null);
+        var factory = new TenantAwareMongoCollectionFactory(Client, provider, TenantStore, MongoOpts, TenancyOpts);
+
+        var result = await factory.GetCollectionAsync<TestEntity>("coll");
+
+        result.ShouldBeErrorWithCode(TenancyErrors.TenantRequiredCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetDatabaseNameAsync_TenantUnknownToTheStore_ReturnsTenantNotFound(bool explicitId)
+    {
+        SetupMockClient();
+        var provider = Substitute.For<ITenantProvider>();
+        provider.GetCurrentTenantId().Returns("unknown-tenant");
+        var factory = new TenantAwareMongoCollectionFactory(
+            Client,
+            provider,
+            Substitute.For<ITenantStore>(),
+            MongoOpts,
+            Options.Create(new MongoDbTenancyOptions { EnableDatabasePerTenant = true }));
+
+        if (explicitId)
+        {
+            var collection = await factory.GetCollectionForTenantAsync<TestEntity>("coll", "unknown-tenant");
+            collection.ShouldBeErrorWithCode(TenancyErrors.TenantNotFoundCode);
+        }
+        else
+        {
+            var name = await factory.GetDatabaseNameAsync();
+            name.ShouldBeErrorWithCode(TenancyErrors.TenantNotFoundCode);
+        }
     }
 
     #endregion

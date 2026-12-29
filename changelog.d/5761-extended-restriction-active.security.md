@@ -1,0 +1,1 @@
+- `Encina.Compliance.DataSubjectRights`: a restriction request whose deadline was extended under GDPR Article 12(3) (`Extended` status) now still counts as an active processing restriction in `IDSRService.HasActiveRestrictionAsync` and `DSRRequestReadModel.HasActiveRestriction`; before, the restriction lapsed and processing was allowed again (#5761).

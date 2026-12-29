@@ -20,6 +20,8 @@ namespace Encina.Compliance.DataSubjectRights;
 /// <list type="number">
 /// <item>Locate all personal data for the subject via <see cref="IPersonalDataLocator"/>.</item>
 /// <item>Filter by the <see cref="ErasureScope"/> (categories and specific fields).</item>
+/// <item>Refuse locations whose <see cref="PersonalDataLocation.SubjectId"/> is not the requested subject, or
+/// whose <see cref="PersonalDataLocation.Origin"/> is not defined: they count as failed.</item>
 /// <item>Separate erasable fields from retained fields (legal retention or non-erasable).</item>
 /// <item>Apply <see cref="IDataErasureStrategy"/> to each erasable field.</item>
 /// <item>Build a detailed <see cref="ErasureResult"/> including retention reasons.</item>
@@ -96,12 +98,15 @@ public sealed class DefaultDataErasureExecutor : IDataErasureExecutor
                 // Step 2: Filter by scope
                 var scopedLocations = ApplyScope(locations, scope);
 
-                // Step 3: Separate erasable from retained
-                var (erasable, retained) = PartitionFields(scopedLocations);
+                // Step 3: Refuse locations of another subject or of no defined store, then separate
+                // erasable from retained. A refused location fails: it is neither erased nor retained.
+                var (accepted, refused) = RefuseForeignLocations(scopedLocations, subjectId);
+                var (erasable, retained) = PartitionFields(accepted);
 
                 // Step 4: Apply strategy to erasable fields
-                var (erased, failed) = await ApplyErasureStrategyAsync(erasable, cancellationToken)
+                var (erased, strategyFailed) = await ApplyErasureStrategyAsync(erasable, cancellationToken)
                     .ConfigureAwait(false);
+                var failed = refused + strategyFailed;
 
                 // Step 5: Build retention details and exemptions
                 var retentionReasons = BuildRetentionReasons(retained);
@@ -135,6 +140,45 @@ public sealed class DefaultDataErasureExecutor : IDataErasureExecutor
 
                 return error;
             }).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Separates the locations that may be erased from those that must not: a location of another subject
+    /// (or of none) would destroy another person's data, and one of no defined store has no safe way to be
+    /// erased. Each refused location is logged by error code, never with a subject id.
+    /// </summary>
+    private (List<PersonalDataLocation> Accepted, int Refused) RefuseForeignLocations(
+        IReadOnlyList<PersonalDataLocation> locations, string subjectId)
+    {
+        var accepted = new List<PersonalDataLocation>();
+        var refused = 0;
+
+        foreach (var location in locations)
+        {
+            var code = RefusalCode(location, subjectId);
+            if (code is null)
+            {
+                accepted.Add(location);
+                continue;
+            }
+
+            refused++;
+            _logger.ErasureFieldFailed(location.FieldName, location.EntityType.Name, code);
+        }
+
+        return (accepted, refused);
+    }
+
+    private static string? RefusalCode(PersonalDataLocation location, string subjectId)
+    {
+        if (!Enum.IsDefined(location.Origin))
+        {
+            return DSRErrors.LocationOriginUnknownCode;
+        }
+
+        return string.Equals(location.SubjectId, subjectId, StringComparison.Ordinal)
+            ? null
+            : DSRErrors.LocationSubjectMismatchCode;
     }
 
     /// <summary>
