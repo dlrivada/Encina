@@ -735,7 +735,9 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
             return "MaskInLogs";
         }
 
-        return Attribute.IsDefined(prop.Property, typeof(Attributes.PIIAttribute), inherit: true) ? "PII" : "SensitiveData";
+        // A member that hides a decorated one carries the attribute of the hidden member.
+        var source = PIIPropertyScanner.ResolveAttributeSource(prop.Property);
+        return Attribute.IsDefined(source, typeof(Attributes.PIIAttribute), inherit: true) ? "PII" : "SensitiveData";
     }
 
     /// <summary>
