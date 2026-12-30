@@ -1321,12 +1321,13 @@ jobs:
             --shards shards \
             --matrix "$MATRIX_JSON" \
             --reports-out "$RUNNER_TEMP/shard-reports.txt" \
-            --missing-out "$RUNNER_TEMP/missing-shards.txt"
+            --missing-out "$RUNNER_TEMP/missing-shards.txt" \
+            --parts-out artifacts/mutation/reports/split-parts.json
           mapfile -t REPORTS < "$RUNNER_TEMP/shard-reports.txt"
           mapfile -t MISSING < "$RUNNER_TEMP/missing-shards.txt"
           SUCCESSFUL=${#REPORTS[@]}
           if [ "${#MISSING[@]}" -gt 0 ]; then
-            echo "::warning title=Missing shard reports::${#MISSING[@]} of $SHARD_COUNT shards uploaded no mutation report: ${MISSING[*]}. Files that only they measured keep their previous dashboard data; a span-split file is published with the part another shard measured."
+            echo "::warning title=Missing shard reports::${#MISSING[@]} of $SHARD_COUNT shards uploaded no mutation report: ${MISSING[*]}. Files that only they measured keep their previous dashboard data; a span-split file with a missing part keeps its previous entry too and is flagged partial (split-parts.json names the missing parts)."
             {
               echo '### Missing shard reports';
               echo '';
@@ -1390,8 +1391,10 @@ jobs:
           #   placeholders only keeps its previous dashboard data.
           # - A file's remaining mutants are concatenated across shards, so
           #   the halves of a span-split file merge. When one half's shard
-          #   uploaded nothing, the file is published with the half that ran
-          #   (the missing shard is named in the warning above).
+          #   uploaded nothing, mutation-history.cs keeps the previous datum
+          #   of the file and flags it partial (split-parts.json, written by
+          #   the --parts-out call above, names the missing parts; with no
+          #   previous datum the half that ran is published, flagged partial).
           # - The same mutant (location, mutator and replacement) held as a
           #   result by two shard reports means overlapping globs or a
           #   broken span pair: fail and name it instead of overwriting one.
