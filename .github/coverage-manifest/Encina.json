@@ -3430,6 +3430,22 @@
       "defaultRule": "^I[A-Z].*\\.cs$",
       "reason": "Interfaces have no implementation to test"
     },
+    "Validation/ValidationErrorExtensions.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Accessor that reads the field errors from the error details",
+      "targets": {
+        "unit": 100,
+        "guard": 100
+      },
+      "justifications": {
+        "unit": "Unit tests cover the list, a mutable list, the absent key, an error without details, a wrong-typed value and a default ImmutableArray (measured 100% on 2026-12-30, #3415).",
+        "guard": "Guard tests cover the null error and a valid call on an error without field errors, which runs every line of the accessor (measured 100% on 2026-12-30, #3415)."
+      }
+    },
     "Validation/ValidationOrchestrator.cs": {
       "defaultTests": [
         "unit",

@@ -419,6 +419,37 @@ public class AuditPipelineBehaviorTests : IDisposable
     }
 
     [Fact]
+    public async Task Handle_WithValidationErrorDetails_StoredEntryDoesNotKeepTheDetails()
+    {
+        // Arrange: the real entry factory, so the assertion covers the whole stored entry
+        const string marker = "submitted-value-marker-3415";
+        var factory = new DefaultOperationAuditEntryFactory(new DefaultSensitiveDataRedactor(_options), _options);
+        var behavior = new AuditPipelineBehavior<TestCommand, Unit>(
+            _scopeFactory, factory, _options, _commandLogger);
+        var error = EncinaErrors.Validation(
+            "Validation failed",
+            new Dictionary<string, object?>
+            {
+                [EncinaErrorMetadataKeys.ValidationErrors] =
+                    new[] { new global::Encina.Validation.ValidationError("Name", marker) }
+            });
+
+        // Act
+        await behavior.Handle(
+            new TestCommand(),
+            RequestContext.CreateForTest(),
+            () => new ValueTask<Either<EncinaError, Unit>>(error),
+            CancellationToken.None);
+
+        // Assert
+        var stored = (OperationAuditEntry)_auditStore.ReceivedCalls()
+            .Single(call => call.GetMethodInfo().Name == nameof(IOperationAuditStore.RecordAsync))
+            .GetArguments()[0]!;
+        stored.ErrorMessage.ShouldBe(EncinaErrorCodes.ValidationFailed);
+        System.Text.Json.JsonSerializer.Serialize(stored).ShouldNotContain(marker);
+    }
+
+    [Fact]
     public async Task Handle_WithBusinessError_ShouldMapToFailureOutcome()
     {
         // Arrange

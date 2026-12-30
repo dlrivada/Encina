@@ -254,6 +254,37 @@ public class DistributedIdempotencyPipelineBehaviorTests
         });
     }
 
+    [Fact]
+    public async Task Handle_WhenHandlerReturnsValidationFailure_StoredEntryDoesNotKeepTheDetails()
+    {
+        // Arrange
+        const string marker = "submitted-value-marker-3415";
+        var behavior = CreateBehavior();
+        var context = CreateRequestContext(idempotencyKey: "validation-key", tenantId: "tenant-1");
+        var handlerError = EncinaErrors.Validation(
+            "Validation failed",
+            new Dictionary<string, object?>
+            {
+                [EncinaErrorMetadataKeys.ValidationErrors] =
+                    new[] { new global::Encina.Validation.ValidationError("Data", marker) }
+            });
+
+        // Act
+        await behavior.Handle(
+            new IdempotentTestCommand("test"),
+            context,
+            () => ValueTask.FromResult(Left<EncinaError, string>(handlerError)),
+            CancellationToken.None);
+
+        // Assert: the last write is the entry with the outcome
+        var stored = _cacheProvider.ReceivedCalls()
+            .Last(call => call.GetMethodInfo().Name == nameof(ICacheProvider.SetAsync))
+            .GetArguments()[1]!;
+        var json = System.Text.Json.JsonSerializer.Serialize(stored, stored.GetType());
+        json.ShouldContain(EncinaErrorCodes.ValidationFailed);
+        json.ShouldNotContain(marker);
+    }
+
     #endregion
 
     #region Handle Tests - Argument Validation
