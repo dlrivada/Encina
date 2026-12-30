@@ -237,20 +237,26 @@ public static class AIActErrors
     /// </summary>
     /// <param name="requestType">The request type whose validation failed.</param>
     /// <param name="innerError">The underlying error from the validator.</param>
-    /// <returns>An error wrapping the validator failure.</returns>
+    /// <returns>
+    /// An error wrapping the validator failure. Its details hold the code of <paramref name="innerError"/> under
+    /// <c>innerErrorCode</c> (<c>encina.unknown</c> when it has none); the inner message is never copied, because
+    /// it can carry personal data.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="requestType"/> or <paramref name="innerError"/> is <c>null</c>.</exception>
     public static EncinaError ValidatorError(Type requestType, EncinaError innerError)
     {
+        ArgumentNullException.ThrowIfNull(requestType);
         ArgumentNullException.ThrowIfNull(innerError);
 
         return EncinaErrors.Create(
             code: ValidatorErrorCode,
             category: ErrorCategory.Internal,
-            message: $"AI Act compliance validator failed for '{requestType.Name}': {innerError.Message}",
+            message: $"AI Act compliance validator failed for '{requestType.Name}'.",
             details: new Dictionary<string, object?>
             {
                 [MetadataKeyRequestType] = requestType.FullName,
                 [MetadataKeyStage] = MetadataStageCompliance,
-                ["innerError"] = innerError.Message
+                ["innerErrorCode"] = innerError.GetCode().IfNone("encina.unknown")
             });
     }
 }
