@@ -24,6 +24,16 @@ public class ResultMapperGuardTests
     }
 
     [Fact]
+    public void MappingErrorOperationFailed_NullException_Throws()
+        => Should.Throw<ArgumentNullException>(() => MappingError.OperationFailed<int, int>(null!))
+            .ParamName.ShouldBe("exception");
+
+    [Fact]
+    public void RepositoryErrorOperationFailed_NullException_Throws()
+        => Should.Throw<ArgumentNullException>(() => RepositoryError.OperationFailed<IdentityMapper>("Insert", null!))
+            .ParamName.ShouldBe("exception");
+
+    [Fact]
     public void MapAll_NullMapper_Throws()
         => Should.Throw<ArgumentNullException>(() => ((IResultMapper<int, int>)null!).MapAll([1]))
             .ParamName.ShouldBe("mapper");

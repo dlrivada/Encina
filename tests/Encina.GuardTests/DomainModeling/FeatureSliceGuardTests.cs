@@ -103,6 +103,11 @@ public class FeatureSliceGuardTests
             .ParamName.ShouldBe("assembly");
 
     [Fact]
+    public void RegistrationFailed_NullException_Throws()
+        => Should.Throw<ArgumentNullException>(() => FeatureSliceError.RegistrationFailed("slice", null!))
+            .ParamName.ShouldBe("exception");
+
+    [Fact]
     public void AddUseCaseHandler_NullServices_Throws()
         => Should.Throw<ArgumentNullException>(
                 () => UseCaseHandlerExtensions.AddUseCaseHandler<TestHandler>(null!))

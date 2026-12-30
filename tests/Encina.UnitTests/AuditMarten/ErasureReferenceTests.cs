@@ -4,6 +4,7 @@ using Encina.Audit.Marten;
 using Encina.Audit.Marten.Crypto;
 using Encina.Audit.Marten.Events;
 using Encina.Audit.Marten.Projections;
+using Encina.TestInfrastructure.AuditMarten;
 
 using Marten;
 
@@ -200,7 +201,7 @@ public sealed class ErasureReferenceTests
     public async Task Marten_DestroyWithInvalidReference_ReturnsLeftWithoutTouchingTheSession()
     {
         var session = Substitute.For<IDocumentSession>();
-        var sut = new MartenTemporalKeyProvider(session, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+        var sut = AuditMartenTestFactory.CreateTemporalKeyProvider(session);
 
         var result = await sut.DestroyKeysBeforeAsync(
             DateTime.UtcNow, TemporalKeyGranularity.Monthly, new ErasureReference(" ", Requested, "actor"));
@@ -277,7 +278,7 @@ public sealed class ErasureReferenceTests
         var own = Substitute.For<IDocumentSession>();
         session.DocumentStore.LightweightSession(Arg.Any<string>()).Returns(own);
         own.When(s => s.Query<TemporalKeyDocument>()).Do(_ => throw new InvalidOperationException("database down"));
-        var sut = new MartenTemporalKeyProvider(session, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+        var sut = AuditMartenTestFactory.CreateTemporalKeyProvider(session);
 
         var result = await sut.DestroyKeysBeforeAsync(DateTime.UtcNow, TemporalKeyGranularity.Monthly, ValidReference());
 

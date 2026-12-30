@@ -19,6 +19,7 @@ $gate = Join-Path $hooks 'require-specialists.ps1'
 $orchestrator = Join-Path $hooks 'guard-orchestrator-writes.ps1'
 $auditGuard = Join-Path $hooks 'audit-stage-guard.ps1'
 $noBg = Join-Path $hooks 'no-background-specialists.ps1'
+$maxCpu = Join-Path $hooks 'require-maxcpucount.ps1'
 
 $work = Join-Path ([IO.Path]::GetTempPath()) "encina-hook-tests-$PID"
 $sub = Join-Path $work 'sub dir'
@@ -796,6 +797,52 @@ foreach ($name in $ps1Scripts.Keys) {
     $ps1ScriptPath[$name] = Join-Path $work "ps1-$name.ps1"
     Set-Content -LiteralPath $ps1ScriptPath[$name] -Value $ps1Scripts[$name] -NoNewline
 }
+# #5518: the self-test of a pull request run by a read-only reviewer from a copy in the scratchpad (the temp folder,
+# outside every checkout). The script texts name src/ and tests/ the way real self-tests do (fixtures, comments).
+$reviewerFixtures = [ordered]@{
+    # Self-test whose only target is built from the temp folder: Safe by analysis whoever runs it.
+    'selftest-safe.ps1'       = "param([switch]`$SelfTest)`n# src/ and tests/ are only named here`n`$tmp = Join-Path ([IO.Path]::GetTempPath()) 'selftest'`nSet-Content -Path (Join-Path `$tmp 'a.txt') -Value 'src/ tests/'`n"
+    # A target bound to an unset variable next to a src/ word: unresolved, denied for every caller.
+    'selftest-unresolved.ps1' = "param([switch]`$SelfTest)`n# fixtures below name src/ and tests/ folders of the copy under test`n`$out = `$env:ENCINA_HOOK_TEST_UNSET_VARIABLE`nSet-Content -Path `$out -Value 'src/ tests/'`n"
+    'tempvar.ps1'             = "Set-Content (Join-Path ([IO.Path]::GetTempPath()) 'a.cs') 1`n"
+    # The script redirects the temp folder itself: braced assignment, the env: drive, and a splat over multiple lines.
+    'env-braced.ps1'          = "`${env:TMP} = `$env:CLAUDE_PROJECT_DIR`nSet-Content ([IO.Path]::Combine([IO.Path]::GetTempPath(), 'src', 'x.cs')) 1`n"
+    'env-setcontent.ps1'      = "Set-Content env:TMP `$env:CLAUDE_PROJECT_DIR`nSet-Content ([IO.Path]::Combine([IO.Path]::GetTempPath(), 'src', 'x.cs')) 1`n"
+    'env-splat.ps1'           = "`$h = @{`n    Path  = 'env:TMP'`n    Value = `$env:CLAUDE_PROJECT_DIR`n}`nSet-Item @h`nSet-Content ([IO.Path]::Combine([IO.Path]::GetTempPath(), 'src', 'x.cs')) 1`n"
+    'env-null-coalesce.ps1'   = "`$env:TMP ??= `$env:CLAUDE_PROJECT_DIR`nSet-Content ([IO.Path]::Combine([IO.Path]::GetTempPath(), 'src', 'x.cs')) 1`n"
+    # C# self-tests: one that names src/ and writes files (text rule), one that does not.
+    'selftest.cs'             = "var dir = Path.GetTempPath();`nFile.WriteAllText(Path.Combine(dir, `"fixture.txt`"), `"src/Encina/X.cs tests/Encina.UnitTests/Y.cs`");`n"
+    'plain.cs'                = "var dir = Path.GetTempPath();`nFile.WriteAllText(Path.Combine(dir, `"fixture.txt`"), `"x`");`n"
+    'writes-main-src.ps1'     = "Set-Content -Path '$main\src\Encina\X.cs' -Value 'y'`n"
+    # A GUID or process-id name is not modelled (a Replace can turn it into `\..\..\src\`): these stay unresolved, and
+    # unresolved next to a src/ word is denied.
+    'guid-under-src.ps1'      = "Set-Content -Path (Join-Path '$main\src' ([guid]::NewGuid().ToString('N'))) -Value 'y'`n"
+    'guid-dotdot-src.ps1'     = "Set-Content -Path (Join-Path '$main\artifacts' ('..\src\' + [guid]::NewGuid())) -Value 'y'`n"
+    'guid-replace-src.ps1'    = "Set-Content -Path (Join-Path '$main\artifacts' ([guid]::NewGuid().ToString().Replace('-', '\..\..\src\'))) -Value 'x'`n"
+    'guid-n-replace-src.ps1'  = "Set-Content -Path (Join-Path '$main\artifacts' ([guid]::NewGuid().ToString('N').Replace('4', '\..\src\'))) -Value 'x'`n"
+    'pid-replace-src.ps1'     = "Set-Content -Path (Join-Path '$main\artifacts' (`"`$PID`".Replace('9', '\..\src\'))) -Value 'x'`n"
+    'guid-loose.ps1'          = "Set-Content -Path ([guid]::NewGuid().ToString()) -Value 'y'`n"
+    # Round 5: the script redirects the temp folder from its own argument, and writes under GetTempPath.
+    'env-assign-temp.ps1'     = "`$env:TEMP = `$args[0]`nSet-Content (Join-Path ([IO.Path]::GetTempPath()) 'a.cs') 1`n"
+    # Round 6: environment changes the text patterns do not see (a list assignment, a foreach variable, [ref]).
+    'env-list-assign.ps1'     = "`$env:TMP, `$y = '$main\src', 1`nSet-Content (Join-Path ([IO.Path]::GetTempPath()) 'a.cs') 1`n"
+    'env-foreach-var.ps1'     = "foreach (`$env:TMP in '$main\src') { }`nSet-Content (Join-Path ([IO.Path]::GetTempPath()) 'a.cs') 1`n"
+    'env-ref.ps1'             = "`$r = [ref]`$env:TMP`n`$r.Value = '$main\src'`nSet-Content (Join-Path ([IO.Path]::GetTempPath()) 'a.cs') 1`n"
+    'env-read.ps1'            ="# src/ and tests/ are only named here`nSet-Content -Path (Join-Path `$env:TEMP 'a.txt') -Value 'x'`n"
+}
+$reviewerFixturePath = @{}
+foreach ($name in $reviewerFixtures.Keys) {
+    $reviewerFixturePath[$name] = Join-Path $work "scratchpad\$name"
+    New-Item -ItemType Directory -Force (Split-Path -Parent $reviewerFixturePath[$name]) | Out-Null
+    Set-Content -LiteralPath $reviewerFixturePath[$name] -Value $reviewerFixtures[$name] -NoNewline
+}
+$reviewerScratchDir = Split-Path -Parent $reviewerFixturePath['selftest.cs']
+# A working directory only moves the base when it exists: the checkout of the fixtures has real src/ and tests/ folders.
+New-Item -ItemType Directory -Force (Join-Path $main 'src'), (Join-Path $main 'tests') | Out-Null
+# The same self-test inside the checkout (tools/ai/session/...): judged by its text like any repository script.
+$reviewerRepoSelfTest = Join-Path $main 'tools\ai\session\session-start-check-selftest.ps1'
+New-Item -ItemType Directory -Force (Split-Path -Parent $reviewerRepoSelfTest) | Out-Null
+Set-Content -LiteralPath $reviewerRepoSelfTest -Value $reviewerFixtures['selftest-safe.ps1'] -NoNewline
 # #3237: the same evasion body as the hook suite at its real path under the fake checkout, as another sanctioned
 # script (tools/ai/*.ps1), and as a lookalike of the suite outside any checkout.
 $evSanctionedScript = Join-Path $main '.claude\hooks\tests\Test-Hooks.ps1'
@@ -1658,6 +1705,128 @@ $orchestratorCases = @(
     , @('PowerShell', @{ command = 'ni a -i Junction -Value b' }, $main, $null, 2, 'main session (#3237): ni -i Junction (the shortest ItemType abbreviation)')
     , @('PowerShell', @{ command = "pwsh -NoProfile -File '$evSanctionedScript'; robocopy a b" }, $main, $null, 2, 'main session (#3237): the command line next to a sanctioned script is never exempt')
     , @('PowerShell', @{ command = "pwsh -NoProfile -File '$evLookalikeScript'" }, $main, $null, 2, 'main session (#3237): a copy of the body outside the repository is not exempt')
+) + @(
+    # #5518: [IO.Path]::GetTempPath() resolves, so a self-test whose targets are built from the temp folder is Safe by
+    # analysis for every caller, and a read-only reviewer can run the copy of a pull request from the scratchpad.
+    foreach ($caller in @(@($null, $null), @('r1', 'adversarial-reviewer'), @('r1', 'pr-reviewer'), @('r1', 'docs-reviewer'), @('r1', 'ci-diagnoser'))) {
+        , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-safe.ps1'])' -SelfTest" }, $work, $caller[0], 0, "$(if ($caller[1]) { $caller[1] } else { 'main session' }) (#5518): a scratchpad self-test whose targets are built from GetTempPath: allowed", $caller[1])
+    }
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$reviewerRepoSelfTest' -SelfTest" }, $main, 'r1', 0, 'adversarial-reviewer (#5518): a tools/ai/session self-test that writes only under GetTempPath is allowed', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "Set-Location '$reviewerScratchDir'; pwsh -NoProfile -File selftest-safe.ps1 -SelfTest" }, $main, 'r1', 0, 'adversarial-reviewer (#5518): Set-Location to a literal scratchpad folder, then pwsh -File with a relative path: allowed', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "Set-Location '$reviewerScratchDir'; dotnet run --file plain.cs -- --self-test" }, $main, 'r1', 0, 'adversarial-reviewer (#5518): Set-Location to a literal scratchpad folder, then dotnet run --file with a relative path to a .cs that does not name src/: allowed', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "dotnet run --file '$($reviewerFixturePath['plain.cs'])' -- --self-test" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): dotnet run --file on a scratchpad .cs that does not name src/: allowed', 'adversarial-reviewer')
+    # Nothing else is relaxed: an unresolved target next to a src/ word, a .cs that names src/ and writes, a path that
+    # cannot be resolved, a write into the main checkout. The messages name the way out.
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-unresolved.ps1'])' -SelfTest" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): an unresolved target next to a src/ word stays denied, the message points to GetTempPath', 'adversarial-reviewer', 'GetTempPath')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-unresolved.ps1'])' -SelfTest" }, $work, $null, 2, 'main session (#5518): the same unresolved script stays denied')
+    , @('PowerShell', @{ command = "dotnet run --file '$($reviewerFixturePath['selftest.cs'])' -- --self-test" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): a scratchpad .cs that names src/ and writes files stays denied, the message says a C# file is not analysed', 'adversarial-reviewer', 'cannot analyse a C# file')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['writes-main-src.ps1'])'" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): a scratchpad script that writes the main checkout src/ by absolute path stays denied', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File `"`$sp\selftest-safe.ps1`" -SelfTest" }, $main, 'r1', 2, 'adversarial-reviewer (#5518): a script path held in an unassigned variable stays denied, naming the literal-path way out', 'adversarial-reviewer', 'pass its literal path')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File tools/ai/session/no-such-selftest.ps1 -SelfTest" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): a relative script path that does not exist stays denied, naming the way out', 'adversarial-reviewer', 'literal absolute path')
+    , @('PowerShell', @{ command = "Set-Location `$dir; dotnet run --file plain.cs" }, $main, 'r1', 2, 'adversarial-reviewer (#5518): Set-Location to a variable gives no base: denied, naming the literal-folder way out', 'adversarial-reviewer', 'Set-Location')
+    # The temp folder comes from the environment: any environment change by the command or by the script denies a
+    # script that writes under GetTempPath (the command forms below, every one is a way to point TMP at src/).
+    foreach ($envCommand in @(
+            @("`$env:TEMP = '$main\src'; `$env:TMP = '$main\src'", '$env:TEMP and $env:TMP assigned'),
+            @("`${env:TMP} = '$main\src'", 'the braced ${env:TMP} assignment'),
+            @("Set-Content env:TMP '$main\src'", 'Set-Content on the env: drive'),
+            @("Set-Location env:; Set-Item TMP '$main\src'", 'Set-Location env: before Set-Item'),
+            @("`$h = @{ Path = 'env:TMP'; Value = '$main\src' }; Set-Item @h", 'a splat over the env: drive'),
+            @("Remove-Item env:TMP", 'Remove-Item on the env: drive'),
+            @("`$env:TMP ??= '$main\src'", 'the null-coalescing assignment'),
+            @("[Environment]::SetEnvironmentVariable('TMP', '$main\src')", 'SetEnvironmentVariable'),
+            @("Set-ItemProperty -Path env:TMP -Name Value -Value '$main\src'", 'Set-ItemProperty on the env: drive'))) {
+        , @('PowerShell', @{ command = "$($envCommand[0]); pwsh -NoProfile -File '$($reviewerFixturePath['tempvar.ps1'])'" }, $work, $null, 2, "main session (#5518): $($envCommand[1]) before a GetTempPath script: denied")
+    }
+    , @('PowerShell', @{ command = "`${env:TMP} = '$main\src'; pwsh -NoProfile -File '$($reviewerFixturePath['tempvar.ps1'])'" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): the braced TMP assignment before a GetTempPath script: denied', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['tempvar.ps1'])'" }, $work, $null, 0, 'main session (#5518): the same GetTempPath script with the environment untouched: allowed')
+    foreach ($envScript in 'env-braced.ps1', 'env-setcontent.ps1', 'env-splat.ps1', 'env-null-coalesce.ps1') {
+        , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath[$envScript])'" }, $work, $null, 2, "main session (#5518): $envScript redirects the temp folder inside the script: denied")
+        , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath[$envScript])'" }, $work, 'r1', 2, "adversarial-reviewer (#5518): $envScript redirects the temp folder inside the script: denied", 'adversarial-reviewer')
+    }
+    # Review of the minimal design: variables named $tmp/$temp are not the TMP/TEMP environment variables.
+    , @('PowerShell', @{ command = "`$tmp = '$reviewerScratchDir'; pwsh -NoProfile -File `"`$tmp\selftest-safe.ps1`" -SelfTest" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): a launch through a $tmp variable is not a change of the environment: allowed', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "`$temp = '$reviewerScratchDir'; pwsh -NoProfile -File `"`$temp\selftest-safe.ps1`" -SelfTest" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): a launch through a $temp variable is not a change of the environment: allowed', 'adversarial-reviewer')
+    # A GUID or $PID name is not modelled: whatever a Replace makes of it, the target stays unresolved and, next to a
+    # src/ word, denied (for every caller).
+    foreach ($guidScript in 'guid-under-src.ps1', 'guid-dotdot-src.ps1', 'guid-replace-src.ps1', 'guid-n-replace-src.ps1', 'pid-replace-src.ps1') {
+        , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath[$guidScript])'" }, $work, 'r1', 2, "adversarial-reviewer (#5518): $guidScript writes under src/ through a GUID or PID name: denied", 'adversarial-reviewer')
+        , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath[$guidScript])'" }, $work, $null, 2, "main session (#5518): $guidScript writes under src/ through a GUID or PID name: denied")
+    }
+    # Host options with a value, by any unique prefix, in the `/` spelling and as `-opt:value`, are skipped before the
+    # script, and an option the hook does not know fails closed.
+    foreach ($hostOptions in @('-exec Bypass', '-wi Hidden', '-ExecutionPolicy Bypass', '-if text', '-of text', '-config x', '/nologo', '/exec Bypass', '-ep:Bypass', "/wd:$work", '-settings x', '-custompipename x', '-version 7.0')) {
+        , @('PowerShell', @{ command = "pwsh -NoProfile $hostOptions '$($ps1ScriptPath.SrcLiteral)'" }, $work, $null, 2, "main session (#5518): pwsh $hostOptions before a script that writes src/: the script is found and denied")
+    }
+    , @('PowerShell', @{ command = "pwsh -NoProfile -exec Bypass '$($reviewerFixturePath['selftest-safe.ps1'])' -SelfTest" }, $work, 'r1', 0, 'adversarial-reviewer (#5518): -exec Bypass before a safe self-test: allowed', 'adversarial-reviewer')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -nosuchoption '$($ps1ScriptPath.SrcLiteral)'" }, $work, $null, 2, 'main session (#5518): an option the hook does not know before the script: denied (fails closed)')
+    , @('PowerShell', @{ command = "pwsh -no '$($ps1ScriptPath.SrcLiteral)'" }, $work, $null, 2, 'main session (#5518): an ambiguous option prefix (-no) before the script: denied (fails closed)')
+    # A first positional that is not a .ps1 and may be an option or a script the hook cannot read fails closed: quoted, a
+    # variable, a dash that is not ASCII (pwsh reads U+2013..U+2015 as a dash), a value option, `--version`, `/f:script`.
+    foreach ($firstWord in @(
+            @("'-NoProfile'", 'a quoted option'),
+            @("-nop `"-File`"", 'a quoted -File'),
+            @('-nop $opt', 'a variable'),
+            @("$([char]0x2013)NoProfile", 'an en-dash option'),
+            @("$([char]0x2014)File", 'an em-dash -File'),
+            @('-EncodedArguments x', '-EncodedArguments with its value'))) {
+        , @('PowerShell', @{ command = "pwsh $($firstWord[0]) '$($ps1ScriptPath.SrcLiteral)'" }, $work, $null, 2, "main session (#5518): pwsh $($firstWord[1]) before a script that writes src/: denied")
+    }
+    foreach ($fileSpelling in '/f:', '/file:', '-file:') {
+        , @('PowerShell', @{ command = "pwsh -NoProfile $fileSpelling$($ps1ScriptPath.SrcLiteral)" }, $work, $null, 2, "main session (#5518): pwsh $fileSpelling<script> writing src/: the inline script is found and denied")
+    }
+    # Round 6: F1 the AST sees the environment changes the text patterns miss; F2 the last -wd wins (pwsh does).
+    foreach ($envScript in 'env-list-assign.ps1', 'env-foreach-var.ps1', 'env-ref.ps1') {
+        , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath[$envScript])'" }, $work, $null, 2, "main session (#5518): $envScript changes `$env:TMP, then writes under GetTempPath: denied")
+    }
+    , @('PowerShell', @{ command = "pwsh -NoProfile -wd '$work' -wd '$main\src' -File '$($ps1ScriptPath.WorkingDirectoryRel)'" }, $work, $null, 2, 'main session (#5518): two -wd, the last one (src) wins: the relative target is denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -wd '$work' -wo '$main\src' -File '$($ps1ScriptPath.WorkingDirectoryRel)'" }, $work, $null, 2, 'main session (#5518): -wd then -wo, the last one (src) wins: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -wd '$main\src' -wd '$work' -File '$($ps1ScriptPath.WorkingDirectoryRel)'" }, "$main\src", $null, 0, 'main session (#5518): two -wd, the last one (outside the checkout) wins: allowed')
+    # Round 5, thread 2: a script that sets $env:TEMP itself is not resolved under GetTempPath, so the path the command
+    # hands it (here under src/) is judged by the command.
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['env-assign-temp.ps1'])' '$main\src'" }, $work, $null, 2, 'main session (#5518): a script that assigns $env:TEMP from its argument and writes under GetTempPath, handed a src/ path: denied')
+    # Round 5, thread 3: what follows the script is the script's own arguments, not options of pwsh.
+    , @('PowerShell', @{ command = "pwsh -NoProfile '$($ps1ScriptPath.SrcLiteral)' /f '$($reviewerFixturePath['selftest-safe.ps1'])'" }, $work, $null, 2, 'main session (#5518): an argument /f after the script is not -File: the script that writes src/ is judged: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile '$($ps1ScriptPath.SrcLiteral)' --file '$($reviewerFixturePath['selftest-safe.ps1'])'" }, $work, $null, 2, 'main session (#5518): an argument --file after the script is not -File: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile '$($ps1ScriptPath.SrcLiteral)' $([char]0x2013)Command x" }, $work, $null, 2, 'main session (#5518): an argument en-dash Command after the script is not -Command: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.SrcLiteral)' -wd '$work'" }, $work, $null, 2, 'main session (#5518): -File script then -wd (the script''s argument): the script is judged: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -wd '$work' -File '$($ps1ScriptPath.SrcLiteral)'" }, $work, $null, 2, 'main session (#5518): -wd then -File script: the script is judged: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['selftest-safe.ps1'])' -wd '$work' -c y -f z" }, $work, $null, 0, 'main session (#5518): a safe script with arguments that look like options: allowed')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -c `"Set-Content '$main\src\x.cs' hi`"" }, $work, $null, 2, 'main session (#5518): -c with a command writing src/: denied')
+    # Round 5, thread 4: a working directory that does not exist (or is a file) is not a base: pwsh stays where it was.
+    foreach ($wdForm in '-wd', '-wo', '/wd', '--wd', '-WorkingDirectory') {
+        foreach ($badDir in @(@("$work\no-such-dir", 'a missing directory'), @($ps1ScriptPath.SrcLiteral, 'a file'))) {
+            , @('PowerShell', @{ command = "pwsh -NoProfile $wdForm '$($badDir[0])' -File '$($ps1ScriptPath.WorkingDirectoryRel)'" }, "$main\src", $null, 2, "main session (#5518): $wdForm $($badDir[1]) does not move the base: the relative target stays in the cwd under src/: denied")
+        }
+    }
+    , @('PowerShell', @{ command = "pwsh -NoProfile -wd '$work' -File '$($ps1ScriptPath.WorkingDirectoryRel)'" }, "$main\src", $null, 0, 'main session (#5518): an existing -wd outside the checkout moves the base: allowed')
+    # Round 4: `--wd` is -wd, the options of the script are not options of pwsh, a typographic dash starts -Command too.
+    , @('PowerShell', @{ command = "pwsh -NoProfile --wd '$main\src' '$($ps1ScriptPath.WorkingDirectoryRel)'" }, $work, $null, 2, 'main session (#5518): --wd into src/ before a script with a relative target: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile --workingdirectory '$main\src' -File '$($ps1ScriptPath.WorkingDirectoryRel)'" }, $work, $null, 2, 'main session (#5518): --workingdirectory into src/ before -File with a relative target: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile --file '$($ps1ScriptPath.SrcLiteral)'" }, $work, $null, 2, 'main session (#5518): --file <script> writing src/: denied')
+    , @('PowerShell', @{ command = "pwsh /f:$($ps1ScriptPath.WorkingDirectoryRel) -wd '$work'" }, "$main\src", $null, 2, 'main session (#5518): /f:script followed by the script''s own -wd: the -wd is the script''s argument, the cwd under src/ is the base: denied')
+    , @('PowerShell', @{ command = "pwsh -File '$($ps1ScriptPath.WorkingDirectoryRel)' -wd '$work'" }, "$main\src", $null, 2, 'main session (#5518): -File script followed by the script''s own -wd: the cwd under src/ is the base: denied')
+    , @('PowerShell', @{ command = "pwsh -NoProfile /f:" }, $work, $null, 2, 'main session (#5518): /f: with no script: denied (the script is unresolved)')
+    , @('PowerShell', @{ command = "pwsh $([char]0x2013)NoProfile $([char]0x2013)Command `"Set-Content '$main\src\x.cs' hi`"" }, $work, $null, 2, 'main session (#5518): -Command with an en dash writing src/: the wrapped command is read and denied')
+    , @('PowerShell', @{ command = "pwsh $([char]0x2014)c `"Set-Content '$main\src\x.cs' hi`"" }, $work, $null, 2, 'main session (#5518): an em-dash -c writing src/: denied')
+    foreach ($infoOption in '--version', '--help', '-version', '-help') {
+        , @('PowerShell', @{ command = "pwsh -NoProfile $infoOption" }, $work, $null, 0, "main session (#5518): pwsh -NoProfile $infoOption names no script: allowed")
+    }
+    , @('PowerShell', @{ command = "pwsh -NoProfile -nosuchoption '$($reviewerFixturePath['selftest-safe.ps1'])'" }, $work, 'r1', 2, 'adversarial-reviewer (#5518): an unknown option before a safe script: denied, naming the literal-path way out', 'adversarial-reviewer', 'cannot resolve')
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['guid-loose.ps1'])'" }, "$main\src", $null, 2, 'main session (#5518): a loose GUID name launched from a cwd under src/ is denied (the target is unresolved and the cwd is src/)')
+    # An environment change that names the env: drive, whichever cmdlet, before a script that reads $env: (the old rule).
+    foreach ($envCommand in @("Remove-Item env:TEMP", "Set-Content env:TEMP '$main\src'", "New-Item env:TEMP -Value '$main\src' -Force", "Set-ItemProperty -Path env:TEMP -Name Value -Value '$main\src'")) {
+        , @('PowerShell', @{ command = "$envCommand; pwsh -NoProfile -File '$($reviewerFixturePath['env-read.ps1'])'" }, $work, $null, 2, "main session (#5518): '$envCommand' before a script that reads `$env:TEMP: denied")
+    }
+    , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($reviewerFixturePath['env-read.ps1'])'" }, $work, $null, 0, 'main session (#5518): the same script with the environment untouched: allowed')
+    # The positional spelling `pwsh -wo <dir> script.ps1` (no -File) tracks the prefix too.
+    foreach ($wdSpelling in '-wo', '-wor', '/wd', '/wo') {
+        , @('PowerShell', @{ command = "pwsh -NoProfile $wdSpelling '$main\src' '$($ps1ScriptPath.WorkingDirectoryRel)'" }, $work, $null, 2, "main session (#5518): positional script after $wdSpelling into src/: denied")
+    }
+    # The cwd tracker follows every prefix of -WorkingDirectory (pwsh accepts them) and the `/` spelling.
+    foreach ($wdSpelling in '-wd', '-wo', '-work', '-WorkingDirectory', '/wd', '/work') {
+        , @('PowerShell', @{ command = "pwsh -NoProfile $wdSpelling '$main\src' -File '$($ps1ScriptPath.WorkingDirectoryRel)'" }, $work, $null, 2, "main session (#5518): $wdSpelling into src/ is the base of a relative target: denied")
+    }
 )
 
 # require-specialists.ps1 (Stop gate) runs against a fake project with a real git worktree.
@@ -2212,6 +2381,170 @@ exit 1
         Invoke-HookCase $prohibited $json $expected $label
     }
 
+    # #5721: require-maxcpucount denies a compiling dotnet build/test/publish/pack/run without -maxcpucount:N, N 1..4.
+    # tool, command, expected, label, message fragment (denials only)
+    $maxCpuCases = @(
+        # Denied: no flag, a wrong number, no number.
+        @('PowerShell', 'dotnet build', 2, 'build without the flag', 'maxcpucount'),
+        @('PowerShell', 'dotnet build Encina.slnx --configuration Release', 2, 'build of a solution without the flag', '-maxcpucount:2'),
+        @('PowerShell', 'dotnet test tests\X.UnitTests --filter "FullyQualifiedName~Foo.cs"', 2, 'test without the flag, a .cs inside a --filter value', 'dotnet test'),
+        @('PowerShell', 'dotnet publish src\X -c Release', 2, 'publish without the flag', 'dotnet publish'),
+        @('PowerShell', 'dotnet pack src\X', 2, 'pack without the flag', 'dotnet pack'),
+        @('PowerShell', 'dotnet run --project src\X', 2, 'run of a project without the flag', 'dotnet run'),
+        @('PowerShell', 'dotnet run', 2, 'run without arguments is a project run', 'dotnet run'),
+        @('PowerShell', 'dotnet.exe build', 2, 'dotnet.exe', 'dotnet build'),
+        @('PowerShell', 'dotnet build -maxcpucount:8', 2, 'N 8 is above 4', 'N from 1 to 4'),
+        @('PowerShell', 'dotnet build -maxcpucount:0', 2, 'N 0', '-maxcpucount:0'),
+        @('PowerShell', 'dotnet build -m:0', 2, '-m:0', '-m:0'),
+        @('PowerShell', 'dotnet build -m:5', 2, '-m:5', 'dotnet build'),
+        @('PowerShell', 'dotnet build -maxcpucount', 2, 'bare -maxcpucount means all cores', 'dotnet build'),
+        @('PowerShell', 'dotnet build -m', 2, 'bare -m means all cores', 'dotnet build'),
+        @('PowerShell', 'dotnet build -m 2', 2, 'the space form is a second project for MSBuild (MSB1008)', 'MSB1008'),
+        @('PowerShell', 'dotnet test -maxcpucount 2', 2, 'the long space form', 'MSB1008'),
+        @('PowerShell', 'dotnet build -m 2', 2, 'the corrected command of the space form has no stray 2', 'Run: dotnet build -maxcpucount:2 \.'),
+        @('PowerShell', 'dotnet build -m:99999999999', 2, 'a huge N is denied, not a hook failure that allows', 'N from 1 to 4'),
+        @('PowerShell', 'dotnet build -m:2 -m:8', 2, 'a wrong last switch beats an earlier valid one', '-m:8'),
+        @('PowerShell', 'dotnet build -maxcpucount:2 -m', 2, 'a bare -m after a valid switch', 'dotnet build'),
+        @('PowerShell', 'dotnet publish -r win-x64 --self-contained -maxcpucount:2', 0, 'a flag after the --self-contained switch', ''),
+        @('PowerShell', 'dotnet build -maxcpucount:abc', 2, 'a non-numeric N', 'dotnet build'),
+        @('PowerShell', 'dotnet test -- -m:2', 2, 'a flag after -- belongs to the test host', 'dotnet test'),
+        @('PowerShell', 'dotnet run --project src\X -- -m:2', 2, 'a flag after -- belongs to the program', 'dotnet run'),
+        @('PowerShell', 'dotnet test -- --no-build', 2, '--no-build after -- belongs to the test host', 'dotnet test'),
+        @('PowerShell', 'dotnet run -c Release', 2, 'a value option is not a file-based app', 'dotnet run'),
+        # Denied: a quoted -- is the same separator (the program receives the same argument).
+        @('PowerShell', 'dotnet run "--" --no-build', 2, 'a quoted -- is the separator: --no-build after it belongs to the program', 'dotnet run'),
+        @('Bash', 'dotnet run "--" --no-build', 2, 'Bash: a quoted -- is the separator', 'dotnet run'),
+        @('PowerShell', "dotnet test '--' -m:2", 2, 'a single-quoted -- hides the flag after it', 'dotnet test'),
+        @('PowerShell', 'dotnet run -m:2 "--" --no-build', 0, 'a quoted -- after the flag is fine', ''),
+        # Denied: an MSBuild slash switch is not a file-based app, even when its value ends in .cs.
+        @('PowerShell', 'dotnet build /p:SomeFile=foo.cs', 2, 'a slash property switch whose value ends in .cs is not a file-based app', 'dotnet build'),
+        @('Bash', 'dotnet build /p:SomeFile=foo.cs', 2, 'Bash: a slash property switch ending in .cs', 'dotnet build'),
+        @('PowerShell', 'dotnet test /nologo /p:A=b.cs', 2, 'slash switches before the first positional', 'dotnet test'),
+        @('PowerShell', 'dotnet build /p:SomeFile=foo.cs -m:2', 0, 'a slash property switch with the flag', ''),
+        @('PowerShell', 'dotnet build C:\x\app.cs', 0, 'an absolute Windows source path stays a file-based app', ''),
+        @('Bash', 'dotnet build /abs/app.cs', 0, 'Bash: an absolute Unix source path stays a file-based app', ''),
+        @('Bash', 'dotnet run /abs/dir/app.cs -- --x', 0, 'Bash: an absolute Unix source path with arguments', ''),
+        # Denied: an equals-form CPU switch is wrong even next to a valid one (MSBuild reads the last switch, MSB1001).
+        @('PowerShell', 'dotnet build -m:2 -m=8', 2, 'an equals-form switch after a valid one', '-m=8'),
+        @('Bash', 'dotnet build -maxcpucount:2 -maxcpucount=3', 2, 'Bash: a long equals-form switch after a valid one', 'maxcpucount=3'),
+        @('PowerShell', 'dotnet test -m=2 -m:2', 2, 'an equals-form switch before a valid one', '-m=2'),
+        # Denied: a dynamic value whose literal numeric prefix is already out of range (the suffix cannot lower it).
+        @('PowerShell', 'dotnet build -m:16$x', 2, 'a literal prefix 16 with a dynamic suffix', '-m:16'),
+        @('PowerShell', 'dotnet build -m:2 -m:16$x', 2, 'a valid switch cannot hide a dynamic switch with prefix 16', '-m:16'),
+        @('PowerShell', 'dotnet build -m:5$x', 2, 'a literal prefix 5 with a dynamic suffix', '-m:5'),
+        @('PowerShell', 'dotnet build -m:99999999999999999999$x', 2, 'a huge literal prefix is denied without an overflow', 'N from 1 to 4'),
+        @('PowerShell', 'dotnet build -m:0016$x', 2, 'leading zeros do not hide a prefix of 16', '-m:0016'),
+        @('PowerShell', 'dotnet build -m:2$x', 0, 'a prefix 2 may still be 2 (empty suffix)', ''),
+        @('PowerShell', 'dotnet build -m:0$x', 0, 'a prefix 0 may still become 02', ''),
+        @('PowerShell', 'dotnet build -m:$x2', 0, 'a wholly dynamic start cannot be read and is accepted', ''),
+        # Allowed: the attached forms of --file (System.CommandLine accepts a space, = or : as the delimiter).
+        @('PowerShell', 'dotnet run --file=x.cs', 0, 'run --file=x.cs', ''),
+        @('PowerShell', 'dotnet run --file:x.cs -- --check', 0, 'run --file:x.cs with arguments', ''),
+        @('Bash', 'dotnet run --file=.github/scripts/x.cs', 0, 'Bash: run --file=path', ''),
+        @('PowerShell', 'dotnet run --file=x.txt', 2, 'an attached --file that is not a .cs file is no file-based app', 'dotnet run'),
+        @('PowerShell', 'dotnet run --filex=a.cs', 2, 'a longer option starting with --file is no file-based app', 'dotnet run'),
+        # Denied: the corrected command in the message keeps each argument one argument (shell-appropriate quoting).
+        @('PowerShell', 'dotnet test --filter "FullyQualifiedName~A|FullyQualifiedName~B"', 2, 'the corrected command quotes a filter with a pipe (PowerShell)', "Run: dotnet test --filter 'FullyQualifiedName~A\|FullyQualifiedName~B' -maxcpucount:2 \."),
+        @('Bash', 'dotnet test --filter "FullyQualifiedName~A|FullyQualifiedName~B"', 2, 'the corrected command quotes a filter with a pipe (Bash)', "Run: dotnet test --filter 'FullyQualifiedName~A\|FullyQualifiedName~B' -maxcpucount:2 \."),
+        @('PowerShell', 'dotnet build "my dir\x.csproj"', 2, 'the corrected command keeps a path with a space as one argument (PowerShell)', "Run: dotnet build 'my dir\\x\.csproj' -maxcpucount:2 \."),
+        @('Bash', 'dotnet build "my dir/x.csproj"', 2, 'the corrected command keeps a path with a space as one argument (Bash)', "Run: dotnet build 'my dir/x\.csproj' -maxcpucount:2 \."),
+        @('PowerShell', 'dotnet run --project src\X -- --name "a b"', 2, 'the arguments after -- are quoted too', "Run: dotnet run --project src\\X -maxcpucount:2 -- --name 'a b' \."),
+        @('PowerShell', "dotnet build 'it''s here\x.csproj'", 2, 'a single quote inside an argument is doubled (PowerShell)', "'it''s here\\x\.csproj'"),
+        @('Bash', 'dotnet build "it''s here/x.csproj"', 2, 'a single quote inside an argument is closed and escaped (Bash)', "'it'\\''s here/x\.csproj'"),
+        @('PowerShell', 'foreach ($p in $projects) { dotnet build $p }', 2, 'a variable argument stays unquoted so it still expands', 'Run: dotnet build \$p -maxcpucount:2 \.'),
+        # Denied: a comma or @ is not a plain PowerShell token (an array or a splat when pasted), so it is quoted there.
+        @('PowerShell', 'dotnet test --filter "A,B"', 2, 'the corrected command quotes a comma (PowerShell)', "Run: dotnet test --filter 'A,B' -maxcpucount:2 \."),
+        @('PowerShell', 'dotnet build "@x"', 2, 'the corrected command quotes a leading @ (PowerShell)', "Run: dotnet build '@x' -maxcpucount:2 \."),
+        @('Bash', 'dotnet test --filter "A,B"', 2, 'Bash: a comma stays plain', "Run: dotnet test --filter A,B -maxcpucount:2 \."),
+        # Denied inside chains and bodies, PowerShell syntax.
+        @('PowerShell', 'Set-Location x; dotnet build', 2, 'after ;', 'dotnet build'),
+        @('PowerShell', 'git status && dotnet test', 2, 'after &&', 'dotnet test'),
+        @('PowerShell', 'dotnet build -m:2 && dotnet test', 2, 'the second statement of a chain lacks the flag', 'dotnet test'),
+        @('PowerShell', 'dotnet build -m:2; dotnet pack', 2, 'the second statement after ; lacks the flag', 'dotnet pack'),
+        @('PowerShell', 'dotnet build 2>&1 | Select-Object -Last 5', 2, 'before a pipe', 'dotnet build'),
+        @('PowerShell', 'foreach ($p in $projects) { dotnet build $p }', 2, 'in a foreach body', 'dotnet build'),
+        @('PowerShell', 'if ($ok) { dotnet test } else { dotnet build -m:2 }', 2, 'in an if body', 'dotnet test'),
+        @('PowerShell', '$projects | ForEach-Object { dotnet publish $_ }', 2, 'in a ForEach-Object block', 'dotnet publish'),
+        @('PowerShell', '& dotnet build', 2, 'call operator', 'dotnet build'),
+        @('PowerShell', 'pwsh -NoProfile -Command "dotnet build"', 2, 'inside a pwsh -Command wrapper', 'dotnet build'),
+        @('PowerShell', 'dotnet build --no-restore', 2, 'only --no-restore', 'dotnet build'),
+        # Denied, Bash syntax.
+        @('Bash', 'dotnet build', 2, 'Bash: build without the flag', 'dotnet build'),
+        @('Bash', 'cd src && dotnet test --no-restore', 2, 'Bash: after &&', 'dotnet test'),
+        @('Bash', 'dotnet build -maxcpucount:8 || true', 2, 'Bash: N 8 before ||', 'N from 1 to 4'),
+        @('Bash', 'echo a; dotnet pack', 2, 'Bash: after ;', 'dotnet pack'),
+        @('Bash', 'dotnet test | tee out.txt', 2, 'Bash: before a pipe', 'dotnet test'),
+        @('Bash', "bash -c 'dotnet build'", 2, 'Bash: inside bash -c', 'dotnet build'),
+        @('Bash', 'dotnet run --project src/X', 2, 'Bash: run of a project', 'dotnet run'),
+        # Allowed: the flag with N 1..4, in every spelling.
+        @('PowerShell', 'dotnet build -maxcpucount:1', 0, 'N 1', ''),
+        @('PowerShell', 'dotnet build -maxcpucount:4', 0, 'N 4', ''),
+        @('PowerShell', 'dotnet build Encina.slnx -m:2', 0, '-m:2', ''),
+        @('PowerShell', 'dotnet build /maxcpucount:2', 0, '/maxcpucount:2', ''),
+        @('PowerShell', 'dotnet build /m:3', 0, '/m:3', ''),
+        @('PowerShell', 'dotnet build --maxcpucount:2', 0, '--maxcpucount:2', ''),
+        @('PowerShell', 'dotnet build -maxcpucount=2', 2, '-maxcpucount=2 is an unknown switch for MSBuild (MSB1001): only the colon form counts', 'maxcpucount:N'),
+        @('PowerShell', 'dotnet build -m=2', 2, '-m=2 is an unknown switch for MSBuild (MSB1001)', 'maxcpucount:N'),
+        @('Bash', 'NAME=1 dotnet build', 2, 'Bash: a NAME=value prefix does not hide the program', 'dotnet build'),
+        @('Bash', 'NAME=1 dotnet build -m:2', 0, 'Bash: a NAME=value prefix with the flag', ''),
+        @('Bash', 'echo $(dotnet build)', 2, 'Bash: a command substitution is a statement of its own', 'dotnet build'),
+        @('Bash', 'echo $(dotnet build -m:2)', 0, 'Bash: a command substitution with the flag', ''),
+        @('PowerShell', 'dotnet build -m:04', 0, 'a leading zero is still N 4', ''),
+        @('PowerShell', 'dotnet build -M:2', 0, 'the switch letter is case-insensitive', ''),
+        @('PowerShell', 'dotnet build -MAXCPUCOUNT:2', 0, 'the switch name is case-insensitive', ''),
+        @('PowerShell', 'dotnet test tests\X -c Release --no-restore -maxcpucount:2', 0, 'test with the flag after other options', ''),
+        @('PowerShell', 'dotnet test -m:2 -- RunConfiguration.X=1', 0, 'flag before --', ''),
+        @('PowerShell', 'dotnet run --project src\X -m:2 -- --args', 0, 'run of a project with the flag', ''),
+        @('PowerShell', 'dotnet publish src\X -c Release -maxcpucount:2', 0, 'publish with the flag', ''),
+        @('PowerShell', 'dotnet pack src\X -m:1', 0, 'pack with the flag', ''),
+        @('PowerShell', 'dotnet build -m:$n', 0, 'a variable N cannot be read and is accepted', ''),
+        @('PowerShell', 'dotnet build -maxcpucount:2; dotnet test -m:2', 0, 'a chain where every statement has the flag', ''),
+        @('PowerShell', 'foreach ($p in $projects) { dotnet build $p -m:2 }', 0, 'a foreach body with the flag', ''),
+        @('Bash', 'dotnet build -maxcpucount:2 && dotnet test -m:2', 0, 'Bash chain with the flag', ''),
+        @('Bash', 'dotnet test --no-build', 0, 'Bash: --no-build', ''),
+        # Allowed: nothing is compiled.
+        @('PowerShell', 'dotnet test --no-build', 0, 'test with --no-build', ''),
+        @('PowerShell', 'dotnet test tests\X --no-build --filter "Name~a"', 0, 'test with --no-build and a filter', ''),
+        @('PowerShell', 'dotnet run --no-build --project src\X', 0, 'run with --no-build', ''),
+        @('PowerShell', 'dotnet publish --no-build', 0, 'publish with --no-build', ''),
+        @('PowerShell', 'dotnet pack --no-build', 0, 'pack with --no-build', ''),
+        @('PowerShell', 'dotnet build --help', 0, 'build --help', ''),
+        @('PowerShell', 'dotnet test -h', 0, 'test -h', ''),
+        # Allowed: file-based apps.
+        @('PowerShell', 'dotnet run --file x.cs', 0, 'run --file', ''),
+        @('PowerShell', 'dotnet run --file .github/scripts/changelog-fragments.cs -- --check', 0, 'run --file with arguments', ''),
+        @('PowerShell', 'dotnet run x.cs', 0, 'run x.cs', ''),
+        @('PowerShell', 'dotnet run tools\ai\local-ai-ask.cs -- --task t', 0, 'run x.cs with arguments', ''),
+        @('PowerShell', 'dotnet build x.cs', 0, 'file-based app build', ''),
+        @('PowerShell', 'dotnet run -c Release x.cs', 0, 'run x.cs after a value option', ''),
+        @('Bash', 'dotnet run --file x.cs', 0, 'Bash: run --file', ''),
+        @('Bash', 'dotnet run x.cs', 0, 'Bash: run x.cs', ''),
+        # Allowed: other dotnet verbs and other programs.
+        @('PowerShell', 'dotnet --version', 0, '--version', ''),
+        @('PowerShell', 'dotnet --info', 0, '--info', ''),
+        @('PowerShell', 'dotnet format Encina.slnx --verify-no-changes', 0, 'format rejects the flag', ''),
+        @('PowerShell', 'dotnet new classlib', 0, 'new', ''),
+        @('PowerShell', 'dotnet restore Encina.slnx', 0, 'restore', ''),
+        @('PowerShell', 'dotnet tool restore', 0, 'tool', ''),
+        @('PowerShell', 'dotnet nuget locals all --clear', 0, 'nuget', ''),
+        @('PowerShell', 'dotnet msbuild small.proj -getProperty:X', 0, 'dotnet msbuild is out of scope', ''),
+        @('PowerShell', 'dotnet clean', 0, 'clean', ''),
+        @('PowerShell', 'dotnet', 0, 'bare dotnet', ''),
+        @('PowerShell', 'git commit -m "dotnet build without flag"', 0, 'the words in a string', ''),
+        @('PowerShell', "Select-String -Pattern 'dotnet build' -Path x.md", 0, 'the words as a pattern', ''),
+        @('PowerShell', 'Write-Output "dotnet test"', 0, 'the words in Write-Output', ''),
+        @('PowerShell', '# dotnet build', 0, 'a comment', ''),
+        @('PowerShell', 'gh pr comment 5 --body-file b.md', 0, 'another program', ''),
+        @('PowerShell', '', 0, 'empty command', ''),
+        @('Bash', 'echo dotnet build', 0, 'Bash: words as arguments', '')
+    )
+    foreach ($case in $maxCpuCases) {
+        $tool, $command, $expected, $label, $fragment = $case
+        $json = @{ tool_name = $tool; cwd = $work; tool_input = @{ command = $command } } | ConvertTo-Json -Compress
+        Invoke-HookCase $maxCpu $json $expected "#5721 $label" '' '' 0 $fragment
+    }
+    Invoke-HookCase $maxCpu 'not json' 0 '#5721 malformed payload'
+
     $env:CLAUDE_PROJECT_DIR = $main
     foreach ($case in $ownershipCases) {
         $hookAgent, $tool, $path, $caseCwd, $expected, $label, $agentType = $case
@@ -2495,14 +2828,14 @@ exit 1
     }
 
     foreach ($case in $orchestratorCases) {
-        $tool, $toolInput, $caseCwd, $agentId, $expected, $label, $agentType = $case
+        $tool, $toolInput, $caseCwd, $agentId, $expected, $label, $agentType, $messagePattern = $case
         $payload = @{ tool_name = $tool; cwd = $caseCwd; tool_input = $toolInput }
         if ($agentId) {
             $payload.agent_id = $agentId
             if ($agentType -ne '-') { $payload.agent_type = $(if ($agentType) { $agentType } else { 'issue-worker' }) }
         }
         $json = if ($toolInput.command -eq 'not json') { 'not json' } else { $payload | ConvertTo-Json -Compress }
-        Invoke-HookCase $orchestrator $json $expected $label
+        Invoke-HookCase $orchestrator $json $expected $label -StderrPattern $messagePattern
     }
 
     # #4614: the guards sanction the tracked script by path and do not read its -Sp, so the script itself refuses an

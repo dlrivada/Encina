@@ -30,9 +30,11 @@ namespace Encina.Messaging.Scheduling;
 /// and returns without entering the loop.
 /// </para>
 /// <para>
-/// <b>Exception isolation</b>: the outer loop catches all non-<see cref="OperationCanceledException"/>
-/// exceptions to prevent crash-looping. Individual message failures are handled inside
-/// the orchestrator via the <see cref="IScheduledMessageRetryPolicy"/>.
+/// <b>Exception isolation</b>: the outer loop catches every exception of a cycle, including an
+/// <see cref="OperationCanceledException"/> that does not come from the stopping token, to prevent
+/// crash-looping. Individual message failures are handled inside the orchestrator via the
+/// <see cref="IScheduledMessageRetryPolicy"/>. The pause between cycles runs on the injected
+/// <see cref="TimeProvider"/>.
 /// </para>
 /// <para>
 /// <b>Deferred cross-cutting integrations</b> (tracked as separate issues):
@@ -120,7 +122,7 @@ public sealed class ScheduledMessageProcessor : BackgroundService
 
             try
             {
-                await Task.Delay(_options.ProcessingInterval, stoppingToken).ConfigureAwait(false);
+                await Task.Delay(_options.ProcessingInterval, _timeProvider, stoppingToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

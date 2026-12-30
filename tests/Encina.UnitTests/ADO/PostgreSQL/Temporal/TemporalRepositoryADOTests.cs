@@ -403,11 +403,11 @@ public class TemporalRepositoryADOTests
     #region ListAsOfAsync
 
     [Fact]
-    public void ListAsOfAsync_NullSpecification_ThrowsArgumentNullException()
+    public async Task ListAsOfAsync_NullSpecification_ThrowsArgumentNullException()
     {
         var repository = CreateRepository();
 
-        Should.ThrowAsync<ArgumentNullException>(async () =>
+        await Should.ThrowAsync<ArgumentNullException>(async () =>
             await repository.ListAsOfAsync(null!, DateTime.UtcNow));
     }
 

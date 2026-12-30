@@ -109,6 +109,37 @@ public sealed class SoftDeleteInterceptorTests : IDisposable
     }
 
     [Fact]
+    public void SaveChanges_WhenEntityDeleted_ShouldConvertToSoftDelete()
+    {
+        // Arrange: the synchronous SavingChanges override has its own path
+        var options = CreateDbContextOptions();
+        using var context = new SoftDeleteTestDbContext(options);
+        context.Database.EnsureCreated();
+
+        var orderId = Guid.NewGuid();
+        var order = new TestSoftDeletableOrder
+        {
+            Id = orderId,
+            CustomerName = "Test Customer",
+            Total = 100m
+        };
+        context.Orders.Add(order);
+        context.SaveChanges();
+
+        // Act
+        context.Orders.Remove(order);
+        context.SaveChanges();
+
+        // Assert - Entity should still exist but be soft deleted
+        var deletedOrder = context.Orders
+            .IgnoreQueryFilters()
+            .FirstOrDefault(o => o.Id == orderId);
+
+        deletedOrder.ShouldNotBeNull();
+        deletedOrder.IsDeleted.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task SaveChangesAsync_WhenEntityDeleted_ShouldSetDeletedAtUtc()
     {
         // Arrange

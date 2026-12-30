@@ -861,14 +861,14 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "unit": 88,
-        "guard": 20,
+        "unit": 94,
+        "guard": 24,
         "integration": 70
       },
       "justifications": {
-        "unit": "Provider processors run their cycles against fake stores; the host-loop delay and error-logging lines stay uncovered.",
-        "guard": "Guard tests reach 24.19% (measured) through the constructor null checks and the MaxRetryDelay/BaseRetryDelay option validation; the processing cycle and host loop stay with the unit and integration flags.",
-        "integration": "Provider processor tests run real cycles against the databases (measured 71%)."
+        "unit": "Unit and host tests run the cycles, the delay, failures, cancellation and shutdown against fake stores; only the unknown-notification-type branch stays uncovered (measured 95.08%).",
+        "guard": "Guard tests reach 24.59% (measured) through the constructor null checks and the MaxRetryDelay/BaseRetryDelay option validation; the processing cycle and host loop stay with the unit and integration flags.",
+        "integration": "Provider processor tests run real cycles against the databases (measured 70.49%)."
       }
     },
     "Outbox/OutboxRetryBackoff.cs": {
@@ -1242,12 +1242,12 @@
       "defaultRule": "*Builder.cs",
       "reason": "Fluent builder with validation",
       "targets": {
-        "unit": 95,
-        "guard": 75
+        "unit": 100,
+        "guard": 90
       },
       "justifications": {
-        "unit": "Unit tests cover step registration, default names, completion, timeout and every build path (measured 100%).",
-        "guard": "Guard tests reach the slip type, completion handler and timeout checks and the builds used by the runner guard tests (measured 78%)."
+        "unit": "Unit tests build slips with every builder method, including both completion handler overloads and both timeout limits (measured 100%).",
+        "guard": "Guard tests reach the slip type, completion handler and both timeout range checks and the builds used by the runner guard tests (measured 90%)."
       }
     },
     "RoutingSlip/RoutingSlipContext.cs": {
@@ -1294,15 +1294,18 @@
     },
     "RoutingSlip/RoutingSlipOptions.cs": {
       "defaultTests": [
-        "unit"
+        "unit",
+        "guard"
       ],
       "defaultRule": "*Options.cs",
       "reason": "Configuration POCO with defaults and validation",
       "targets": {
-        "unit": 100
+        "unit": 100,
+        "guard": 100
       },
       "justifications": {
-        "unit": "Unit tests read every default and set every property of the options (measured 100%)."
+        "unit": "Unit tests read every default, set every property and check both timeout range limits (measured 100%).",
+        "guard": "Guard tests reach the timeout range validation (zero, negative and above the timer maximum) and the defaults the runner guard tests read (measured 100%)."
       }
     },
     "RoutingSlip/RoutingSlipResult.cs": {
@@ -1329,12 +1332,12 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "unit": 95,
-        "guard": 90
+        "unit": 99,
+        "guard": 95
       },
       "justifications": {
-        "unit": "Unit tests run whole slips, steps, compensation and the cancellation and failure error categories; the unreachable Right branch that builds routingslip.step_failed cannot be asserted through a public result, so the completeness static scan is its check (measured 99%).",
-        "guard": "Guard tests reach the constructor and RunAsync argument checks, the runs they start and the fail-closed compensation paths (measured 92%)."
+        "unit": "Unit tests run whole slips, steps, compensation, timeouts and the cancellation and failure error categories; the unreachable Right branch that builds routingslip.step_failed cannot be asserted through a public result, so the completeness static scan is its check (measured 99%).",
+        "guard": "Guard tests reach the constructor and RunAsync argument checks, the runs they start, the timeout expiry and the fail-closed compensation paths (measured 96%)."
       }
     },
     "RoutingSlip/RoutingSlipStatus.cs": {
@@ -1354,11 +1357,11 @@
       "reason": "Fluent builder with validation",
       "targets": {
         "unit": 95,
-        "guard": 60
+        "guard": 65
       },
       "justifications": {
         "unit": "Unit tests cover every Execute and Compensate overload, metadata and the closing methods with and without Execute (measured 95%).",
-        "guard": "Guard tests reach the Execute, Compensate, WithMetadata, OnCompletion and WithTimeout argument checks, default step names and the steps built by runs (measured 65%)."
+        "guard": "Guard tests reach the Execute, Compensate, WithMetadata, OnCompletion and WithTimeout argument checks, default step names and the steps built by runs (measured 70%)."
       }
     },
     "RoutingSlip/RoutingSlipStepDefinition.cs": {
@@ -1719,7 +1722,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 90, "guard": 21 },
+      "justifications": {
+        "unit": "Unit and host tests drive the loop on a fake clock: store Left, thrown store, scope disposal failure and shutdown; the disabled path and the successful-dispatch branch stay uncovered (measured 92.31%).",
+        "guard": "Guard tests reach the constructor null checks and the valid null TimeProvider case only; the loop and the cycle are behavior covered by the unit flag (measured 21.54%)."
+      }
     },
     "Scheduling/SchedulerOrchestrator.cs": {
       "defaultTests": [

@@ -205,11 +205,15 @@ public sealed record DomainBuilderError(
     /// <summary>
     /// Creates an error for business rule violations.
     /// </summary>
-    public static DomainBuilderError BusinessRulesViolated(IReadOnlyList<string> violations) =>
-        new(
+    public static DomainBuilderError BusinessRulesViolated(IReadOnlyList<string> violations)
+    {
+        ArgumentNullException.ThrowIfNull(violations);
+
+        return new(
             $"Business rules violated: {string.Join("; ", violations)}",
             "BUILDER_RULES_VIOLATED",
             violations);
+    }
 
     /// <summary>
     /// Creates an error for an invalid state.
@@ -610,7 +614,7 @@ public readonly struct DateRange : IEquatable<DateRange>
     public static DateRange From(DateOnly start, DateOnly end)
     {
         if (end < start)
-            throw new ArgumentException("End date cannot be before start date");
+            throw new ArgumentException("End date cannot be before start date", nameof(end));
         return new DateRange(start, end);
     }
 
@@ -726,7 +730,7 @@ public readonly struct TimeRange : IEquatable<TimeRange>
     public static TimeRange From(TimeOnly start, TimeOnly end)
     {
         if (end <= start)
-            throw new ArgumentException("End time must be after start time");
+            throw new ArgumentException("End time must be after start time", nameof(end));
         return new TimeRange(start, end);
     }
 

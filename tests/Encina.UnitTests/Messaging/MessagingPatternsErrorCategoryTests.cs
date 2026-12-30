@@ -165,7 +165,25 @@ public sealed class MessagingPatternsErrorCategoryTests
     #region Routing slip
 
     [Fact]
-    public async Task RoutingSlip_StepCancelled_IsCancelled()
+    public async Task RoutingSlip_CancelledByTheCaller_IsCancelled()
+    {
+        using var cts = new CancellationTokenSource();
+        var definition = RoutingSlipBuilder.Create<TestData>("Slip")
+            .Step("Cancel").Execute((_, _, _) =>
+            {
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            })
+            .Build();
+
+        var result = await NewRoutingSlipRunner().RunAsync(definition, new TestData(), cts.Token);
+
+        CodeOf(result).ShouldBe(RoutingSlipErrorCodes.HandlerCancelled);
+        CategoryOf(result).ShouldBe(ErrorCategory.Cancelled);
+    }
+
+    [Fact]
+    public async Task RoutingSlip_StepCancelsOnItsOwn_IsInternal()
     {
         var definition = RoutingSlipBuilder.Create<TestData>("Slip")
             .Step("Cancel").Execute((_, _, _) => throw new OperationCanceledException())
@@ -173,8 +191,8 @@ public sealed class MessagingPatternsErrorCategoryTests
 
         var result = await NewRoutingSlipRunner().RunAsync(definition, new TestData());
 
-        CodeOf(result).ShouldBe(RoutingSlipErrorCodes.HandlerCancelled);
-        CategoryOf(result).ShouldBe(ErrorCategory.Cancelled);
+        CodeOf(result).ShouldBe(RoutingSlipErrorCodes.HandlerFailed);
+        CategoryOf(result).ShouldBe(ErrorCategory.Internal);
     }
 
     [Fact]

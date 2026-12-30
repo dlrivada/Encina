@@ -229,7 +229,8 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
             createdAtEntity.CreatedAtUtc = nowUtc;
         }
 
-        if (_options.TrackCreatedBy && entity is ICreatedBy createdByEntity && userId is not null)
+        // With no user the field is null, never a value an earlier operation left behind.
+        if (_options.TrackCreatedBy && entity is ICreatedBy createdByEntity)
         {
             createdByEntity.CreatedBy = userId;
         }
@@ -248,7 +249,8 @@ public sealed class AuditInterceptor : SaveChangesInterceptor
             modifiedAtEntity.ModifiedAtUtc = nowUtc;
         }
 
-        if (_options.TrackModifiedBy && entity is IModifiedBy modifiedByEntity && userId is not null)
+        // With no user the field is null, never the previous person's.
+        if (_options.TrackModifiedBy && entity is IModifiedBy modifiedByEntity)
         {
             modifiedByEntity.ModifiedBy = userId;
         }
