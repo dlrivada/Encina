@@ -35,7 +35,7 @@ public abstract class ReferenceTableStoreEFTestsBase : IAsyncLifetime
     #region UpsertAsync
 
     [Fact]
-    public async Task UpsertAsync_EmptyCollection_ShouldReturnZeroAndStoreNothing()
+    public virtual async Task UpsertAsync_EmptyCollection_ShouldReturnZeroAndStoreNothing()
     {
         // Arrange
         using var store = CreateStore("shard-1");
@@ -49,7 +49,7 @@ public abstract class ReferenceTableStoreEFTestsBase : IAsyncLifetime
     }
 
     [Fact]
-    public async Task UpsertAsync_SingleEntity_ShouldInsertRow()
+    public virtual async Task UpsertAsync_SingleEntity_ShouldInsertRow()
     {
         // Arrange
         using var store = CreateStore("shard-1");
@@ -67,7 +67,7 @@ public abstract class ReferenceTableStoreEFTestsBase : IAsyncLifetime
     }
 
     [Fact]
-    public async Task UpsertAsync_MultipleEntities_ShouldInsertAll()
+    public virtual async Task UpsertAsync_MultipleEntities_ShouldInsertAll()
     {
         // Arrange
         using var store = CreateStore("shard-1");
@@ -83,7 +83,7 @@ public abstract class ReferenceTableStoreEFTestsBase : IAsyncLifetime
     }
 
     [Fact]
-    public async Task UpsertAsync_ExistingKeyInSameStore_ShouldUpdateRow()
+    public virtual async Task UpsertAsync_ExistingKeyInSameStore_ShouldUpdateRow()
     {
         // Arrange
         using var store = CreateStore("shard-1");
@@ -100,7 +100,7 @@ public abstract class ReferenceTableStoreEFTestsBase : IAsyncLifetime
     }
 
     [Fact]
-    public async Task UpsertAsync_MixedBatchThroughNewStore_ShouldUpdateExistingAndInsertNew()
+    public virtual async Task UpsertAsync_MixedBatchThroughNewStore_ShouldUpdateExistingAndInsertNew()
     {
         // Arrange: seed two rows with one store, then upsert with a new store that tracks nothing.
         using (var seedStore = CreateStore("shard-1"))
@@ -135,7 +135,7 @@ public abstract class ReferenceTableStoreEFTestsBase : IAsyncLifetime
     }
 
     [Fact]
-    public async Task UpsertAsync_SameKeyTwiceInOneBatch_ShouldStoreLastValue()
+    public virtual async Task UpsertAsync_SameKeyTwiceInOneBatch_ShouldStoreLastValue()
     {
         // Arrange
         using var store = CreateStore("shard-1");
@@ -155,7 +155,7 @@ public abstract class ReferenceTableStoreEFTestsBase : IAsyncLifetime
     }
 
     [Fact]
-    public async Task UpsertAsync_DatabaseFailure_ShouldReturnUpsertFailedAndStoreNothingOfBatch()
+    public virtual async Task UpsertAsync_DatabaseFailure_ShouldReturnUpsertFailedAndStoreNothingOfBatch()
     {
         // Arrange: the Code column holds at most 10 characters, so the second row fails the batch.
         using var store = CreateStore("shard-1");
@@ -173,7 +173,7 @@ public abstract class ReferenceTableStoreEFTestsBase : IAsyncLifetime
     }
 
     [Fact]
-    public async Task UpsertAsync_CancelledToken_ShouldThrowOperationCanceledException()
+    public virtual async Task UpsertAsync_CancelledToken_ShouldThrowOperationCanceledException()
     {
         // Arrange
         using var store = CreateStore("shard-1");
@@ -191,7 +191,7 @@ public abstract class ReferenceTableStoreEFTestsBase : IAsyncLifetime
     #region GetAllAsync
 
     [Fact]
-    public async Task GetAllAsync_EmptyTable_ShouldReturnEmptyList()
+    public virtual async Task GetAllAsync_EmptyTable_ShouldReturnEmptyList()
     {
         // Arrange
         using var store = CreateStore("shard-1");
@@ -204,7 +204,7 @@ public abstract class ReferenceTableStoreEFTestsBase : IAsyncLifetime
     }
 
     [Fact]
-    public async Task GetAllAsync_AfterUpsertThroughOtherStore_ShouldReturnInsertedEntities()
+    public virtual async Task GetAllAsync_AfterUpsertThroughOtherStore_ShouldReturnInsertedEntities()
     {
         // Arrange
         using (var writer = CreateStore("shard-1"))
@@ -229,7 +229,7 @@ public abstract class ReferenceTableStoreEFTestsBase : IAsyncLifetime
     }
 
     [Fact]
-    public async Task GetAllAsync_CancelledToken_ShouldThrowOperationCanceledException()
+    public virtual async Task GetAllAsync_CancelledToken_ShouldThrowOperationCanceledException()
     {
         // Arrange
         using var store = CreateStore("shard-1");
@@ -241,7 +241,7 @@ public abstract class ReferenceTableStoreEFTestsBase : IAsyncLifetime
     }
 
     [Fact]
-    public async Task GetAllAsync_DisposedStore_ShouldReturnGetAllFailed()
+    public virtual async Task GetAllAsync_DisposedStore_ShouldReturnGetAllFailed()
     {
         // Arrange: a disposed DbContext cannot query, which is a failure the store must report as Left.
         var store = CreateStore("shard-1");
@@ -259,7 +259,7 @@ public abstract class ReferenceTableStoreEFTestsBase : IAsyncLifetime
     #region GetHashAsync
 
     [Fact]
-    public async Task GetHashAsync_EmptyTable_ShouldReturnSixteenCharacterHash()
+    public virtual async Task GetHashAsync_EmptyTable_ShouldReturnSixteenCharacterHash()
     {
         // Arrange
         using var store = CreateStore("shard-1");
@@ -272,7 +272,7 @@ public abstract class ReferenceTableStoreEFTestsBase : IAsyncLifetime
     }
 
     [Fact]
-    public async Task GetHashAsync_SameData_ShouldReturnSameHash()
+    public virtual async Task GetHashAsync_SameData_ShouldReturnSameHash()
     {
         // Arrange
         using var store = CreateStore("shard-1");
@@ -292,7 +292,7 @@ public abstract class ReferenceTableStoreEFTestsBase : IAsyncLifetime
     }
 
     [Fact]
-    public async Task GetHashAsync_DifferentData_ShouldReturnDifferentHash()
+    public virtual async Task GetHashAsync_DifferentData_ShouldReturnDifferentHash()
     {
         // Arrange
         using var store1 = CreateStore("shard-1");
@@ -313,7 +313,7 @@ public abstract class ReferenceTableStoreEFTestsBase : IAsyncLifetime
     #region Cross-shard replication
 
     [Fact]
-    public async Task EndToEnd_WriteToPrimary_ReplicateToAllShards()
+    public virtual async Task EndToEnd_WriteToPrimary_ReplicateToAllShards()
     {
         // Arrange
         using var primary = CreateStore("shard-1");
@@ -342,7 +342,7 @@ public abstract class ReferenceTableStoreEFTestsBase : IAsyncLifetime
     }
 
     [Fact]
-    public async Task EndToEnd_AllShards_ShouldHaveSameHash_AfterReplication()
+    public virtual async Task EndToEnd_AllShards_ShouldHaveSameHash_AfterReplication()
     {
         // Arrange
         using var primary = CreateStore("shard-1");
@@ -365,7 +365,7 @@ public abstract class ReferenceTableStoreEFTestsBase : IAsyncLifetime
     }
 
     [Fact]
-    public async Task EndToEnd_UpdatePrimary_ReReplicateUpdatesOtherShard()
+    public virtual async Task EndToEnd_UpdatePrimary_ReReplicateUpdatesOtherShard()
     {
         // Arrange
         using var primary = CreateStore("shard-1");
@@ -388,7 +388,7 @@ public abstract class ReferenceTableStoreEFTestsBase : IAsyncLifetime
     #region Factory
 
     [Fact]
-    public void Factory_CreateForShard_ShouldReturnReferenceTableStoreEF()
+    public virtual void Factory_CreateForShard_ShouldReturnReferenceTableStoreEF()
     {
         // Arrange
         var factory = CreateFactory();
@@ -401,7 +401,7 @@ public abstract class ReferenceTableStoreEFTestsBase : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Factory_CreatedStores_ShouldWriteToTheirOwnShard()
+    public virtual async Task Factory_CreatedStores_ShouldWriteToTheirOwnShard()
     {
         // Arrange
         var factory = CreateFactory();
