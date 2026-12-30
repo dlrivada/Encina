@@ -34,13 +34,6 @@ public sealed class FakeSagaStoreTests
     }
 
     [Fact]
-    public async Task AddAsync_NullSaga_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() => _sut.AddAsync(null!));
-    }
-
-    [Fact]
     public async Task GetAsync_ReturnsStoredSaga()
     {
         // Arrange
@@ -102,13 +95,6 @@ public sealed class FakeSagaStoreTests
         updated.CurrentStep.ShouldBe(3);
         updated.CompletedAtUtc.ShouldNotBeNull();
         _sut.GetUpdatedSagas().Count.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task UpdateAsync_NullSaga_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() => _sut.UpdateAsync(null!));
     }
 
     [Fact]

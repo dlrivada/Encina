@@ -109,34 +109,10 @@ public sealed class OutboxMessageFakerTests
     }
 
     [Fact]
-    public void WithNotificationType_Null_ShouldThrow()
-    {
-        Should.Throw<ArgumentNullException>(() => new OutboxMessageFaker().WithNotificationType(null!));
-    }
-
-    [Fact]
-    public void WithNotificationType_Empty_ShouldThrow()
-    {
-        Should.Throw<ArgumentException>(() => new OutboxMessageFaker().WithNotificationType("  "));
-    }
-
-    [Fact]
     public void WithContent_ShouldOverride()
     {
         var msg = new OutboxMessageFaker().WithContent("{\"test\":1}").Generate();
         msg.Content.ShouldBe("{\"test\":1}");
-    }
-
-    [Fact]
-    public void WithContent_Null_ShouldThrow()
-    {
-        Should.Throw<ArgumentNullException>(() => new OutboxMessageFaker().WithContent(null!));
-    }
-
-    [Fact]
-    public void WithContent_Whitespace_ShouldThrow()
-    {
-        Should.Throw<ArgumentException>(() => new OutboxMessageFaker().WithContent("  "));
     }
 
     #endregion

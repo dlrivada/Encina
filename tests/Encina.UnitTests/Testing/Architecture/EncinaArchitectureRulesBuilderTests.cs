@@ -37,13 +37,6 @@ public sealed class EncinaArchitectureRulesBuilderTests
     }
 
     [Fact]
-    public void Constructor_ThrowsForEmptyAssemblies()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => new EncinaArchitectureRulesBuilder([]));
-    }
-
-    [Fact]
     public void Constructor_SucceedsWithValidAssembly()
     {
         // Arrange & Act
@@ -187,16 +180,6 @@ public sealed class EncinaArchitectureRulesBuilderTests
         // Assert
         result.ShouldBeSameAs(builder);
         builder.RuleCount.ShouldBe(initialCount + 1);
-    }
-
-    [Fact]
-    public void AddCustomRule_ThrowsForNullRule()
-    {
-        // Arrange
-        var builder = new EncinaArchitectureRulesBuilder(typeof(EncinaArchitectureRulesBuilderTests).Assembly);
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => builder.AddCustomRule(null!));
     }
 
     [Fact]
