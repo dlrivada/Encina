@@ -15,7 +15,7 @@ The rules are an architecture test, not an analyzer: each one is a pure syntax c
 Everything is under `tests/Encina.UnitTests/Testing/Architecture/SourceRules/`.
 
 | File | Contents |
-|---|---|
+| --- | --- |
 | `SourceRuleEngine.cs` | `ISourceRule`, `SourceViolation`, `SourceRuleEngine`, `SourceRuleBaseline` |
 | `CatchMustNotSwallowCancellationRule.cs` | Rule R1 |
 | `SourceRulesArchitectureTests.cs` | The tests over `src/`, the list of active rules (`Rules`) and the per-rule ceilings (`Ceilings`) |
@@ -105,7 +105,7 @@ The ceiling is a number per rule, in the `Ceilings` dictionary of `SourceRulesAr
 Five tests guard the baseline and the scan:
 
 | Failure | Test | Meaning |
-|---|---|---|
+| --- | --- | --- |
 | A violation that is not in the baseline (reported as `file:line [rule] key`) | `Src_HasNoViolationOutsideTheBaseline` | New code breaks a rule. Fix it. |
 | A baseline entry with no violation (stale) | `Baseline_HasNoStaleEntry` | The violation was fixed or its catch changed. Remove the entry. |
 | The file is not sorted, has more than one line per file, or differs from what `Serialize` writes | `Baseline_FileIsInCanonicalForm` | Hand-edited baseline. Keep it in canonical form, or regenerate it with the helper below. |
@@ -145,3 +145,4 @@ One rule per pull request, within the size limits of `AGENTS.md` section 11. Pla
 
 - [AGENTS.md](https://github.com/dlrivada/Encina/blob/main/AGENTS.md) section 3 (code rules) and section 9 (testing obligations).
 - [ADR-006](../architecture/adr/006-pure-rop-exception-handling.md) and [ADR-052](../architecture/adr/052-distributed-lock-failure-contract.md): ADR-052 is the reason behind R1; ADR-006 is context only (see R1).
+- [CI gates against honesty gaps](ci-gates.md): the further gates chosen in SPIKE #3407, not implemented yet.
