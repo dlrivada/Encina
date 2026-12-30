@@ -242,9 +242,14 @@
             const url = `https://github.com/dlrivada/Encina/blob/main/${file}#L${line}`;
             return `<a href="${url}" target="_blank" rel="noopener" title="${loc}">${file.split('/').pop()}:${line}</a>`;
           }).join('<br>');
+      // A split file whose shard parts did not all report (#5868): name the missing parts.
+      const missingParts = (f.missingParts || []).map(p => String(p).replace(/[^\w.-]/g, ''));
+      const partialHtml = f.partial
+        ? ` <span class="na" title="${f.keptPrevious ? 'The previous result is kept' : 'Only the parts that ran are counted'}">partial: parts ${missingParts.join(', ')} missing</span>`
+        : '';
       const tr = document.createElement('tr');
       tr.innerHTML = `
-        <td>${f.path}</td>
+        <td>${f.path}${partialHtml}</td>
         <td class="pct">${fmtPct(s)}</td>
         <td class="num">${fmt(f.killed)}</td>
         <td class="num">${fmt(f.survived)}</td>

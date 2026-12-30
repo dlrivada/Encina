@@ -5,6 +5,13 @@
 // Self-test: runs the whole pipeline on the fixtures under .github/scripts/fixtures/mutation-history/
 // (a previous snapshot that holds file A, a new report that measures only file B) into a temp
 // directory and asserts the carried-forward counts of A survive in the file entry, the package and the overall totals.
+// Split files (#5868): a file the matrix splits between two shards by text span is measured by several shard
+// reports. mutation-shard-reports.cs records, for each such file, the parts expected and received in
+// split-parts.json next to the merged report (--split-parts overrides the path). When a file's received parts are
+// fewer than expected, its mutants in the new report are only a part of the file: the previous entry is kept
+// (carried forward whole) instead of being replaced by the part, and the entry names the missing parts
+// (partial, expectedParts, receivedParts, missingParts). A partial file with no previous entry is published with the
+// part that ran, flagged partial. The self-test fixtures cover 2 of 2, 1 of 2 and 0 of 2 parts.
 // Carry-forward note: a snapshot written before runtimeErrors/compileErrors/ignored were stored per file has no such
 // fields; its files carry those counts as zero until the next full run measures them again.
 #pragma warning disable CA1305
@@ -21,6 +28,7 @@ var srcRoot = "src/Encina";
 var runId = 0L;
 var scope = "";
 var mergeFromPath = "";
+var splitPartsPath = "";
 var selfTest = false;
 var dashboardBaseUrl = "https://dlrivada.github.io/Encina/mutations/";
 
@@ -34,6 +42,7 @@ for (int i = 0; i < args.Length; i++)
     if (args[i] == "--run-id" && i + 1 < args.Length) runId = long.Parse(args[++i]);
     if (args[i] == "--scope" && i + 1 < args.Length) scope = args[++i];
     if (args[i] == "--merge-from" && i + 1 < args.Length) mergeFromPath = args[++i];
+    if (args[i] == "--split-parts" && i + 1 < args.Length) splitPartsPath = args[++i];
     if (args[i] == "--dashboard-url" && i + 1 < args.Length) dashboardBaseUrl = args[++i];
     if (args[i] == "--self-test") selfTest = true;
 }
@@ -46,6 +55,7 @@ if (selfTest)
     Directory.CreateDirectory(selfTestDir);
     reportPath = Path.Combine(fixtures, "report-file-b-only.json");
     mergeFromPath = Path.Combine(fixtures, "previous-latest.json");
+    splitPartsPath = Path.Combine(fixtures, "split-parts.json");
     latestPath = Path.Combine(selfTestDir, "latest.json");
     historyPath = Path.Combine(selfTestDir, "history.json");
     docrefIndexPath = Path.Combine(selfTestDir, "docref-index.json");
@@ -74,6 +84,62 @@ if (root.TryGetProperty("thresholds", out var th) && th.ValueKind == JsonValueKi
 {
     if (th.TryGetProperty("high", out var h) && h.TryGetDouble(out var hv)) thresholdHigh = hv;
     if (th.TryGetProperty("low", out var l) && l.TryGetDouble(out var lv)) thresholdLow = lv;
+}
+
+// ── Split files (#5868) ───────────────────────────────────────────────
+// split-parts.json, written next to the merged report by the aggregate job, lists the files the matrix splits
+// between shards and which parts arrived. Only the files with a missing part matter here.
+if (splitPartsPath.Length == 0)
+{
+    var beside = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(reportPath)) ?? ".", "split-parts.json");
+    if (File.Exists(beside)) splitPartsPath = beside;
+}
+
+var partialFiles = new List<PartInfo>();
+if (splitPartsPath.Length > 0)
+{
+    if (!File.Exists(splitPartsPath))
+    {
+        Console.Error.WriteLine($"Split-parts file not found at {splitPartsPath}");
+        return 1;
+    }
+
+    if (JsonNode.Parse(File.ReadAllText(splitPartsPath))?["files"] is JsonArray splitFiles)
+    {
+        foreach (var node in splitFiles)
+        {
+            var info = PartInfo.FromJson(node as JsonObject);
+            if (info is not null && info.Partial) partialFiles.Add(info);
+        }
+    }
+}
+
+PartInfo? FindPartial(string relativePath) =>
+    partialFiles.FirstOrDefault(p =>
+        relativePath.Equals(p.File, StringComparison.OrdinalIgnoreCase)
+        || relativePath.EndsWith("/" + p.File, StringComparison.OrdinalIgnoreCase));
+
+// Files of the previous snapshot, by package/path: a partial file keeps its previous entry only when there is one.
+var previousKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+if (!string.IsNullOrEmpty(mergeFromPath) && File.Exists(mergeFromPath))
+{
+    try
+    {
+        if (JsonNode.Parse(File.ReadAllText(mergeFromPath))?["packages"] is JsonArray scanPkgs)
+        {
+            foreach (var scanPkg in scanPkgs.OfType<JsonObject>())
+            {
+                foreach (var scanFile in (scanPkg["files"] as JsonArray ?? []).OfType<JsonObject>())
+                {
+                    previousKeys.Add((scanPkg["name"]?.GetValue<string>() ?? "") + "/" + (scanFile["path"]?.GetValue<string>() ?? ""));
+                }
+            }
+        }
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"Warning: failed to read {mergeFromPath}: {ex.Message}");
+    }
 }
 
 // ── Aggregate per-package, per-file, per-mutator ──────────────────────
@@ -122,6 +188,11 @@ foreach (var fileEntry in files.EnumerateObject())
 
     var fileCounts = new MutationCounts();
 
+    // A split file with a missing part holds only a part of its mutants in this report: when the previous
+    // snapshot has the file, that entry stays (the merge below carries it forward) and the part is not counted.
+    var partialInfo = FindPartial(relativePath);
+    var keepPrevious = partialInfo is not null && previousKeys.Contains(packageName + "/" + relativePath);
+
     if (fileEntry.Value.TryGetProperty("mutants", out var mutants) && mutants.ValueKind == JsonValueKind.Array)
     {
         foreach (var mutant in mutants.EnumerateArray())
@@ -129,9 +200,12 @@ foreach (var fileEntry in files.EnumerateObject())
             var status = mutant.TryGetProperty("status", out var s) ? s.GetString() ?? "" : "";
             var mutatorName = mutant.TryGetProperty("mutatorName", out var mn) ? mn.GetString() ?? "Unknown" : "Unknown";
 
-            overallCounts.Register(status);
-            pc.Counts.Register(status);
-            fileCounts.Register(status);
+            if (!keepPrevious)
+            {
+                overallCounts.Register(status);
+                pc.Counts.Register(status);
+                fileCounts.Register(status);
+            }
 
             if (!mutatorCounts.TryGetValue(mutatorName, out var mtc))
             {
@@ -146,7 +220,7 @@ foreach (var fileEntry in files.EnumerateObject())
     // entry of the same file is not carried forward on top of the Ignored counts already registered above.
     if (fileCounts.TotalConsidered > 0 || fileCounts.CompileErrors > 0 || fileCounts.Ignored > 0)
     {
-        pc.Files.Add(new FileEntry(relativePath, fileCounts));
+        pc.Files.Add(new FileEntry(relativePath, fileCounts, partialInfo));
     }
 }
 
@@ -217,7 +291,11 @@ if (!string.IsNullOrEmpty(mergeFromPath) && File.Exists(mergeFromPath))
                     BulkRegister(compileErrors, "CompileError");
                     BulkRegister(ignored, "Ignored");
 
-                    pc.Files.Add(new FileEntry(fpath, carriedCounts));
+                    // This run's missing parts win; otherwise the entry keeps the marker it already had.
+                    var carriedParts = FindPartial(fpath) is { } thisRun
+                        ? thisRun with { KeptPrevious = true }
+                        : PartInfo.FromJson(fo);
+                    pc.Files.Add(new FileEntry(fpath, carriedCounts, carriedParts));
                 }
             }
             Console.WriteLine($"Merged data from {mergeFromPath}");
@@ -271,7 +349,7 @@ foreach (var pkgName in allPackages.OrderBy(n => n, StringComparer.OrdinalIgnore
             var fScore = f.Counts.TotalConsidered > 0
                 ? Math.Round(100.0 * f.Counts.Detected / f.Counts.TotalConsidered, 2)
                 : 0.0;
-            filesArray.Add(new JsonObject
+            var fileObj = new JsonObject
             {
                 ["path"] = f.Path,
                 ["score"] = fScore,
@@ -283,7 +361,9 @@ foreach (var pkgName in allPackages.OrderBy(n => n, StringComparer.OrdinalIgnore
                 ["runtimeErrors"] = f.Counts.RuntimeErrors,
                 ["compileErrors"] = f.Counts.CompileErrors,
                 ["ignored"] = f.Counts.Ignored
-            });
+            };
+            f.Parts?.WriteTo(fileObj);
+            filesArray.Add(fileObj);
         }
     }
 
@@ -486,12 +566,46 @@ if (selfTest)
     Expect("C.cs ignored", fileC?["ignored"], 3);
     Expect("C.cs total", fileC?["total"], 0);
     Expect("package ignored", fooPkg["ignored"], 7);
-    Expect("overall total", latest["overall"]!["total"], 8);
-    Expect("overall detected", latest["overall"]!["detected"], 7);
+    // Split files (#5868), package Encina.Split: Both.cs 2 of 2 parts (new data wins: 5), Half.cs 1 of 2 (the
+    // previous entry stays: 10 total, 8 detected), None.cs 0 of 2 (carried forward: 4 total, 3 detected),
+    // HalfNew.cs 1 of 2 with no previous entry (published partial: 2).
+    var splitPkg = latest["packages"]!.AsArray().First(p => p!["name"]!.GetValue<string>() == "Encina.Split")!;
+    JsonNode? SplitFile(string path) => splitPkg["files"]!.AsArray().FirstOrDefault(f => f!["path"]!.GetValue<string>() == path);
+    var fileBoth = SplitFile("Both.cs");
+    var fileHalf = SplitFile("Half.cs");
+    var fileNone = SplitFile("None.cs");
+    var fileHalfNew = SplitFile("HalfNew.cs");
+    Expect("Both.cs total", fileBoth?["total"], 5);
+    if (fileBoth?["partial"] is not null) failures.Add("Both.cs: 2 of 2 parts must not be flagged partial");
+    Expect("Half.cs total", fileHalf?["total"], 10);
+    Expect("Half.cs killed", fileHalf?["killed"], 6);
+    Expect("Half.cs timeouts", fileHalf?["timeouts"], 2);
+    if (fileHalf?["partial"]?.GetValue<bool>() != true || fileHalf["keptPrevious"]?.GetValue<bool>() != true
+        || string.Join(',', fileHalf["missingParts"]!.AsArray().Select(m => m!.GetValue<string>())) != "29")
+    {
+        failures.Add("Half.cs: expected partial, keptPrevious and missingParts [29]");
+    }
+    Expect("None.cs total", fileNone?["total"], 4);
+    Expect("None.cs killed", fileNone?["killed"], 3);
+    if (fileNone?["partial"]?.GetValue<bool>() != true || fileNone["keptPrevious"]?.GetValue<bool>() != true
+        || string.Join(',', fileNone["missingParts"]!.AsArray().Select(m => m!.GetValue<string>())) != "25,29")
+    {
+        failures.Add("None.cs: expected partial, keptPrevious and missingParts [25,29]");
+    }
+    Expect("HalfNew.cs total", fileHalfNew?["total"], 2);
+    if (fileHalfNew?["partial"]?.GetValue<bool>() != true || fileHalfNew["keptPrevious"]?.GetValue<bool>() != false)
+    {
+        failures.Add("HalfNew.cs: expected partial and not keptPrevious");
+    }
+    Expect("split package total", splitPkg["total"], 21);
+    Expect("split package detected", splitPkg["detected"], 18);
+
+    Expect("overall total", latest["overall"]!["total"], 29);
+    Expect("overall detected", latest["overall"]!["detected"], 25);
     Expect("overall runtimeErrors", latest["overall"]!["runtimeErrors"], 2);
     Expect("overall compileErrors", latest["overall"]!["compileErrors"], 3);
     Expect("overall ignored", latest["overall"]!["ignored"], 7);
-    if (overallScore != 87.5) failures.Add($"overall score: expected 87.5, got {overallScore}");
+    if (overallScore != 86.21) failures.Add($"overall score: expected 86.21, got {overallScore}");
 
     Directory.Delete(selfTestDir, true);
     foreach (var failure in failures) Console.Error.WriteLine("SELF-TEST FAIL: " + failure);
@@ -539,7 +653,44 @@ sealed class PackageCounts(string name)
     public List<FileEntry> Files { get; } = [];
 }
 
-sealed record FileEntry(string Path, MutationCounts Counts);
+sealed record FileEntry(string Path, MutationCounts Counts, PartInfo? Parts = null);
+
+// The parts of a split file (a part is a matrix shard index): which the matrix expects, which uploaded a report.
+sealed record PartInfo(
+    string File,
+    IReadOnlyList<string> Expected,
+    IReadOnlyList<string> Received,
+    IReadOnlyList<string> Missing,
+    bool Partial,
+    bool KeptPrevious = false)
+{
+    // Reads both shapes: the sidecar entry (file, expectedParts, ...) and a file entry of latest.json (path, ...).
+    public static PartInfo? FromJson(JsonObject? node)
+    {
+        if (node is null) return null;
+        var partial = node["partial"]?.GetValue<bool>() ?? false;
+        if (!partial) return null;
+        static List<string> Read(JsonNode? n) =>
+            (n as JsonArray)?.Select(x => x?.ToString() ?? "").ToList() ?? [];
+        return new PartInfo(
+            node["file"]?.GetValue<string>() ?? node["path"]?.GetValue<string>() ?? "",
+            Read(node["expectedParts"]),
+            Read(node["receivedParts"]),
+            Read(node["missingParts"]),
+            true,
+            node["keptPrevious"]?.GetValue<bool>() ?? false);
+    }
+
+    public void WriteTo(JsonObject target)
+    {
+        if (!Partial) return;
+        target["partial"] = true;
+        target["expectedParts"] = new JsonArray(Expected.Select(p => (JsonNode?)JsonValue.Create(p)).ToArray());
+        target["receivedParts"] = new JsonArray(Received.Select(p => (JsonNode?)JsonValue.Create(p)).ToArray());
+        target["missingParts"] = new JsonArray(Missing.Select(p => (JsonNode?)JsonValue.Create(p)).ToArray());
+        target["keptPrevious"] = KeptPrevious;
+    }
+}
 
 sealed class MutatorCounts(string name)
 {
