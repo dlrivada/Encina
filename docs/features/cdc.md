@@ -261,7 +261,7 @@ flowchart TD
     E --> A
 ```
 
-**No dead letter.** With no dead letter store configured, or while the write returns `Left` or throws, the same event keeps being retried, one series after another with `PollingInterval` between them. The stream stalls: nothing is skipped, and nothing is lost while the process runs.
+**No dead letter.** With no dead letter store configured, or while the write returns `Left` or throws, the same event keeps being retried, one series after another with `PollingInterval` between them. The stream stalls and the processor skips nothing. What the connector keeps if its connection drops depends on the connector (MySQL reconnects at the end of the binlog, [#2397](https://github.com/dlrivada/Encina/issues/2397)).
 
 Two known cases fail on every attempt, so each such event stalls the stream or is dead-lettered:
 
@@ -280,7 +280,7 @@ Two known cases fail on every attempt, so each such event stalls the stream or i
 - One that has already consumed it (a Debezium Kafka parse failure, a Debezium DDL event) does not yield it again, and a later event saves a position past it.
 - One that reads again (a PostgreSQL decode failure) yields it again and does not advance.
 
-These cycle failures, including exceptions from the stream or from a position save, are counted apart from event retries. After more than `MaxRetries` consecutive ones with no event handled in between, a placeholder entry (table `unknown`) is written to the dead letter store, if one is configured, and no position is saved.
+These cycle failures, including exceptions from the stream, are counted apart from event retries. After more than `MaxRetries` consecutive ones with no event handled in between, a placeholder entry (table `unknown`) is written to the dead letter store, if one is configured, and no position is saved. An exception from a position save also ends the cycle, but it repeats at the first backoff step and never reaches that entry.
 
 **Position saves.** A `Left` from `ICdcPositionStore.SavePositionAsync` after a successful dispatch is currently ignored.
 
@@ -528,8 +528,8 @@ Each provider includes a health check that verifies connector connectivity:
 | `encina.cdc.position_store_failed` | Failed to read/write position store |
 | `encina.cdc.dead_letter_not_found` | Dead letter entry ID does not exist |
 | `encina.cdc.dead_letter_already_resolved` | Dead letter entry was already resolved |
-| `encina.cdc.dead_letter_add_failed` | Failed to persist entry to DLQ store |
-| `encina.cdc.dead_letter_resolve_failed` | Failed to resolve DLQ entry |
+| `encina.cdc.dead_letter_store_failed` | Failed to persist a CDC event to the dead letter store |
+| `encina.cdc.dead_letter_invalid_resolution` | Dead letter resolution is not valid for the current entry state |
 
 ### Error Factories
 
