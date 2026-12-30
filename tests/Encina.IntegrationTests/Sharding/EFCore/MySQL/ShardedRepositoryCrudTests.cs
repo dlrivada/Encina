@@ -1,3 +1,4 @@
+using Encina.DomainModeling;
 using Encina.EntityFrameworkCore.Sharding;
 using Encina.Sharding;
 using Encina.TestInfrastructure.Fixtures.Sharding;
@@ -128,7 +129,7 @@ public sealed class ShardedRepositoryCrudTests : IAsyncLifetime
         // Assert
         deleteResult.ShouldBeSuccess();
         var getResult = await repo.GetByIdAsync(entity.Id, entity.ShardKey);
-        getResult.IsLeft.ShouldBeTrue("Entity should not be found after deletion");
+        getResult.ShouldBeErrorWithCode(RepositoryErrors.NotFoundErrorCode);
     }
 
     [Fact(Skip = Reason)]
@@ -142,7 +143,7 @@ public sealed class ShardedRepositoryCrudTests : IAsyncLifetime
         var result = await repo.GetByIdAsync("non-existent-id", "some-key");
 
         // Assert
-        result.IsLeft.ShouldBeTrue("Should return Left for non-existent entity");
+        result.ShouldBeErrorWithCode(RepositoryErrors.NotFoundErrorCode);
     }
 
     [Fact(Skip = Reason)]

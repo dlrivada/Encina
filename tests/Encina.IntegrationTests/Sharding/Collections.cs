@@ -112,8 +112,9 @@ public class ShardingEFCoreMySqlCollection : ICollectionFixture<ShardedMySqlFixt
 
     /// <summary>
     /// The EF Core MySQL provider configuration of a shard. It throws while no MySQL provider is referenced:
-    /// once Pomelo supports the EF Core version in use (#2086), replace the body with
-    /// <c>builder.UseMySql(connectionString, ServerVersion.AutoDetect(connectionString))</c>
+    /// once a MySQL provider supports the EF Core version in use (#2086), restore its package reference in the
+    /// test project, replace the body with its configuration (for Pomelo,
+    /// <c>builder.UseMySql(connectionString, ServerVersion.AutoDetect(connectionString))</c>)
     /// and remove the <c>Skip</c> arguments.
     /// </summary>
     internal static void ConfigureProvider<TContext>(DbContextOptionsBuilder<TContext> builder, string connectionString)
