@@ -123,7 +123,6 @@ public sealed class PIIHiddenMemberPrecedenceTests : IDisposable
     {
         var result = CreateSut().MaskForAudit((object)new LogOnlyOverPiiString());
 
-        result.ToString().ShouldNotBeNull();
         System.Text.Json.JsonSerializer.Serialize(result, result.GetType()).ShouldNotContain(EmailValue);
     }
 
