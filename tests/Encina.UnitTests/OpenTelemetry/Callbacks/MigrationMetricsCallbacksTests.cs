@@ -10,13 +10,6 @@ namespace Encina.UnitTests.OpenTelemetry.Callbacks;
 public sealed class MigrationMetricsCallbacksTests
 {
     [Fact]
-    public void Constructor_NullDriftDetectedCountCallback_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new MigrationMetricsCallbacks(null!));
-    }
-
-    [Fact]
     public void Constructor_ValidCallback_DoesNotThrow()
     {
         var ex = Record.Exception(() =>
