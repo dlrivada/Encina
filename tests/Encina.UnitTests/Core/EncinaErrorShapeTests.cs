@@ -98,10 +98,9 @@ public sealed class EncinaErrorShapeTests
     [Fact]
     public void Equals_DistinctInstancesOfSameExceptionShape_AreEqual()
     {
-        // Equality is the compiler-generated value equality over Message and the two Option<Exception>
-        // members, exactly as on the former readonly record struct. LanguageExt compares the wrapped
-        // exceptions by their message (not by reference or type), so two distinct instances with the
-        // same message are equal.
+        // Equality is by value over Message and the two Option<Exception> members, exactly as on the former
+        // readonly record struct. LanguageExt compares the wrapped exceptions by their message (not by
+        // reference or type), so two distinct instances with the same message are equal.
         var left = EncinaError.New("same", new TimeoutException("a"));
         var right = EncinaError.New("same", new TimeoutException("a"));
 
@@ -170,6 +169,47 @@ public sealed class EncinaErrorShapeTests
 
         left.ShouldNotBe(right);
         new[] { left, right }.Distinct().Count().ShouldBe(2);
+    }
+
+    [Fact]
+    public void GetHashCode_NullAndEmptyExceptionMessages_AreEqualAndHashEqual()
+    {
+        // LanguageExt treats a null exception message as an empty one.
+        var left = EncinaError.New("same", new NullMessageException());
+        var right = EncinaError.New("same", new InvalidOperationException(string.Empty));
+
+        left.ShouldBe(right);
+        left.GetHashCode().ShouldBe(right.GetHashCode());
+    }
+
+    [Fact]
+    public void Equals_DifferentExposedCauseOnly_AreNotEqual()
+    {
+        var left = EncinaErrors.Create("store.failure", ErrorCategory.Internal, "same", new TimeoutException("a"));
+        var right = EncinaErrors.Create("store.failure", ErrorCategory.Internal, "same", new TimeoutException("b"));
+
+        left.ShouldNotBe(right);
+    }
+
+    [Fact]
+    public void Equals_DifferentMetadataExceptionOnly_AreNotEqual()
+    {
+        // Same exposed cause; only the internal metadata exception differs.
+        var left = EncinaErrors.Create("store.failure", ErrorCategory.Internal, "bang", new TimeoutException("boom"));
+        var right = EncinaError.New("bang", new TimeoutException("boom"));
+
+        left.ShouldNotBe(right);
+    }
+
+    [Fact]
+    public void Equals_WithAndWithoutException_AreNotEqual()
+    {
+        EncinaError.New("same").ShouldNotBe(EncinaError.New("same", new InvalidOperationException("same")));
+    }
+
+    private sealed class NullMessageException : Exception
+    {
+        public override string Message => null!;
     }
 
     [Fact]

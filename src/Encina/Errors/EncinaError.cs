@@ -117,9 +117,10 @@ public sealed record EncinaError
     public override int GetHashCode()
         => HashCode.Combine(Message, ComparedValue(Exception), ComparedValue(MetadataException));
 
-    // LanguageExt compares Option<Exception> by the exception message, so only that message may take part in the hash.
+    // LanguageExt compares Option<Exception> by the exception message only, a null message being equal to an empty one,
+    // so the hash uses that same value and nothing else of the exception.
     private static string? ComparedValue(Option<Exception> exception)
-        => exception.MatchUnsafe(Some: static ex => ex.Message, None: static () => (string?)null);
+        => exception.MatchUnsafe(Some: static ex => ex.Message ?? string.Empty, None: static () => (string?)null);
 
     /// <summary>
     /// Returns a text form with the error code and the exception type only, never <see cref="Message"/>
