@@ -61,7 +61,22 @@ internal sealed class RetentionTenantScope
         _isActive = isMultiTenantApplication || options.RequireTenantContext == true;
         _isTenantContextRequired = IsTenantContextRequired(options, isMultiTenantApplication);
 
-        // Once per options instance, which is one per application container, not once per scope.
+        LogOptOutOnce(options, isMultiTenantApplication, logger);
+    }
+
+    /// <summary>
+    /// Logs the explicit opt-out of a multi-tenant application, once per options instance: that is one per
+    /// application container, not once per scope. Every component that honors the opt-out calls it, so the
+    /// warning is written even when one of them is replaced by the application.
+    /// </summary>
+    /// <param name="options">The module options.</param>
+    /// <param name="isMultiTenantApplication">Whether multi-tenancy is registered.</param>
+    /// <param name="logger">The logger of the calling component.</param>
+    public static void LogOptOutOnce(RetentionOptions options, bool isMultiTenantApplication, ILogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(logger);
+
         if (options.RequireTenantContext == false && isMultiTenantApplication
             && LoggedOptOuts.TryAdd(options, options))
         {

@@ -139,6 +139,22 @@ public sealed class RetentionValidationPipelineBehaviorGuardTests
         RetentionTenantScope.RefusesMissingTenant(new RetentionOptions(), false, null).ShouldBeFalse();
     }
 
+    [Fact]
+    public void LogOptOutOnce_NullOptions_ThrowsArgumentNullException()
+    {
+        Action act = () => RetentionTenantScope.LogOptOutOnce(null!, true, _logger);
+
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("options");
+    }
+
+    [Fact]
+    public void LogOptOutOnce_NullLogger_ThrowsArgumentNullException()
+    {
+        Action act = () => RetentionTenantScope.LogOptOutOnce(new RetentionOptions(), true, null!);
+
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
+    }
+
     // Test types for guard tests
     [RetentionPeriod(Days = 365, DataCategory = "test-category", Reason = "Test")]
     public sealed record TrackedResponse;
