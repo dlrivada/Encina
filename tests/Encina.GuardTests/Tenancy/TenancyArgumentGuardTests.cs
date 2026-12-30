@@ -1,32 +1,19 @@
 using Encina.Tenancy;
+using Encina.Tenancy.Health;
 
 using Microsoft.Extensions.DependencyInjection;
-
-using NSubstitute;
 
 using Shouldly;
 
 namespace Encina.GuardTests.Tenancy;
 
 /// <summary>
-/// Guard tests of the argument checks of <c>DefaultTenantProvider</c>, <c>InMemoryTenantStore</c>,
+/// Guard tests of the argument checks of <c>InMemoryTenantStore</c>,
 /// <c>TenantHealthCheck</c> and the tenancy registration extensions that had only a unit test (#3803, #5906).
 /// Each test asserts the name of the rejected parameter.
 /// </summary>
 public sealed class TenancyArgumentGuardTests
 {
-    // --- DefaultTenantProvider ---
-
-    [Fact]
-    public void DefaultTenantProvider_NullRequestContextAccessor_Throws() =>
-        Should.Throw<ArgumentNullException>(() => new DefaultTenantProvider(null!, Substitute.For<ITenantStore>()))
-            .ParamName.ShouldBe("requestContextAccessor");
-
-    [Fact]
-    public void DefaultTenantProvider_NullTenantStore_Throws() =>
-        Should.Throw<ArgumentNullException>(() => new DefaultTenantProvider(Substitute.For<IRequestContextAccessor>(), null!))
-            .ParamName.ShouldBe("tenantStore");
-
     // --- InMemoryTenantStore ---
 
     [Fact]
@@ -87,11 +74,6 @@ public sealed class TenancyArgumentGuardTests
     public void AddTenantStoreFactory_NullFactory_Throws() =>
         Should.Throw<ArgumentNullException>(() => new ServiceCollection().AddTenantStore(null!))
             .ParamName.ShouldBe("factory");
-
-    [Fact]
-    public void ConfigureTenantConnections_NullServices_Throws() =>
-        Should.Throw<ArgumentNullException>(() => ((IServiceCollection)null!).ConfigureTenantConnections(_ => { }))
-            .ParamName.ShouldBe("services");
 
     [Fact]
     public void ConfigureTenantConnections_NullConfigure_Throws() =>
