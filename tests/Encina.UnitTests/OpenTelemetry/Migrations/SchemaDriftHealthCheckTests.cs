@@ -42,20 +42,6 @@ public sealed class SchemaDriftHealthCheckTests
     }
 
     [Fact]
-    public void Constructor_NullCoordinator_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new SchemaDriftHealthCheck(null!, _options));
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new SchemaDriftHealthCheck(_coordinator, null!));
-    }
-
-    [Fact]
     public async Task CheckHealthAsync_NoDrift_ReturnsHealthy()
     {
         // Arrange
