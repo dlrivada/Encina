@@ -17,20 +17,21 @@ This guide explains how to manage GDPR Article 5(1)(e) storage limitation -- dec
 5. [RetentionPeriod Attribute](#retentionperiod-attribute)
 6. [Retention Record Lifecycle](#retention-record-lifecycle)
 7. [Retention Policies](#retention-policies)
-8. [Legal Holds](#legal-holds)
-9. [Enforcement Service](#enforcement-service)
-10. [Audit Trail](#audit-trail)
-11. [Domain Notifications](#domain-notifications)
-12. [Configuration Options](#configuration-options)
-13. [Enforcement Modes](#enforcement-modes)
-14. [Database Providers](#database-providers)
-15. [Observability](#observability)
-16. [Health Check](#health-check)
-17. [Error Handling](#error-handling)
-18. [Erasing Expired Data](#erasing-expired-data)
-19. [Best Practices](#best-practices)
-20. [Testing](#testing)
-21. [FAQ](#faq)
+8. [Multi-Tenancy](#multi-tenancy)
+9. [Legal Holds](#legal-holds)
+10. [Enforcement Service](#enforcement-service)
+11. [Audit Trail](#audit-trail)
+12. [Domain Notifications](#domain-notifications)
+13. [Configuration Options](#configuration-options)
+14. [Enforcement Modes](#enforcement-modes)
+15. [Database Providers](#database-providers)
+16. [Observability](#observability)
+17. [Health Check](#health-check)
+18. [Error Handling](#error-handling)
+19. [Erasing Expired Data](#erasing-expired-data)
+20. [Best Practices](#best-practices)
+21. [Testing](#testing)
+22. [FAQ](#faq)
 
 ---
 
@@ -42,7 +43,7 @@ Encina.Compliance.Retention provides attribute-based retention tracking and auto
 |-----------|-------------|
 | **`[RetentionPeriod]` Attribute** | Declarative retention requirements on response classes and properties |
 | **`RetentionValidationPipelineBehavior`** | Pipeline behavior that automatically creates retention records when decorated responses are returned |
-| **`IRetentionPolicy`** | Policy resolution with fallback to default retention period |
+| **`IRetentionPolicyService`** | Policy management and period resolution, scoped by tenant under [multi-tenancy](#multi-tenancy) |
 | **`IRetentionEnforcer`** | Enforcement orchestration -- finds expired records, checks legal holds, executes deletion |
 | **`ILegalHoldManager`** | Full legal hold lifecycle with notifications and audit trail |
 | **`IRetentionRecordStore`** | Retention record persistence (lifecycle tracking per data entity) |
@@ -56,11 +57,11 @@ Encina.Compliance.Retention provides attribute-based retention tracking and auto
 
 | Benefit | Description |
 |---------|-------------|
-| **Automatic tracking** | Retention records are created whenever a `[RetentionPeriod]`-decorated response is returned from a handler |
+| **Automatic tracking** | Retention records are created whenever a response whose `[RetentionPeriod]` sets `Days` or `Years` is returned from a handler |
 | **Declarative** | Retention requirements live with the response types, not scattered across services |
 | **Transport-agnostic** | Same retention tracking for HTTP, message queue, gRPC, and serverless |
 | **Automated enforcement** | Background service periodically identifies and deletes expired data |
-| **Legal hold support** | Litigation holds suspend deletion per Article 17(3)(e) |
+| **Legal hold support** | Litigation holds suspend deletion per Article 17(3)(e), within the limit stated in [How Legal Holds Work](#how-legal-holds-work) |
 | **Auditable** | Every retention action is recorded with timestamps, actors, and compliance metadata |
 
 ---
@@ -84,9 +85,11 @@ GDPR Article 5(1)(e) requires that personal data be kept for no longer than is n
 Encina solves this with a unified retention pipeline covering the full data lifecycle:
 
 ```text
-Request → Handler → Response → [RetentionValidationPipelineBehavior]
+Request → [RetentionValidationPipelineBehavior: tracked, tenant required and missing, not Disabled?
+|              → tenancy.tenant_required, the handler does not run]
++→ Handler → Response → [RetentionValidationPipelineBehavior]
                                        |
-                                       +-- No [RetentionPeriod] attributes? → Skip (zero overhead)
+                                       +-- No [RetentionPeriod] with Days or Years? → Skip (zero overhead)
                                        +-- Disabled mode? → Skip
                                        +-- Extract entity ID from response (Id or EntityId property)
                                        +-- Resolve retention period from attribute
@@ -160,6 +163,8 @@ services.AddEncinaRetention(options =>
 
 ### 4. Configure Policies via Fluent API
 
+These policies are created at startup in applications without multi-tenancy. With [multi-tenancy](#multi-tenancy) in use, create them per tenant; [Startup seeding](#startup-seeding) describes what `RequireTenantContext = false` creates.
+
 ```csharp
 services.AddEncinaRetention(options =>
 {
@@ -191,7 +196,7 @@ services.AddEncinaRetention(options =>
 ```csharp
 var holdManager = serviceProvider.GetRequiredService<ILegalHoldManager>();
 
-// Apply a legal hold to prevent deletion during litigation
+// Apply a legal hold for pending litigation
 var hold = LegalHold.Create(
     entityId: "invoice-12345",
     reason: "Pending tax audit for fiscal year 2024",
@@ -238,7 +243,7 @@ public sealed record SessionLog(string SessionId, DateTimeOffset StartedAtUtc);
 | `Reason` | `string?` | `null` | Documents the legal or business justification for the retention period (Article 5(2) accountability) |
 | `AutoDelete` | `bool` | `true` | Whether data should be automatically deleted when the retention period expires |
 
-The computed `RetentionPeriod` property resolves the appropriate `TimeSpan` from `Days` or `Years`. If both are set, `Days` takes precedence.
+The computed `RetentionPeriod` property resolves the appropriate `TimeSpan` from `Days` or `Years`. If both are set, `Days` takes precedence. The pipeline tracks only attributes that set one of them: an attribute that sets only a `DataCategory` is not tracked yet ([#5248](https://github.com/dlrivada/Encina/issues/5248)).
 
 ---
 
@@ -258,7 +263,7 @@ Active → Expired → Deleted
 | `Active` | Data is within its retention period and must not be deleted |
 | `Expired` | Retention period has elapsed; data is eligible for deletion |
 | `Deleted` | Data has been successfully deleted by the enforcement process |
-| `UnderLegalHold` | A legal hold suspends deletion regardless of expiration (Article 17(3)(e)) |
+| `UnderLegalHold` | The record is under a legal hold and is not selected for erasure, regardless of expiration (Article 17(3)(e)) |
 
 ### Creating Retention Records
 
@@ -294,20 +299,19 @@ var expiring = await store.GetExpiringWithinAsync(TimeSpan.FromDays(30));
 
 ## Retention Policies
 
-A `RetentionPolicy` defines how long data of a given category should be retained:
+A retention policy defines how long data of a given category should be retained:
 
 ```csharp
-var policyStore = serviceProvider.GetRequiredService<IRetentionPolicyStore>();
+var policyService = scope.ServiceProvider.GetRequiredService<IRetentionPolicyService>();
 
-var policy = RetentionPolicy.Create(
+var created = await policyService.CreatePolicyAsync(
     dataCategory: "financial-records",
-    retentionPeriod: RetentionPolicy.FromYears(7),
+    retentionPeriod: TimeSpan.FromDays(7 * 365),
     autoDelete: true,
+    policyType: RetentionPolicyType.TimeBased,
     reason: "German tax law (AO section 147)",
     legalBasis: "Legal obligation (Art. 6(1)(c))",
-    policyType: RetentionPolicyType.TimeBased);
-
-await policyStore.CreateAsync(policy);
+    cancellationToken: cancellationToken);
 ```
 
 ### Policy Types
@@ -320,27 +324,60 @@ await policyStore.CreateAsync(policy);
 
 ### Policy Resolution
 
-The `IRetentionPolicy` service resolves retention periods with a fallback chain:
+`IRetentionPolicyService.GetRetentionPeriodAsync` resolves the period of a data category:
 
-1. Look up explicit `RetentionPolicy` via `IRetentionPolicyStore.GetByCategoryAsync`
-2. If no explicit policy exists, fall back to `RetentionOptions.DefaultRetentionPeriod`
-3. If no default is configured, return `NoPolicyForCategory` error
+1. The active policy of the category (under multi-tenancy, the tenant's own policy)
+2. Otherwise `RetentionOptions.DefaultRetentionPeriod`, only when multi-tenancy is not in use
+3. Otherwise the `retention.no_policy_for_category` error
 
 ```csharp
-var retentionPolicy = serviceProvider.GetRequiredService<IRetentionPolicy>();
-
-// Resolve retention period for a data category
-var period = await retentionPolicy.GetRetentionPeriodAsync("financial-records");
-
-// Check if a specific entity has exceeded its retention period
-var expired = await retentionPolicy.IsExpiredAsync("order-12345", "financial-records");
+var period = await policyService.GetRetentionPeriodAsync("financial-records", cancellationToken);
 ```
+
+---
+
+## Multi-Tenancy
+
+Multi-tenancy is in use when a `MultiTenancyMarker` or an `ITenantProvider` is registered, or `RetentionOptions.RequireTenantContext` is `true`. A missing tenant is then refused unless `RequireTenantContext` is `false` (see [Opting out](#opting-out)), in line with the fail-closed rule of [SPEC-002](../specifications/SPEC-002-eu-regulatory-readiness.md) (DEC-006). The contract below covers the policy operations of `IRetentionPolicyService`, the retention pipeline and startup seeding. `IRetentionRecordService` and `ILegalHoldService` are not tenant-scoped; for legal holds, see [#1249](https://github.com/dlrivada/Encina/issues/1249).
+
+### Policy operations
+
+A policy is created under the tenant of the request. Reads, lists, period lookups, updates and deactivations see only that tenant's policies.
+
+| Situation | Result |
+| --- | --- |
+| A tenant is required and the request has none | `tenancy.tenant_required` (EventId 8597) |
+| `CreatePolicyAsync` names a `tenantId` other than the request's | `retention.tenant_mismatch` (EventId 8598) |
+| `CreatePolicyAsync` names a `tenantId` and the request has none | Accepted: the policy is created under the named tenant |
+| A by-id operation on a policy of another tenant | `retention.policy_not_found` |
+| The tenant has no policy of its own for a category | `retention.no_policy_for_category` |
+| A by-id operation whose policy cannot be loaded, so its owner is unknown | `retention.service_error` (the store error code is logged, EventId 8566) |
+
+A blank tenant is stored as `null`, and the tenantless scope matches both `null` and empty stored values.
+
+### Pipeline
+
+A tracked request is one whose response carries a `[RetentionPeriod]` that sets `Days` or `Years`; an attribute that sets only a `DataCategory` is not tracked yet ([#5248](https://github.com/dlrivada/Encina/issues/5248)). A tracked request without a tenant returns `tenancy.tenant_required` before its handler runs, and nothing is stored (EventId 8538). This applies in every enforcement mode except `Disabled`.
+
+### Opting out
+
+`RequireTenantContext = false` lets requests run without a tenant. In a multi-tenant application this is logged once as a warning (EventId 8599), and tenant scoping still applies: a request without a tenant works on the tenantless policies.
+
+A record tracked without a tenant reaches the `IRetentionDataEraser` with `RetentionErasureTarget.TenantId` set to `null`. If the eraser returns `Left` for such a target, as [Erasing Expired Data](#erasing-expired-data) advises when the tenant scope cannot be established, the record stays `Expired` and its data is not erased.
+
+### Startup seeding
+
+`RetentionFluentPolicyHostedService` and `RetentionAutoRegistrationHostedService` create the fluent and attribute policies:
+
+- Without multi-tenancy, a policy is created only when its category has none (`retention.no_policy_for_category`). A category whose lookup or creation fails is not seeded: a warning with the error code is logged (EventId 8596; an unexpected exception is logged with EventId 8524 instead), seeding continues with the next category, and the category is retried only at the next start.
+- With multi-tenancy in use (unless `RequireTenantContext` is `false`), seeding creates nothing, because no tenant exists at startup. The seeding service logs one warning (EventId 8556) with the number of policies to create. Create the declared `[RetentionPeriod]` and `AddPolicy` policies per tenant, through `IRetentionPolicyService` under each tenant's context.
+- With multi-tenancy in use and `RequireTenantContext = false`, seeding creates tenantless policies, following the rule of the first item. No tenant's requests see them.
 
 ---
 
 ## Legal Holds
 
-Legal holds (litigation holds) suspend data deletion for specific entities per GDPR Article 17(3)(e):
+Legal holds (litigation holds) suspend data deletion for specific entities per GDPR Article 17(3)(e), within the limit stated in [How Legal Holds Work](#how-legal-holds-work):
 
 ```csharp
 var holdManager = serviceProvider.GetRequiredService<ILegalHoldManager>();
@@ -381,6 +418,8 @@ When a hold is **released**:
 
 Multiple holds can exist for the same entity. The status remains `UnderLegalHold` until all holds are released.
 
+The enforcement cycle checks for an active hold on the entity before erasing, and does not erase when it finds one or cannot determine whether one exists. A hold placed after the last check, while an erasure of that entity is already under way, is not guaranteed to stop it; [#5773](https://github.com/dlrivada/Encina/issues/5773) tracks that guarantee.
+
 `ILegalHoldService.LiftHoldAsync` never reports a release it did not complete (#1161):
 
 - If whether another hold still applies cannot be determined, no record is released (fail closed): the call returns `retention.hold_release_incomplete` and logs EventId 8589.
@@ -389,7 +428,7 @@ Multiple holds can exist for the same entity. The status remains `UnderLegalHold
 - A record that an earlier call already released counts as released, even when a stale read model still lists it as held: `IRetentionRecordService.ReleaseRecordAsync` checks the event-sourced record and returns `Right` without writing when it is no longer under hold (EventId 8593). Every `RetentionRecordReleased` event carries the id of the hold being lifted.
 - `releasedByUserId` is required on every call, retries included: an empty value returns `retention.invalid_parameter` and nothing is lifted or released.
 
-A record that is not released stays `UnderLegalHold`, so the enforcement cycle does not erase it.
+A record that is not released stays `UnderLegalHold`, so the enforcement cycle does not select it for erasure.
 
 ---
 
@@ -405,7 +444,7 @@ Each enforcement cycle:
 
 1. Queries `IRetentionRecordService.GetExpiredRecordsAsync`: `Active` records past their expiry, plus `Expired` records left over by an earlier cycle whose erasure or deletion failed
 2. For each record, checks `ILegalHoldService.HasActiveHoldsAsync`. A held entity is marked `UnderLegalHold` and not erased. If the hold status cannot be determined, the record is skipped, logged and counted as failed (fail closed) and retried on the next cycle
-3. Otherwise moves the record `Active → Expired`, re-checks `HasActiveHoldsAsync` right before erasing (a hold found now marks the record `UnderLegalHold` and nothing is erased; a failed lookup fails closed), asks `IRetentionDataEraser` to erase the record's data category for the record's entity (and nothing else: the entity's other categories keep their own periods) and, only after a successful erasure, moves it `Expired → Deleted`. Any failed step is logged and counted in `retention.records.failed.total`, never as a deletion; the record stays `Expired` and the next cycle retries it. An exception inside one record's processing, including a cancellation that does not come from the service's own stopping token (for example an HTTP timeout during erasure), fails that record only and the cycle continues. `Deleted` records are never selected again, so the same data is not erased twice. If no `IRetentionDataEraser` is registered, nothing is erased and no record reaches `Deleted`: the record stays `Expired`, is counted as failed and a warning (EventId 8519) is logged once per cycle. Before erasing, the cycle also checks the entity's other records of the same data category, tenant and module: while one of them is still retained, erasure is deferred (see [Several records in the same category](#several-records-in-the-same-category))
+3. Otherwise moves the record `Active → Expired`, re-checks `HasActiveHoldsAsync` right before erasing (a hold found now marks the record `UnderLegalHold` and nothing is erased; a failed lookup fails closed; for a hold placed later, see [How Legal Holds Work](#how-legal-holds-work)), asks `IRetentionDataEraser` to erase the record's data category for the record's entity (and nothing else: the entity's other categories keep their own periods) and, only after a successful erasure, moves it `Expired → Deleted`. Any failed step is logged and counted in `retention.records.failed.total`, never as a deletion; the record stays `Expired` and the next cycle retries it. An exception inside one record's processing, including a cancellation that does not come from the service's own stopping token (for example an HTTP timeout during erasure), fails that record only and the cycle continues. `Deleted` records are never selected again, so the same data is not erased twice. If no `IRetentionDataEraser` is registered, nothing is erased and no record reaches `Deleted`: the record stays `Expired`, is counted as failed and a warning (EventId 8519) is logged once per cycle. Before erasing, the cycle also checks the entity's other records of the same data category, tenant and module: while one of them is still retained, erasure is deferred (see [Several records in the same category](#several-records-in-the-same-category))
 4. Checks for data expiring within the `AlertBeforeExpirationDays` window and publishes `DataExpiringNotification`, using the injected `TimeProvider` for the current time
 
 ### Manual Enforcement
@@ -502,7 +541,7 @@ Notifications can be disabled via `options.PublishNotifications = false`.
 ```csharp
 services.AddEncinaRetention(options =>
 {
-    // Default retention period when no category-specific policy exists
+    // Default period for a category without a policy (not used under multi-tenancy)
     options.DefaultRetentionPeriod = TimeSpan.FromDays(365);
 
     // Days before expiration to publish DataExpiringNotification
@@ -538,7 +577,8 @@ services.AddEncinaRetention(options =>
 
 | Property | Type | Default | Description |
 |----------|------|---------|-------------|
-| `DefaultRetentionPeriod` | `TimeSpan?` | `null` | Fallback retention period when no category-specific policy exists |
+| `DefaultRetentionPeriod` | `TimeSpan?` | `null` | Fallback retention period when no category-specific policy exists; applies only when [multi-tenancy](#multi-tenancy) is not in use |
+| `RequireTenantContext` | `bool?` | `null` | `null` requires a tenant when multi-tenancy is registered; `true` scopes by tenant and requires one; `false` accepts requests without one |
 | `AlertBeforeExpirationDays` | `int` | `30` | Days before expiration to publish `DataExpiringNotification` |
 | `PublishNotifications` | `bool` | `true` | Publish domain notifications at lifecycle events |
 | `TrackAuditTrail` | `bool` | `true` | Record audit trail entries for accountability (Article 5(2)) |
@@ -558,6 +598,8 @@ services.AddEncinaRetention(options =>
 | `Block` | Returns error if retention record creation fails | Production (GDPR Article 5(1)(e) compliant) |
 | `Warn` | Logs warning, allows response through | Migration/testing phase |
 | `Disabled` | Skips all retention tracking entirely (no-op) | Development environments |
+
+In `Block` and `Warn`, a tracked request without a required tenant is refused (see [Multi-Tenancy](#multi-tenancy)).
 
 ---
 
@@ -621,14 +663,25 @@ Log events using `[LoggerMessage]` source generator for zero-allocation structur
 | 8500-8509 | Pipeline behavior | Pipeline skipped, started, completed, entity ID not found, record creation blocked/warned, pipeline error |
 | 8510-8519 | Enforcement service | Service started/disabled, cycle completed/failed/cancelled, expiring data found, data eraser missing |
 | 8520-8529 | Auto-registration | Registration completed/skipped, policy discovered, policy already exists, registration failed |
-| 8530-8539 | Health check | Health check completed |
+| 8530 | Health check | Health check completed |
+| 8538 | Pipeline behavior | Request refused: tenant required |
 | 8540-8549 | Legal hold management | Hold applied/released/already active/not found, hold status cascaded, deletion skipped |
-| 8550-8559 | Retention policy | Period resolved (from policy/default), no policy for category, expiration checked, record status recalculated, erasure failed |
-| 8560-8569 | Audit trail | Entry recorded/failed, notification failed, enforcement cancelled, expiring data found/check failed |
+| 8550-8555 | Retention policy | Period resolved (from policy/default), no policy for category, expiration checked, record not found, record status recalculated |
+| 8556 | Startup seeding | Seeding skipped because a tenant is required |
+| 8557-8558 | Erasure | Data erasure failed |
+| 8560-8565 | Audit trail | Entry recorded/failed, notification failed, enforcement cancelled, expiring data found/check failed |
+| 8566 | Policy service | Policy could not be loaded (owner unknown) |
+| 8568-8569 | Legal hold and enforcement | Releasing legal hold, scheduled cycle found no expired records |
 | 8570-8585 | Event-sourced services | Service error, cache hit/invalidated, hold placed/lifted, cross-aggregate cascade |
 | 8586-8587 | Enforcement lifecycle | Legal hold check failed (fail closed), record state transition failed |
 | 8588-8590 | Legal hold release | Record release failed, other-holds check failed (fail closed), release retried on an already lifted hold |
 | 8591-8593 | Sibling records | Erasure deferred by a retained record of the same category, sibling lookup failed (fail closed), record already released |
+| 8594 | Legal hold placement | Record could not be placed under a new legal hold |
+| 8595 | Enforcement service | Enforcement cycle failed (error code) |
+| 8596 | Startup seeding | Seeding lookup or creation failed (error code) |
+| 8597 | Tenancy | Tenant context missing |
+| 8598 | Tenancy | Tenant mismatch |
+| 8599 | Tenancy | Tenant enforcement opt-out |
 
 ---
 
@@ -696,6 +749,9 @@ result.Match(
 | `retention.no_policy_for_category` | No retention policy defined for the data category |
 | `retention.pipeline_record_creation_failed` | Pipeline behavior failed to create a retention record |
 | `retention.pipeline_entity_id_not_found` | Could not resolve entity ID from response type |
+| `retention.tenant_mismatch` | The tenant passed by the caller does not match the tenant of the request |
+| `retention.service_error` | A service operation failed; also a policy load failure whose owner is unknown |
+| `tenancy.tenant_required` | A tenant is required and the request has none (`Encina.Tenancy` error) |
 
 ---
 
@@ -846,12 +902,12 @@ Assert.True(releaseResult.IsRight);
 ## FAQ
 
 **Q: How does the pipeline behavior decide which responses to track?**
-The `RetentionValidationPipelineBehavior` checks for `[RetentionPeriod]` attributes on the response type (class level) or its properties. Attribute presence is cached statically per closed generic type, so there is zero reflection overhead after the first resolution.
+The `RetentionValidationPipelineBehavior` checks for `[RetentionPeriod]` attributes that set `Days` or `Years` on the response type (class level) or its properties. Attribute presence is cached statically per closed generic type, so there is zero reflection overhead after the first resolution.
 
 **Q: How does the pipeline resolve the entity ID from the response?**
 The behavior looks for a public readable property named `EntityId` (preferred) or `Id` (fallback) on the response type, using case-insensitive matching. If neither property exists, the behavior returns `PipelineEntityIdNotFound` error in Block mode or logs a warning in Warn mode.
 
-**Q: What happens if no `[RetentionPeriod]` attribute is present on the response?**
+**Q: What happens if no `[RetentionPeriod]` attribute with `Days` or `Years` is present on the response?**
 The pipeline behavior skips all retention tracking with zero overhead. Attribute presence is resolved once per closed generic type via a `static readonly` field.
 
 **Q: What is the difference between InMemory and database stores?**
@@ -864,13 +920,13 @@ Yes. All service registrations use `TryAdd`, so existing registrations are prese
 Individual enforcement cycle failures are logged but never crash the host. The service continues running and attempts enforcement again on the next cycle. This ensures that transient errors do not disrupt the entire retention system.
 
 **Q: How does the enforcer handle records under legal hold?**
-The `RetentionEnforcementService` checks `ILegalHoldService.HasActiveHoldsAsync` for each expired record before marking it expired and again right before erasing it. Records under active legal hold are not erased and their status is updated to `UnderLegalHold`; if the hold status cannot be determined, the record is skipped and counted as failed (fail closed). Held records are re-evaluated in subsequent enforcement cycles after the hold is released.
+The `RetentionEnforcementService` checks `ILegalHoldService.HasActiveHoldsAsync` for each expired record before marking it expired and again right before erasing it. A record whose entity is found held by either check is not erased and its status is updated to `UnderLegalHold`; if the hold status cannot be determined, the record is skipped and counted as failed (fail closed). Held records are re-evaluated in subsequent enforcement cycles after the hold is released. For a hold placed while an erasure is under way, see [How Legal Holds Work](#how-legal-holds-work).
 
 **Q: Can I use the retention module without the DSR module?**
 Yes. The retention module does not depend on DataSubjectRights. Without a registered `IRetentionDataEraser` the enforcer does not erase data and never marks a record `Deleted`: expired records stay `Expired`, are counted as failed and a warning (EventId 8519) is logged once per enforcement cycle. Register an `IRetentionDataEraser` (see [Erasing Expired Data](#erasing-expired-data)) to complete the lifecycle.
 
 **Q: How are retention policies auto-registered from attributes?**
-When `AutoRegisterFromAttributes` is `true`, the `RetentionAutoRegistrationHostedService` scans the configured assemblies for types and properties decorated with `[RetentionPeriod]`. For each discovered `DataCategory` without an existing policy, a new `RetentionPolicy` is created in the store at startup.
+When `AutoRegisterFromAttributes` is `true`, the `RetentionAutoRegistrationHostedService` scans the configured assemblies for types and properties decorated with `[RetentionPeriod]`. For each discovered `DataCategory` without an existing policy, a policy is created at startup. A category whose lookup or creation fails is not seeded: a warning with the error code is logged (EventId 8596; an unexpected exception is logged with EventId 8524 instead), and it is retried only at the next start. With multi-tenancy in use, nothing is created; with `RequireTenantContext = false`, tenantless policies are created instead (see [Startup seeding](#startup-seeding)).
 
 **Q: How often does the enforcement service run?**
 By default, every 60 minutes (`EnforcementInterval = TimeSpan.FromMinutes(60)`). The first cycle runs immediately at service startup, then subsequent cycles are triggered by `PeriodicTimer`. Shorter intervals increase enforcement responsiveness but may add database load.

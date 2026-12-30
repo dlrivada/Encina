@@ -34,8 +34,9 @@ public sealed class RetentionOptions
     /// <remarks>
     /// <para>
     /// When a data entity's category has no explicit <see cref="Aggregates.RetentionPolicyAggregate"/>,
-    /// this default period is used as a fallback. If <c>null</c>, the system requires
-    /// an explicit policy for every data category and returns an error when none is found.
+    /// this default period is used as a fallback, but only when multi-tenancy is not in use. If <c>null</c>, the system requires
+    /// an explicit policy for every data category and returns an error when none is found. Under multi-tenancy, a
+    /// category without a policy returns <c>retention.no_policy_for_category</c>.
     /// </para>
     /// <para>
     /// Per GDPR Article 5(1)(e), controllers should establish explicit retention periods.
@@ -52,7 +53,7 @@ public sealed class RetentionOptions
     /// <remarks>
     /// <para>
     /// <c>null</c> (the default) decides from the application: a tenant is required when multi-tenancy is
-    /// registered (<c>AddEncinaTenancy</c>, or a registered <c>MultiTenancyMarker</c>), and policies are not
+    /// registered (<c>AddEncinaTenancy</c>, a registered <c>ITenantProvider</c>, or a registered <c>MultiTenancyMarker</c>), and policies are not
     /// scoped by tenant otherwise. <c>false</c> stops refusing a missing tenant, which is logged when the
     /// application is multi-tenant; <c>true</c> scopes by tenant and requires one in every application.
     /// </para>
@@ -176,6 +177,12 @@ public sealed class RetentionOptions
     /// existing policy, a new <see cref="Aggregates.RetentionPolicyAggregate"/> is created in the store.
     /// </para>
     /// <para>
+    /// With multi-tenancy in use (unless <see cref="RequireTenantContext"/> is <c>false</c>), seeding creates nothing and logs one warning (EventId 8556), because no
+    /// tenant exists at startup; create the policies per tenant through
+    /// <see cref="Abstractions.IRetentionPolicyService"/>. With <see cref="RequireTenantContext"/> set to
+    /// <c>false</c>, seeding creates tenantless policies, which no tenant's requests see.
+    /// </para>
+    /// <para>
     /// Default is <c>true</c>.
     /// </para>
     /// </remarks>
@@ -205,6 +212,9 @@ public sealed class RetentionOptions
     /// <remarks>
     /// Policies added via <see cref="AddPolicy"/> are created in the store at startup
     /// alongside attribute-discovered policies.
+    /// With multi-tenancy in use (unless <see cref="RequireTenantContext"/> is <c>false</c>), seeding creates nothing and logs one warning (EventId 8556); with
+    /// <see cref="RequireTenantContext"/> set to <c>false</c>, it creates tenantless policies, which no
+    /// tenant's requests see.
     /// </remarks>
     internal List<RetentionPolicyDescriptor> ConfiguredPolicies { get; } = [];
 
@@ -219,6 +229,12 @@ public sealed class RetentionOptions
     /// Provides a fluent alternative to attribute-based policy declaration.
     /// Policies configured here are created in the <see cref="Abstractions.IRetentionPolicyService"/>
     /// at startup if a policy for the same category doesn't already exist.
+    /// </para>
+    /// <para>
+    /// With multi-tenancy in use (unless <see cref="RequireTenantContext"/> is <c>false</c>), seeding creates nothing and logs one warning (EventId 8556), because no
+    /// tenant exists at startup; create the policies per tenant through
+    /// <see cref="Abstractions.IRetentionPolicyService"/>. With <see cref="RequireTenantContext"/> set to
+    /// <c>false</c>, seeding creates tenantless policies, which no tenant's requests see.
     /// </para>
     /// </remarks>
     /// <example>
