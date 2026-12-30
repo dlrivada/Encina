@@ -225,6 +225,14 @@ public sealed class PactExtensionsMassiveTests
     }
 
     [Fact]
+    public async Task SendCommandAsync_NullCommand_Throws()
+    {
+        using var client = new HttpClient();
+        await Should.ThrowAsync<ArgumentNullException>(async () =>
+            await client.SendCommandAsync<TestCommand, string>(null!));
+    }
+
+    [Fact]
     public async Task SendQueryAsync_NullClient_Throws()
     {
         HttpClient? client = null;
@@ -233,11 +241,27 @@ public sealed class PactExtensionsMassiveTests
     }
 
     [Fact]
+    public async Task SendQueryAsync_NullQuery_Throws()
+    {
+        using var client = new HttpClient();
+        await Should.ThrowAsync<ArgumentNullException>(async () =>
+            await client.SendQueryAsync<TestQuery, string>(null!));
+    }
+
+    [Fact]
     public async Task PublishNotificationAsync_NullClient_Throws()
     {
         HttpClient? client = null;
         await Should.ThrowAsync<ArgumentNullException>(async () =>
             await client!.PublishNotificationAsync(new TestNotification()));
+    }
+
+    [Fact]
+    public async Task PublishNotificationAsync_NullNotification_Throws()
+    {
+        using var client = new HttpClient();
+        await Should.ThrowAsync<ArgumentNullException>(async () =>
+            await client.PublishNotificationAsync<TestNotification>(null!));
     }
 
     #endregion
