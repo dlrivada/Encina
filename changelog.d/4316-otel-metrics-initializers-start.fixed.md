@@ -1,0 +1,1 @@
+- `AddEncinaOpenTelemetry` no longer fails the host start when shard migration coordination (a scoped coordinator) or a resharding orchestrator is registered: the migration and resharding metrics initializers check the registration instead of resolving the service. (#4316)
