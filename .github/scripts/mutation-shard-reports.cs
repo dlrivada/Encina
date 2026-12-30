@@ -31,6 +31,7 @@
 // A scope is a ';'-separated list of terms: a glob selects, a '!' term excludes,
 // '{a..b}' after a path restricts it to a text span.
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 if (args is ["--self-test"])
@@ -176,20 +177,22 @@ internal static class ShardReports
 
     private static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
 
+    // JsonNode, not anonymous types: a file-based app runs with reflection-based serialization disabled.
+    private static JsonArray ToArray(IEnumerable<string> values) =>
+        new(values.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray());
+
     public static string SplitFilesJson(IReadOnlyList<SplitFile> files) =>
-        JsonSerializer.Serialize(
-            new
+        new JsonObject
+        {
+            ["files"] = new JsonArray(files.Select(file => (JsonNode?)new JsonObject
             {
-                files = files.Select(file => new
-                {
-                    file = file.File,
-                    expectedParts = file.Expected,
-                    receivedParts = file.Received,
-                    missingParts = file.Missing,
-                    partial = file.Partial
-                })
-            },
-            IndentedJson);
+                ["file"] = file.File,
+                ["expectedParts"] = ToArray(file.Expected),
+                ["receivedParts"] = ToArray(file.Received),
+                ["missingParts"] = ToArray(file.Missing),
+                ["partial"] = file.Partial
+            }).ToArray())
+        }.ToJsonString(IndentedJson);
 
     private readonly record struct ScopeTerm(string Path, bool Exclude, bool HasSpan);
 
