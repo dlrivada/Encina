@@ -27,6 +27,11 @@ public class PortsAndAdaptersGuardTests
     private static ExposedAdapter CreateAdapter() => new(NullLogger.Instance);
 
     [Fact]
+    public void AdapterErrorOperationFailed_NullException_Throws()
+        => Should.Throw<ArgumentNullException>(() => AdapterError.OperationFailed<ITestPort>("op", null!))
+            .ParamName.ShouldBe("exception");
+
+    [Fact]
     public void AdapterBase_NullLogger_Throws()
         => Should.Throw<ArgumentNullException>(() => new ExposedAdapter(null!))
             .ParamName.ShouldBe("logger");

@@ -160,10 +160,15 @@ public class DomainDslGuardTests
         => Should.Throw<ArgumentOutOfRangeException>(() => Percentage.From(value))
             .ParamName.ShouldBe("value");
 
-    // DateRange.From and TimeRange.From throw ArgumentException without a ParamName.
     [Fact]
     public void DateRangeFrom_EndBeforeStart_Throws()
-        => Should.Throw<ArgumentException>(() => DateRange.From(Day, Day.AddDays(-1)));
+        => Should.Throw<ArgumentException>(() => DateRange.From(Day, Day.AddDays(-1)))
+            .ParamName.ShouldBe("end");
+
+    [Fact]
+    public void BusinessRulesViolated_NullViolations_Throws()
+        => Should.Throw<ArgumentNullException>(() => DomainBuilderError.BusinessRulesViolated(null!))
+            .ParamName.ShouldBe("violations");
 
     [Theory]
     [InlineData(0)]
@@ -174,5 +179,6 @@ public class DomainDslGuardTests
 
     [Fact]
     public void TimeRangeFrom_EndNotAfterStart_Throws()
-        => Should.Throw<ArgumentException>(() => TimeRange.From(Noon, Noon));
+        => Should.Throw<ArgumentException>(() => TimeRange.From(Noon, Noon))
+            .ParamName.ShouldBe("end");
 }
