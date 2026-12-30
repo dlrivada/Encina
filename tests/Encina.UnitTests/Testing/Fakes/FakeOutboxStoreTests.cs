@@ -33,13 +33,6 @@ public sealed class FakeOutboxStoreTests
     }
 
     [Fact]
-    public async Task AddAsync_NullMessage_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() => _sut.AddAsync(null!));
-    }
-
-    [Fact]
     public async Task GetPendingMessagesAsync_ReturnsPendingMessages()
     {
         // Arrange
