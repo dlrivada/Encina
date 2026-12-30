@@ -206,9 +206,12 @@ public sealed class CdcConfiguration
     }
 
     /// <summary>
-    /// Enables the CDC dead letter queue. Events that fail processing after
-    /// exhausting all retries are persisted to an <see cref="DeadLetter.ICdcDeadLetterStore"/>
-    /// for later inspection, replay, or discard.
+    /// Enables the CDC dead letter queue. A change event whose dispatch returns a <c>Left</c>
+    /// or throws is retried up to <see cref="CdcOptions.MaxRetries"/> times and then persisted
+    /// to an <see cref="DeadLetter.ICdcDeadLetterStore"/> for later inspection, replay, or discard;
+    /// its position is saved only after that write succeeds. Without a dead letter queue the
+    /// event keeps being retried, the stream stalls and no position is saved past it. Sharded
+    /// capture does not use this queue.
     /// </summary>
     /// <returns>This configuration instance for method chaining.</returns>
     /// <remarks>
