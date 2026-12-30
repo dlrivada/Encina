@@ -62,7 +62,7 @@ When adding structured logging to a feature:
 3. **Create** `Diagnostics/*LogMessages.cs` with EventIds **within** the registered range
 4. **Update** `PublicAPI.Unshipped.txt` for the new public field
 5. **Add** the assembly to `AssemblyRanges` in `tests/Encina.UnitTests/Testing/Architecture/EncinaEventIdAllocationTests.cs`. **Run** architecture tests (`EventIdUniquenessRule` via `EncinaEventIdAllocationTests`); every `[LoggerMessage]` needs an explicit EventId
-6. **Run** `dotnet test tests\Encina.UnitTests --filter "FullyQualifiedName~EventIdRegistryAgreementTests"`
+6. **Run** `dotnet test tests\Encina.UnitTests -maxcpucount:4 --filter "FullyQualifiedName~EventIdRegistryAgreementTests"`
 
 ## Rules
 

@@ -118,5 +118,5 @@ dotnet run --file .github/scripts/run-integration-tests.cs
 - [ ] Integration tests use `[Collection]` (not per-class fixtures)
 - [ ] Test names follow convention (no Test1, Test2)
 - [ ] No shared state between tests
-- [ ] Tests run locally: `dotnet test`
+- [ ] Tests run locally: `dotnet test -maxcpucount:4`
 - [ ] CI won't trigger prematurely (wait for all flags to pass)
