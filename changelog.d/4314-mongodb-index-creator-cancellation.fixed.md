@@ -1,0 +1,1 @@
+- `Encina.MongoDB`: cancelling the host start while the MongoDB indexes are being created is no longer logged as an index creation failure (EventId 20251); the cancellation propagates.
