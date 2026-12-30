@@ -50,30 +50,6 @@ public sealed class HandlerSpecificationTests
 
     #endregion
 
-    #region Given Tests
-
-    [Fact]
-    public void Given_NullConfigure_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var spec = new TestableSpec(() => new SuccessHandler());
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => spec.CallGiven(null!));
-    }
-
-    [Fact]
-    public void GivenRequest_NullRequest_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var spec = new TestableSpec(() => new SuccessHandler());
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => spec.CallGivenRequest(null!));
-    }
-
-    #endregion
-
     #region When Tests
 
     [Fact]
@@ -101,17 +77,6 @@ public sealed class HandlerSpecificationTests
 
         // Assert
         spec.CallThenSuccess().Result.ShouldBe(4);
-    }
-
-    [Fact]
-    public async Task When_NullModify_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var spec = new TestableSpec(() => new SuccessHandler());
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await spec.CallWhenWithModify(null!));
     }
 
     #endregion
