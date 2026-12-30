@@ -491,7 +491,7 @@ public sealed class CdcProcessorRetryTests
 
         public Func<ChangeEvent, int, Either<EncinaError, Unit>> Behavior { get; set; } = (_, _) => Right(unit);
 
-        public IReadOnlyCollection<string> Calls => _calls;
+        public ConcurrentQueue<string> Calls => _calls;
 
         public ValueTask<Either<EncinaError, Unit>> DispatchAsync(
             ChangeEvent changeEvent,
@@ -507,7 +507,7 @@ public sealed class CdcProcessorRetryTests
     {
         private readonly ConcurrentQueue<long> _saved = new();
 
-        public IReadOnlyCollection<long> Saved => _saved;
+        public ConcurrentQueue<long> Saved => _saved;
 
         public long Last => _saved.LastOrDefault();
 
