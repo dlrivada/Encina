@@ -225,7 +225,7 @@ else
 | `EventFormat` | `DebeziumEventFormat` | `CloudEvents` | Expected event format |
 | `ChannelCapacity` | `int` | `1000` | Maximum events buffered in the internal channel. Returns 503 when full |
 | `MaxListenerRetries` | `int` | `5` | Maximum retries when the HTTP listener fails to start |
-| `ListenerRetryDelay` | `TimeSpan` | `2 seconds` | Base delay between retries (exponential backoff: delay x 2^(attempt-1), attempts counted from 1). Also the pause after a failed accept. Must be between 1 millisecond and `int.MaxValue` milliseconds. |
+| `ListenerRetryDelay` | `TimeSpan` | `2 seconds` | Base delay between start retries (exponential backoff: delay x 2^(attempt-1), attempts counted from 1, capped at 5 minutes, or at the configured delay when that is longer). Also the pause after a failed accept, which is the delay itself and does not grow. Must be between 1 millisecond and `int.MaxValue` milliseconds. |
 
 ### Endpoint validation
 
@@ -324,11 +324,11 @@ position.ToString();  // "Kafka:dbserver1.dbo.Orders[0]@42"
 
 ### HTTP Mode
 
-`DebeziumCdcHealthCheck` (default name: `"encina-cdc-debezium"`) verifies that the HTTP listener is running and optionally checks connectivity to the Debezium Server URL.
+`DebeziumCdcHealthCheck` (default name: `"encina-cdc-debezium"`) checks the CDC connector and the position store. It does not check the HTTP listener and does not contact Debezium Server: the HTTP connector answers from the position store. A listener that fails every accept therefore still reports healthy; surfacing that is tracked in [#5850](https://github.com/dlrivada/Encina/issues/5850). Tags: `["encina", "cdc", "ready", "debezium", "http"]`.
 
 ### Kafka Mode
 
-`DebeziumKafkaHealthCheck` (default name: `"encina-cdc-debezium-kafka"`) verifies connector health and position store connectivity. Tags: `["debezium", "kafka"]`.
+`DebeziumKafkaHealthCheck` (default name: `"encina-cdc-debezium-kafka"`) verifies connector health and position store connectivity. Tags: `["encina", "cdc", "ready", "debezium", "kafka"]`.
 
 ## Choosing Between Modes
 
