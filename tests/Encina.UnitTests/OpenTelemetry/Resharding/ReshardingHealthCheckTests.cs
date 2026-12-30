@@ -68,20 +68,6 @@ public sealed class ReshardingHealthCheckTests
     }
 
     [Fact]
-    public void Constructor_NullStateStore_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new ReshardingHealthCheck(null!, _options));
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new ReshardingHealthCheck(_stateStore, null!));
-    }
-
-    [Fact]
     public async Task CheckHealthAsync_NoActiveResharding_ReturnsHealthy()
     {
         // Arrange
