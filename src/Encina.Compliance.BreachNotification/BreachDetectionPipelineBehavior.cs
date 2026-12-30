@@ -4,6 +4,7 @@ using Encina.Compliance.BreachNotification.Abstractions;
 using Encina.Compliance.BreachNotification.Detection;
 using Encina.Compliance.BreachNotification.Model;
 using Encina.Diagnostics;
+using Encina.Recoverability;
 
 using LanguageExt;
 
@@ -44,6 +45,12 @@ namespace Encina.Compliance.BreachNotification;
 /// <see cref="BreachDetectionEnforcementMode.Disabled"/> skips all breach detection entirely.
 /// When rules fail and no other rule found a breach, detection is incomplete: Block mode returns
 /// <c>breach.detection_rules_failed</c> and Warn mode logs and returns the response.
+/// </para>
+/// <para>
+/// Every error this behavior itself produces after the handler has completed declares itself permanent
+/// (<see cref="OutboundErrorMetadataKeys.Transient"/> is <see langword="false"/>), including an error
+/// from a custom <see cref="IBreachDetector"/>, so that recoverability does not retry it. An error
+/// returned by the handler itself is passed through unchanged when the behavior does not replace it.
 /// </para>
 /// </remarks>
 /// <example>
@@ -171,7 +178,8 @@ public sealed class BreachDetectionPipelineBehavior<TRequest, TResponse> : IPipe
         // If detection itself failed
         if (detectResult.IsLeft)
         {
-            return HandleDetectionFailure((EncinaError)detectResult, requestTypeName, result);
+            return HandleDetectionFailure(
+                BreachNotificationErrors.AsPermanent((EncinaError)detectResult), requestTypeName, result);
         }
 
         var detection = (BreachDetectionResult)detectResult;
