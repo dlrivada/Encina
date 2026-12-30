@@ -14,6 +14,31 @@ namespace Encina.UnitTests.HostedServices.OpenTelemetryHost;
 internal static class MetricsInitializerHostSupport
 {
     /// <summary>
+    /// The test collection of the host tests. It does not run in parallel with other collections: the
+    /// <c>Encina</c> meter is static, so a concurrent test would pull this test's gauges and the reverse.
+    /// </summary>
+    public const string CollectionName = "OpenTelemetry-MetricsInitializerHosts";
+
+    /// <summary>Gets the names of the published <c>Encina</c> instruments that start with a prefix.</summary>
+    public static IReadOnlyList<string> PublishedInstruments(string namePrefix)
+    {
+        var names = new List<string>();
+        using var listener = new MeterListener
+        {
+            InstrumentPublished = (instrument, _) =>
+            {
+                if (instrument.Meter.Name == "Encina"
+                    && instrument.Name.StartsWith(namePrefix, StringComparison.Ordinal))
+                {
+                    names.Add(instrument.Name);
+                }
+            }
+        };
+        listener.Start();
+        return names;
+    }
+
+    /// <summary>
     /// Builds a host with the public registration and fake logging, and fails if it does not
     /// register <typeparamref name="TInitializer"/>.
     /// </summary>
@@ -69,3 +94,7 @@ internal static class MetricsInitializerHostSupport
         listener.RecordObservableInstruments();
     }
 }
+
+/// <summary>Defines the non-parallel collection of the metrics initializer host tests.</summary>
+[CollectionDefinition(MetricsInitializerHostSupport.CollectionName, DisableParallelization = true)]
+public sealed class MetricsInitializerHostCollection;

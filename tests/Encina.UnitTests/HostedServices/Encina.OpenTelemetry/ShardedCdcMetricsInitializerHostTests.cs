@@ -10,6 +10,7 @@ namespace Encina.UnitTests.HostedServices.OpenTelemetryHost;
 /// gauges only when the callbacks are registered, that stopping logs no failure and that the host can
 /// run it again.
 /// </summary>
+[Collection(MetricsInitializerHostSupport.CollectionName)]
 [Trait("Category", "Unit")]
 public sealed class ShardedCdcMetricsInitializerHostTests
 {
@@ -40,6 +41,39 @@ public sealed class ShardedCdcMetricsInitializerHostTests
         ShouldNotBeStopping(host);
         await host.StopAsync();
         ShouldHaveLoggedNoWarningOrError(host);
+    }
+
+    [Fact]
+    public async Task FaultingPull_DoesNotStopTheHostAndTheNextPullCallsTheCallbacks()
+    {
+        var failing = true;
+        var reads = 0;
+        var callbacks = CallbacksCounting(() =>
+        {
+            if (Volatile.Read(ref failing))
+            {
+                throw new InvalidOperationException("host-test");
+            }
+
+            Interlocked.Increment(ref reads);
+        });
+        using var host = BuildHost<ShardedCdcMetricsInitializer>(s => s.AddSingleton(callbacks));
+        await host.StartAsync();
+
+        try
+        {
+            Should.Throw<AggregateException>(() => ObserveEncinaGauges("encina.cdc.sharded."));
+        }
+        finally
+        {
+            Volatile.Write(ref failing, false);
+        }
+
+        ObserveEncinaGauges("encina.cdc.sharded.");
+
+        reads.ShouldBe(2);
+        ShouldNotBeStopping(host);
+        await host.StopAsync();
     }
 
     [Fact]

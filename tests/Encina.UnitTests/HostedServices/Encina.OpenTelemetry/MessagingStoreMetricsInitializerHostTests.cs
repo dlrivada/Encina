@@ -11,6 +11,7 @@ namespace Encina.UnitTests.HostedServices.OpenTelemetryHost;
 /// outbox and saga gauges when the callbacks are registered, that it starts without them, that stopping
 /// logs no failure and that the host can run it again.
 /// </summary>
+[Collection(MetricsInitializerHostSupport.CollectionName)]
 [Trait("Category", "Unit")]
 public sealed class MessagingStoreMetricsInitializerHostTests
 {
@@ -31,6 +32,34 @@ public sealed class MessagingStoreMetricsInitializerHostTests
         ShouldNotBeStopping(host);
         await host.StopAsync();
         ShouldHaveLoggedNoWarningOrError(host);
+    }
+
+    [Fact]
+    public async Task FaultingPull_DoesNotStopTheHostAndTheNextPullCallsTheCallbacks()
+    {
+        var failing = true;
+        var reads = 0;
+        long Read() => Volatile.Read(ref failing)
+            ? throw new InvalidOperationException("host-test")
+            : Interlocked.Increment(ref reads);
+        var callbacks = new MessagingStoreMetricsCallbacks(Read, Read);
+        using var host = BuildHost<MessagingStoreMetricsInitializer>(s => s.AddSingleton(callbacks));
+        await host.StartAsync();
+
+        try
+        {
+            Should.Throw<AggregateException>(() => ObserveEncinaGauges("encina.outbox.pending_count"));
+        }
+        finally
+        {
+            Volatile.Write(ref failing, false);
+        }
+
+        ObserveEncinaGauges("encina.outbox.pending_count");
+
+        reads.ShouldBe(1);
+        ShouldNotBeStopping(host);
+        await host.StopAsync();
     }
 
     [Fact]
