@@ -595,6 +595,53 @@ public sealed class InboxOrchestratorTests
 
     #endregion
 
+    #region ProcessAsync Tests - What the Store Keeps of a Validation Failure
+
+    [Fact]
+    public async Task ProcessAsync_HandlerReturnsValidationFailure_CachedEnvelopeDoesNotKeepTheDetails()
+    {
+        // Arrange
+        const string marker = "submitted-value-marker-3415";
+        var messageId = "msg-123";
+
+        _store.GetMessageAsync(Key(messageId), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<Either<EncinaError, Option<IInboxMessage>>>(Option<IInboxMessage>.None));
+        _messageFactory.Create(
+            Arg.Any<string>(),
+            Arg.Any<string>(),
+            Arg.Any<DateTime>(),
+            Arg.Any<DateTime>(),
+            Arg.Any<InboxMetadata?>())
+            .Returns(CreateTestInboxMessage(messageId, FixedUtcNow));
+        _store.AddAsync(Arg.Any<IInboxMessage>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<Either<EncinaError, Unit>>(Unit.Default));
+
+        string? cached = null;
+        _store.CacheHandlerErrorAsync(Key(messageId), Arg.Do<string>(s => cached = s), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<Either<EncinaError, Unit>>(Unit.Default));
+
+        var failure = EncinaErrors.Validation(
+            "Validation failed",
+            new Dictionary<string, object?>
+            {
+                [EncinaErrorMetadataKeys.ValidationErrors] =
+                    new[] { new global::Encina.Validation.ValidationError("Name", marker) }
+            });
+        var callback = () => ValueTask.FromResult<Either<EncinaError, string>>(failure);
+
+        // Act
+        var result = await _orchestrator.ProcessAsync(
+            new object(), messageId, "TestRequest", "corr-123", null, callback);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        cached.ShouldNotBeNull();
+        cached.ShouldContain(EncinaErrorCodes.ValidationFailed);
+        cached.ShouldNotContain(marker);
+    }
+
+    #endregion
+
     #region Helpers
 
     // The id the store sees for a message of type object sent with no tenant while tenancy is off.
