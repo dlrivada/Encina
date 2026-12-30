@@ -342,7 +342,8 @@ public static class EitherAssertions
     /// </summary>
     internal static bool ErrorMentionsProperty(EncinaError error, string propertyName)
     {
-        if (error.GetValidationErrors().Any(e => string.Equals(e.PropertyName, propertyName, StringComparison.OrdinalIgnoreCase)))
+        // Object-level errors have a null PropertyName and must not match a null argument.
+        if (error.GetValidationErrors().Any(e => e.PropertyName?.Equals(propertyName, StringComparison.OrdinalIgnoreCase) is true))
         {
             return true;
         }
