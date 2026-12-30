@@ -366,8 +366,12 @@ internal sealed class CdcProcessor : BackgroundService
             result.Match(
                 Right: _ => CdcLog.PositionSaved(
                     _logger, pipeline.ConnectorId, changeEvent.Metadata.Position.ToString()),
-                Left: error => CdcLog.PositionSaveFailed(
-                    _logger, null, pipeline.ConnectorId, FailureOf(error).ErrorCode));
+                Left: error =>
+                {
+                    var saveFailure = FailureOf(error);
+                    CdcLog.PositionSaveFailed(
+                        _logger, saveFailure.Exception?.ForLogging(), pipeline.ConnectorId, saveFailure.ErrorCode);
+                });
         }
         catch (Exception ex)
         {
