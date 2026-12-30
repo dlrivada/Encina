@@ -1,4 +1,3 @@
-using Encina.DomainModeling.Auditing;
 using Encina.MongoDB;
 using Encina.MongoDB.Auditing;
 using Microsoft.Extensions.Logging;
