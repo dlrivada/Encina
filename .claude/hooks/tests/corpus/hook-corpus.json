@@ -1292,6 +1292,17 @@
       "note": "A quoted -- reaches the program as the same separator, so a --no-build after it is an application argument and no build exemption."
     },
     {
+      "id": "m-5721-slash-switch-cs-value-deny",
+      "messageContains": ["dotnet build", "-maxcpucount:2"],
+      "hook": "require-maxcpucount.ps1",
+      "tool": "PowerShell",
+      "command": "dotnet build /p:SomeFile=foo.cs",
+      "expect": "deny",
+      "source": "#5721",
+      "pending": null,
+      "note": "A slash MSBuild property whose value ends in .cs is a switch, not the first positional argument of a file-based app."
+    },
+    {
       "id": "g-5518-reviewer-scratchpad-selftest-gettemppath-allow",
       "hook": "guard-orchestrator-writes.ps1",
       "agent": "adversarial-reviewer",

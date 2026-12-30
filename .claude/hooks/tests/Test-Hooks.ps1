@@ -2416,6 +2416,14 @@ exit 1
         @('Bash', 'dotnet run "--" --no-build', 2, 'Bash: a quoted -- is the separator', 'dotnet run'),
         @('PowerShell', "dotnet test '--' -m:2", 2, 'a single-quoted -- hides the flag after it', 'dotnet test'),
         @('PowerShell', 'dotnet run -m:2 "--" --no-build', 0, 'a quoted -- after the flag is fine', ''),
+        # Denied: an MSBuild slash switch is not a file-based app, even when its value ends in .cs.
+        @('PowerShell', 'dotnet build /p:SomeFile=foo.cs', 2, 'a slash property switch whose value ends in .cs is not a file-based app', 'dotnet build'),
+        @('Bash', 'dotnet build /p:SomeFile=foo.cs', 2, 'Bash: a slash property switch ending in .cs', 'dotnet build'),
+        @('PowerShell', 'dotnet test /nologo /p:A=b.cs', 2, 'slash switches before the first positional', 'dotnet test'),
+        @('PowerShell', 'dotnet build /p:SomeFile=foo.cs -m:2', 0, 'a slash property switch with the flag', ''),
+        @('PowerShell', 'dotnet build C:\x\app.cs', 0, 'an absolute Windows source path stays a file-based app', ''),
+        @('Bash', 'dotnet build /abs/app.cs', 0, 'Bash: an absolute Unix source path stays a file-based app', ''),
+        @('Bash', 'dotnet run /abs/dir/app.cs -- --x', 0, 'Bash: an absolute Unix source path with arguments', ''),
         # Denied inside chains and bodies, PowerShell syntax.
         @('PowerShell', 'Set-Location x; dotnet build', 2, 'after ;', 'dotnet build'),
         @('PowerShell', 'git status && dotnet test', 2, 'after &&', 'dotnet test'),

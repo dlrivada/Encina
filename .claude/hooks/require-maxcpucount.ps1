@@ -93,6 +93,9 @@ try {
             if ($value -ceq '--file') { $allowed = $true; continue }
             if ($value -cin $valueOptions) { $skipNext = $true; continue }
             if ($isOption) { continue }
+            # An MSBuild slash switch (`/p:A=b.cs`, `/nologo`) is an option, not the first positional argument; a path
+            # such as `/abs/app.cs` has a `/` or `.` after its first name and is not a switch.
+            if ($value -match '^/[A-Za-z?][\w-]*(?:[:=].*)?$') { continue }
             if ($firstPositional) {
                 $firstPositional = $false
                 if ($value -match '\.cs$') { $allowed = $true }
