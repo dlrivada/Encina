@@ -12,7 +12,7 @@ This page is for contributors who want to understand which CI gates were chosen 
 
 ## Why the gates exist
 
-Green CI shows that the code builds and the tests pass. It does not show that an option does anything, that a promised feature is written, that a code sample compiles, or that a health check can report a failure. Many such defects were fixed one issue at a time, and nothing stopped the next one. Each gate closes one of these ways for a gap to hide behind a green build. A gate with a baseline accepts today's offenders, so it can land before the clean-up, and it aims to stop the list from growing while the clean-up runs.
+Green CI shows that the code builds and the tests pass. It does not show that an option does anything, that a promised feature is written, that a code sample compiles, or that a health check can report a failure. It also misses a raw clock read, an empty package description and a note that stands in for integration tests. Many such defects were fixed one issue at a time, and nothing stopped the next one. Each gate closes one of these ways for a gap to hide behind a green build. A gate with a baseline accepts today's offenders, so it can land before the clean-up, and it aims to stop the list from growing while the clean-up runs.
 
 ## The gates
 
@@ -34,31 +34,31 @@ Some details that do not fit in a cell:
 - **B** is a text search, so a changed wording evades it. It also does not see a stub that returns a constant success value.
 - **D** works on symbols, so a clock name inside a message string is not flagged. Removing a suppression without fixing the code breaks the build. A suppression left behind after a fix does not, and review has to catch a new suppression.
 - **E** exempts a check from the `Unhealthy` test when it declares that it verifies no dependency. It must still be registered.
-- **F** does not judge whether a description is true. False descriptions were handled by [#3408](https://github.com/dlrivada/Encina/issues/3408).
-- **G** applies a rule that [AGENTS.md section 9](https://github.com/dlrivada/Encina/blob/main/AGENTS.md) already states. H2 currently forbids these files only in the unit, guard and contract test projects. G also has to write down what counts as a database feature.
+- **F** does not judge whether a description is true. False descriptions were handled by [#3408](https://github.com/dlrivada/Encina/issues/3408) and, for `Encina.gRPC` and `Encina.RabbitMQ`, by [#3391](https://github.com/dlrivada/Encina/issues/3391).
+- **G** applies a rule that [AGENTS.md section 9](https://github.com/dlrivada/Encina/blob/main/AGENTS.md) already states. H2 currently forbids these files only in the unit, guard and contract test projects. G also has to write down what counts as a database feature. Some of the files behind this gate, such as the reference-table store ones, say `Status: Deferred` instead. H2 does not match that wording, and #3485 has to decide how to handle it.
 
 D and G needed no decision from the maintainer, because they enforce existing rules.
 
 ## Order and dependencies
 
-An arrow means "has to be done before".
+A solid arrow means "has to be done before". A dotted arrow is a preference.
 
 ```mermaid
 flowchart LR
     M["Measure false results"] --> A["A: option reader"]
-    A --> O["Dead-option clean-up"]
+    A -. preferred .-> O["Dead-option clean-up"]
     A --> B["B: stub counter and extended description rule"]
     D3416["#3416: fill the empty descriptions"] --> F["F: description rule"]
     D3413["#3413: health-check clean-up"] --> E["E: health checks can fail"]
 ```
 
-- **A comes before the dead-option clean-up.** Without a baseline in place, new dead options can appear while the old ones are removed.
+- **A should come before the dead-option clean-up.** [#3480](https://github.com/dlrivada/Encina/issues/3480) asks for its baseline to be merged first, because new dead options can appear while the old ones are removed. [EPIC #3446](https://github.com/dlrivada/Encina/issues/3446) still allows the clean-up to start earlier, at the cost of a longer baseline.
 - **B comes after A.** This order is a maintainer decision.
 - **E comes after [#3413](https://github.com/dlrivada/Encina/issues/3413).** That clean-up already touches every check and defines how a check declares that it verifies no dependency.
 - **F comes after [#3416](https://github.com/dlrivada/Encina/issues/3416).** Otherwise CI would fail as soon as the rule is merged.
 - **C, D and G** have no prerequisite recorded. G overlaps [#2844](https://github.com/dlrivada/Encina/issues/2844) and [#2865](https://github.com/dlrivada/Encina/issues/2865).
 
-The spike also recommended an overall order (A and D, then F and G, then B). That was a recommendation. The recorded decisions fix only the dependencies above.
+The spike also recommended an overall order (A and D, then F and G, then B). That was a recommendation, not a decision.
 
 ## What was rejected or deferred
 
@@ -73,5 +73,5 @@ The decisions are recorded in the comments of [#3407](https://github.com/dlrivad
 ## Related
 
 - [Source rules](source-rules.md): an existing architecture test with a shrink-only baseline.
-- [Coverage measurement methodology](../testing/coverage-measurement-methodology.md): the coverage and CRAP gates, which are separate from the gates on this page.
+- [Coverage measurement methodology](https://github.com/dlrivada/Encina/blob/main/docs/testing/coverage-measurement-methodology.md): the coverage and CRAP gates, which are separate from the gates on this page.
 - [EPIC #3446](https://github.com/dlrivada/Encina/issues/3446): the clean-up that these gates protect.
