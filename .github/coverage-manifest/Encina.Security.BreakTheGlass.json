@@ -62,7 +62,7 @@
         "unit": "The attribute properties and defaults are asserted directly and read by the eligibility tests (measured 100%).",
         "guard": "Guard tests (Attribute_BlankScope) reject a null or blank scope in the attribute constructor, the only argument it validates (measured 33.33%).",
         "property": "Covered incidentally by BreakTheGlassGateProperties, whose request type carries the attribute and is read by the gate on every generated case; no property targets the attribute itself (measured 100%).",
-        "contract": "No contract to test: the sealed attribute is a concrete class that implements no Encina-owned interface or abstract class; its properties are asserted by unit tests."
+        "contract": "Sealed attribute class that extends only System.Attribute, so it implements no Encina-owned interface or abstract type."
       }
     },
     "BreakTheGlassErrors.cs": {
@@ -92,7 +92,7 @@
         "unit": 0
       },
       "justifications": {
-        "unit": "The file declares only const fields, which the compiler inlines, so it has no executable lines; BreakTheGlassLimitsTests asserts every value and the validator and service boundary tests use them (measured: no executable lines)."
+        "unit": "Static class that holds only const fields, so it has no executable statement."
       }
     },
     "BreakTheGlassOptions.cs": {
@@ -122,7 +122,7 @@
         "unit": 0
       },
       "justifications": {
-        "unit": "The file holds only const strings, so it has no coverable lines."
+        "unit": "Static class that holds only const fields, so it has no executable statement."
       }
     },
     "ServiceCollectionExtensions.cs": {
@@ -163,7 +163,7 @@
       "justifications": {
         "unit": "BreakTheGlassAccessGateTests and BreakTheGlassExpiryServiceTests drive every counter this class declares (measured 100%).",
         "guard": "BreakTheGlassValueTypesGuardTests Diagnostics_* call RecordAccess and RecordStoreFailure and read the emitted tags through a MeterListener; neither method rejects an argument with a throw (measured 100%).",
-        "contract": "The static counters are not part of a contract (measured 0%).",
+        "contract": "Internal static class, which cannot implement an interface or extend a type, so it has no Encina-owned contract.",
         "property": "The sweeper property and the gate properties (access path) drive the counters for generated elevations, so the expiry and access counters are exercised on every generated case (measured 100%)."
       }
     },
@@ -178,9 +178,9 @@
         "property": 0
       },
       "justifications": {
-        "unit": "Source-generated [LoggerMessage] partial methods have no coverable lines; the messages are asserted by event id in BreakTheGlassAccessGateTests, BreakTheGlassExpiryServiceTests and BreakTheGlassOperationsTests; event id 9765 (access refused for a missing tenant) is asserted in BreakTheGlassAccessGateTests (measured no data).",
-        "guard": "The source-generated partials take no parameters that a guard could check (measured no data).",
-        "contract": "Log messages are not part of a public contract; they are asserted by event id in the unit tests (measured no data).",
+        "unit": "Internal static class of [LoggerMessage] partial method declarations with no bodies; the generated bodies are attributed to the generator output, not to this file.",
+        "guard": "Internal static class of [LoggerMessage] partial methods with no body, so no method or constructor with a body takes a reference-type parameter.",
+        "contract": "Internal static class of [LoggerMessage] partial methods that implements no Encina-owned interface and extends no Encina-owned abstract type, so it has no Encina-owned contract to assert.",
         "property": "No invariant applies to log message declarations; they are asserted by event id in the unit tests (measured no data)."
       }
     },
@@ -314,7 +314,7 @@
         "unit": "BreakTheGlassSubjectIdConversionTests run the string, blank, Guid, integer, record, record struct, wrapper, IFormattable and unsupported shapes (measured 100%).",
         "guard": "BreakTheGlassValueTypesGuardTests SubjectIdConversion_* convert null, string, Guid and integer values and reject an unsupported type; the strongly typed id and wrapper shapes stay with the unit tests (measured 69.49%).",
         "property": "Covered incidentally by BreakTheGlassGateProperties, whose string subject id runs the string branch of the conversion; no property targets the other shapes (measured 15.25%).",
-        "contract": "An internal static helper with no public contract (measured 0%)."
+        "contract": "Internal static class, which cannot implement an interface or extend a type, so it has no Encina-owned contract."
       }
     },
     "Model/BreakTheGlassElevation.cs": {
@@ -378,7 +378,7 @@
       },
       "justifications": {
         "unit": "The query members and defaults are asserted by the unit tests (measured 100%).",
-        "guard": "No parameter validation beyond the constructor of a record/static factory; null handling is asserted in unit tests (measured 0%).",
+        "guard": "Sealed record of auto-properties and const fields with no method or constructor, so no parameter exists to guard.",
         "contract": "The contract tests build the query for the review listing and read every member (measured 100%)."
       }
     },
@@ -499,7 +499,7 @@
       },
       "justifications": {
         "unit": "The sweeper and health tests read and write the sweep state on every cycle (measured 100%).",
-        "guard": "The class validates no arguments and exposes no guarded member (measured 0%).",
+        "guard": "Internal sealed class whose non-private methods take only the value-type parameter DateTimeOffset, so no reference-type parameter exists to guard.",
         "contract": "The sweeper contract test reads the state after each cycle (measured 83.33%).",
         "property": "The sweeper property reads the state for generated expired elevations (measured 16.67%). The property flag can reach no more: the sweeper property only writes the completion time of generated cycles, and the started-at and read members are driven by the unit and contract tests."
       }
