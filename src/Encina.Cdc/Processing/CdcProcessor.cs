@@ -286,7 +286,7 @@ internal sealed class CdcProcessor : BackgroundService
 
         try
         {
-            // A scope per attempt: a retry does not reuse the services that just failed.
+            // A retry reuses the handler and its DbContext: the singleton CdcDispatcher resolves them from the root (#5226).
             await using var scope = _serviceProvider.CreateAsyncScope();
             var dispatcher = scope.ServiceProvider.GetRequiredService<ICdcDispatcher>();
             var result = await dispatcher.DispatchAsync(changeEvent, cancellationToken).ConfigureAwait(false);
