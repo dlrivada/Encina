@@ -126,7 +126,7 @@ internal static class PIIPropertyScanner
 
     // The member whose property-level attributes apply to <paramref name="property"/>: itself when it
     // carries a masking attribute, otherwise the nearest decorated member of the same name that it hides.
-    private static PropertyInfo ResolveAttributeSource(PropertyInfo property)
+    internal static PropertyInfo ResolveAttributeSource(PropertyInfo property)
     {
         if (HasMaskingAttribute(property))
         {
