@@ -2428,6 +2428,15 @@ exit 1
         @('PowerShell', 'dotnet build -m:2 -m=8', 2, 'an equals-form switch after a valid one', '-m=8'),
         @('Bash', 'dotnet build -maxcpucount:2 -maxcpucount=3', 2, 'Bash: a long equals-form switch after a valid one', 'maxcpucount=3'),
         @('PowerShell', 'dotnet test -m=2 -m:2', 2, 'an equals-form switch before a valid one', '-m=2'),
+        # Denied: a dynamic value whose literal numeric prefix is already out of range (the suffix cannot lower it).
+        @('PowerShell', 'dotnet build -m:16$x', 2, 'a literal prefix 16 with a dynamic suffix', '-m:16'),
+        @('PowerShell', 'dotnet build -m:2 -m:16$x', 2, 'a valid switch cannot hide a dynamic switch with prefix 16', '-m:16'),
+        @('PowerShell', 'dotnet build -m:5$x', 2, 'a literal prefix 5 with a dynamic suffix', '-m:5'),
+        @('PowerShell', 'dotnet build -m:99999999999999999999$x', 2, 'a huge literal prefix is denied without an overflow', 'N from 1 to 4'),
+        @('PowerShell', 'dotnet build -m:0016$x', 2, 'leading zeros do not hide a prefix of 16', '-m:0016'),
+        @('PowerShell', 'dotnet build -m:2$x', 0, 'a prefix 2 may still be 2 (empty suffix)', ''),
+        @('PowerShell', 'dotnet build -m:0$x', 0, 'a prefix 0 may still become 02', ''),
+        @('PowerShell', 'dotnet build -m:$x2', 0, 'a wholly dynamic start cannot be read and is accepted', ''),
         # Denied inside chains and bodies, PowerShell syntax.
         @('PowerShell', 'Set-Location x; dotnet build', 2, 'after ;', 'dotnet build'),
         @('PowerShell', 'git status && dotnet test', 2, 'after &&', 'dotnet test'),

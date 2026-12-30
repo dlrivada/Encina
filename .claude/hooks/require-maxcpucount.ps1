@@ -84,7 +84,14 @@ try {
             if ($value -match '^[-/]{1,2}(maxcpucount|m)=') { [void]$badTokens.Add($t); continue }
             if ($value -match '^[-/]{1,2}(maxcpucount|m)(?::(.*))?$') {
                 $number = $Matches[2]
-                if ($null -ne $number -and ($t.Dynamic -and $number -match '[\$@%]')) { $hasFlag = $true; continue }
+                if ($null -ne $number -and ($t.Dynamic -and $number -match '[\$@%]')) {
+                    # The variable part cannot be read, but a literal numeric prefix already fixes the magnitude: after
+                    # the leading zeros, two or more digits or a single digit above 4 is out of range whatever follows
+                    # (string checks only, so a huge prefix cannot overflow).
+                    $prefix = ([regex]::Match($number, '^[0-9]*')).Value.TrimStart('0')
+                    if ($prefix.Length -gt 1 -or ($prefix.Length -eq 1 -and $prefix -gt '4')) { [void]$badTokens.Add($t) } else { $hasFlag = $true }
+                    continue
+                }
                 # [long]::TryParse: a huge N must not throw (the hook would fail open).
                 $n = 0L
                 if ($null -ne $number -and $number -match '^[0-9]{1,9}$' -and [long]::TryParse($number, [ref]$n) -and $n -ge 1 -and $n -le 4) { $hasFlag = $true }
