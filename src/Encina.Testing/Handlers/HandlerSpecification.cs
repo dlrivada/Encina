@@ -1,3 +1,4 @@
+using Encina.Validation;
 using LanguageExt;
 using Xunit;
 
@@ -452,6 +453,11 @@ public abstract class HandlerSpecification<TRequest, TResponse>
 
     private static bool ErrorContainsProperty(EncinaError error, string propertyName)
     {
+        if (error.GetValidationErrors().Any(e => string.Equals(e.PropertyName, propertyName, StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
         var message = error.Message ?? string.Empty;
 
         if (message.Contains(propertyName, StringComparison.OrdinalIgnoreCase))
