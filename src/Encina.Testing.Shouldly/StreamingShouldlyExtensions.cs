@@ -1,3 +1,4 @@
+using Encina.Validation;
 using LanguageExt;
 using Shouldly;
 
@@ -335,8 +336,10 @@ public static class StreamingShouldlyExtensions
         return validationError[0];
     }
 
+    // The substring match on the message is a fallback for errors without a field list (removal: #2322).
     private static bool MentionsProperty(EncinaError error, string propertyName)
-        => error.Message.Contains(propertyName, StringComparison.OrdinalIgnoreCase)
+        => error.GetValidationErrors().Any(v => v.PropertyName?.Equals(propertyName, StringComparison.OrdinalIgnoreCase) is true)
+           || error.Message.Contains(propertyName, StringComparison.OrdinalIgnoreCase)
            || error.GetMetadata().Any(m => IsPropertyNameEntry(m, propertyName));
 
     private static bool IsPropertyNameEntry(KeyValuePair<string, object?> entry, string propertyName)
