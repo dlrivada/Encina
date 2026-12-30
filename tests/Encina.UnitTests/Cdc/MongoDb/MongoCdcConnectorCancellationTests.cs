@@ -23,8 +23,15 @@ public sealed class MongoCdcConnectorCancellationTests
         // Arrange: the read returns an empty batch and the token is cancelled when the loop goes back to its condition.
         using var cts = new CancellationTokenSource();
         var cursor = Substitute.For<IAsyncCursor<ChangeStreamDocument<BsonDocument>>>();
+        var reads = 0;
         cursor.MoveNextAsync(Arg.Any<CancellationToken>()).Returns(_ =>
         {
+            // A second read fails instead of looping for ever if the check at the loop top is lost.
+            if (++reads > 1)
+            {
+                return Task.FromException<bool>(new InvalidOperationException("Read after cancellation."));
+            }
+
             cts.Cancel();
             return Task.FromResult(true);
         });
@@ -67,6 +74,59 @@ public sealed class MongoCdcConnectorCancellationTests
         await enumerate.ShouldThrowAsync<OperationCanceledException>();
         received.Count.ShouldBe(1);
         received[0].IsRight.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ReadChangesAsync_CancelledWhileTheReadFails_ThrowsOperationCanceledException()
+    {
+        // Arrange
+        using var cts = new CancellationTokenSource();
+        var cursor = Substitute.For<IAsyncCursor<ChangeStreamDocument<BsonDocument>>>();
+        cursor.MoveNextAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            cts.Cancel();
+            return Task.FromException<bool>(new MongoException("The read failed."));
+        });
+        var received = new List<Either<EncinaError, ChangeEvent>>();
+
+        // Act
+        var enumerate = async () =>
+        {
+            await foreach (var item in CreateConnector().ReadChangesAsync(cursor, cts.Token))
+            {
+                received.Add(item);
+            }
+        };
+
+        // Assert
+        await enumerate.ShouldThrowAsync<OperationCanceledException>();
+        received.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ReadChangesAsync_CancelledAfterTheStreamError_ThrowsOperationCanceledException()
+    {
+        // Arrange
+        using var cts = new CancellationTokenSource();
+        var cursor = Substitute.For<IAsyncCursor<ChangeStreamDocument<BsonDocument>>>();
+        cursor.MoveNextAsync(Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromException<bool>(new MongoException("The read failed.")));
+        var received = new List<Either<EncinaError, ChangeEvent>>();
+
+        // Act: the consumer cancels while it handles the error item.
+        var enumerate = async () =>
+        {
+            await foreach (var item in CreateConnector().ReadChangesAsync(cursor, cts.Token))
+            {
+                received.Add(item);
+                await cts.CancelAsync();
+            }
+        };
+
+        // Assert
+        await enumerate.ShouldThrowAsync<OperationCanceledException>();
+        received.Count.ShouldBe(1);
+        received[0].IsLeft.ShouldBeTrue();
     }
 
     private static MongoCdcConnector CreateConnector() =>
