@@ -51,7 +51,8 @@ internal sealed class MongoDbIndexCreator : IHostedService
 
             Log.IndexesCreatedSuccessfully(_logger);
         }
-        catch (Exception ex)
+        // A cancellation by the startup token is not an index creation failure: it propagates unlogged.
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             Log.FailedToCreateIndexes(_logger, ex.ForLogging());
             throw;
