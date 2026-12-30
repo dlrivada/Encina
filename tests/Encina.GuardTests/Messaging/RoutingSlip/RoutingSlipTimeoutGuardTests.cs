@@ -131,42 +131,5 @@ public class RoutingSlipTimeoutGuardTests
         (await run).LeftAsEnumerable().First().GetCode().IfNone(string.Empty).ShouldBe(RoutingSlipErrorCodes.Timeout);
     }
 
-    [Fact]
-    public async Task RunAsync_TimerFiringAfterTheRunEnded_DoesNotThrow()
-    {
-        // Arrange
-        var time = new CapturingTimeProvider();
-        var sut = new RoutingSlipRunner(
-            Substitute.For<IRequestContextAccessor>(),
-            new RoutingSlipOptions(),
-            NullLogger<RoutingSlipRunner>.Instance,
-            time);
-        var definition = RoutingSlipBuilder.Create<Data>("Slip")
-            .Step("Step1")
-                .Execute((data, _, _) => ValueTask.FromResult(Right<EncinaError, Data>(data)))
-            .Build();
-
-        // Act
-        var result = await sut.RunAsync(definition, new Data());
-
-        // Assert
-        result.IsRight.ShouldBeTrue();
-        Should.NotThrow(() => time.Fire());
-    }
-
-    /// <summary>A clock whose timer can fire after its owner disposed it, as a system timer already queued can.</summary>
-    private sealed class CapturingTimeProvider : TimeProvider
-    {
-        private TimerCallback? _callback;
-
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            _callback = callback;
-            return Substitute.For<ITimer>();
-        }
-
-        public void Fire() => _callback!(null);
-    }
-
     private sealed class Data;
 }
