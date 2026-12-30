@@ -1,4 +1,6 @@
 using Encina.EntityFrameworkCore.SoftDelete;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
 
 namespace Encina.GuardTests.EntityFrameworkCore.SoftDelete;
@@ -71,6 +73,52 @@ public sealed class SoftDeleteInterceptorGuardTests
             new SoftDeleteInterceptor(serviceProvider, options, timeProvider, logger));
         ex.ParamName.ShouldBe("logger");
     }
+
+    #endregion
+
+    #region Valid-argument cases
+
+    [Fact]
+    public void SavingChanges_NullContext_ReturnsResultUntouched()
+    {
+        // Arrange
+        var interceptor = CreateInterceptor(new SoftDeleteInterceptorOptions());
+        var eventData = CreateEventData(null);
+        var result = InterceptionResult<int>.SuppressWithResult(7);
+
+        // Act
+        var returned = interceptor.SavingChanges(eventData, result);
+
+        // Assert
+        returned.HasResult.ShouldBeTrue();
+        returned.Result.ShouldBe(7);
+    }
+
+    [Fact]
+    public async Task SavingChangesAsync_NullContext_ReturnsResultUntouched()
+    {
+        // Arrange
+        var interceptor = CreateInterceptor(new SoftDeleteInterceptorOptions());
+        var eventData = CreateEventData(null);
+        var result = InterceptionResult<int>.SuppressWithResult(7);
+
+        // Act
+        var returned = await interceptor.SavingChangesAsync(eventData, result);
+
+        // Assert
+        returned.HasResult.ShouldBeTrue();
+        returned.Result.ShouldBe(7);
+    }
+
+    private static SoftDeleteInterceptor CreateInterceptor(SoftDeleteInterceptorOptions options) =>
+        new(
+            Substitute.For<IServiceProvider>(),
+            options,
+            TimeProvider.System,
+            Substitute.For<ILogger<SoftDeleteInterceptor>>());
+
+    private static DbContextEventData CreateEventData(DbContext? context) =>
+        new(null!, static (_, _) => string.Empty, context);
 
     #endregion
 }
