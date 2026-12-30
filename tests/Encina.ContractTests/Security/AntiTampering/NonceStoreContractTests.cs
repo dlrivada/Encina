@@ -12,6 +12,7 @@ namespace Encina.ContractTests.Security.AntiTampering;
 /// <remarks>
 /// Every instant comes from <see cref="Clock"/>, so expiry is driven without sleeps.
 /// </remarks>
+[Trait("Category", "Contract")]
 public abstract class NonceStoreContract
 {
     private const string Nonce = "nonce-1";
