@@ -33,7 +33,8 @@ public static class ValidationErrorExtensions
     /// {
     ///     foreach (var fieldError in error.GetValidationErrors())
     ///     {
-    ///         modelState.AddModelError(fieldError.PropertyName ?? string.Empty, fieldError.ErrorMessage);
+    ///         // A generic text: fieldError.ErrorMessage may quote what the user submitted.
+    ///         modelState.AddModelError(fieldError.PropertyName ?? string.Empty, "The value is not valid.");
     ///     }
     /// });
     /// </code>

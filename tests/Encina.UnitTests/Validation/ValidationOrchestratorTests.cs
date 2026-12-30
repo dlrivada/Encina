@@ -96,7 +96,7 @@ public sealed class ValidationOrchestratorTests
         // Assert
         var error = result.ShouldBeValidationError();
         error.GetDetails()[EncinaErrorMetadataKeys.ValidationErrors]
-            .ShouldBeAssignableTo<IReadOnlyList<ValidationError>>()!
+            .ShouldBeOfType<System.Collections.Immutable.ImmutableArray<ValidationError>>()
             .ShouldBe(validationFailure.Errors);
         error.GetValidationErrors().ShouldBe(validationFailure.Errors);
         error.Message.ShouldBe(validationFailure.ToErrorMessage(nameof(TestRequest)));

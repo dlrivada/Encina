@@ -1,8 +1,8 @@
 namespace Encina;
 
 /// <summary>
-/// Well-known keys of the details dictionary of an <see cref="EncinaError"/> that protocol hosts read to write
-/// response headers (ADR-062).
+/// Well-known keys of the details dictionary of an <see cref="EncinaError"/>: structured data that travels with
+/// the error, such as the values protocol hosts write as response headers (ADR-062).
 /// </summary>
 /// <example>
 /// <code>
