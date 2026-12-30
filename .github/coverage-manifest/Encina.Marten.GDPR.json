@@ -256,10 +256,10 @@
         "integration": 49
       },
       "justifications": {
-        "unit": "Unit tests run every operation including the no-keys and forgotten paths; the rest is cancellation and catch branches (measured 86.81%).",
-        "guard": "Guard and happy-path guard tests cover the argument checks and the main flows including deletion without keys (measured 79.67%).",
-        "contract": "The provider contract tests create, rotate and delete keys and assert the no-keys and repeated-deletion rules (measured 78.02%).",
-        "property": "Property tests run create, rotate and erase under random subjects and concurrency (measured 78.57%).",
+        "unit": "Unit tests run every operation including cancellation and store-failure branches; only the branch of Clear that skips a concurrently removed subject stays uncovered (measured 99.16%).",
+        "guard": "Guard and happy-path guard tests cover the argument checks, pre-cancelled tokens and the main flows including deletion without keys (measured 82.28%).",
+        "contract": "The provider contract tests create, rotate and delete keys and assert the no-keys, repeated-deletion and cancellation rules (measured 78.90%).",
+        "property": "Property tests run create, rotate and erase under random subjects and concurrency, and reads of unknown subjects (measured 80.59%).",
         "integration": "The serializer and forget-subject integration tests use this provider for reads, creation and erasure (measured 49.45%)."
       }
     },

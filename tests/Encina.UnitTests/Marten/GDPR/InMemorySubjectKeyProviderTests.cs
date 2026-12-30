@@ -562,6 +562,7 @@ public sealed class InMemorySubjectKeyProviderTests
         var errors = new[]
         {
             LeftOf(await _sut.GetOrCreateSubjectKeyAsync("user-new", cts.Token)),
+            LeftOf(await _sut.GetSubjectKeyAsync("user-cancel", cancellationToken: cts.Token)),
             LeftOf(await _sut.DeleteSubjectKeysAsync("user-cancel", cts.Token)),
             LeftOf(await _sut.IsSubjectForgottenAsync("user-cancel", cts.Token)),
             LeftOf(await _sut.RotateSubjectKeyAsync("user-cancel", cts.Token)),
@@ -603,6 +604,7 @@ public sealed class InMemorySubjectKeyProviderTests
         var clock = new SwitchableClock();
         var sut = new InMemorySubjectKeyProvider(clock, NullLogger<InMemorySubjectKeyProvider>.Instance);
         await sut.GetOrCreateSubjectKeyAsync("user-broken");
+        var original = (byte[])await sut.GetSubjectKeyAsync("user-broken");
         clock.Fails = true;
 
         // Act
@@ -613,6 +615,7 @@ public sealed class InMemorySubjectKeyProviderTests
         LeftOf(rotation).GetCode().IfNone("").ShouldBe(CryptoShreddingErrors.KeyRotationFailedCode);
         LeftOf(erasure).GetCode().IfNone("").ShouldBe(CryptoShreddingErrors.KeyStoreErrorCode);
         ((bool)await sut.IsSubjectForgottenAsync("user-broken")).ShouldBeFalse();
+        ((byte[])await sut.GetSubjectKeyAsync("user-broken")).ShouldBe(original);
     }
 
     private static EncinaError LeftOf<T>(LanguageExt.Either<EncinaError, T> result) =>

@@ -247,6 +247,7 @@ public sealed class ISubjectKeyProviderContractTests
         info.IsLeft.ShouldBeTrue("Contract: a cancelled GetSubjectInfo must return an error");
         info.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe(CryptoShreddingErrors.KeyStoreErrorCode));
         rotation.IsLeft.ShouldBeTrue("Contract: a cancelled rotation must return an error");
+        rotation.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe(CryptoShreddingErrors.KeyStoreErrorCode));
     }
 
     #endregion

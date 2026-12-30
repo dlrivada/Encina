@@ -153,7 +153,7 @@ public sealed class InMemorySubjectKeyProviderGuardTests
     }
 
     [Fact]
-    public async Task GetSubjectInfoAsync_CancelledToken_ReturnsLeftForValidArguments()
+    public async Task ValidArguments_CancelledToken_ReturnLeftInsteadOfThrowing()
     {
         // Arrange
         var sut = new InMemorySubjectKeyProvider(TimeProvider.System, NullLogger<InMemorySubjectKeyProvider>.Instance);
