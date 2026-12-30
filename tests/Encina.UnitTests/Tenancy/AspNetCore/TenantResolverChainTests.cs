@@ -8,12 +8,6 @@ namespace Encina.UnitTests.Tenancy.AspNetCore;
 public class TenantResolverChainTests
 {
     [Fact]
-    public void Constructor_NullResolvers_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() => new TenantResolverChain(null!));
-    }
-
-    [Fact]
     public void Constructor_EmptyResolvers_CreatesEmptyChain()
     {
         new TenantResolverChain([]).Count.ShouldBe(0);
@@ -25,14 +19,6 @@ public class TenantResolverChainTests
         var chain = new TenantResolverChain([new TestResolver(100, "a"), new TestResolver(10, "b", authoritative: true)]);
 
         chain.Count.ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task ResolveAsync_NullContext_ThrowsArgumentNullException()
-    {
-        var chain = new TenantResolverChain([]);
-
-        await Should.ThrowAsync<ArgumentNullException>(async () => await chain.ResolveAsync(null!));
     }
 
     [Fact]

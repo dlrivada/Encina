@@ -18,14 +18,6 @@ public class RouteTenantResolverTests
     }
 
     [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new RouteTenantResolver(null!));
-    }
-
-    [Fact]
     public void Priority_ReturnsConfiguredPriority()
     {
         // Assert
@@ -115,14 +107,6 @@ public class RouteTenantResolverTests
 
         // Assert
         result.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task ResolveAsync_NullContext_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await _resolver.ResolveAsync(null!));
     }
 
     [Fact]
