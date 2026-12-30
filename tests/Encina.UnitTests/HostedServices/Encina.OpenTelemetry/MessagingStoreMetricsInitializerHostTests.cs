@@ -1,0 +1,79 @@
+using Encina.Messaging.Diagnostics;
+using Encina.OpenTelemetry.MessagingStores;
+using Microsoft.Extensions.Hosting;
+using static Encina.UnitTests.HostedServices.OpenTelemetryHost.MetricsInitializerHostSupport;
+
+namespace Encina.UnitTests.HostedServices.OpenTelemetryHost;
+
+/// <summary>
+/// Issue #4315: <see cref="MessagingStoreMetricsInitializer"/> on a real host. It is a one-shot
+/// initializer, with no loop, no scope and no store call: the host tests prove that it registers the
+/// outbox and saga gauges when the callbacks are registered, that it starts without them, that stopping
+/// logs no failure and that the host can run it again.
+/// </summary>
+[Trait("Category", "Unit")]
+public sealed class MessagingStoreMetricsInitializerHostTests
+{
+    [Fact]
+    public async Task HostStartWithCallbacks_RegistersTheGaugesThatCallThem()
+    {
+        var reads = 0;
+        var callbacks = new MessagingStoreMetricsCallbacks(
+            () => Interlocked.Increment(ref reads),
+            () => Interlocked.Increment(ref reads));
+        using var host = BuildHost<MessagingStoreMetricsInitializer>(s => s.AddSingleton(callbacks));
+        await host.StartAsync();
+
+        ObserveEncinaGauges();
+
+        reads.ShouldBeGreaterThan(0);
+        ShouldNotBeStopping(host);
+        await host.StopAsync();
+        ShouldHaveLoggedNoWarningOrError(host);
+    }
+
+    [Fact]
+    public async Task HostStartWithoutCallbacks_StartsAndStopsWithoutGauges()
+    {
+        using var host = BuildHost<MessagingStoreMetricsInitializer>();
+
+        await host.StartAsync();
+        ShouldNotBeStopping(host);
+        await host.StopAsync();
+
+        ShouldHaveLoggedNoWarningOrError(host);
+    }
+
+    [Fact]
+    public async Task StopWithACancelledToken_DoesNotThrowBecauseNothingIsAwaited()
+    {
+        using var host = BuildHost<MessagingStoreMetricsInitializer>();
+        await host.StartAsync();
+        var service = host.Services.GetServices<IHostedService>().OfType<MessagingStoreMetricsInitializer>().Single();
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await Should.NotThrowAsync(() => service.StopAsync(cancelled.Token));
+
+        await host.StopAsync();
+    }
+
+    [Fact]
+    public async Task StartAfterStop_RunsTheInitializerAgain()
+    {
+        var reads = 0;
+        var callbacks = new MessagingStoreMetricsCallbacks(
+            () => Interlocked.Increment(ref reads),
+            () => Interlocked.Increment(ref reads));
+        using var host = BuildHost<MessagingStoreMetricsInitializer>(s => s.AddSingleton(callbacks));
+        var service = host.Services.GetServices<IHostedService>().OfType<MessagingStoreMetricsInitializer>().Single();
+
+        await service.StartAsync(CancellationToken.None);
+        await service.StopAsync(CancellationToken.None);
+        await Should.NotThrowAsync(() => service.StartAsync(CancellationToken.None));
+        await service.StopAsync(CancellationToken.None);
+
+        ObserveEncinaGauges();
+        reads.ShouldBeGreaterThan(0);
+    }
+}
