@@ -443,7 +443,7 @@ Plans claim single ids inside a range a package already owns. These claims are n
 | Marten | 11471-11480 | #2384 |
 | Marten | 11481-11495 | #584 (if D2 keeps it in Encina.Marten) |
 | Cdc 11800-11899 | 11854-11891 | #2393, #634, #635, #636 |
-| Cdc 11800-11899 | 11892-11893 | #2343 (registered, on this branch) |
+| Cdc 11800-11899 | 11896-11897 | #2343 |
 | Kafka | 40056-40075 | #587 |
 | Security 50600-50649 | 50605-50607 | #204 |
 | Security 50600-50649 | 50608 | #5418 |

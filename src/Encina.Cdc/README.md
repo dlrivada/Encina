@@ -76,7 +76,7 @@ For full documentation, see [CDC Cache Invalidation Guide](../../docs/features/c
 
 ## Dead Letter Queue (DLQ)
 
-`CdcProcessor` holds an event whose dispatch returns `Left` or throws, stops reading the stream and retries it up to `MaxRetries` times. Then it writes the event to the dead letter store and only after that saves its position. Without a store, or while the write fails, the event stays held and no position is saved past it. The sharded processor does not retry or dead-letter failed events. See [Error Handling](../../docs/features/cdc.md#error-handling) for restarts and limits.
+`CdcProcessor` retries an event whose dispatch returns `Left` or throws in place, up to `MaxRetries` times, before it reads the next one. Then it writes the event to the dead letter store and only after that saves its position. Without a store, or while the write fails, the same event keeps being retried and the stream stalls. The sharded processor does not retry or dead-letter failed events. See [Error Handling](../../docs/features/cdc.md#error-handling) for restarts and limits.
 
 Enable the in-memory dead letter store:
 
@@ -101,8 +101,8 @@ Key features:
 - **`ICdcDeadLetterStore`**: Pluggable store interface (`AddAsync`, `GetPendingAsync`, `ResolveAsync`)
 - **`CdcDeadLetterEntry`**: Immutable record with original event, error context, and resolution status
 - **`CdcDeadLetterHealthCheck`**: Reports Degraded/Unhealthy when pending entries exceed thresholds
-- **`CdcDeadLetterMetrics`**: OpenTelemetry counters for DLQ operations
-- **Fail-safe writes**: A failed DLQ write never crashes the processor; the event stays held and is retried
+- **`CdcDeadLetterMetrics`**: OpenTelemetry instruments (only the pending gauge is updated today)
+- **Fail-safe writes**: A failed DLQ write never crashes the processor; a failed event keeps being retried
 
 For full documentation, see [CDC Feature Guide — Dead Letter Queue](../../docs/features/cdc.md#dead-letter-queue).
 

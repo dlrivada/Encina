@@ -374,7 +374,7 @@ The `ShardedCdcProcessor` does not handle failures like the standard [`CdcProces
 
 - A failed event (a `Left` from the dispatcher or the stream) is only counted. It is not retried and never dead-lettered, and the processor keeps reading.
 - A later successful event of the same shard saves its position past the failed one, so the failed event is lost.
-- After an exception other than `OperationCanceledException`, the polling cycle (not a held event) runs again with exponential backoff (`BaseRetryDelay`) up to `MaxRetries` times, then the exception is logged and polling continues.
+- After an exception other than `OperationCanceledException`, the polling cycle (not a single event) runs again with exponential backoff (`BaseRetryDelay`) up to `MaxRetries` times, then the exception is logged and polling continues.
 
 ---
 

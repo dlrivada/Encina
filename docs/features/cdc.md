@@ -245,15 +245,15 @@ This section describes `CdcProcessor`. The sharded processor behaves differently
 
 **A failed dispatch.** A dispatch that returns `Left` or throws is a failure of that event. This includes an `OperationCanceledException` that the shutdown did not cause.
 
-1. The processor stops reading the stream, holds the event and dispatches it again before it reads the stream again.
+1. The processor retries the same event in place, inside the open stream, before it reads the next one.
 2. It retries up to `MaxRetries` times. The backoff is `BaseRetryDelay * 2^(retryCount-1)`.
-3. When the retries are exhausted, it writes the event to `ICdcDeadLetterStore`. `ErrorMessage` holds the error code or the exception type, never the error message.
-4. Only after that write succeeds does it save the event's position and continue. If saving that position fails, the failure is logged and processing continues.
+3. When the retries are exhausted, it writes the event to `ICdcDeadLetterStore`. It records the error code; a `Left` without one (as the built-in dispatcher returns) is logged and recorded as the exception type and stack trace, never the message.
+4. Only after that write succeeds does it save the event's position and read the next event of the same stream. If saving that position fails, the failure is logged and processing continues.
 
 ```mermaid
 flowchart TD
     A["Dispatch event"] -->|success| B["Save position"]
-    A -->|Left or exception| C["Hold event, retry with backoff"]
+    A -->|Left or exception| C["Retry same event with backoff"]
     C -->|retry succeeds| B
     C -->|retries exhausted| D{"Dead letter written?"}
     D -->|yes| B
@@ -261,18 +261,26 @@ flowchart TD
     E --> A
 ```
 
-**No dead letter.** With no dead letter store configured, or when the write returns `Left` or throws, the event stays held. After `PollingInterval` a new retry series starts. No position is saved past the event, and the processor logs the error code. One poison event therefore stops the stream until it is handled.
+**No dead letter.** With no dead letter store configured, or while the write returns `Left` or throws, the same event keeps being retried, one series after another with `PollingInterval` between them. The stream stalls: nothing is skipped, and nothing is lost while the process runs.
 
-**Restarts.** A held event lives in memory only. After a restart it is read again only if the connector resumes from the saved position. Some connectors have known gaps today:
+Two known cases fail on every attempt, so each such event stalls the stream or is dead-lettered:
+
+- MongoDB: every typed handler dispatch fails ([#5229](https://github.com/dlrivada/Encina/issues/5229)).
+- PostgreSQL updates with no before image. Set [`REPLICA IDENTITY FULL`](cdc-postgresql.md) on the table.
+
+**Restarts.** An event being retried lives in memory only. After a restart it is read again only if the connector resumes from the saved position. Some connectors have known gaps today:
 
 - MySQL never applies the restored position, and Debezium Kafka never commits offsets ([#2397](https://github.com/dlrivada/Encina/issues/2397)).
 - MySQL events carry a placeholder position, so the saved position cannot resume ([#5693](https://github.com/dlrivada/Encina/issues/5693)).
 - Debezium HTTP acknowledges events while they are only held in memory, so a stop loses them ([#5848](https://github.com/dlrivada/Encina/issues/5848)).
 - SQL Server reads its saved version after a restart, but its change query is invalid and it keeps one version for all tables ([#2395](https://github.com/dlrivada/Encina/issues/2395)).
 
-With a connector that does not read again from the saved position, events that the connector had already taken but the processor had not read when it stopped on the failure may also be skipped.
+**A failed stream.** A `Left` yielded by the stream has no event to retry. It ends the cycle, and the next cycle reads the stream again after a backoff. What happens to the item depends on the connector:
 
-**A failed stream.** A `Left` or exception from the stream itself has no event to hold. It is retried the same way. When the retries are exhausted, a placeholder entry (table `unknown`) is written to the dead letter store, if one is configured, and no position is saved. Other exceptions with no event to hold, such as a failure to resolve the connector, follow the same path.
+- One that has already consumed it (a Debezium Kafka parse failure, a Debezium DDL event) does not yield it again, and a later event saves a position past it.
+- One that reads again (a PostgreSQL decode failure) yields it again and does not advance.
+
+These cycle failures, including exceptions from the stream or from a position save, are counted apart from event retries. After more than `MaxRetries` consecutive ones with no event handled in between, a placeholder entry (table `unknown`) is written to the dead letter store, if one is configured, and no position is saved.
 
 **Position saves.** A `Left` from `ICdcPositionStore.SavePositionAsync` after a successful dispatch is currently ignored.
 
@@ -287,7 +295,7 @@ With a connector that does not read again from the saved position, events that t
 | `Enabled` | `bool` | `false` | Enable CDC processing |
 | `PollingInterval` | `TimeSpan` | `5s` | Interval between polling cycles |
 | `BatchSize` | `int` | `100` | Max events per batch |
-| `MaxRetries` | `int` | `3` | Retries of a failed dispatch or stream before it is dead-lettered |
+| `MaxRetries` | `int` | `3` | Retries of a failed event, or consecutive failed cycles, before dead-lettering |
 | `BaseRetryDelay` | `TimeSpan` | `1s` | Base delay for exponential backoff |
 | `TableFilters` | `string[]` | `[]` | Table name filters (empty = all) |
 | `EnablePositionTracking` | `bool` | `true` | Enable position persistence |
@@ -627,7 +635,7 @@ For complete documentation, see the **[CDC Cache Invalidation Guide](cdc-cache-i
 
 ## Dead Letter Queue
 
-When a CDC event fails processing after all retry attempts, `CdcProcessor` writes it to a **Dead Letter Queue (DLQ)** for later inspection, replay, or discard. The DLQ is opt-in. Without it, the failed event stays held and is retried, so the stream does not advance past it (see [Error Handling](#error-handling)). The sharded processor never dead-letters events.
+When a CDC event fails processing after all retry attempts, `CdcProcessor` writes it to a **Dead Letter Queue (DLQ)** for later inspection, replay, or discard. The DLQ is opt-in. Without it, the failed event keeps being retried, so the stream does not advance past it (see [Error Handling](#error-handling)). The sharded processor never dead-letters events.
 
 ### Key Features
 
@@ -636,8 +644,8 @@ When a CDC event fails processing after all retry attempts, `CdcProcessor` write
 | **Automatic persistence** | `CdcProcessor` dead-letters failed events after `MaxRetries` exhaustion |
 | **Resolution workflow** | Replay or discard individual entries via `ICdcDeadLetterStore` |
 | **Health checks** | Monitor pending DLQ entries with configurable thresholds |
-| **OpenTelemetry metrics** | Counters for add, resolve, and error operations |
-| **Fail-safe writes** | A failed DLQ write is logged and never crashes the processor; the event stays held and no position is saved past it |
+| **OpenTelemetry metrics** | A pending-entries gauge (see [Observability](#observability)) |
+| **Fail-safe writes** | A failed DLQ write is logged and never crashes the processor; a failed event keeps being retried and no position is saved past it |
 | **Railway-oriented** | All operations return `Either<EncinaError, T>` |
 
 ### Configuration
@@ -653,7 +661,7 @@ services.AddEncinaCdc(config =>
 });
 ```
 
-The in-memory store loses its entries when the process restarts, although the positions of those events are already saved. For production environments, use a persistent implementation (database-backed) or provide your own:
+The in-memory store loses its entries when the process restarts, although the positions of those events are already saved. For production environments, provide your own database-backed implementation:
 
 ```csharp
 services.AddSingleton<ICdcDeadLetterStore, MyDatabaseDeadLetterStore>();
@@ -684,7 +692,7 @@ public sealed record CdcDeadLetterEntry(
     Guid Id,                    // Unique entry identifier
     ChangeEvent OriginalEvent,  // The failed change event
     string ErrorMessage,        // Error code or exception type, never the message
-    string StackTrace,          // Stack trace, empty when the failure was a Left
+    string StackTrace,          // Exception stack trace, empty when there is none
     int RetryCount,             // Number of retries attempted
     DateTime FailedAtUtc,       // When the event was dead-lettered
     string ConnectorId,         // Source connector identifier
@@ -706,17 +714,14 @@ Query pending entries and resolve them individually. Resolving an entry as `Repl
 // Retrieve pending entries
 var pending = await dlqStore.GetPendingAsync(maxCount: 50);
 
-pending.IfRight(entries =>
+foreach (var entry in pending.Match(Right: e => e, Left: _ => []))
 {
-    foreach (var entry in entries)
-    {
-        // Inspect the original event and error
-        logger.LogWarning("DLQ entry {Id}: {Error}", entry.Id, entry.ErrorMessage);
+    // Inspect the original event and error
+    logger.LogWarning("DLQ entry {Id}: {Error}", entry.Id, entry.ErrorMessage);
 
-        // Replay or discard
-        await dlqStore.ResolveAsync(entry.Id, CdcDeadLetterResolution.Replay);
-    }
-});
+    // Replay or discard
+    await dlqStore.ResolveAsync(entry.Id, CdcDeadLetterResolution.Replay);
+}
 ```
 
 ### Error Codes
@@ -725,34 +730,29 @@ pending.IfRight(entries =>
 |------|-------------|
 | `encina.cdc.dead_letter_not_found` | Entry ID does not exist in the store |
 | `encina.cdc.dead_letter_already_resolved` | Entry has already been resolved |
-| `encina.cdc.dead_letter_add_failed` | Failed to persist entry to the store |
-| `encina.cdc.dead_letter_resolve_failed` | Failed to resolve entry in the store |
+| `encina.cdc.dead_letter_store_failed` | Failed to persist entry to the store |
+| `encina.cdc.dead_letter_invalid_resolution` | Invalid resolution for the entry |
 
 ### Health Check
 
-The `CdcDeadLetterHealthCheck` reports **Degraded** when pending entries exceed a configurable threshold:
-
-```csharp
-services.AddHealthChecks()
-    .AddCheck<CdcDeadLetterHealthCheck>("cdc-dlq", tags: ["cdc"]);
-```
+`UseDeadLetterQueue()` registers `CdcDeadLetterHealthCheck` as an `IEncinaHealthCheck`. It reports **Degraded** or **Unhealthy** when the pending count is greater than a threshold.
 
 Configure thresholds via `CdcDeadLetterHealthCheckOptions`:
 
 | Property | Type | Default | Description |
 |----------|------|---------|-------------|
-| `DegradedThreshold` | `int` | `10` | Pending count that triggers Degraded status |
-| `UnhealthyThreshold` | `int` | `100` | Pending count that triggers Unhealthy status |
+| `WarningThreshold` | `int` | `10` | Degraded above this pending count |
+| `CriticalThreshold` | `int` | `100` | Unhealthy above this pending count |
 
 ### Observability
 
-The `CdcDeadLetterMetrics` class emits OpenTelemetry counters under the `Encina.Cdc.DeadLetter` meter:
+The `Encina.Cdc.DeadLetter` meter defines these instruments. Only `pending` is updated today, by the health check:
 
 | Metric | Type | Description |
 |--------|------|-------------|
-| `encina.cdc.dlq.added` | Counter | Events added to the DLQ |
-| `encina.cdc.dlq.resolved` | Counter | Events resolved (replayed or discarded) |
-| `encina.cdc.dlq.errors` | Counter | DLQ operation failures |
+| `cdc.dead_letter.added` | Counter | Events added to the DLQ |
+| `cdc.dead_letter.resolved` | Counter | Entries resolved |
+| `cdc.dead_letter.pending` | Gauge | Pending entries |
 
 ### Testing
 
@@ -885,7 +885,7 @@ For a single database, each application registers one `ICdcConnector`. For **sha
 
 ### What happens if a handler fails?
 
-With `CdcProcessor`, the stream stops at the failed event, which is retried with backoff and then dead-lettered. Its position is saved only after a successful dispatch or a successful dead letter write. After a restart, a held event is read again only if the connector resumes from the saved position. See [Error Handling](#error-handling).
+With `CdcProcessor`, the stream stops at the failed event, which is retried with backoff and then dead-lettered. Its position is saved only after a successful dispatch or a successful dead letter write. After a restart, that event is read again only if the connector resumes from the saved position. See [Error Handling](#error-handling).
 
 ### Does CDC capture schema changes?
 
@@ -901,7 +901,7 @@ The traditional `OutboxProcessor` polls the outbox table at regular intervals. `
 
 ### What happens to events that fail after all retries?
 
-With `CdcProcessor` and a registered `ICdcDeadLetterStore`, the failed event is persisted with its error context (error code or exception type, stack trace, retry count, connector ID) for later inspection. You can query pending entries and mark them as replayed or discarded. With no DLQ store, or while the write fails, the event stays held and is retried, and the stream does not advance past it. The sharded processor drops failed events.
+With `CdcProcessor` and a registered `ICdcDeadLetterStore`, the failed event is persisted with its error context (error code or exception type, stack trace, retry count, connector ID) for later inspection. You can query pending entries and mark them as replayed or discarded. With no DLQ store, or while the write fails, the event keeps being retried and the stream does not advance past it. The sharded processor drops failed events.
 
 ### What is the `Snapshot` operation?
 
