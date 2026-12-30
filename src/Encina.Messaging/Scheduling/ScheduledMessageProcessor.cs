@@ -120,7 +120,7 @@ public sealed class ScheduledMessageProcessor : BackgroundService
 
             try
             {
-                await Task.Delay(_options.ProcessingInterval, stoppingToken).ConfigureAwait(false);
+                await Task.Delay(_options.ProcessingInterval, _timeProvider, stoppingToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
