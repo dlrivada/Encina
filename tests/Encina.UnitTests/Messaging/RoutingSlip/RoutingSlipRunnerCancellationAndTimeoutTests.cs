@@ -108,6 +108,23 @@ public sealed class RoutingSlipRunnerCancellationAndTimeoutTests
         _compensated.ShouldBe(["Step1"]);
     }
 
+    /// <summary>Pins the current behaviour: the error a step answers with wins over a caller cancellation.</summary>
+    [Fact]
+    public async Task RunAsync_CallerCancelsAndTheStepReturnsALeft_ReturnsTheStepError()
+    {
+        using var cts = new CancellationTokenSource();
+        var definition = Slip((_, _) =>
+        {
+            cts.Cancel();
+            return Fail();
+        });
+
+        var result = await NewRunner().RunAsync(definition, new TestData(), cts.Token);
+
+        CodeOf(result).ShouldBe("STEP_FAILED");
+        _compensated.ShouldBe(["Step1"]);
+    }
+
     #endregion
 
     #region Timeout (#3305)
@@ -389,6 +406,203 @@ public sealed class RoutingSlipRunnerCancellationAndTimeoutTests
 
     #endregion
 
+    #region The bound has passed but the expiry callback has not run yet (#5870)
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task RunAsync_LastStepFinishesAtOrPastTheBoundBeforeTheExpiryCallback_ReturnsTimeout(int secondsPast)
+    {
+        var time = new PendingTimerTimeProvider();
+        var definition = Slip((_, _) =>
+        {
+            time.Advance(Bound + TimeSpan.FromSeconds(secondsPast));
+            return Succeed();
+        });
+
+        var result = await NewRunner(timeProvider: time).RunAsync(definition, new TestData());
+
+        CodeOf(result).ShouldBe(RoutingSlipErrorCodes.Timeout);
+        _compensated.ShouldBe(["Step1"]);
+    }
+
+    /// <summary>Control: the same clock and step, with the expiry callback run before the step completes.</summary>
+    [Fact]
+    public async Task RunAsync_LastStepFinishesPastTheBoundAfterTheExpiryCallback_ReturnsTimeout()
+    {
+        var time = new PendingTimerTimeProvider();
+        var definition = Slip((_, _) =>
+        {
+            time.Advance(Bound + TimeSpan.FromSeconds(1));
+            time.FireTimer();
+            return Succeed();
+        });
+
+        var result = await NewRunner(timeProvider: time).RunAsync(definition, new TestData());
+
+        CodeOf(result).ShouldBe(RoutingSlipErrorCodes.Timeout);
+        _compensated.ShouldBe(["Step1"]);
+    }
+
+    /// <summary>A timer may fire slightly before the timestamp reaches the timeout: the cancelled token alone ends the run.</summary>
+    [Fact]
+    public async Task RunAsync_TheExpiryCallbackRunsBeforeTheElapsedTimeReachesTheBound_ReturnsTimeout()
+    {
+        var time = new PendingTimerTimeProvider();
+        var definition = Slip((_, _) =>
+        {
+            time.FireTimer();
+            return Succeed();
+        });
+
+        var result = await NewRunner(timeProvider: time).RunAsync(definition, new TestData());
+
+        CodeOf(result).ShouldBe(RoutingSlipErrorCodes.Timeout);
+        _compensated.ShouldBe(["Step1"]);
+    }
+
+    [Fact]
+    public async Task RunAsync_StepFinishesPastTheBoundBeforeTheExpiryCallback_DoesNotStartTheNextStep()
+    {
+        var time = new PendingTimerTimeProvider();
+        var nextStepRan = false;
+        var definition = RoutingSlipBuilder.Create<TestData>("Slip")
+            .Step("Step1")
+                .Execute((_, _, _) =>
+                {
+                    time.Advance(Bound);
+                    return Succeed();
+                })
+                .Compensate((_, _, ct) => Undo("Step1", ct))
+            .Step("Step2")
+                .Execute((_, _, _) =>
+                {
+                    nextStepRan = true;
+                    return Succeed();
+                })
+            .WithTimeout(Bound)
+            .Build();
+
+        var result = await NewRunner(timeProvider: time).RunAsync(definition, new TestData());
+
+        CodeOf(result).ShouldBe(RoutingSlipErrorCodes.Timeout);
+        nextStepRan.ShouldBeFalse();
+        _compensated.ShouldBe(["Step1"]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RunAsync_BoundElapsesAroundTheCompletionHandlerBeforeTheExpiryCallback_ReturnsTimeout(bool expiresInTheHandler)
+    {
+        var time = new PendingTimerTimeProvider();
+        var handlerRan = false;
+        var definition = RoutingSlipBuilder.Create<TestData>("Slip")
+            .Step("Step1")
+                .Execute((_, _, _) =>
+                {
+                    if (!expiresInTheHandler)
+                    {
+                        time.Advance(Bound);
+                    }
+
+                    return Succeed();
+                })
+                .Compensate((_, _, ct) => Undo("Step1", ct))
+            .OnCompletion((_, _, _) =>
+            {
+                handlerRan = true;
+                time.Advance(Bound);
+                return Task.CompletedTask;
+            })
+            .WithTimeout(Bound)
+            .Build();
+
+        var result = await NewRunner(timeProvider: time).RunAsync(definition, new TestData());
+
+        CodeOf(result).ShouldBe(RoutingSlipErrorCodes.Timeout);
+        handlerRan.ShouldBe(expiresInTheHandler);
+        _compensated.ShouldBe(["Step1"]);
+    }
+
+    [Fact]
+    public async Task RunAsync_StepReturnsALateLeftBeforeTheExpiryCallback_ReturnsTimeout()
+    {
+        var time = new PendingTimerTimeProvider();
+        var definition = Slip((_, _) =>
+        {
+            time.Advance(Bound);
+            return Fail();
+        });
+
+        var result = await NewRunner(timeProvider: time).RunAsync(definition, new TestData());
+
+        CodeOf(result).ShouldBe(RoutingSlipErrorCodes.Timeout);
+        _compensated.ShouldBe(["Step1"]);
+    }
+
+    [Fact]
+    public async Task RunAsync_StepThrowsLateBeforeTheExpiryCallback_ReturnsTimeout()
+    {
+        var time = new PendingTimerTimeProvider();
+        var definition = Slip((_, _) =>
+        {
+            time.Advance(Bound);
+            throw new InvalidOperationException("late failure");
+        });
+
+        var result = await NewRunner(timeProvider: time).RunAsync(definition, new TestData());
+
+        CodeOf(result).ShouldBe(RoutingSlipErrorCodes.Timeout);
+        _compensated.ShouldBe(["Step1"]);
+    }
+
+    [Fact]
+    public async Task RunAsync_CallerCancelsAndTheBoundElapsesBeforeTheExpiryCallback_ReportsTheCallerCancellation()
+    {
+        var time = new PendingTimerTimeProvider();
+        using var cts = new CancellationTokenSource();
+        var definition = Slip((_, _) =>
+        {
+            cts.Cancel();
+            time.Advance(Bound);
+            return Succeed();
+        });
+
+        var result = await NewRunner(timeProvider: time).RunAsync(definition, new TestData(), cts.Token);
+
+        CodeOf(result).ShouldBe(RoutingSlipErrorCodes.HandlerCancelled);
+        _compensated.ShouldBe(["Step1"]);
+    }
+
+    #endregion
+
+    /// <summary>
+    /// The clock of a <see cref="FakeTimeProvider"/> whose timer callback runs only when the test says so,
+    /// as a system timer whose callback still waits for a thread-pool thread.
+    /// </summary>
+    private sealed class PendingTimerTimeProvider : TimeProvider
+    {
+        private readonly FakeTimeProvider _clock = new();
+        private TimerCallback? _callback;
+
+        public override long TimestampFrequency => _clock.TimestampFrequency;
+
+        public override DateTimeOffset GetUtcNow() => _clock.GetUtcNow();
+
+        public override long GetTimestamp() => _clock.GetTimestamp();
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            _callback = callback;
+            return Substitute.For<ITimer>();
+        }
+
+        public void Advance(TimeSpan delta) => _clock.Advance(delta);
+
+        public void FireTimer() => _callback!(null);
+    }
+
     /// <summary>A clock whose timer can fire after its owner disposed it, as a system timer already queued can.</summary>
     private sealed class CapturingTimeProvider : TimeProvider
     {
@@ -408,6 +622,9 @@ public sealed class RoutingSlipRunnerCancellationAndTimeoutTests
 
     private static ValueTask<Either<EncinaError, TestData>> Succeed() =>
         ValueTask.FromResult(Right<EncinaError, TestData>(new TestData()));
+
+    private static ValueTask<Either<EncinaError, TestData>> Fail() =>
+        ValueTask.FromResult(Left<EncinaError, TestData>(EncinaErrors.Create("STEP_FAILED", "Step 2 failed")));
 
     private Task Undo(string step, CancellationToken cancellationToken)
     {
@@ -437,7 +654,8 @@ public sealed class RoutingSlipRunnerCancellationAndTimeoutTests
 
     private RoutingSlipRunner NewRunner(
         RoutingSlipOptions? options = null,
-        ILogger<RoutingSlipRunner>? logger = null)
+        ILogger<RoutingSlipRunner>? logger = null,
+        TimeProvider? timeProvider = null)
     {
         var accessor = Substitute.For<IRequestContextAccessor>();
         accessor.RequestContext.Returns(Substitute.For<IRequestContext>());
@@ -445,6 +663,6 @@ public sealed class RoutingSlipRunnerCancellationAndTimeoutTests
             accessor,
             options ?? new RoutingSlipOptions(),
             logger ?? NullLogger<RoutingSlipRunner>.Instance,
-            _time);
+            timeProvider ?? _time);
     }
 }

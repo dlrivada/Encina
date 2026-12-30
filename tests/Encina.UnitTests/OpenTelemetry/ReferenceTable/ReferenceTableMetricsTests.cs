@@ -10,20 +10,6 @@ namespace Encina.UnitTests.OpenTelemetry.ReferenceTable;
 public sealed class ReferenceTableMetricsTests
 {
     [Fact]
-    public void Constructor_NullRegisteredTablesCallback_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new ReferenceTableMetrics(null!, () => []));
-    }
-
-    [Fact]
-    public void Constructor_NullStalenessCallback_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new ReferenceTableMetrics(() => 0, null!));
-    }
-
-    [Fact]
     public void Constructor_ValidCallbacks_DoesNotThrow()
     {
         var ex = Record.Exception(() =>

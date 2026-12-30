@@ -87,7 +87,7 @@ public class MyTests : IAsyncLifetime
 - Shared `[Collection]` fixtures
 
 ### Step 6: Verify
-- `dotnet test` locally
+- `dotnet test -maxcpucount:4` locally
 - Check manifest for required types
 - CI won't trigger prematurely
 
@@ -108,4 +108,4 @@ var message = new OutboxMessageBuilder()
 - [ ] Tests use real code (not reflection-only)
 - [ ] Integration tests use `[Collection]` fixtures
 - [ ] No flaky tests
-- [ ] `dotnet test` passes
+- [ ] `dotnet test -maxcpucount:4` passes

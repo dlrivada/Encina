@@ -1,5 +1,4 @@
 using Encina.Audit.Marten;
-using Encina.Audit.Marten.Crypto;
 using Encina.Audit.Marten.Projections;
 using Encina.EntityFrameworkCore.Auditing;
 using Encina.IntegrationTests.Infrastructure.Marten.Fixtures;
@@ -7,6 +6,7 @@ using Encina.IntegrationTests.Security.Audit.EFCore;
 using Encina.MongoDB;
 using Encina.MongoDB.Auditing;
 using Encina.Security.Audit;
+using Encina.TestInfrastructure.AuditMarten;
 using Encina.TestInfrastructure.Fixtures;
 using Encina.TestInfrastructure.Fixtures.EntityFrameworkCore;
 
@@ -209,7 +209,7 @@ public sealed class ABACDecisionAuditMartenRoundTripTests(MartenFixture fixture)
     protected override IOperationAuditStore CreateStore()
     {
         var session = _store!.LightweightSession();
-        var keys = new MartenTemporalKeyProvider(session, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+        var keys = AuditMartenTestFactory.CreateTemporalKeyProvider(session);
 
         return new MartenOperationAuditStore(
             session,

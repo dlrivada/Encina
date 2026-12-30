@@ -186,13 +186,17 @@ public sealed record AdapterError(
     public static AdapterError OperationFailed<TPort>(
         string operationName,
         Exception exception)
-        where TPort : IPort =>
-        new(
+        where TPort : IPort
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+
+        return new(
             $"Adapter operation '{operationName}' failed: {exception.Message}",
             "ADAPTER_OPERATION_FAILED",
             typeof(TPort),
             operationName,
             exception);
+    }
 
     /// <summary>
     /// Creates an error for when an adapter operation is cancelled.

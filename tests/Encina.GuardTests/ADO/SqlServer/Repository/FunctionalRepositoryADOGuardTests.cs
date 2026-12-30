@@ -35,6 +35,26 @@ public sealed class FunctionalRepositoryADOGuardTests
         ex.ParamName.ShouldBe("mapping");
     }
 
+    [Fact]
+    public async Task UpdateAsync_NullEntity_ThrowsArgumentNullException()
+    {
+        var repository = new FunctionalRepositoryADO<FunctionalRepositoryGuardTestEntity, Guid>(
+            Substitute.For<IDbConnection>(), CreateTestMapping());
+
+        var ex = await Should.ThrowAsync<ArgumentNullException>(() => repository.UpdateAsync(null!));
+        ex.ParamName.ShouldBe("entity");
+    }
+
+    [Fact]
+    public async Task UpdateRangeAsync_NullEntities_ThrowsArgumentNullException()
+    {
+        var repository = new FunctionalRepositoryADO<FunctionalRepositoryGuardTestEntity, Guid>(
+            Substitute.For<IDbConnection>(), CreateTestMapping());
+
+        var ex = await Should.ThrowAsync<ArgumentNullException>(() => repository.UpdateRangeAsync(null!));
+        ex.ParamName.ShouldBe("entities");
+    }
+
     private static IEntityMapping<FunctionalRepositoryGuardTestEntity, Guid> CreateTestMapping()
     {
         return new EntityMappingBuilder<FunctionalRepositoryGuardTestEntity, Guid>()

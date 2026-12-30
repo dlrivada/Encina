@@ -4,7 +4,8 @@
   "totalFiles": 16,
   "targets": {
     "guard": 15,
-    "unit": 60
+    "unit": 60,
+    "integration": 0
   },
   "files": {
     "ApplicationBuilderExtensions.cs": {
@@ -14,10 +15,11 @@
       ],
       "defaultRule": "*Extensions.cs",
       "reason": "ServiceCollection extensions with conditional registration",
-      "targets": { "unit": 100, "guard": 50 },
+      "targets": { "unit": 100, "guard": 50, "integration": 0 },
       "justifications": {
         "unit": "The TestServer pipeline tests call UseTenantResolution, which runs both lines of the method (measured 100%).",
-        "guard": "Guard tests reach the null check of the builder; the middleware registration line needs a built pipeline, which the unit flag covers (measured 50%)."
+        "guard": "Guard tests reach the null check of the builder; the middleware registration line needs a built pipeline, which the unit flag covers (measured 50%).",
+        "integration": "Adds the middleware to the in-process ASP.NET Core pipeline and opens no connection."
       }
     },
     "Configuration/TenancyAspNetCoreOptions.cs": {
@@ -26,10 +28,11 @@
       ],
       "defaultRule": "*Options.cs",
       "reason": "Configuration POCO with defaults and validation",
-      "targets": { "unit": 100, "guard": 85 },
+      "targets": { "unit": 100, "guard": 85, "integration": 0 },
       "justifications": {
         "unit": "Every property is read and set in tests, including the RequireTenant default of true.",
-        "guard": "The options are auto-properties with no setter logic; guard tests execute the file only by instantiating the options while guarding the consuming APIs (middleware and resolvers), so the target covers those lines."
+        "guard": "The options are auto-properties with no setter logic; guard tests execute the file only by instantiating the options while guarding the consuming APIs (middleware and resolvers), so the target covers those lines.",
+        "integration": "Options class with no I/O."
       }
     },
     "Configuration/TenancyAspNetCoreOptionsValidator.cs": {
@@ -38,26 +41,32 @@
       ],
       "defaultRule": "*Validator.cs",
       "reason": "Options validator with a single null check",
-      "targets": { "unit": 100, "guard": 50 },
+      "targets": { "unit": 100, "guard": 50, "integration": 0 },
       "justifications": {
         "unit": "Unit tests exercise every validation outcome of the options validator.",
-        "guard": "Guard tests run the options null check and the default success path (50% measured); the header trust-decision failure branch is covered by the unit flag."
+        "guard": "Guard tests run the options null check and the default success path (50% measured); the header trust-decision failure branch is covered by the unit flag.",
+        "integration": "Validates option values in memory with no I/O."
       }
     },
     "Diagnostics/TenancyAspNetCoreLogMessages.cs": {
       "defaultTests": [],
       "defaultRule": "*LogMessages.cs",
       "reason": "Source-generated [LoggerMessage] delegates, no logic",
-      "targets": { "unit": 0, "guard": 0 },
+      "targets": { "unit": 0, "guard": 0, "integration": 0 },
       "justifications": {
         "unit": "Source-generated [LoggerMessage] partials are not measured as hand-written lines; the call sites are asserted with a fake logger in the middleware unit tests.",
-        "guard": "Source-generated [LoggerMessage] partials have no parameters to guard."
+        "guard": "Source-generated [LoggerMessage] partials have no parameters to guard.",
+        "integration": "Source-generated [LoggerMessage] partials that talk to no external system."
       }
     },
     "GlobalSuppressions.cs": {
       "defaultTests": [],
       "defaultRule": "GlobalSuppressions.cs",
-      "reason": "Only [SuppressMessage] attributes"
+      "reason": "Only [SuppressMessage] attributes",
+      "targets": { "integration": 0 },
+      "justifications": {
+        "integration": "Only assembly attributes, with no executable code."
+      }
     },
     "Health/HealthCheckBuilderExtensions.cs": {
       "defaultTests": [
@@ -65,7 +74,11 @@
         "guard"
       ],
       "defaultRule": "*Extensions.cs",
-      "reason": "ServiceCollection extensions with conditional registration"
+      "reason": "ServiceCollection extensions with conditional registration",
+      "targets": { "integration": 0 },
+      "justifications": {
+        "integration": "Registers a health check that asks the ITenantProvider and opens no connection of its own."
+      }
     },
     "Middleware/ConnectionRequests.cs": {
       "defaultTests": [
@@ -73,9 +86,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Private copy of the connection-request predicate (no public guards)",
-      "targets": { "unit": 100 },
+      "targets": { "unit": 100, "integration": 0 },
       "justifications": {
-        "unit": "The shared predicate table runs every case against this copy (measured 100%)."
+        "unit": "The shared predicate table runs every case against this copy (measured 100%).",
+        "integration": "A predicate over HttpContext with no I/O."
       }
     },
     "Middleware/TenantResolutionMiddleware.cs": {
@@ -85,20 +99,22 @@
       ],
       "defaultRule": "*Middleware.cs",
       "reason": "Middleware with a mockable HttpContext and scope factory",
-      "targets": { "unit": 100, "guard": 30 },
+      "targets": { "unit": 100, "guard": 30, "integration": 0 },
       "justifications": {
         "unit": "Resolution, mismatch 403, the opt-out log, the request-lifetime scope and its refusal paths are unit-tested (measured 100%).",
-        "guard": "Guard tests cover the seven constructor null checks and the three InvokeAsync null checks (measured 34.44%)."
+        "guard": "Guard tests cover the seven constructor null checks and the three InvokeAsync null checks (measured 34.44%).",
+        "integration": "The middleware reads the request and sets the tenant context in process; the unit flag runs it in a TestServer pipeline and there is no external system to verify."
       }
     },
     "Resolution/ITenantResolver.cs": {
       "defaultTests": [],
       "defaultRule": "^I[A-Z].*\\.cs$",
       "reason": "Interfaces have no implementation to test",
-      "targets": { "unit": 0, "guard": 0 },
+      "targets": { "unit": 0, "guard": 0, "integration": 0 },
       "justifications": {
         "unit": "Interface declaration with no executable code.",
-        "guard": "Interface declaration with no executable code or implementation to guard."
+        "guard": "Interface declaration with no executable code or implementation to guard.",
+        "integration": "Interface declaration with no executable code."
       }
     },
     "Resolution/Resolvers/ClaimTenantResolver.cs": {
@@ -108,10 +124,11 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 100, "guard": 75 },
+      "targets": { "unit": 100, "guard": 75, "integration": 0 },
       "justifications": {
         "unit": "The authenticated-identity, conflict, disabled and claim-type rules are unit-tested (measured 100%).",
-        "guard": "Guard tests cover the two constructor null checks, the valid construction, the resolve context null check and a resolve of a context without claims (measured 78.95%); the conflict rules are behaviour, covered by the unit flag."
+        "guard": "Guard tests cover the two constructor null checks, the valid construction, the resolve context null check and a resolve of a context without claims (measured 78.95%); the conflict rules are behaviour, covered by the unit flag.",
+        "integration": "Reads claims of the current HttpContext in memory with no I/O."
       }
     },
     "Resolution/Resolvers/HeaderTenantResolver.cs": {
@@ -121,10 +138,11 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 100, "guard": 20 },
+      "targets": { "unit": 100, "guard": 20, "integration": 0 },
       "justifications": {
         "unit": "The trusted-peer and IPv4-mapped address logic is fully unit-tested, including every header case.",
-        "guard": "Guard tests cover only the null checks of the public constructor and resolve parameters."
+        "guard": "Guard tests cover only the null checks of the public constructor and resolve parameters.",
+        "integration": "Reads headers and the peer address of the current HttpContext in memory with no I/O."
       }
     },
     "Resolution/Resolvers/RouteTenantResolver.cs": {
@@ -134,10 +152,11 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 100, "guard": 30 },
+      "targets": { "unit": 100, "guard": 30, "integration": 0 },
       "justifications": {
         "unit": "Every route value lookup and missing-value case is unit-tested.",
-        "guard": "Guard tests cover the null checks of the public constructor and resolve parameters, and the route lookup helpers."
+        "guard": "Guard tests cover the null checks of the public constructor and resolve parameters, and the route lookup helpers.",
+        "integration": "Reads route values of the current HttpContext in memory with no I/O."
       }
     },
     "Resolution/Resolvers/SubdomainTenantResolver.cs": {
@@ -147,10 +166,11 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 95, "guard": 18 },
+      "targets": { "unit": 95, "guard": 18, "integration": 0 },
       "justifications": {
         "unit": "Host parsing, the excluded-subdomain rules and the no-subdomain case are unit-tested.",
-        "guard": "Guard tests cover only the null checks of the public constructor and resolve parameters."
+        "guard": "Guard tests cover only the null checks of the public constructor and resolve parameters.",
+        "integration": "Parses the request host in memory with no I/O."
       }
     },
     "Resolution/TenantResolution.cs": {
@@ -159,10 +179,11 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Readonly record struct value type",
-      "targets": { "unit": 100, "guard": 100 },
+      "targets": { "unit": 100, "guard": 100, "integration": 0 },
       "justifications": {
         "unit": "Every resolved and unresolved construction path of the record struct is unit-tested.",
-        "guard": "Guard tests construct the record struct with and without a tenant and with a conflicting resolver (measured 100%)."
+        "guard": "Guard tests construct the record struct with and without a tenant and with a conflicting resolver (measured 100%).",
+        "integration": "A record struct value type with no I/O."
       }
     },
     "Resolution/TenantResolverChain.cs": {
@@ -172,10 +193,11 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 100, "guard": 60 },
+      "targets": { "unit": 100, "guard": 60, "integration": 0 },
       "justifications": {
         "unit": "Every resolver ordering, first-match and mismatch outcome, including conflicting tenant claims, is unit-tested (measured 100%).",
-        "guard": "Guard tests run the constructor and ResolveAsync null checks and the empty-chain outcome (63.89% measured); the authoritative, conflict and mismatch paths are covered by the unit flag."
+        "guard": "Guard tests run the constructor and ResolveAsync null checks and the empty-chain outcome (63.89% measured); the authoritative, conflict and mismatch paths are covered by the unit flag.",
+        "integration": "Calls the registered resolvers in memory and opens no connection."
       }
     },
     "ServiceCollectionExtensions.cs": {
@@ -185,10 +207,11 @@
       ],
       "defaultRule": "*Extensions.cs",
       "reason": "ServiceCollection extensions with conditional registration",
-      "targets": { "unit": 100, "guard": 70 },
+      "targets": { "unit": 100, "guard": 70, "integration": 0 },
       "justifications": {
         "unit": "Registration tests, including the TimeProvider and scope factory registrations under ValidateOnBuild (measured 100%).",
-        "guard": "Null guards and registration into an empty collection (measured 74.07%)."
+        "guard": "Null guards and registration into an empty collection (measured 74.07%).",
+        "integration": "The file only registers services and options in the DI container and opens no connection."
       }
     }
   }

@@ -166,12 +166,16 @@ public sealed record ApplicationServiceError(
     public static ApplicationServiceError InfrastructureFailure<TService>(
         string operation,
         Exception exception)
-        where TService : IApplicationService =>
-        new(
+        where TService : IApplicationService
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+
+        return new(
             $"Infrastructure operation '{operation}' failed: {exception.Message}",
             "APP_SERVICE_INFRASTRUCTURE_FAILURE",
             typeof(TService),
             exception);
+    }
 
     /// <summary>
     /// Creates an error for when authorization fails.
