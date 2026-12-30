@@ -125,7 +125,7 @@ static int SelfTest()
 {
     var failures = 0;
 
-    void Case(string name, Action<string> build, bool expectFail, string? expectText = null)
+    void Case(string name, Action<string> build, bool expectFail, string? expectText = null, string? rejectText = null)
     {
         var tmp = Path.Combine(Path.GetTempPath(), "check-src-projects-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tmp);
@@ -134,7 +134,8 @@ static int SelfTest()
             build(tmp);
             var problems = Check(tmp, withGit: true);
             var ok = (problems.Count > 0) == expectFail
-                && (expectText is null || problems.Any(p => p.Contains(expectText, StringComparison.Ordinal)));
+                && (expectText is null || problems.Any(p => p.Contains(expectText, StringComparison.Ordinal)))
+                && (rejectText is null || !problems.Any(p => p.Contains(rejectText, StringComparison.Ordinal)));
             Console.WriteLine($"{(ok ? "PASS" : "FAIL")}: {name} ({problems.Count} problem(s))");
             if (!ok)
             {
@@ -148,11 +149,13 @@ static int SelfTest()
         }
     }
 
-    static void Pkg(string root, string name)
+    const string Described = "<Project><PropertyGroup><Description>A package.</Description></PropertyGroup></Project>";
+
+    static void Pkg(string root, string name, string content = Described, string? fileName = null)
     {
         var d = Path.Combine(root, "src", name);
         Directory.CreateDirectory(d);
-        File.WriteAllText(Path.Combine(d, name + ".csproj"), "<Project />");
+        File.WriteAllText(Path.Combine(d, (fileName ?? name) + ".csproj"), content);
     }
 
     Case("all directories have a project", r => { Pkg(r, "Encina.A"); Pkg(r, "Encina.B"); }, expectFail: false);
@@ -177,6 +180,37 @@ static int SelfTest()
     Case("an empty src/ fails", r => Directory.CreateDirectory(Path.Combine(r, "src")), expectFail: true, expectText: "no directories");
 
     Case("a missing src/ fails", _ => { }, expectFail: true, expectText: "does not exist");
+
+    const string missingA = "src/Encina.A/Encina.A.csproj: empty or missing <Description>";
+
+    Case("an empty Description fails", r => Pkg(r, "Encina.A",
+        "<Project><PropertyGroup><Description></Description></PropertyGroup></Project>"),
+        expectFail: true, expectText: missingA);
+
+    Case("a whitespace-only Description fails", r => Pkg(r, "Encina.A",
+        "<Project><PropertyGroup><Description> \n\t </Description></PropertyGroup></Project>"),
+        expectFail: true, expectText: missingA);
+
+    Case("a missing Description fails", r => Pkg(r, "Encina.A", "<Project />"),
+        expectFail: true, expectText: missingA);
+
+    Case("a Description in Directory.Build.props is not inherited", r =>
+    {
+        Pkg(r, "Encina.A", "<Project />");
+        File.WriteAllText(Path.Combine(r, "Directory.Build.props"), Described);
+        File.WriteAllText(Path.Combine(r, "src", "Directory.Build.props"), Described);
+    }, expectFail: true, expectText: missingA);
+
+    Case("a non-empty Description passes", r => Pkg(r, "Encina.A"), expectFail: false);
+
+    Case("an unparseable csproj is reported", r => Pkg(r, "Encina.A", "<Project><PropertyGroup></Project>"),
+        expectFail: true, expectText: "src/Encina.A/Encina.A.csproj: cannot be read as XML");
+
+    Case("each csproj of a directory is checked", r =>
+    {
+        Pkg(r, "Encina.A");
+        Pkg(r, "Encina.A", "<Project />", "Encina.A.Extra");
+    }, expectFail: true, expectText: "src/Encina.A/Encina.A.Extra.csproj: empty or missing <Description>", rejectText: missingA);
 
     Console.WriteLine(failures == 0 ? "Self-test passed." : $"Self-test failed: {failures} case(s).");
     return failures == 0 ? 0 : 1;
