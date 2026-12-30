@@ -308,13 +308,14 @@ internal static class DataSubjectRightsDiagnostics
     /// Records a blocked outcome on an activity (restriction enforcement).
     /// </summary>
     /// <param name="activity">The activity to mark as blocked (may be <c>null</c>).</param>
+    /// <param name="reason">The status description; never the data subject's identifier or an error message.</param>
     /// <remarks>
     /// The restricted data subject's own identifier is never tagged (#1429, following #1314).
     /// </remarks>
-    internal static void RecordBlocked(Activity? activity)
+    internal static void RecordBlocked(Activity? activity, string reason = "Processing restriction active")
     {
         activity?.SetTag(TagOutcome, "blocked");
-        activity?.SetStatus(ActivityStatusCode.Error, "Processing restriction active");
+        activity?.SetStatus(ActivityStatusCode.Error, reason);
     }
 
     /// <summary>

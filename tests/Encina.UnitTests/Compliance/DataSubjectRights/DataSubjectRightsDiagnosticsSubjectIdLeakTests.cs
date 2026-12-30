@@ -442,7 +442,9 @@ public sealed class DataSubjectRightsDiagnosticsSubjectIdLeakTests
             command, Substitute.For<IRequestContext>(),
             () => ValueTask.FromResult(Right<EncinaError, Unit>(unit)), CancellationToken.None).AsTask());
 
-        result.IsRight.ShouldBeTrue();
+        // Block mode fails closed on a failed lookup (#2387); the denial carries no subject id either.
+        result.IsLeft.ShouldBeTrue();
+        result.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe(DSRErrors.StoreErrorCode));
         capture.AssertNoSubjectId(logger, SubjectId, expectActivity: true);
     }
 
