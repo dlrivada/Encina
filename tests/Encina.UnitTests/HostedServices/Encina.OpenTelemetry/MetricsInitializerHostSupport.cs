@@ -97,4 +97,4 @@ internal static class MetricsInitializerHostSupport
 
 /// <summary>Defines the non-parallel collection of the metrics initializer host tests.</summary>
 [CollectionDefinition(MetricsInitializerHostSupport.CollectionName, DisableParallelization = true)]
-public sealed class MetricsInitializerHostCollection;
+public sealed class MetricsInitializerHostGroup;
