@@ -41,9 +41,11 @@ internal sealed class MigrationMetricsInitializer : IHostedService
             // Auto-create a no-op callback if migration coordination is registered
             // but no explicit callbacks were provided. This ensures counters and histograms
             // are still active for recording, even without an observable gauge data source.
-            var coordinator = _serviceProvider.GetService<IShardedMigrationCoordinator>();
+            // Ask whether it is registered instead of resolving it: the coordinator is scoped and
+            // its factory needs provider services, so resolving it here would fail the host start.
+            var registrations = _serviceProvider.GetService<IServiceProviderIsService>();
 
-            if (coordinator is not null)
+            if (registrations?.IsService(typeof(IShardedMigrationCoordinator)) == true)
             {
                 callbacks = new MigrationMetricsCallbacks(
                     driftDetectedCountCallback: () => 0);

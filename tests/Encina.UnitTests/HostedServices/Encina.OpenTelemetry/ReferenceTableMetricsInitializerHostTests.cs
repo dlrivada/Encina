@@ -25,8 +25,12 @@ public sealed class ReferenceTableMetricsInitializerHostTests
     {
         var reads = 0;
         var callbacks = new ReferenceTableMetricsCallbacks(
-            () => Interlocked.Increment(ref reads),
-            () => []);
+            () => 0,
+            () =>
+            {
+                Interlocked.Increment(ref reads);
+                return [];
+            });
         using var host = Build(s => s.AddSingleton(callbacks));
         await host.StartAsync();
 
