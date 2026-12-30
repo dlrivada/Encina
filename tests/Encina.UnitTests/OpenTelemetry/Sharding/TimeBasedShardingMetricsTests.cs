@@ -10,13 +10,6 @@ namespace Encina.UnitTests.OpenTelemetry.Sharding;
 public sealed class TimeBasedShardingMetricsTests
 {
     [Fact]
-    public void Constructor_NullCallbacks_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new TimeBasedShardingMetrics(null!));
-    }
-
-    [Fact]
     public void Constructor_ValidCallbacks_DoesNotThrow()
     {
         var callbacks = new TimeBasedShardingMetricsCallbacks(

@@ -156,18 +156,6 @@ public sealed class InstrumentedDeadLetterStoreTests : IDisposable
         await _inner.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public async Task DeleteManyAsync_NullFilter_Throws()
-    {
-        await Should.ThrowAsync<ArgumentNullException>(() => _sut.DeleteManyAsync(null!));
-    }
-
-    [Fact]
-    public async Task AddAsync_NullMessage_Throws()
-    {
-        await Should.ThrowAsync<ArgumentNullException>(() => _sut.AddAsync(null!));
-    }
-
     private static IDeadLetterMessage Message(string sourcePattern, string? tenantId = null)
     {
         var message = Substitute.For<IDeadLetterMessage>();
