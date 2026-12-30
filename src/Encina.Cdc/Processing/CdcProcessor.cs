@@ -23,17 +23,20 @@ namespace Encina.Cdc.Processing;
 /// </list>
 /// </para>
 /// <para>
-/// A dispatch that returns a <c>Left</c> or throws is a failure of that event. The processor stops reading the
-/// stream, holds the event and dispatches it again before it reads the stream again, with exponential backoff
-/// (<see cref="CdcOptions.BaseRetryDelay"/>), up to <see cref="CdcOptions.MaxRetries"/> retries. Then the event is
-/// written to the <see cref="ICdcDeadLetterStore"/> and only after that write succeeds is its position saved.
-/// Without a dead letter store, or while the write fails, the event stays held and is retried, and no position is
-/// saved past it. A held event lives in memory: after a restart it is read again only if the connector resumes
-/// from the saved position.
+/// A dispatch that returns a <c>Left</c> or throws is a failure of that event. The processor retries the same
+/// event in place, without leaving the stream, with exponential backoff (<see cref="CdcOptions.BaseRetryDelay"/>),
+/// up to <see cref="CdcOptions.MaxRetries"/> retries. Then the event is written to the
+/// <see cref="ICdcDeadLetterStore"/>; only after that write succeeds is its position saved and the next event of
+/// the same stream read. Without a dead letter store, or while the write fails, the same event keeps being retried:
+/// the stream stalls, nothing is skipped and no position is saved past it. The event lives in memory: after a
+/// restart it is read again only if the connector resumes from the saved position.
 /// </para>
 /// <para>
-/// A <c>Left</c> or an exception from the stream itself has no event to hold. It is retried the same way and, when
-/// the retries are exhausted, a placeholder entry is written to the dead letter store and no position is saved.
+/// A <c>Left</c> yielded by the stream itself has no event to retry, and an exception from the stream or from
+/// saving a position ends the cycle too. These cycle failures are counted apart from the event retries, with the
+/// same backoff; after <see cref="CdcOptions.MaxRetries"/> consecutive ones with no event handled in between, a
+/// placeholder entry is written to the dead letter store and no position is saved. An item that the connector
+/// has already consumed is not read again.
 /// </para>
 /// </remarks>
 internal sealed class CdcProcessor : BackgroundService
@@ -47,9 +50,8 @@ internal sealed class CdcProcessor : BackgroundService
     private readonly ICdcDeadLetterStore? _deadLetterStore;
     private readonly TimeProvider _timeProvider;
 
-    // Both are touched only by the single ExecuteAsync loop.
-    private ChangeEvent? _heldEvent;
-    private int _consecutiveErrors;
+    // Touched only by the single ExecuteAsync loop.
+    private int _cycleFailures;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CdcProcessor"/> class.
@@ -59,7 +61,7 @@ internal sealed class CdcProcessor : BackgroundService
     /// <param name="options">Configuration options for CDC processing.</param>
     /// <param name="deadLetterStore">
     /// Optional dead letter store for persisting events that fail after exhausting all retries.
-    /// When <c>null</c>, a failed event stays held and is retried.
+    /// When <c>null</c>, a failing event is retried until it succeeds.
     /// </param>
     /// <param name="timeProvider">
     /// Time provider for retry delays and dead letter timestamps. Defaults to <see cref="TimeProvider.System"/>.
@@ -99,11 +101,11 @@ internal sealed class CdcProcessor : BackgroundService
 
             if (failure is null)
             {
-                _consecutiveErrors = 0;
+                _cycleFailures = 0;
             }
             else
             {
-                await HandleFailureAsync(failure, stoppingToken).ConfigureAwait(false);
+                await HandleCycleFailureAsync(failure, stoppingToken).ConfigureAwait(false);
             }
 
             await DelayAsync(_options.PollingInterval, stoppingToken).ConfigureAwait(false);
@@ -116,7 +118,7 @@ internal sealed class CdcProcessor : BackgroundService
         => Task.Delay(delay, _timeProvider, cancellationToken);
 
     /// <summary>Runs one poll cycle and returns the failure that ended it, or <c>null</c>.</summary>
-    private async Task<CycleFailure?> RunCycleAsync(CancellationToken cancellationToken)
+    private async Task<Failure?> RunCycleAsync(CancellationToken cancellationToken)
     {
         try
         {
@@ -124,58 +126,40 @@ internal sealed class CdcProcessor : BackgroundService
         }
         catch (Exception ex) when (!(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
-            return new CycleFailure(ex.GetType().Name, ex, Event: null);
+            return new Failure(ex.GetType().Name, ex);
         }
     }
 
-    private async Task HandleFailureAsync(CycleFailure failure, CancellationToken cancellationToken)
+    private async Task HandleCycleFailureAsync(Failure failure, CancellationToken cancellationToken)
     {
-        if (failure.Event is not null)
+        _cycleFailures++;
+
+        if (_cycleFailures <= _options.MaxRetries)
         {
-            // A different event starts its own retry count.
-            if (_heldEvent is null)
-            {
-                _consecutiveErrors = 0;
-            }
-
-            _heldEvent = failure.Event;
-        }
-
-        _consecutiveErrors++;
-
-        if (_consecutiveErrors <= _options.MaxRetries)
-        {
-            await RetryAfterErrorAsync(failure, cancellationToken).ConfigureAwait(false);
+            await RetryAfterErrorAsync(failure, ResolveConnectorId(), _cycleFailures, cancellationToken)
+                .ConfigureAwait(false);
             return;
         }
 
         // Restart the retry series so the delay stays bounded.
-        _consecutiveErrors = 0;
-        await ExhaustAsync(failure, cancellationToken).ConfigureAwait(false);
+        _cycleFailures = 0;
+        await TryDeadLetterAsync(failure, failedEvent: null, ResolveConnectorId(), cancellationToken)
+            .ConfigureAwait(false);
         await DelayAsync(_options.PollingInterval, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task RetryAfterErrorAsync(CycleFailure failure, CancellationToken cancellationToken)
+    private async Task RetryAfterErrorAsync(
+        Failure failure,
+        string connectorId,
+        int attempt,
+        CancellationToken cancellationToken)
     {
-        var delay = CalculateRetryDelay(_consecutiveErrors);
+        var delay = CalculateRetryDelay(attempt);
 
         CdcLog.RetryingAfterError(
-            _logger, failure.Exception?.ForLogging(), ResolveConnectorId(), _consecutiveErrors, _options.MaxRetries, delay);
+            _logger, failure.Exception?.ForLogging(), connectorId, attempt, _options.MaxRetries, delay);
 
         await DelayAsync(delay, cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>Dead-letters the failure; only a written entry releases the held event.</summary>
-    private async Task ExhaustAsync(CycleFailure failure, CancellationToken cancellationToken)
-    {
-        var connectorId = ResolveConnectorId();
-        var written = await TryDeadLetterAsync(failure, connectorId, cancellationToken).ConfigureAwait(false);
-
-        if (written && failure.Event is { } deadLettered)
-        {
-            _heldEvent = null;
-            await SaveDeadLetteredPositionAsync(deadLettered, connectorId, cancellationToken).ConfigureAwait(false);
-        }
     }
 
     private string ResolveConnectorId()
@@ -193,41 +177,18 @@ internal sealed class CdcProcessor : BackgroundService
         }
     }
 
-    private async Task<CycleFailure?> ProcessChangesAsync(CancellationToken cancellationToken)
+    private async Task<Failure?> ProcessChangesAsync(CancellationToken cancellationToken)
     {
         using var scope = _serviceProvider.CreateScope();
-        var pipeline = new Pipeline(
-            scope.ServiceProvider.GetRequiredService<ICdcConnector>(),
-            scope.ServiceProvider.GetRequiredService<ICdcDispatcher>(),
-            scope.ServiceProvider.GetRequiredService<ICdcPositionStore>());
+        var connector = scope.ServiceProvider.GetRequiredService<ICdcConnector>();
+        var positionStore = scope.ServiceProvider.GetRequiredService<ICdcPositionStore>();
+        var pipeline = new Pipeline(connector.ConnectorId, positionStore);
 
-        var processed = 0;
+        var totalCount = 0;
+        var failureCount = 0;
+        Failure? streamFailure = null;
 
-        // The held event goes first: the stream is not read again until it is done with.
-        if (_heldEvent is { } held)
-        {
-            var failure = await DispatchEventAsync(pipeline, held, cancellationToken).ConfigureAwait(false);
-            if (failure is not null)
-            {
-                return failure;
-            }
-
-            _consecutiveErrors = 0;
-            processed = 1;
-        }
-
-        return await ProcessStreamAsync(pipeline, processed, cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task<CycleFailure?> ProcessStreamAsync(
-        Pipeline pipeline,
-        int processed,
-        CancellationToken cancellationToken)
-    {
-        var totalCount = processed;
-        CycleFailure? failure = null;
-
-        await foreach (var changeResult in pipeline.Connector.StreamChangesAsync(cancellationToken).ConfigureAwait(false))
+        await foreach (var changeResult in connector.StreamChangesAsync(cancellationToken).ConfigureAwait(false))
         {
             if (cancellationToken.IsCancellationRequested)
             {
@@ -235,10 +196,19 @@ internal sealed class CdcProcessor : BackgroundService
             }
 
             totalCount++;
-            failure = await ProcessItemAsync(pipeline, changeResult, cancellationToken).ConfigureAwait(false);
 
-            // Nothing after a failure is read, so no later position can be saved past it.
-            if (failure is not null || totalCount >= _options.BatchSize)
+            if (changeResult.IsLeft)
+            {
+                streamFailure = ReportStreamFailure(pipeline, changeResult, cancellationToken);
+                failureCount++;
+                break;
+            }
+
+            var dispatched = await ProcessEventAsync(pipeline, (ChangeEvent)changeResult, cancellationToken)
+                .ConfigureAwait(false);
+            failureCount += dispatched ? 0 : 1;
+
+            if (totalCount >= _options.BatchSize)
             {
                 break;
             }
@@ -246,86 +216,119 @@ internal sealed class CdcProcessor : BackgroundService
 
         if (totalCount > 0)
         {
-            var failureCount = failure is null ? 0 : 1;
             CdcLog.ProcessedChangeEvents(
-                _logger, totalCount - failureCount, totalCount, failureCount, pipeline.Connector.ConnectorId);
+                _logger, totalCount - failureCount, totalCount, failureCount, pipeline.ConnectorId);
         }
 
-        return failure;
+        return streamFailure;
     }
 
-    private async Task<CycleFailure?> ProcessItemAsync(
+    private Failure ReportStreamFailure(
         Pipeline pipeline,
         Either<EncinaError, ChangeEvent> changeResult,
         CancellationToken cancellationToken)
     {
-        if (changeResult.IsRight)
-        {
-            return await DispatchEventAsync(pipeline, (ChangeEvent)changeResult, cancellationToken)
-                .ConfigureAwait(false);
-        }
-
         cancellationToken.ThrowIfCancellationRequested();
 
-        var errorCode = changeResult.Match(Right: _ => UnknownErrorCode, Left: ErrorCodeOf);
-        CdcLog.ChangeEventFailed(_logger, null, UnknownName, pipeline.Connector.ConnectorId, errorCode);
-        return new CycleFailure(errorCode, Exception: null, Event: null);
+        var failure = changeResult.Match(Right: _ => new Failure(UnknownErrorCode, null), Left: FailureOf);
+        LogEventFailure(failure, UnknownName, pipeline.ConnectorId);
+        return failure;
     }
 
-    private async Task<CycleFailure?> DispatchEventAsync(
+    /// <summary>
+    /// Dispatches one event, retrying it in place until it is dispatched (<c>true</c>) or dead-lettered
+    /// (<c>false</c>). It returns for no other reason, so nothing after the event is read before that.
+    /// </summary>
+    private async Task<bool> ProcessEventAsync(
         Pipeline pipeline,
         ChangeEvent changeEvent,
         CancellationToken cancellationToken)
     {
-        var failure = await TryDispatchAsync(pipeline, changeEvent, cancellationToken).ConfigureAwait(false);
-        if (failure is not null)
+        var attempt = 0;
+
+        while (true)
         {
-            return failure;
-        }
+            var failure = await TryDispatchAsync(pipeline, changeEvent, cancellationToken).ConfigureAwait(false);
+            if (failure is null)
+            {
+                _cycleFailures = 0;
+                await SavePositionAsync(pipeline, changeEvent, cancellationToken).ConfigureAwait(false);
+                return true;
+            }
 
-        // Cleared before the save: a failing save must not dispatch the event again.
-        _heldEvent = null;
-        await SavePositionAsync(pipeline, changeEvent, cancellationToken).ConfigureAwait(false);
-        return null;
+            attempt++;
+            if (attempt <= _options.MaxRetries)
+            {
+                await RetryAfterErrorAsync(failure, pipeline.ConnectorId, attempt, cancellationToken)
+                    .ConfigureAwait(false);
+                continue;
+            }
+
+            attempt = 0;
+            if (await TryDeadLetterAsync(failure, changeEvent, pipeline.ConnectorId, cancellationToken)
+                .ConfigureAwait(false))
+            {
+                _cycleFailures = 0;
+                await SaveDeadLetteredPositionAsync(pipeline, changeEvent, cancellationToken).ConfigureAwait(false);
+                return false;
+            }
+
+            await DelayAsync(_options.PollingInterval, cancellationToken).ConfigureAwait(false);
+        }
     }
 
-    private async Task<CycleFailure?> TryDispatchAsync(
+    private async Task<Failure?> TryDispatchAsync(
         Pipeline pipeline,
         ChangeEvent changeEvent,
         CancellationToken cancellationToken)
     {
-        CycleFailure failure;
+        Failure failure;
 
         try
         {
-            var result = await pipeline.Dispatcher.DispatchAsync(changeEvent, cancellationToken)
-                .ConfigureAwait(false);
+            // A scope per attempt: a retry does not reuse the services that just failed.
+            await using var scope = _serviceProvider.CreateAsyncScope();
+            var dispatcher = scope.ServiceProvider.GetRequiredService<ICdcDispatcher>();
+            var result = await dispatcher.DispatchAsync(changeEvent, cancellationToken).ConfigureAwait(false);
 
             if (result.IsRight)
             {
                 return null;
             }
 
-            failure = new CycleFailure(
-                result.Match(Right: _ => UnknownErrorCode, Left: ErrorCodeOf), Exception: null, changeEvent);
+            failure = result.Match(Right: _ => new Failure(UnknownErrorCode, null), Left: FailureOf);
         }
         catch (Exception ex)
         {
             // An OperationCanceledException that is not the shutdown's is a failure of the event.
-            failure = new CycleFailure(ex.GetType().Name, ex, changeEvent);
+            failure = new Failure(ex.GetType().Name, ex);
         }
 
         // A dispatch cut short by the shutdown is not a failure.
         cancellationToken.ThrowIfCancellationRequested();
 
-        CdcLog.ChangeEventFailed(
-            _logger,
-            failure.Exception?.ForLogging(),
-            changeEvent.TableName,
-            pipeline.Connector.ConnectorId,
-            failure.ErrorCode);
-
+        LogEventFailure(failure, changeEvent.TableName, pipeline.ConnectorId);
         return failure;
+    }
+
+    private void LogEventFailure(Failure failure, string tableName, string connectorId)
+        => CdcLog.ChangeEventFailed(
+            _logger, failure.Exception?.ForLogging(), tableName, connectorId, failure.ErrorCode);
+
+    /// <summary>
+    /// The error code of a <c>Left</c>; without one, the type and stack trace of its exception, never its message.
+    /// </summary>
+    private static Failure FailureOf(EncinaError error)
+    {
+        var code = error.GetCode().IfNone(string.Empty);
+        if (code.Length > 0)
+        {
+            return new Failure(code, null);
+        }
+
+        Exception? exception = null;
+        error.Exception.IfSome(e => exception = e);
+        return new Failure(exception?.GetType().Name ?? UnknownErrorCode, exception);
     }
 
     private async Task SavePositionAsync(
@@ -338,18 +341,16 @@ internal sealed class CdcProcessor : BackgroundService
             return;
         }
 
-        var connectorId = pipeline.Connector.ConnectorId;
+        await pipeline.Positions.SavePositionAsync(
+            pipeline.ConnectorId, changeEvent.Metadata.Position, cancellationToken).ConfigureAwait(false);
 
-        await pipeline.Positions.SavePositionAsync(connectorId, changeEvent.Metadata.Position, cancellationToken)
-            .ConfigureAwait(false);
-
-        CdcLog.PositionSaved(_logger, connectorId, changeEvent.Metadata.Position.ToString());
+        CdcLog.PositionSaved(_logger, pipeline.ConnectorId, changeEvent.Metadata.Position.ToString());
     }
 
     /// <summary>Moves the saved position past a dead-lettered event. A failure is logged, never thrown.</summary>
     private async Task SaveDeadLetteredPositionAsync(
+        Pipeline pipeline,
         ChangeEvent changeEvent,
-        string connectorId,
         CancellationToken cancellationToken)
     {
         if (!_options.EnablePositionTracking)
@@ -359,27 +360,26 @@ internal sealed class CdcProcessor : BackgroundService
 
         try
         {
-            using var scope = _serviceProvider.CreateScope();
-            var connector = scope.ServiceProvider.GetRequiredService<ICdcConnector>();
-            var positionStore = scope.ServiceProvider.GetRequiredService<ICdcPositionStore>();
-
-            var result = await positionStore.SavePositionAsync(
-                connector.ConnectorId, changeEvent.Metadata.Position, cancellationToken).ConfigureAwait(false);
+            var result = await pipeline.Positions.SavePositionAsync(
+                pipeline.ConnectorId, changeEvent.Metadata.Position, cancellationToken).ConfigureAwait(false);
 
             result.Match(
-                Right: _ => CdcLog.PositionSaved(_logger, connectorId, changeEvent.Metadata.Position.ToString()),
-                Left: error => CdcLog.PositionSaveFailed(_logger, null, connectorId, ErrorCodeOf(error)));
+                Right: _ => CdcLog.PositionSaved(
+                    _logger, pipeline.ConnectorId, changeEvent.Metadata.Position.ToString()),
+                Left: error => CdcLog.PositionSaveFailed(
+                    _logger, null, pipeline.ConnectorId, FailureOf(error).ErrorCode));
         }
         catch (Exception ex)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            CdcLog.PositionSaveFailed(_logger, ex.ForLogging(), connectorId, ex.GetType().Name);
+            CdcLog.PositionSaveFailed(_logger, ex.ForLogging(), pipeline.ConnectorId, ex.GetType().Name);
         }
     }
 
     /// <summary>Writes the failure to the dead letter store. Returns whether the entry was written.</summary>
     private async Task<bool> TryDeadLetterAsync(
-        CycleFailure failure,
+        Failure failure,
+        ChangeEvent? failedEvent,
         string connectorId,
         CancellationToken cancellationToken)
     {
@@ -391,7 +391,7 @@ internal sealed class CdcProcessor : BackgroundService
 
         try
         {
-            var entry = CreateDeadLetterEntry(failure, connectorId);
+            var entry = CreateDeadLetterEntry(failure, failedEvent, connectorId);
             var result = await _deadLetterStore.AddAsync(entry, cancellationToken).ConfigureAwait(false);
 
             return result.Match(
@@ -403,7 +403,9 @@ internal sealed class CdcProcessor : BackgroundService
                 },
                 Left: error =>
                 {
-                    CdcLog.DeadLetterStoreFailed(_logger, null, connectorId, ErrorCodeOf(error));
+                    var storeFailure = FailureOf(error);
+                    CdcLog.DeadLetterStoreFailed(
+                        _logger, storeFailure.Exception?.ForLogging(), connectorId, storeFailure.ErrorCode);
                     return false;
                 });
         }
@@ -415,10 +417,10 @@ internal sealed class CdcProcessor : BackgroundService
         }
     }
 
-    private CdcDeadLetterEntry CreateDeadLetterEntry(CycleFailure failure, string connectorId)
+    private CdcDeadLetterEntry CreateDeadLetterEntry(Failure failure, ChangeEvent? failedEvent, string connectorId)
         => new(
             Id: Guid.NewGuid(),
-            OriginalEvent: failure.Event ?? CreatePlaceholderEvent(),
+            OriginalEvent: failedEvent ?? CreatePlaceholderEvent(),
             ErrorMessage: failure.ErrorCode,
             StackTrace: failure.Exception?.StackTrace ?? string.Empty,
             RetryCount: _options.MaxRetries,
@@ -439,18 +441,16 @@ internal sealed class CdcProcessor : BackgroundService
                 SourceDatabase: null,
                 SourceSchema: null));
 
-    private static string ErrorCodeOf(EncinaError error) => error.GetCode().IfNone(UnknownErrorCode);
-
     private TimeSpan CalculateRetryDelay(int retryCount)
     {
         var delay = _options.BaseRetryDelay * Math.Pow(2, retryCount - 1);
         return delay;
     }
 
-    /// <summary>The failure that ended a cycle. <see cref="Event"/> is <c>null</c> when the stream itself failed.</summary>
-    private sealed record CycleFailure(string ErrorCode, Exception? Exception, ChangeEvent? Event);
+    /// <summary>An error code (or exception type) and, when there is one to log, the exception.</summary>
+    private sealed record Failure(string ErrorCode, Exception? Exception);
 
-    private sealed record Pipeline(ICdcConnector Connector, ICdcDispatcher Dispatcher, ICdcPositionStore Positions);
+    private sealed record Pipeline(string ConnectorId, ICdcPositionStore Positions);
 
     /// <summary>
     /// Minimal position implementation used when no real event is available.

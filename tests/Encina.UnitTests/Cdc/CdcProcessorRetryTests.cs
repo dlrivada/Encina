@@ -11,6 +11,7 @@ using LanguageExt;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Time.Testing;
 
@@ -22,7 +23,7 @@ namespace Encina.UnitTests.Cdc;
 
 /// <summary>
 /// Tests for the retry and dead letter handling of <see cref="CdcProcessor"/> when a dispatch fails (#2343, #1602):
-/// the failed event is held and retried, dead-lettered with the real event, and the saved position never moves past
+/// the failed event is retried in place, dead-lettered with the real event, and the saved position never moves past
 /// an event that was neither dispatched nor dead-lettered.
 /// </summary>
 [Trait("Category", "Unit")]
@@ -169,7 +170,7 @@ public sealed class CdcProcessorRetryTests
 
         harness.DeadLetters.GetEntries().ShouldBeEmpty();
         harness.Positions.Saved.ShouldBeEmpty();
-        harness.Logger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 11892);
+        harness.Logger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 11896);
     }
 
     [Fact]
@@ -186,7 +187,7 @@ public sealed class CdcProcessorRetryTests
 
         harness.DeadLetters.GetEntries().ShouldBeEmpty();
         harness.Processor.ExecuteTask!.IsFaulted.ShouldBeFalse();
-        harness.Logger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 11892);
+        harness.Logger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 11896);
     }
 
     #endregion
@@ -203,6 +204,7 @@ public sealed class CdcProcessorRetryTests
         await harness.RunUntilAsync(() => harness.Dispatcher.Calls.Count >= 7);
 
         harness.Dispatcher.Calls.ShouldAllBe(c => c == "A");
+        harness.Connector.Streams.ShouldBe(1);
         harness.Positions.Saved.ShouldBeEmpty();
         harness.Logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 11845);
     }
@@ -240,7 +242,7 @@ public sealed class CdcProcessorRetryTests
 
         harness.DeadLetters.GetEntries().Count.ShouldBe(1);
         harness.Positions.Saved.ShouldBe([2L]);
-        harness.Logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 11893);
+        harness.Logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 11897);
         harness.Processor.ExecuteTask!.IsFaulted.ShouldBeFalse();
     }
 
@@ -251,34 +253,68 @@ public sealed class CdcProcessorRetryTests
         harness.Positions.Failures = 1;
         harness.Positions.Throws = true;
         harness.Dispatcher.Behavior = (changeEvent, attempt) =>
-            changeEvent.TableName == "A" && attempt == 1 ? Fail() : Succeed();
+            changeEvent.TableName == "A" && attempt <= 2 ? Fail() : Succeed();
 
         await harness.RunUntilAsync(() => !harness.Positions.Saved.IsEmpty);
 
-        harness.Dispatcher.Calls.ToList().ShouldBe(["A", "A", "B"]);
+        harness.Dispatcher.Calls.ToList().ShouldBe(["A", "A", "A", "B"]);
         harness.Positions.Saved.ShouldBe([2L]);
+        harness.DeadLetters.GetEntries().ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task ExecuteAsync_DispatcherCannotBeResolvedWhileHolding_KeepsTheHeldEvent()
+    public async Task ExecuteAsync_DispatcherCannotBeResolved_RetriesTheSameEvent()
     {
         await using var harness = new Harness(reyields: false);
-        harness.Dispatcher.Behavior = (changeEvent, attempt) =>
-        {
-            if (changeEvent.TableName == "A" && attempt == 1)
-            {
-                harness.DispatcherResolutionFailures = 3;
-                return Fail();
-            }
-
-            return Succeed();
-        };
+        harness.DispatcherResolutionFailures = 2;
 
         await harness.RunUntilAsync(() => harness.Positions.Saved.Count >= 2);
 
-        harness.DeadLetters.GetEntries().ShouldHaveSingleItem().OriginalEvent.TableName.ShouldBe("unknown");
-        harness.Dispatcher.Calls.ToList().ShouldBe(["A", "A", "B"]);
+        harness.DeadLetters.GetEntries().ShouldBeEmpty();
+        harness.Dispatcher.Calls.ToList().ShouldBe(["A", "B"]);
         harness.Positions.Saved.ShouldBe([1L, 2L]);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_StopDuringARetryDelay_EndsWithoutDeadLettering()
+    {
+        await using var harness = new Harness(reyields: false);
+        harness.Dispatcher.Behavior = (_, _) => Fail();
+
+        // The clock is never advanced: only the stopping token can end the wait.
+        await harness.StartWithoutAdvancingAsync(() => !harness.Dispatcher.Calls.IsEmpty);
+        await harness.StopAsync();
+
+        harness.Dispatcher.Calls.ToList().ShouldBe(["A"]);
+        harness.DeadLetters.GetEntries().ShouldBeEmpty();
+        harness.Positions.Saved.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_RealDispatcherWithThrowingHandler_DeadLettersTheExceptionTypeWithoutItsMessage()
+    {
+        await using var harness = new Harness(reyields: false, configureServices: services =>
+        {
+            var configuration = new CdcConfiguration()
+                .UseCdc()
+                .AddHandler<Row, ThrowingHandler>()
+                .WithTableMapping<Row>("A");
+            services.AddScoped<IChangeEventHandler<Row>, ThrowingHandler>();
+            services.AddSingleton<ICdcDispatcher>(provider => new CdcDispatcher(
+                provider, NullLogger<CdcDispatcher>.Instance, configuration));
+        });
+
+        await harness.RunUntilAsync(() => harness.Positions.Saved.Count >= 2);
+
+        var entry = harness.DeadLetters.GetEntries().ShouldHaveSingleItem();
+        entry.OriginalEvent.TableName.ShouldBe("A");
+        entry.ErrorMessage.ShouldBe(nameof(InvalidOperationException));
+        entry.StackTrace.ShouldContain(nameof(ThrowingHandler));
+        entry.StackTrace.ShouldNotContain(SecretMessage);
+        var records = harness.Logger.Collector.GetSnapshot();
+        records.ShouldContain(r => r.Id.Id == 11896 && r.Message.Contains(nameof(InvalidOperationException)));
+        records.ShouldNotContain(r => r.Message.Contains(SecretMessage)
+            || (r.Exception != null && r.Exception.Message.Contains(SecretMessage)));
     }
 
     [Fact]
@@ -302,13 +338,30 @@ public sealed class CdcProcessorRetryTests
         await harness.RunUntilAsync(() => harness.Positions.Saved.Count >= 2);
 
         var records = harness.Logger.Collector.GetSnapshot();
-        records.ShouldContain(r => r.Id.Id == 11892 && r.Message.Contains(FailureCode));
+        records.ShouldContain(r => r.Id.Id == 11896 && r.Message.Contains(FailureCode));
         records.ShouldNotContain(r => r.Message.Contains(SecretMessage));
     }
 
     #endregion
 
     #region Test doubles
+
+    private sealed record Row(long Id);
+
+    private sealed class ThrowingHandler : IChangeEventHandler<Row>
+    {
+        public async ValueTask<Either<EncinaError, Unit>> HandleInsertAsync(Row entity, ChangeContext context)
+        {
+            await Task.Yield();
+            return entity.Id == 1 ? throw new InvalidOperationException(SecretMessage) : Right(unit);
+        }
+
+        public ValueTask<Either<EncinaError, Unit>> HandleUpdateAsync(Row before, Row after, ChangeContext context)
+            => ValueTask.FromResult(Succeed());
+
+        public ValueTask<Either<EncinaError, Unit>> HandleDeleteAsync(Row entity, ChangeContext context)
+            => ValueTask.FromResult(Succeed());
+    }
 
     private static Either<EncinaError, Unit> Fail() => Left(EncinaErrors.Create(FailureCode, SecretMessage));
 
@@ -331,7 +384,8 @@ public sealed class CdcProcessorRetryTests
             bool reyields,
             int maxRetries = 2,
             bool withDeadLetterStore = true,
-            bool trackPosition = true)
+            bool trackPosition = true,
+            Action<IServiceCollection>? configureServices = null)
         {
             Positions = new RecordingPositionStore();
             Connector = new ListConnector(reyields, Positions, [CreateEvent("A", 1), CreateEvent("B", 2)]);
@@ -357,6 +411,8 @@ public sealed class CdcProcessorRetryTests
             {
                 services.AddSingleton<ICdcDeadLetterStore>(new FailingFirstStore(DeadLetters, this));
             }
+
+            configureServices?.Invoke(services);
 
             // ActivatorUtilities so that this file also compiles against the constructor before the fix.
             _provider = services.BuildServiceProvider();
@@ -387,6 +443,23 @@ public sealed class CdcProcessorRetryTests
         {
             await Processor.StartAsync(_cts.Token);
             await AdvanceUntilAsync(condition);
+        }
+
+        public async Task StartWithoutAdvancingAsync(Func<bool> condition)
+        {
+            await Processor.StartAsync(_cts.Token);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            while (!condition())
+            {
+                await Task.Delay(1, timeout.Token);
+            }
+        }
+
+        public async Task StopAsync()
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            await Processor.StopAsync(timeout.Token);
+            Processor.ExecuteTask!.IsCompleted.ShouldBeTrue();
         }
 
         public async Task RunSomeMoreCyclesAsync()

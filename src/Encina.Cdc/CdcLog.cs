@@ -377,7 +377,7 @@ internal static partial class CdcLog
     [LoggerMessage(
         EventId = 11844,
         Level = LogLevel.Error,
-        Message = "Failed to write to the CDC dead letter queue for connector '{ConnectorId}' (error code {ErrorCode}). No position is saved past the failure; a failed change event stays held and is retried")]
+        Message = "Failed to write to the CDC dead letter queue for connector '{ConnectorId}' (error code {ErrorCode}). No position is saved past the failure; a failed change event keeps being retried")]
     public static partial void DeadLetterStoreFailed(
         ILogger logger,
         Exception? exception,
@@ -388,7 +388,7 @@ internal static partial class CdcLog
     [LoggerMessage(
         EventId = 11845,
         Level = LogLevel.Error,
-        Message = "Retries exhausted for connector '{ConnectorId}' (error code {ErrorCode}) and no dead letter queue is configured. No position is saved past the failure; a failed change event stays held and is retried")]
+        Message = "Retries exhausted for connector '{ConnectorId}' (error code {ErrorCode}) and no dead letter queue is configured. No position is saved past the failure; a failed change event keeps being retried")]
     public static partial void RetriesExhaustedNoDeadLetter(
         ILogger logger,
         Exception? exception,
@@ -407,12 +407,12 @@ internal static partial class CdcLog
         string resolutionType);
 
     // =========================================================================
-    // CDC Processor Failures (EventIds 11892-11893)
+    // CDC Processor Failures (EventIds 11896-11897)
     // =========================================================================
 
     /// <summary>Logs when a change event cannot be read from the stream or dispatched.</summary>
     [LoggerMessage(
-        EventId = 11892,
+        EventId = 11896,
         Level = LogLevel.Error,
         Message = "Failed to read or dispatch a CDC change event for table '{TableName}' from connector '{ConnectorId}' (error code {ErrorCode})")]
     public static partial void ChangeEventFailed(
@@ -424,7 +424,7 @@ internal static partial class CdcLog
 
     /// <summary>Logs when the position of a dead-lettered event cannot be saved.</summary>
     [LoggerMessage(
-        EventId = 11893,
+        EventId = 11897,
         Level = LogLevel.Error,
         Message = "Failed to save the CDC position of a dead-lettered event for connector '{ConnectorId}' (error code {ErrorCode})")]
     public static partial void PositionSaveFailed(
