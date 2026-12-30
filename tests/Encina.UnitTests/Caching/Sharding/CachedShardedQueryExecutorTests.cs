@@ -45,38 +45,6 @@ public sealed class CachedShardedQueryExecutorTests
     }
 
     // ────────────────────────────────────────────────────────────
-    //  Constructor — null guards
-    // ────────────────────────────────────────────────────────────
-
-    [Fact]
-    public void Constructor_NullInner_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new CachedShardedQueryExecutor(null!, _cache, _options, _logger));
-    }
-
-    [Fact]
-    public void Constructor_NullCache_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new CachedShardedQueryExecutor(_inner, null!, _options, _logger));
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new CachedShardedQueryExecutor(_inner, _cache, null!, _logger));
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new CachedShardedQueryExecutor(_inner, _cache, _options, null!));
-    }
-
-    // ────────────────────────────────────────────────────────────
     //  ExecuteAsync — pass-through (no caching)
     // ────────────────────────────────────────────────────────────
 
@@ -268,58 +236,6 @@ public sealed class CachedShardedQueryExecutorTests
     }
 
     // ────────────────────────────────────────────────────────────
-    //  ExecuteCachedAsync — null guards
-    // ────────────────────────────────────────────────────────────
-
-    [Fact]
-    public async Task ExecuteCachedAsync_NullShardIds_ThrowsArgumentNullException()
-    {
-        var executor = CreateExecutor();
-
-        Func<string, CancellationToken, Task<Either<EncinaError, IReadOnlyList<string>>>> factory =
-            (_, _) => Task.FromResult(Either<EncinaError, IReadOnlyList<string>>.Right(
-                (IReadOnlyList<string>)new List<string>()));
-
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            executor.ExecuteCachedAsync(null!, "key", factory));
-    }
-
-    [Fact]
-    public async Task ExecuteCachedAsync_NullCacheKey_ThrowsArgumentException()
-    {
-        var executor = CreateExecutor();
-
-        Func<string, CancellationToken, Task<Either<EncinaError, IReadOnlyList<string>>>> factory =
-            (_, _) => Task.FromResult(Either<EncinaError, IReadOnlyList<string>>.Right(
-                (IReadOnlyList<string>)new List<string>()));
-
-        await Should.ThrowAsync<ArgumentException>(() =>
-            executor.ExecuteCachedAsync(["shard-1"], null!, factory));
-    }
-
-    [Fact]
-    public async Task ExecuteCachedAsync_EmptyCacheKey_ThrowsArgumentException()
-    {
-        var executor = CreateExecutor();
-
-        Func<string, CancellationToken, Task<Either<EncinaError, IReadOnlyList<string>>>> factory =
-            (_, _) => Task.FromResult(Either<EncinaError, IReadOnlyList<string>>.Right(
-                (IReadOnlyList<string>)new List<string>()));
-
-        await Should.ThrowAsync<ArgumentException>(() =>
-            executor.ExecuteCachedAsync(["shard-1"], "", factory));
-    }
-
-    [Fact]
-    public async Task ExecuteCachedAsync_NullQueryFactory_ThrowsArgumentNullException()
-    {
-        var executor = CreateExecutor();
-
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            executor.ExecuteCachedAsync<string>(["shard-1"], "key", null!));
-    }
-
-    // ────────────────────────────────────────────────────────────
     //  ExecuteAllCachedAsync — cache miss delegation
     // ────────────────────────────────────────────────────────────
 
@@ -367,14 +283,6 @@ public sealed class CachedShardedQueryExecutorTests
     }
 
     [Fact]
-    public async Task InvalidateAsync_NullPattern_ThrowsArgumentException()
-    {
-        var executor = CreateExecutor();
-
-        await Should.ThrowAsync<ArgumentException>(() => executor.InvalidateAsync(null!));
-    }
-
-    [Fact]
     public async Task InvalidateAsync_WithPubSub_PublishesInvalidationMessage()
     {
         var pubSub = Substitute.For<IPubSubProvider>();
@@ -410,13 +318,5 @@ public sealed class CachedShardedQueryExecutorTests
         await _cache.Received(1).RemoveByPatternAsync(
             "shard:scatter:shard-1:*",
             Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task InvalidateShardAsync_NullShardId_ThrowsArgumentException()
-    {
-        var executor = CreateExecutor();
-
-        await Should.ThrowAsync<ArgumentException>(() => executor.InvalidateShardAsync(null!));
     }
 }

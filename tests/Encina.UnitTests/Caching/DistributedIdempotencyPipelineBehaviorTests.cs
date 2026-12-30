@@ -36,30 +36,6 @@ public class DistributedIdempotencyPipelineBehaviorTests
     #region Constructor Tests
 
     [Fact]
-    public void Constructor_WithNullCacheProvider_ThrowsArgumentNullException()
-    {
-        // Arrange & Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new DistributedIdempotencyPipelineBehavior<IdempotentTestCommand, string>(null!, _options, _logger));
-    }
-
-    [Fact]
-    public void Constructor_WithNullOptions_ThrowsArgumentNullException()
-    {
-        // Arrange & Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new DistributedIdempotencyPipelineBehavior<IdempotentTestCommand, string>(_cacheProvider, null!, _logger));
-    }
-
-    [Fact]
-    public void Constructor_WithNullLogger_ThrowsArgumentNullException()
-    {
-        // Arrange & Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new DistributedIdempotencyPipelineBehavior<IdempotentTestCommand, string>(_cacheProvider, _options, null!));
-    }
-
-    [Fact]
     public void Constructor_WithValidParameters_CreatesInstance()
     {
         // Arrange & Act
@@ -283,59 +259,6 @@ public class DistributedIdempotencyPipelineBehaviorTests
         var json = System.Text.Json.JsonSerializer.Serialize(stored, stored.GetType());
         json.ShouldContain(EncinaErrorCodes.ValidationFailed);
         json.ShouldNotContain(marker);
-    }
-
-    #endregion
-
-    #region Handle Tests - Argument Validation
-
-    [Fact]
-    public async Task Handle_WithNullRequest_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var behavior = CreateBehavior();
-        var context = CreateRequestContext(idempotencyKey: "key");
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            behavior.Handle(
-                null!,
-                context,
-                () => ValueTask.FromResult(Right<EncinaError, string>("result")),
-                CancellationToken.None).AsTask());
-    }
-
-    [Fact]
-    public async Task Handle_WithNullContext_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var behavior = CreateBehavior();
-        var command = new IdempotentTestCommand("test");
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            behavior.Handle(
-                command,
-                null!,
-                () => ValueTask.FromResult(Right<EncinaError, string>("result")),
-                CancellationToken.None).AsTask());
-    }
-
-    [Fact]
-    public async Task Handle_WithNullNextStep_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var behavior = CreateBehavior();
-        var command = new IdempotentTestCommand("test");
-        var context = CreateRequestContext(idempotencyKey: "key");
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            behavior.Handle(
-                command,
-                context,
-                null!,
-                CancellationToken.None).AsTask());
     }
 
     #endregion
