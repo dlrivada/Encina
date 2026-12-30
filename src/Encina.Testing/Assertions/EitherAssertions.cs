@@ -341,22 +341,19 @@ public static class EitherAssertions
     /// or is in its <c>PropertyName</c> metadata entry. Comparisons ignore case.
     /// </summary>
     internal static bool ErrorMentionsProperty(EncinaError error, string propertyName)
-    {
-        // Object-level errors have a null PropertyName and must not match a null argument.
-        if (error.GetValidationErrors().Any(e => e.PropertyName?.Equals(propertyName, StringComparison.OrdinalIgnoreCase) is true))
-        {
-            return true;
-        }
+        => ListsFieldError(error, propertyName)
+            || error.Message.Contains(propertyName, StringComparison.OrdinalIgnoreCase)
+            || HasPropertyNameMetadata(error, propertyName);
 
-        if (error.Message.Contains(propertyName, StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
+    // Object-level errors have a null PropertyName and must not match a null argument.
+    private static bool ListsFieldError(EncinaError error, string propertyName)
+        => error.GetValidationErrors().Any(e =>
+            e.PropertyName?.Equals(propertyName, StringComparison.OrdinalIgnoreCase) is true);
 
-        return error.GetMetadata().Any(m =>
+    private static bool HasPropertyNameMetadata(EncinaError error, string propertyName)
+        => error.GetMetadata().Any(m =>
             m.Key.Equals("PropertyName", StringComparison.OrdinalIgnoreCase) &&
             m.Value?.ToString()?.Equals(propertyName, StringComparison.OrdinalIgnoreCase) is true);
-    }
 
     /// <summary>
     /// Asserts that the result is a validation error for a specific property and returns an <see cref="AndConstraint{T}"/> for fluent chaining.

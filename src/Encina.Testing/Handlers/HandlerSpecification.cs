@@ -452,25 +452,19 @@ public abstract class HandlerSpecification<TRequest, TResponse>
     }
 
     private static bool ErrorContainsProperty(EncinaError error, string propertyName)
-    {
-        // Object-level errors have a null PropertyName and must not match a null argument.
-        if (error.GetValidationErrors().Any(e => e.PropertyName?.Equals(propertyName, StringComparison.OrdinalIgnoreCase) is true))
-        {
-            return true;
-        }
+        => ListsFieldError(error, propertyName)
+            || (error.Message ?? string.Empty).Contains(propertyName, StringComparison.OrdinalIgnoreCase)
+            || HasPropertyNameMetadata(error, propertyName);
 
-        var message = error.Message ?? string.Empty;
+    // Object-level errors have a null PropertyName and must not match a null argument.
+    private static bool ListsFieldError(EncinaError error, string propertyName)
+        => error.GetValidationErrors().Any(e =>
+            e.PropertyName?.Equals(propertyName, StringComparison.OrdinalIgnoreCase) is true);
 
-        if (message.Contains(propertyName, StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        var metadata = error.GetMetadata();
-        return metadata.Any(m =>
+    private static bool HasPropertyNameMetadata(EncinaError error, string propertyName)
+        => error.GetMetadata().Any(m =>
             m.Key.Equals("PropertyName", StringComparison.OrdinalIgnoreCase) &&
             m.Value?.ToString()?.Equals(propertyName, StringComparison.OrdinalIgnoreCase) is true);
-    }
 
     #endregion
 }
