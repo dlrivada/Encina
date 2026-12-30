@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Security.PII.Benchmarks.MaskingStrategyBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+Intel Xeon 6975P-C 2.70GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.33 GB Total, 10.89 GB Available
+.NET SDK 11.0.101
+  [Host]     : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  Job-YFEFPZ : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  ShortRun   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method       </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>Email_Partial</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>67.80 ns</td><td>0.689 ns</td><td>0.456 ns</td><td>1.00</td><td>0.00</td><td>0.0026</td><td>224 B</td><td>1.00</td>
+</tr><tr><td>Phone_Partial</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>308.57 ns</td><td>1.219 ns</td><td>0.806 ns</td><td>4.55</td><td>0.03</td><td>0.0062</td><td>520 B</td><td>2.32</td>
+</tr><tr><td>CreditCard_Partial</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>368.21 ns</td><td>0.954 ns</td><td>0.568 ns</td><td>5.43</td><td>0.04</td><td>0.0062</td><td>544 B</td><td>2.43</td>
+</tr><tr><td>SSN_Partial</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>301.93 ns</td><td>3.688 ns</td><td>2.440 ns</td><td>4.45</td><td>0.04</td><td>0.0062</td><td>520 B</td><td>2.32</td>
+</tr><tr><td>Name_Partial</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>135.18 ns</td><td>0.657 ns</td><td>0.434 ns</td><td>1.99</td><td>0.01</td><td>0.0033</td><td>280 B</td><td>1.25</td>
+</tr><tr><td>Address_Partial</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>79.51 ns</td><td>1.096 ns</td><td>0.725 ns</td><td>1.17</td><td>0.01</td><td>0.0038</td><td>328 B</td><td>1.46</td>
+</tr><tr><td>DateOfBirth_Partial</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>163.14 ns</td><td>1.700 ns</td><td>1.125 ns</td><td>2.41</td><td>0.02</td><td>0.0038</td><td>320 B</td><td>1.43</td>
+</tr><tr><td>IPAddress_Partial</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>123.88 ns</td><td>2.521 ns</td><td>1.667 ns</td><td>1.83</td><td>0.03</td><td>0.0031</td><td>264 B</td><td>1.18</td>
+</tr><tr><td>Custom_FullMasking</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>43.76 ns</td><td>0.401 ns</td><td>0.265 ns</td><td>0.65</td><td>0.01</td><td>0.0015</td><td>128 B</td><td>0.57</td>
+</tr><tr><td>Email_Short</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>49.76 ns</td><td>0.219 ns</td><td>0.130 ns</td><td>0.73</td><td>0.01</td><td>0.0015</td><td>128 B</td><td>0.57</td>
+</tr><tr><td>Email_Long</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>73.36 ns</td><td>0.185 ns</td><td>0.097 ns</td><td>1.08</td><td>0.01</td><td>0.0038</td><td>328 B</td><td>1.46</td>
+</tr><tr><td>RegexPattern</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>414.70 ns</td><td>1.172 ns</td><td>0.698 ns</td><td>6.12</td><td>0.04</td><td>0.0043</td><td>384 B</td><td>1.71</td>
+</tr><tr><td>Email_Partial</td><td>ShortRun</td><td>3</td><td>1</td><td>67.85 ns</td><td>3.360 ns</td><td>0.184 ns</td><td>1.00</td><td>0.00</td><td>0.0026</td><td>224 B</td><td>1.00</td>
+</tr><tr><td>Phone_Partial</td><td>ShortRun</td><td>3</td><td>1</td><td>305.85 ns</td><td>17.320 ns</td><td>0.949 ns</td><td>4.51</td><td>0.02</td><td>0.0062</td><td>520 B</td><td>2.32</td>
+</tr><tr><td>CreditCard_Partial</td><td>ShortRun</td><td>3</td><td>1</td><td>365.30 ns</td><td>16.967 ns</td><td>0.930 ns</td><td>5.38</td><td>0.02</td><td>0.0062</td><td>544 B</td><td>2.43</td>
+</tr><tr><td>SSN_Partial</td><td>ShortRun</td><td>3</td><td>1</td><td>300.59 ns</td><td>38.099 ns</td><td>2.088 ns</td><td>4.43</td><td>0.03</td><td>0.0062</td><td>520 B</td><td>2.32</td>
+</tr><tr><td>Name_Partial</td><td>ShortRun</td><td>3</td><td>1</td><td>136.41 ns</td><td>17.922 ns</td><td>0.982 ns</td><td>2.01</td><td>0.01</td><td>0.0033</td><td>280 B</td><td>1.25</td>
+</tr><tr><td>Address_Partial</td><td>ShortRun</td><td>3</td><td>1</td><td>81.24 ns</td><td>3.660 ns</td><td>0.201 ns</td><td>1.20</td><td>0.00</td><td>0.0038</td><td>328 B</td><td>1.46</td>
+</tr><tr><td>DateOfBirth_Partial</td><td>ShortRun</td><td>3</td><td>1</td><td>165.27 ns</td><td>27.004 ns</td><td>1.480 ns</td><td>2.44</td><td>0.02</td><td>0.0038</td><td>320 B</td><td>1.43</td>
+</tr><tr><td>IPAddress_Partial</td><td>ShortRun</td><td>3</td><td>1</td><td>122.81 ns</td><td>5.760 ns</td><td>0.316 ns</td><td>1.81</td><td>0.01</td><td>0.0031</td><td>264 B</td><td>1.18</td>
+</tr><tr><td>Custom_FullMasking</td><td>ShortRun</td><td>3</td><td>1</td><td>42.87 ns</td><td>4.467 ns</td><td>0.245 ns</td><td>0.63</td><td>0.00</td><td>0.0015</td><td>128 B</td><td>0.57</td>
+</tr><tr><td>Email_Short</td><td>ShortRun</td><td>3</td><td>1</td><td>49.65 ns</td><td>1.197 ns</td><td>0.066 ns</td><td>0.73</td><td>0.00</td><td>0.0015</td><td>128 B</td><td>0.57</td>
+</tr><tr><td>Email_Long</td><td>ShortRun</td><td>3</td><td>1</td><td>76.73 ns</td><td>2.773 ns</td><td>0.152 ns</td><td>1.13</td><td>0.00</td><td>0.0038</td><td>328 B</td><td>1.46</td>
+</tr><tr><td>RegexPattern</td><td>ShortRun</td><td>3</td><td>1</td><td>420.53 ns</td><td>42.257 ns</td><td>2.316 ns</td><td>6.20</td><td>0.03</td><td>0.0043</td><td>384 B</td><td>1.71</td>
+</tr></tbody></table>
+</body>
+</html>
