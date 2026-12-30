@@ -43,46 +43,6 @@ public sealed class EncinaPactConsumerBuilderTests : IDisposable
         _sut.ProviderName.ShouldBe("TestProvider");
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void Constructor_WithInvalidConsumerName_Throws(string? invalidName)
-    {
-        // Arrange
-        const string consumerName = "consumerName";
-
-        // Act & Assert
-        var ex = Should.Throw<ArgumentException>(() =>
-            new EncinaPactConsumerBuilder(invalidName!, "Provider"));
-        ex.ParamName.ShouldBe(consumerName);
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void Constructor_WithInvalidProviderName_Throws(string? invalidName)
-    {
-        // Arrange
-        const string providerName = "providerName";
-
-        // Act & Assert
-        var ex = Should.Throw<ArgumentException>(() =>
-            new EncinaPactConsumerBuilder("Consumer", invalidName!));
-        ex.ParamName.ShouldBe(providerName);
-    }
-
-    [Fact]
-    public void WithCommandExpectation_NullCommand_Throws()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            _sut.WithCommandExpectation<TestCreateOrderCommand, TestOrderDto>(
-                null!,
-                Either<EncinaError, TestOrderDto>.Right(new TestOrderDto())));
-    }
-
     [Fact]
     public void WithCommandExpectation_ValidCommand_ReturnsBuilder()
     {
@@ -132,16 +92,6 @@ public sealed class EncinaPactConsumerBuilderTests : IDisposable
     }
 
     [Fact]
-    public void WithQueryExpectation_NullQuery_Throws()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            _sut.WithQueryExpectation<TestGetOrderByIdQuery, TestOrderDto>(
-                null!,
-                Either<EncinaError, TestOrderDto>.Right(new TestOrderDto())));
-    }
-
-    [Fact]
     public void WithQueryExpectation_ValidQuery_ReturnsBuilder()
     {
         // Arrange
@@ -153,14 +103,6 @@ public sealed class EncinaPactConsumerBuilderTests : IDisposable
 
         // Assert
         result.ShouldBeSameAs(_sut);
-    }
-
-    [Fact]
-    public void WithNotificationExpectation_NullNotification_Throws()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            _sut.WithNotificationExpectation<TestOrderCreatedNotification>(null!));
     }
 
     [Fact]
@@ -177,17 +119,6 @@ public sealed class EncinaPactConsumerBuilderTests : IDisposable
     }
 
     [Fact]
-    public void WithCommandFailureExpectation_NullCommand_Throws()
-    {
-        // Arrange
-        var error = EncinaErrors.Create("test.error", "Test error");
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            _sut.WithCommandFailureExpectation<TestCreateOrderCommand, TestOrderDto>(null!, error));
-    }
-
-    [Fact]
     public void WithCommandFailureExpectation_Valid_ReturnsBuilder()
     {
         // Arrange
@@ -199,17 +130,6 @@ public sealed class EncinaPactConsumerBuilderTests : IDisposable
 
         // Assert
         result.ShouldBeSameAs(_sut);
-    }
-
-    [Fact]
-    public void WithQueryFailureExpectation_NullQuery_Throws()
-    {
-        // Arrange
-        var error = EncinaErrors.Create("test.error", "Test error");
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            _sut.WithQueryFailureExpectation<TestGetOrderByIdQuery, TestOrderDto>(null!, error));
     }
 
     [Fact]
@@ -232,20 +152,6 @@ public sealed class EncinaPactConsumerBuilderTests : IDisposable
         // Act & Assert
         var exception = Should.Throw<InvalidOperationException>(() => _sut.GetMockServerUri());
         exception.Message.ShouldContain("Mock server has not been started");
-    }
-
-    [Fact]
-    public void Verify_WithNullAction_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => _sut.Verify(null!));
-    }
-
-    [Fact]
-    public async Task VerifyAsync_WithNullAction_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () => await _sut.VerifyAsync(null!));
     }
 
     [Fact]

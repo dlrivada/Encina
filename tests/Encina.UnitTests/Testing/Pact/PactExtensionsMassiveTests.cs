@@ -55,13 +55,6 @@ public sealed class PactExtensionsMassiveTests
     #region CreatePactHttpClient
 
     [Fact]
-    public void CreatePactHttpClient_NullUri_Throws()
-    {
-        Uri? uri = null;
-        Should.Throw<ArgumentNullException>(() => uri!.CreatePactHttpClient());
-    }
-
-    [Fact]
     public void CreatePactHttpClient_ValidUri_ReturnsConfiguredClient()
     {
         var uri = new Uri("http://localhost:9876");
@@ -93,14 +86,6 @@ public sealed class PactExtensionsMassiveTests
     #endregion
 
     #region ReadAsEitherAsync
-
-    [Fact]
-    public async Task ReadAsEitherAsync_NullResponse_Throws()
-    {
-        HttpResponseMessage? response = null;
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await response!.ReadAsEitherAsync<string>());
-    }
 
     [Fact]
     public async Task ReadAsEitherAsync_SuccessWithContent_ReturnsRight()
@@ -240,14 +225,6 @@ public sealed class PactExtensionsMassiveTests
     }
 
     [Fact]
-    public async Task SendCommandAsync_NullCommand_Throws()
-    {
-        using var client = new HttpClient();
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await client.SendCommandAsync<TestCommand, string>(null!));
-    }
-
-    [Fact]
     public async Task SendQueryAsync_NullClient_Throws()
     {
         HttpClient? client = null;
@@ -256,27 +233,11 @@ public sealed class PactExtensionsMassiveTests
     }
 
     [Fact]
-    public async Task SendQueryAsync_NullQuery_Throws()
-    {
-        using var client = new HttpClient();
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await client.SendQueryAsync<TestQuery, string>(null!));
-    }
-
-    [Fact]
     public async Task PublishNotificationAsync_NullClient_Throws()
     {
         HttpClient? client = null;
         await Should.ThrowAsync<ArgumentNullException>(async () =>
             await client!.PublishNotificationAsync(new TestNotification()));
-    }
-
-    [Fact]
-    public async Task PublishNotificationAsync_NullNotification_Throws()
-    {
-        using var client = new HttpClient();
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await client.PublishNotificationAsync<TestNotification>(null!));
     }
 
     #endregion

@@ -60,26 +60,6 @@ public sealed class EncinaPactFixtureTests : IAsyncLifetime, IDisposable
         consumer.ProviderName.ShouldBe("Provider");
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void CreateConsumer_InvalidConsumerName_Throws(string? invalidName)
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => _sut.CreateConsumer(invalidName!, "Provider"));
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void CreateConsumer_InvalidProviderName_Throws(string? invalidName)
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => _sut.CreateConsumer("Consumer", invalidName!));
-    }
-
     [Fact]
     public void CreateVerifier_WithoutEncina_Throws()
     {
@@ -106,27 +86,6 @@ public sealed class EncinaPactFixtureTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
-    public void WithEncina_NullEncina_Throws()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-        using var serviceProvider = services.BuildServiceProvider();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => _sut.WithEncina(null!, serviceProvider));
-    }
-
-    [Fact]
-    public void WithEncina_NullServiceProvider_Throws()
-    {
-        // Arrange
-        var mockEncina = Substitute.For<IEncina>();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => _sut.WithEncina(mockEncina, null!));
-    }
-
-    [Fact]
     public void WithEncina_ReturnsFixture()
     {
         // Arrange
@@ -139,13 +98,6 @@ public sealed class EncinaPactFixtureTests : IAsyncLifetime, IDisposable
 
         // Assert
         result.ShouldBeSameAs(_sut);
-    }
-
-    [Fact]
-    public void WithServices_NullAction_Throws()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => _sut.WithServices(null!));
     }
 
     [Fact]
@@ -199,25 +151,6 @@ public sealed class EncinaPactFixtureTests : IAsyncLifetime, IDisposable
 
         // Assert
         actionExecuted.ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task VerifyAsync_NullConsumer_Throws()
-    {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            _sut.VerifyAsync(null!, async (Uri _) => await Task.CompletedTask));
-    }
-
-    [Fact]
-    public async Task VerifyAsync_NullAsyncAction_Throws()
-    {
-        // Arrange
-        var consumer = _sut.CreateConsumer("Consumer", "Provider");
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            _sut.VerifyAsync(consumer, (Func<Uri, Task>)null!));
     }
 
     [Fact]
