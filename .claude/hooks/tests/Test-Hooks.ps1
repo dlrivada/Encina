@@ -2437,6 +2437,12 @@ exit 1
         @('PowerShell', 'dotnet build -m:2$x', 0, 'a prefix 2 may still be 2 (empty suffix)', ''),
         @('PowerShell', 'dotnet build -m:0$x', 0, 'a prefix 0 may still become 02', ''),
         @('PowerShell', 'dotnet build -m:$x2', 0, 'a wholly dynamic start cannot be read and is accepted', ''),
+        # Allowed: the attached forms of --file (System.CommandLine accepts a space, = or : as the delimiter).
+        @('PowerShell', 'dotnet run --file=x.cs', 0, 'run --file=x.cs', ''),
+        @('PowerShell', 'dotnet run --file:x.cs -- --check', 0, 'run --file:x.cs with arguments', ''),
+        @('Bash', 'dotnet run --file=.github/scripts/x.cs', 0, 'Bash: run --file=path', ''),
+        @('PowerShell', 'dotnet run --file=x.txt', 2, 'an attached --file that is not a .cs file is no file-based app', 'dotnet run'),
+        @('PowerShell', 'dotnet run --filex=a.cs', 2, 'a longer option starting with --file is no file-based app', 'dotnet run'),
         # Denied inside chains and bodies, PowerShell syntax.
         @('PowerShell', 'Set-Location x; dotnet build', 2, 'after ;', 'dotnet build'),
         @('PowerShell', 'git status && dotnet test', 2, 'after &&', 'dotnet test'),

@@ -99,7 +99,7 @@ try {
                 continue
             }
             if ($value -in '--no-build', '-h', '--help', '-?', '/?') { $allowed = $true; continue }
-            if ($value -ceq '--file') { $allowed = $true; continue }
+            if ($value -ceq '--file' -or $value -cmatch '^--file[=:].+\.cs$') { $allowed = $true; continue }
             if ($value -cin $valueOptions) { $skipNext = $true; continue }
             if ($isOption) { continue }
             # An MSBuild slash switch (`/p:A=b.cs`, `/nologo`) is an option, not the first positional argument; a path
