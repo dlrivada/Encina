@@ -67,6 +67,12 @@ internal sealed class DebeziumHttpListener : BackgroundService
     internal Func<HttpListener, Task<HttpListenerContext>> AcceptContextAsync { get; init; } =
         static listener => listener.GetContextAsync();
 
+    /// <summary>
+    /// The clock of the listener's waits (retry pauses and the drain on stop); the system clock unless a test
+    /// replaces it so that no wait elapses on its own.
+    /// </summary>
+    internal TimeProvider TimeProvider { get; init; } = TimeProvider.System;
+
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -112,7 +118,7 @@ internal sealed class DebeziumHttpListener : BackgroundService
             var next = _pendingAccept ?? AcceptContextAsync(listener);
             while (true)
             {
-                TryAbort(await next.WaitAsync(UnservedRequestWait).ConfigureAwait(false));
+                TryAbort(await next.WaitAsync(UnservedRequestWait, TimeProvider).ConfigureAwait(false));
                 next = AcceptContextAsync(listener);
             }
         }
@@ -156,7 +162,7 @@ internal sealed class DebeziumHttpListener : BackgroundService
 
         try
         {
-            await Task.Delay(_options.ListenerRetryDelay, stoppingToken).ConfigureAwait(false);
+            await Task.Delay(_options.ListenerRetryDelay, TimeProvider, stoppingToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -278,7 +284,7 @@ internal sealed class DebeziumHttpListener : BackgroundService
 
                 var delay = GetRetryDelay(_options.ListenerRetryDelay, retryCount);
                 DebeziumCdcLog.ListenerRetrying(_logger, retryCount, _options.MaxListenerRetries, delay);
-                await Task.Delay(delay, stoppingToken).ConfigureAwait(false);
+                await Task.Delay(delay, TimeProvider, stoppingToken).ConfigureAwait(false);
             }
         }
     }

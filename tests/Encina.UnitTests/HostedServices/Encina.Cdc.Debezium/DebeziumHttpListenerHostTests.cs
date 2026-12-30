@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 
 namespace Encina.UnitTests.HostedServices.Encina.Cdc.Debezium;
@@ -26,20 +27,28 @@ public sealed class DebeziumHttpListenerHostTests
     /// <summary>EventId of <c>DebeziumCdcLog.ListenerStarted</c>.</summary>
     private const int ListenerStartedEventId = 11950;
 
+    /// <summary>EventId of <c>DebeziumCdcLog.RequestFailed</c>.</summary>
+    private const int RequestFailedEventId = 11953;
+
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(30);
     private static readonly byte[] BodyChunk = CreateBodyChunk();
 
     [Fact]
     public async Task FaultingRequest_DoesNotStopHost_AndNextValidPostReachesChannel()
     {
-        await using var sut = await HostHarness.StartAsync();
+        var accept = new PrefetchingAccept();
+        await using var sut = await HostHarness.StartAsync(accept.AcceptAsync);
+        var receivedBeforeFault = accept.Received;
 
-        await sut.SendTruncatedRequestAsync();
+        // The connection is dropped only once the listener holds the request, so the fault is always delivered.
+        await sut.SendTruncatedRequestAsync(() => accept.WaitForReceivedAsync(receivedBeforeFault + 1));
 
         // A valid POST is answered only when the loop survived the faulting request.
         using var response = await sut.PostWithRetryAsync("""{"id":"after-fault"}""");
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        // The loop serves one request at a time, so the faulting one has been logged by now (RequestFailed).
+        sut.Logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == RequestFailedEventId);
         sut.Lifetime.ApplicationStopping.IsCancellationRequested.ShouldBeFalse();
         sut.Channel.Reader.TryRead(out var element).ShouldBeTrue();
         element.GetProperty("id").GetString().ShouldBe("after-fault");
@@ -98,7 +107,9 @@ public sealed class DebeziumHttpListenerHostTests
     public async Task StopAsync_WithAQueuedRequest_NeverAnswersIt2xx()
     {
         var accept = new PrefetchingAccept();
-        await using var sut = await HostHarness.StartAsync(accept.AcceptAsync);
+        // No wait of the listener elapses until the test advances this clock, so the drain never races the machine.
+        var clock = new FakeTimeProvider();
+        await using var sut = await HostHarness.StartAsync(accept.AcceptAsync, clock);
         using var slow = new TcpClient { SendBufferSize = BodyChunk.Length };
         await StartSlowBodyAsync(slow, sut.Port);
 
@@ -116,10 +127,19 @@ public sealed class DebeziumHttpListenerHostTests
         // This request's context is held before the stop begins.
         await accept.WaitForReceivedAsync(receivedBeforeQueued + 1);
 
-        await StopWhileReadingBodyAsync(sut);
+        var stop = StopWhileReadingBodyAsync(sut);
 
         // The stop drains the request the listener holds; the queued event was not accepted.
         var answer = await ReadAnswerAsync(queuedStream);
+
+        // The drain now waits for a request that never comes: only the advancing clock ends it.
+        while (!stop.IsCompleted)
+        {
+            clock.Advance(TimeSpan.FromSeconds(1));
+            await Task.Delay(10);
+        }
+
+        await stop;
         IsSuccessStatusLine(answer).ShouldBeFalse($"the queued request was answered with: {answer}");
         if (!OperatingSystem.IsWindows())
         {
@@ -517,7 +537,9 @@ public sealed class DebeziumHttpListenerHostTests
         /// bounded number of times, and the last failure lists every attempt with its port and cause. Only a bind
         /// failure (<see cref="HttpListenerException"/>) is retried.
         /// </summary>
-        public static async Task<HostHarness> StartAsync(Func<HttpListener, Task<HttpListenerContext>>? accept = null)
+        public static async Task<HostHarness> StartAsync(
+            Func<HttpListener, Task<HttpListenerContext>>? accept = null,
+            TimeProvider? clock = null)
         {
             var failures = new List<string>();
             for (var attempt = 1; attempt <= MaxStartAttempts; attempt++)
@@ -530,7 +552,11 @@ public sealed class DebeziumHttpListenerHostTests
                     {
                         services.AddSingleton<IHostedService>(_ => accept is null
                             ? new DebeziumHttpListener(CreateOptions(port), channel, logger)
-                            : new DebeziumHttpListener(CreateOptions(port), channel, logger) { AcceptContextAsync = accept });
+                            : new DebeziumHttpListener(CreateOptions(port), channel, logger)
+                            {
+                                AcceptContextAsync = accept,
+                                TimeProvider = clock ?? TimeProvider.System
+                            });
                     })
                     .Build();
 
@@ -580,7 +606,7 @@ public sealed class DebeziumHttpListenerHostTests
         /// Declares a longer Content-Length than it sends, then drops the connection: the
         /// server fails while reading the body and while answering the gone client.
         /// </summary>
-        public async Task SendTruncatedRequestAsync()
+        public async Task SendTruncatedRequestAsync(Func<Task>? beforeDrop = null)
         {
             using var tcp = new TcpClient();
             await tcp.ConnectAsync(IPAddress.Loopback, _port).WaitAsync(Bound);
@@ -589,6 +615,11 @@ public sealed class DebeziumHttpListenerHostTests
             var stream = tcp.GetStream();
             await stream.WriteAsync(bytes).AsTask().WaitAsync(Bound);
             await stream.FlushAsync();
+            if (beforeDrop is not null)
+            {
+                await beforeDrop();
+            }
+
             tcp.Client.LingerState = new LingerOption(true, 0); // abortive close (RST)
             tcp.Close();
         }
