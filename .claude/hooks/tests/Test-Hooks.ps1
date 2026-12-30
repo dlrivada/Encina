@@ -2424,6 +2424,10 @@ exit 1
         @('PowerShell', 'dotnet build C:\x\app.cs', 0, 'an absolute Windows source path stays a file-based app', ''),
         @('Bash', 'dotnet build /abs/app.cs', 0, 'Bash: an absolute Unix source path stays a file-based app', ''),
         @('Bash', 'dotnet run /abs/dir/app.cs -- --x', 0, 'Bash: an absolute Unix source path with arguments', ''),
+        # Denied: an equals-form CPU switch is wrong even next to a valid one (MSBuild reads the last switch, MSB1001).
+        @('PowerShell', 'dotnet build -m:2 -m=8', 2, 'an equals-form switch after a valid one', '-m=8'),
+        @('Bash', 'dotnet build -maxcpucount:2 -maxcpucount=3', 2, 'Bash: a long equals-form switch after a valid one', 'maxcpucount=3'),
+        @('PowerShell', 'dotnet test -m=2 -m:2', 2, 'an equals-form switch before a valid one', '-m=2'),
         # Denied inside chains and bodies, PowerShell syntax.
         @('PowerShell', 'Set-Location x; dotnet build', 2, 'after ;', 'dotnet build'),
         @('PowerShell', 'git status && dotnet test', 2, 'after &&', 'dotnet test'),

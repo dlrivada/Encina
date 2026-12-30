@@ -1303,6 +1303,17 @@
       "note": "A slash MSBuild property whose value ends in .cs is a switch, not the first positional argument of a file-based app."
     },
     {
+      "id": "m-5721-equals-form-next-to-valid-deny",
+      "messageContains": ["-m=8", "N from 1 to 4"],
+      "hook": "require-maxcpucount.ps1",
+      "tool": "PowerShell",
+      "command": "dotnet build -m:2 -m=8",
+      "expect": "deny",
+      "source": "#5721",
+      "pending": null,
+      "note": "An equals-form CPU switch is recorded as wrong even when a valid colon-form switch stands next to it."
+    },
+    {
       "id": "g-5518-reviewer-scratchpad-selftest-gettemppath-allow",
       "hook": "guard-orchestrator-writes.ps1",
       "agent": "adversarial-reviewer",

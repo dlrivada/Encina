@@ -80,6 +80,8 @@ try {
             }
             if ($skipNext) { $skipNext = $false; continue }
             $isOption = $value.StartsWith('-')
+            # The equals form is an unknown switch for MSBuild (MSB1001): wrong whatever stands next to it.
+            if ($value -match '^[-/]{1,2}(maxcpucount|m)=') { [void]$badTokens.Add($t); continue }
             if ($value -match '^[-/]{1,2}(maxcpucount|m)(?::(.*))?$') {
                 $number = $Matches[2]
                 if ($null -ne $number -and ($t.Dynamic -and $number -match '[\$@%]')) { $hasFlag = $true; continue }
