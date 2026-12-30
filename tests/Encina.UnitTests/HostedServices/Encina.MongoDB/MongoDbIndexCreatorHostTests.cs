@@ -52,10 +52,10 @@ public sealed class MongoDbIndexCreatorHostTests
         ArrangeCreateMany(_ => Task.FromException<IEnumerable<string>>(failure));
         using var host = BuildHost();
 
-        var ex = await Should.ThrowAsync<Exception>(() => host.StartAsync());
+        // Not Should.ThrowAsync: for a canceled task it reports a new TaskCanceledException.
+        var ex = await Record.ExceptionAsync(() => host.StartAsync());
 
-        // The host replaces a canceled StartAsync task's exception with its own TaskCanceledException.
-        ex.ShouldBeAssignableTo(thrown);
+        ex.ShouldBeSameAs(failure);
         var logged = CreatorRecords(host).Single(r => r.Level >= LogLevel.Warning);
         logged.Id.Id.ShouldBe(FailedEventId);
         logged.Level.ShouldBe(LogLevel.Error);
