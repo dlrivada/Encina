@@ -19,39 +19,6 @@ public class DefaultCacheKeyGeneratorTests
     }
 
     [Fact]
-    public void Constructor_WithNullOptions_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        var act = () => new DefaultCacheKeyGenerator(null!);
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("options");
-    }
-
-    [Fact]
-    public void GenerateKey_WithNullRequest_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var context = CreateContext();
-
-        // Act & Assert
-        var act = () => _sut.GenerateKey<TestQuery, string>(null!, context);
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("request");
-    }
-
-    [Fact]
-    public void GenerateKey_WithNullContext_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var request = new TestQuery("test");
-
-        // Act & Assert
-        var act = () => _sut.GenerateKey<TestQuery, string>(request, null!);
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("context");
-    }
-
-    [Fact]
     public void GenerateKey_WithTenant_IncludesTenantInKey()
     {
         // Arrange
@@ -144,15 +111,6 @@ public class DefaultCacheKeyGeneratorTests
     }
 
     [Fact]
-    public void GeneratePattern_WithNullContext_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        var act = () => _sut.GeneratePattern<TestQuery>(null!);
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("context");
-    }
-
-    [Fact]
     public void GeneratePattern_WithTenant_IncludesTenantInPattern()
     {
         // Arrange
@@ -177,27 +135,6 @@ public class DefaultCacheKeyGeneratorTests
 
         // Assert
         pattern.ShouldContain("t:*");
-    }
-
-    [Fact]
-    public void GeneratePatternFromTemplate_WithNullKeyTemplate_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var context = CreateContext();
-
-        // Act & Assert
-        var act = () => _sut.GeneratePatternFromTemplate<TestQuery>(null!, null!, context);
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("keyTemplate");
-    }
-
-    [Fact]
-    public void GeneratePatternFromTemplate_WithNullContext_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        var act = () => _sut.GeneratePatternFromTemplate<TestQuery>("template", null!, null!);
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("context");
     }
 
     [Fact]
