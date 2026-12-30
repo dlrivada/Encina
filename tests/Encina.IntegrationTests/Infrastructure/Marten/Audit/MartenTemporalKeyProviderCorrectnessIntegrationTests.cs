@@ -3,13 +3,13 @@ using System.Security.Cryptography;
 using Encina.Audit.Marten;
 using Encina.Audit.Marten.Crypto;
 using Encina.IntegrationTests.Infrastructure.Marten.Fixtures;
+using Encina.TestInfrastructure.AuditMarten;
 
 using Marten;
 using Marten.Linq.SoftDeletes;
 using Marten.Services;
 
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging.Testing;
 
 using Shouldly;
@@ -205,7 +205,7 @@ public sealed class MartenTemporalKeyProviderCorrectnessIntegrationTests : IAsyn
         var logger = new FakeLogger<MartenTemporalKeyProvider>();
         var session = store.LightweightSession();
         _sessions.Add(session);
-        var sut = new MartenTemporalKeyProvider(session, TimeProvider.System, logger);
+        var sut = AuditMartenTestFactory.CreateTemporalKeyProvider(session, logger: logger);
 
         var result = await sut.DestroyKeysBeforeAsync(
             Cutoff, TemporalKeyGranularity.Monthly, new ErasureReference("erasure-new", At, "dpo"));
@@ -303,7 +303,7 @@ public sealed class MartenTemporalKeyProviderCorrectnessIntegrationTests : IAsyn
     }
 
     private static MartenTemporalKeyProvider NewProvider(IDocumentSession session) =>
-        new(session, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+        AuditMartenTestFactory.CreateTemporalKeyProvider(session);
 
     private static async Task StoreAsync(DocumentStore store, TemporalKeyDestroyedMarker marker, TemporalKeyDocument key)
     {

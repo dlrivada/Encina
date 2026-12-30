@@ -1,5 +1,6 @@
 using Encina.Audit.Marten;
 using Encina.Audit.Marten.Crypto;
+using Encina.TestInfrastructure.AuditMarten;
 using Marten;
 
 namespace Encina.GuardTests.AuditMarten;
@@ -46,8 +47,7 @@ public class MartenTemporalKeyProviderGuardTests
     [InlineData("  ")]
     public async Task GetKeyAsync_BlankPeriod_Throws(string? period)
     {
-        var sut = new MartenTemporalKeyProvider(
-            Substitute.For<IDocumentSession>(), TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+        var sut = AuditMartenTestFactory.CreateTemporalKeyProvider(Substitute.For<IDocumentSession>());
 
         await Should.ThrowAsync<ArgumentException>(async () => await sut.GetKeyAsync(period!));
     }
@@ -56,8 +56,7 @@ public class MartenTemporalKeyProviderGuardTests
     public async Task GetOrCreateKeyAsync_NullPeriod_Throws()
     {
         var session = Substitute.For<IDocumentSession>();
-        var sut = new MartenTemporalKeyProvider(
-            session, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+        var sut = AuditMartenTestFactory.CreateTemporalKeyProvider(session);
 
         await Should.ThrowAsync<ArgumentException>(async () =>
             await sut.GetOrCreateKeyAsync(null!));
@@ -67,8 +66,7 @@ public class MartenTemporalKeyProviderGuardTests
     public async Task GetOrCreateKeyAsync_EmptyPeriod_Throws()
     {
         var session = Substitute.For<IDocumentSession>();
-        var sut = new MartenTemporalKeyProvider(
-            session, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+        var sut = AuditMartenTestFactory.CreateTemporalKeyProvider(session);
 
         await Should.ThrowAsync<ArgumentException>(async () =>
             await sut.GetOrCreateKeyAsync(""));
@@ -78,8 +76,7 @@ public class MartenTemporalKeyProviderGuardTests
     public async Task GetOrCreateKeyAsync_WhitespacePeriod_Throws()
     {
         var session = Substitute.For<IDocumentSession>();
-        var sut = new MartenTemporalKeyProvider(
-            session, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+        var sut = AuditMartenTestFactory.CreateTemporalKeyProvider(session);
 
         await Should.ThrowAsync<ArgumentException>(async () =>
             await sut.GetOrCreateKeyAsync("  "));
@@ -93,8 +90,7 @@ public class MartenTemporalKeyProviderGuardTests
         var session = Substitute.For<IDocumentSession>();
         session.LoadAsync<TemporalKeyDestroyedMarker>(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(marked ? new TemporalKeyDestroyedMarker { Period = "2020-01" } : null);
-        var sut = new MartenTemporalKeyProvider(
-            session, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+        var sut = AuditMartenTestFactory.CreateTemporalKeyProvider(session);
 
         var result = await sut.GetKeyAsync("2020-01", 1);
 
