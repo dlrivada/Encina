@@ -245,7 +245,7 @@ This section describes `CdcProcessor`. The sharded processor behaves differently
 
 **A failed dispatch.** A dispatch that returns `Left` or throws is a failure of that event. This includes an `OperationCanceledException` that the shutdown did not cause.
 
-1. The processor retries the same event in place, inside the open stream, before it reads the next one.
+1. The processor retries the same event in place, inside the open stream, before it reads the next one. Until [#5226](https://github.com/dlrivada/Encina/issues/5226) lands, the singleton `CdcDispatcher` resolves handlers from the root provider: where DI scopes are validated (the Development default), every typed dispatch fails; elsewhere a retry reuses the handler instance and its `DbContext`, so an entity left `Added` by a failed attempt can make the event look processed.
 2. It retries up to `MaxRetries` times. The backoff is `BaseRetryDelay * 2^(retryCount-1)`.
 3. When the retries are exhausted, it writes the event to `ICdcDeadLetterStore`. It records the error code; a `Left` without one (as the built-in dispatcher returns) is logged and recorded as the exception type and stack trace, never the message.
 4. Only after that write succeeds does it save the event's position and read the next event of the same stream. If saving that position fails, the failure is logged and processing continues.
@@ -261,7 +261,7 @@ flowchart TD
     E --> A
 ```
 
-**No dead letter.** With no dead letter store configured, or while the write returns `Left` or throws, the same event keeps being retried, one series after another with `PollingInterval` between them. The stream stalls and the processor skips nothing. What a connector still has when its stream is opened again depends on the connector. MySQL restarts at the end of the binlog on every reopen, including after a full batch, not only after a dropped connection ([#2397](https://github.com/dlrivada/Encina/issues/2397)).
+**No dead letter.** With no dead letter store configured, or while the write returns `Left` or throws, the same event keeps being retried, one series after another with `PollingInterval` between them. The stream stalls and the processor skips nothing. What a connector still has when its stream is opened again depends on the connector. MySQL restarts at the end of the binlog on every reopen, including after a full batch, not only after a dropped connection ([#2397](https://github.com/dlrivada/Encina/issues/2397)). Debezium Kafka can also skip messages (from reading the code, not from running it): it polls only when the processor asks for the next event, so a stall or retry series longer than `MaxPollIntervalMs` (default 300000) should drop the consumer from its group. The connector commits no offsets, so with `AutoOffsetReset` set to `latest` the rejoined consumer is expected to start at the end of the topic; the default, `earliest`, does not skip this way but can deliver events again.
 
 Two known cases fail on every attempt, so each such event stalls the stream or is dead-lettered:
 
@@ -282,7 +282,7 @@ Two known cases fail on every attempt, so each such event stalls the stream or i
 
 These cycle failures, including exceptions from the stream, are counted apart from event retries. After more than `MaxRetries` consecutive ones with no event handled in between, a placeholder entry (table `unknown`) is written to the dead letter store, if one is configured, and no position is saved. An exception from the position save after a successful dispatch also ends the cycle. The dispatch has just reset the count, so it gets the first backoff step and never reaches that entry, unless `MaxRetries` is `0`: then each such exception writes the placeholder entry (if a store is configured), with no backoff step.
 
-**Position saves.** A `Left` from `ICdcPositionStore.SavePositionAsync` after a successful dispatch is currently ignored.
+**Position saves.** A `Left` from `ICdcPositionStore.SavePositionAsync` after a successful dispatch is currently ignored. Delivery is meant to be at least once, not exactly once (the gaps above can still lose events): an event can be dispatched again, so handlers must be idempotent.
 
 ---
 

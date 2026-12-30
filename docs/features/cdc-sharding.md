@@ -373,7 +373,7 @@ These extend the existing CDC error codes. See [CDC Error Handling](cdc.md#error
 The `ShardedCdcProcessor` does not handle failures like the standard [`CdcProcessor`](cdc.md#error-handling):
 
 - A failed event (a `Left` from the dispatcher or the stream) is only counted. It is not retried and never dead-lettered, and the processor keeps reading.
-- A later successful event of the same shard saves its position past the failed one, so the failed event is lost.
+- A later successful event of the same shard saves its position past the failed one, so the failed event is lost. Delivery is therefore not guaranteed, even for events that do not fail ([#5928](https://github.com/dlrivada/Encina/issues/5928)), and one can be dispatched again, so handlers must be idempotent.
 - After an exception other than `OperationCanceledException`, the polling cycle (not a single event) runs again with exponential backoff (`BaseRetryDelay`) up to `MaxRetries` times, then the exception is logged and polling continues.
 
 ---
