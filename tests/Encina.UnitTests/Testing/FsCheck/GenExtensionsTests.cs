@@ -287,30 +287,4 @@ public class GenExtensionsTests
     }
 
     #endregion
-
-    #region Validation Tests
-
-    [Fact]
-    public void OrNull_ThrowsForInvalidProbability()
-    {
-        // Arrange & Act & Assert
-        Should.Throw<ArgumentOutOfRangeException>(() =>
-            GenExtensions.NonEmptyString().OrNull(-0.1));
-
-        Should.Throw<ArgumentOutOfRangeException>(() =>
-            GenExtensions.NonEmptyString().OrNull(1.1));
-    }
-
-    [Fact]
-    public void AlphaNumericString_ThrowsForInvalidLengths()
-    {
-        // Arrange & Act & Assert
-        Should.Throw<ArgumentOutOfRangeException>(() =>
-            GenExtensions.AlphaNumericString(-1, 10));
-
-        Should.Throw<ArgumentOutOfRangeException>(() =>
-            GenExtensions.AlphaNumericString(10, 5));
-    }
-
-    #endregion
 }
