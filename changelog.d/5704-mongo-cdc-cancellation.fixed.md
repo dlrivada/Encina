@@ -1,0 +1,1 @@
+- `Encina.Cdc.MongoDb`: a cancelled change stream now always throws `OperationCanceledException`, also when the cancellation is seen between batches or between two changes; before, the stream could complete as if it had finished (#5704).

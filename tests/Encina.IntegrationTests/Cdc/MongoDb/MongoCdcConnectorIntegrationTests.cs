@@ -217,6 +217,31 @@ public sealed class MongoCdcConnectorIntegrationTests
     }
 
     [Fact]
+    public async Task StreamChangesAsync_CancelledAfterTheConnectionError_ThrowsOperationCanceledException()
+    {
+        // Arrange
+        await using var scope = new Scope(_fixture, [Items], RefusedConnectionString());
+        var connector = scope.CreateConnector(new InMemoryCdcPositionStore());
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        cts.CancelAfter(WaitTimeout);
+        var received = 0;
+
+        // Act: the consumer cancels while it handles the error item.
+        var enumerate = async () =>
+        {
+            await foreach (var item in connector.StreamChangesAsync(cts.Token))
+            {
+                received++;
+                await cts.CancelAsync();
+            }
+        };
+
+        // Assert
+        await enumerate.ShouldThrowAsync<OperationCanceledException>();
+        received.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task StreamChangesAsync_CancelledWhileIdle_ThrowsOperationCanceledException()
     {
         // Arrange
@@ -224,7 +249,6 @@ public sealed class MongoCdcConnectorIntegrationTests
         var stream = await scope.StartStreamAsync(new InMemoryCdcPositionStore());
 
         // Act
-        // Known race: a cancel seen at MongoCdcConnector.cs line 152 (the loop condition) ends the stream without throwing.
         var failure = await stream.CancelAndGetFailureAsync();
 
         // Assert
