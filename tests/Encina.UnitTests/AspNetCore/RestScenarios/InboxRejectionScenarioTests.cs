@@ -2,6 +2,7 @@ using Encina.Messaging;
 using Encina.Messaging.Inbox;
 using Encina.Testing.Fakes.Factories;
 using Encina.Testing.Fakes.Models;
+using Encina.Testing.Fakes.Stores;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -70,7 +71,7 @@ public sealed class InboxRejectionScenarioTests
             services.AddMessagingServicesCore<FakeOutboxStore, FakeOutboxMessageFactory, FakeInboxStore, InboxMessageFactory, UnusedOutboxProcessor>(
                 configuration);
             // One store for the whole host: the generic registration is scoped, and a replay needs the first row.
-            services.AddSingleton<IInboxStore>(new FakeInboxStore());
+            services.AddSingleton<IInboxStore>(sp => new FakeInboxStore(sp.GetRequiredService<TimeProvider>()));
             services.AddSingleton(counter);
             services.AddScoped<IRequestHandler<PlaceOrderCommand, int>, PlaceOrderHandler>();
         },

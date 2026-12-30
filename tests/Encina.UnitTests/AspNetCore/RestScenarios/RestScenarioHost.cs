@@ -17,8 +17,9 @@ namespace Encina.UnitTests.AspNetCore.RestScenarios;
 /// <c>Left</c> through <c>ToProblemDetails</c>.
 /// </summary>
 /// <remarks>
-/// The only stand-in is authentication: the <see cref="UserHeader"/> (and optional <see cref="RolesHeader"/>)
-/// request headers become an authenticated principal, as an identity provider would.
+/// Authentication is a stand-in: the <see cref="UserHeader"/> (and optional <see cref="RolesHeader"/>)
+/// request headers become an authenticated principal, as an identity provider would. The clock is a
+/// <see cref="FakeTimeProvider"/>.
 /// </remarks>
 internal static class RestScenarioHost
 {
