@@ -98,8 +98,102 @@ public class MemoryPubSubProviderGuardTests
         (await Should.ThrowAsync<ArgumentNullException>(act)).ParamName.ShouldBe(nameof(message));
     }
 
+    /// <summary>
+    /// Verifies that the generic PublishAsync throws ArgumentNullException when channel is null.
+    /// </summary>
+    [Fact]
+    public async Task PublishAsyncT_NullChannel_ThrowsArgumentNullException()
+    {
+        var provider = CreateProvider();
+        string channel = null!;
+        var message = new GuardMessage(1);
+
+        var act = () => provider.PublishAsync(channel, message, CancellationToken.None);
+        (await Should.ThrowAsync<ArgumentNullException>(act)).ParamName.ShouldBe(nameof(channel));
+    }
+
+    /// <summary>
+    /// Verifies that the generic SubscribeAsync throws ArgumentNullException when channel is null.
+    /// </summary>
+    [Fact]
+    public async Task SubscribeAsyncT_NullChannel_ThrowsArgumentNullException()
+    {
+        var provider = CreateProvider();
+        string channel = null!;
+
+        var act = () => provider.SubscribeAsync<GuardMessage>(channel, _ => Task.CompletedTask, CancellationToken.None);
+        (await Should.ThrowAsync<ArgumentNullException>(act)).ParamName.ShouldBe(nameof(channel));
+    }
+
+    /// <summary>
+    /// Verifies that the generic SubscribeAsync throws ArgumentNullException when handler is null.
+    /// </summary>
+    [Fact]
+    public async Task SubscribeAsyncT_NullHandler_ThrowsArgumentNullException()
+    {
+        var provider = CreateProvider();
+        Func<GuardMessage, Task> handler = null!;
+
+        var act = () => provider.SubscribeAsync("channel", handler, CancellationToken.None);
+        (await Should.ThrowAsync<ArgumentNullException>(act)).ParamName.ShouldBe(nameof(handler));
+    }
+
+    /// <summary>
+    /// Verifies that SubscribePatternAsync throws ArgumentNullException when pattern is null.
+    /// </summary>
+    [Fact]
+    public async Task SubscribePatternAsync_NullPattern_ThrowsArgumentNullException()
+    {
+        var provider = CreateProvider();
+        string pattern = null!;
+
+        var act = () => provider.SubscribePatternAsync(pattern, (_, _) => Task.CompletedTask, CancellationToken.None);
+        (await Should.ThrowAsync<ArgumentNullException>(act)).ParamName.ShouldBe(nameof(pattern));
+    }
+
+    /// <summary>
+    /// Verifies that SubscribePatternAsync throws ArgumentNullException when handler is null.
+    /// </summary>
+    [Fact]
+    public async Task SubscribePatternAsync_NullHandler_ThrowsArgumentNullException()
+    {
+        var provider = CreateProvider();
+        Func<string, string, Task> handler = null!;
+
+        var act = () => provider.SubscribePatternAsync("test:*", handler, CancellationToken.None);
+        (await Should.ThrowAsync<ArgumentNullException>(act)).ParamName.ShouldBe(nameof(handler));
+    }
+
+    /// <summary>
+    /// Verifies that UnsubscribePatternAsync throws ArgumentNullException when pattern is null.
+    /// </summary>
+    [Fact]
+    public async Task UnsubscribePatternAsync_NullPattern_ThrowsArgumentNullException()
+    {
+        var provider = CreateProvider();
+        string pattern = null!;
+
+        var act = () => provider.UnsubscribePatternAsync(pattern, CancellationToken.None);
+        (await Should.ThrowAsync<ArgumentNullException>(act)).ParamName.ShouldBe(nameof(pattern));
+    }
+
+    /// <summary>
+    /// Verifies that GetSubscriberCountAsync throws ArgumentNullException when channel is null.
+    /// </summary>
+    [Fact]
+    public async Task GetSubscriberCountAsync_NullChannel_ThrowsArgumentNullException()
+    {
+        var provider = CreateProvider();
+        string channel = null!;
+
+        var act = () => provider.GetSubscriberCountAsync(channel, CancellationToken.None);
+        (await Should.ThrowAsync<ArgumentNullException>(act)).ParamName.ShouldBe(nameof(channel));
+    }
+
     private static MemoryPubSubProvider CreateProvider()
     {
         return new MemoryPubSubProvider(NullLogger<MemoryPubSubProvider>.Instance);
     }
+
+    private sealed record GuardMessage(int Id);
 }
