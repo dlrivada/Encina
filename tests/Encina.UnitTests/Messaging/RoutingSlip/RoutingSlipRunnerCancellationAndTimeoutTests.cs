@@ -108,7 +108,7 @@ public sealed class RoutingSlipRunnerCancellationAndTimeoutTests
         _compensated.ShouldBe(["Step1"]);
     }
 
-    /// <summary>By design: the error a step answers with wins over a caller cancellation.</summary>
+    /// <summary>Pins the current behaviour: the error a step answers with wins over a caller cancellation.</summary>
     [Fact]
     public async Task RunAsync_CallerCancelsAndTheStepReturnsALeft_ReturnsTheStepError()
     {
@@ -434,6 +434,23 @@ public sealed class RoutingSlipRunnerCancellationAndTimeoutTests
         var definition = Slip((_, _) =>
         {
             time.Advance(Bound + TimeSpan.FromSeconds(1));
+            time.FireTimer();
+            return Succeed();
+        });
+
+        var result = await NewRunner(timeProvider: time).RunAsync(definition, new TestData());
+
+        CodeOf(result).ShouldBe(RoutingSlipErrorCodes.Timeout);
+        _compensated.ShouldBe(["Step1"]);
+    }
+
+    /// <summary>A timer may fire slightly before the timestamp reaches the timeout: the cancelled token alone ends the run.</summary>
+    [Fact]
+    public async Task RunAsync_TheExpiryCallbackRunsBeforeTheElapsedTimeReachesTheBound_ReturnsTimeout()
+    {
+        var time = new PendingTimerTimeProvider();
+        var definition = Slip((_, _) =>
+        {
             time.FireTimer();
             return Succeed();
         });
