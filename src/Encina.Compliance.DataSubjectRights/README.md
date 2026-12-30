@@ -274,7 +274,7 @@ Encina only records `Excessive`; the controller judges repetition from the reque
 
 Two components follow the same rule:
 
-- `ProcessingRestrictionPipelineBehavior` in `Block` mode blocks the request when the restriction lookup returns `dsr.tenant_required`, instead of the usual fail-open on store errors. In `Warn` mode the request proceeds.
+- `ProcessingRestrictionPipelineBehavior` in `Block` mode denies every failed restriction lookup: `dsr.tenant_required` keeps its code, and any other failure, including an exception, is denied with `dsr.store_error`. In `Warn` mode the failure is logged by error code and the request proceeds.
 - `DataSubjectRightsHealthCheck` reports `Degraded` (warning "Overdue DSR requests were not checked: the health probe has no tenant context.", data key `overdueRequestCheck` = `skipped: no tenant context`) when the probe has no tenant in a multi-tenant application, because the tenant-scoped overdue query is refused and the Article 12(3) deadline signal is unknown (fail closed for monitoring). Single-tenant applications are unaffected. A deadline sweep across tenants needs a per-tenant probe or a system-scope path, which does not exist yet and is tracked as follow-up work.
 
 ## Error Codes
@@ -283,6 +283,7 @@ Two components follow the same rule:
 |------|---------|
 | `dsr.request_not_found` | No DSR request found with the given identifier (or it belongs to another tenant) |
 | `dsr.tenant_required` | Tenant isolation is required and the ambient tenant is missing, or a submitted `tenantId` contradicts it (`DSRErrors.TenantRequiredCode`) |
+| `dsr.store_error` | A DSR store operation failed; in Block mode a failed restriction lookup is denied with this code (`DSRErrors.StoreErrorCode`) |
 | `dsr.request_already_completed` | The request has already been completed and cannot be modified |
 | `dsr.identity_not_verified` | Identity verification required before processing (Article 12(6)) |
 | `dsr.restriction_active` | Processing is restricted for the data subject (Article 18) |
