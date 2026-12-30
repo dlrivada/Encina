@@ -120,6 +120,59 @@ public sealed class EncinaErrorShapeTests
     }
 
     [Fact]
+    public void GetHashCode_EqualErrorsWithDifferentExceptionTypes_AreEqual()
+    {
+        var left = EncinaError.New(new TimeoutException("boom"));
+        var right = EncinaError.New(new InvalidOperationException("boom"));
+
+        (left.Equals(right) && left.GetHashCode() == right.GetHashCode()).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void GetHashCode_EqualErrorsWithCodeAndCause_AreEqual()
+    {
+        var left = EncinaErrors.Create("orders.failed", ErrorCategory.Internal, "boom", new TimeoutException("inner"));
+        var right = EncinaErrors.Create("orders.failed", ErrorCategory.Internal, "boom", new InvalidOperationException("inner"));
+
+        left.ShouldBe(right);
+        left.GetHashCode().ShouldBe(right.GetHashCode());
+    }
+
+    [Fact]
+    public void HashSetAndDistinct_EqualErrors_AreDeduplicated()
+    {
+        EncinaError[] errors =
+        [
+            EncinaError.New("same", new TimeoutException("boom")),
+            EncinaError.New("same", new InvalidOperationException("boom")),
+            EncinaError.New("same", new TimeoutException("boom")),
+        ];
+
+        errors.ToHashSet().Count.ShouldBe(1);
+        errors.Distinct().Count().ShouldBe(1);
+    }
+
+    [Fact]
+    public void GetHashCode_EqualErrorsWithoutException_AreEqualAndDeduplicated()
+    {
+        var left = EncinaError.New("same");
+        var right = EncinaError.New("same", exception: null);
+
+        left.GetHashCode().ShouldBe(right.GetHashCode());
+        new[] { left, right }.Distinct().Count().ShouldBe(1);
+    }
+
+    [Fact]
+    public void Equals_SameCodeDifferentMessage_AreNotEqual()
+    {
+        var left = EncinaErrors.Create("orders.not_found", ErrorCategory.NotFound, "one");
+        var right = EncinaErrors.Create("orders.not_found", ErrorCategory.NotFound, "two");
+
+        left.ShouldNotBe(right);
+        new[] { left, right }.Distinct().Count().ShouldBe(2);
+    }
+
+    [Fact]
     public void ContainingRecord_ToString_PrintsNoMessage()
     {
         var failure = new ShardFailure("shard-1", EncinaError.New(KnownMessage));
