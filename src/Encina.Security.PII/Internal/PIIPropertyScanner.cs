@@ -143,15 +143,9 @@ internal static class PIIPropertyScanner
             return property;
         }
 
-        const BindingFlags flags =
-            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
-
         for (var baseType = property.DeclaringType?.BaseType; baseType is not null; baseType = baseType.BaseType)
         {
-            var candidate = Array.Find(
-                baseType.GetProperties(flags),
-                member => member.Name == property.Name && IsHideable(member) && hasAttribute(member));
-
+            var candidate = FindDeclared(baseType, property.Name, hasAttribute);
             if (candidate is not null)
             {
                 return candidate;
@@ -160,6 +154,17 @@ internal static class PIIPropertyScanner
 
         return null;
     }
+
+    private static PropertyInfo? FindDeclared(Type baseType, string name, Func<PropertyInfo, bool> hasAttribute)
+    {
+        const BindingFlags flags =
+            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+
+        return Array.Find(baseType.GetProperties(flags), member => IsHiddenCandidate(member, name, hasAttribute));
+    }
+
+    private static bool IsHiddenCandidate(PropertyInfo member, string name, Func<PropertyInfo, bool> hasAttribute) =>
+        member.Name == name && IsHideable(member) && hasAttribute(member);
 
     private static bool IsHideable(PropertyInfo member) =>
         (member.GetMethod ?? member.SetMethod)?.IsPrivate == false;
