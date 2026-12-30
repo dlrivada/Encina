@@ -15,10 +15,10 @@ namespace Encina.OpenTelemetry.Resharding;
 /// an OpenTelemetry meter listener starts collecting.
 /// </para>
 /// <para>
-/// If no <see cref="ReshardingMetricsCallbacks"/> is registered (i.e., resharding
-/// is not enabled), this service completes without creating any metrics.
-/// When callbacks are available, the service creates the <see cref="ReshardingMetrics"/>
-/// instance and initializes all instruments.
+/// The service creates the <see cref="ReshardingMetrics"/> instance when
+/// <see cref="ReshardingMetricsCallbacks"/> is registered, or, with no-op callbacks, when
+/// <see cref="IReshardingOrchestrator"/> is registered. Otherwise it completes without
+/// creating any metrics. The orchestrator is never resolved.
 /// </para>
 /// </remarks>
 internal sealed class ReshardingMetricsInitializer : IHostedService

@@ -15,10 +15,10 @@ namespace Encina.OpenTelemetry.Migrations;
 /// an OpenTelemetry meter listener starts collecting.
 /// </para>
 /// <para>
-/// If no <see cref="MigrationMetricsCallbacks"/> is registered (i.e., shard migration
-/// coordination is not enabled), this service completes without creating any metrics.
-/// When callbacks are available, the service creates the <see cref="MigrationMetrics"/>
-/// instance and initializes all instruments.
+/// The service creates the <see cref="MigrationMetrics"/> instance when
+/// <see cref="MigrationMetricsCallbacks"/> is registered, or, with no-op callbacks, when
+/// <see cref="IShardedMigrationCoordinator"/> is registered. Otherwise it completes without
+/// creating any metrics. The coordinator is never resolved.
 /// </para>
 /// </remarks>
 internal sealed class MigrationMetricsInitializer : IHostedService
