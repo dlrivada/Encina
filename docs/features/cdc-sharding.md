@@ -366,15 +366,15 @@ services.AddEncinaOpenTelemetry();
 | `encina.cdc.shard_not_found` | Referenced shard not found in the connector |
 | `encina.cdc.shard_stream_failed` | A per-shard CDC stream failed during aggregation |
 
-These extend the existing CDC error codes. See [CDC Error Handling](cdc.md#error-handling) for the full list.
+These extend the existing CDC error codes. See [CDC Error Handling](cdc.md#error-handling-1) for the full list.
 
 ### Retry Behavior
 
-The `ShardedCdcProcessor` uses the same retry logic as the standard `CdcProcessor`:
+The `ShardedCdcProcessor` does not handle failures like the standard [`CdcProcessor`](cdc.md#error-handling):
 
-- Exponential backoff with configurable `BaseRetryDelay`
-- Maximum retries controlled by `MaxRetries`
-- Position is only saved after successful dispatch (at-least-once delivery)
+- A failed event (a `Left` from the dispatcher or the stream) is only counted. It is not retried and never dead-lettered, and the processor keeps reading.
+- A later successful event of the same shard saves its position past the failed one, so the failed event is lost.
+- After an exception other than `OperationCanceledException`, the polling cycle (not a held event) runs again with exponential backoff (`BaseRetryDelay`) up to `MaxRetries` times, then the exception is logged and polling continues.
 
 ---
 
