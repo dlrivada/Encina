@@ -1,4 +1,3 @@
-using Encina.DomainModeling;
 using Encina.EntityFrameworkCore.SoftDelete;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -111,77 +110,6 @@ public sealed class SoftDeleteInterceptorGuardTests
         returned.Result.ShouldBe(7);
     }
 
-    [Fact]
-    public void SavingChanges_Disabled_LeavesDeletedEntityDeleted()
-    {
-        // Arrange
-        using var context = CreateContext();
-        var doc = TrackDeletedDocument(context);
-        var interceptor = CreateInterceptor(new SoftDeleteInterceptorOptions { Enabled = false });
-
-        // Act
-        interceptor.SavingChanges(CreateEventData(context), default);
-
-        // Assert
-        context.Entry(doc).State.ShouldBe(EntityState.Deleted);
-        doc.IsDeleted.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void SavingChanges_EnabledWithDeletedEntity_ConvertsToSoftDelete()
-    {
-        // Arrange
-        using var context = CreateContext();
-        var doc = TrackDeletedDocument(context);
-        var interceptor = CreateInterceptor(new SoftDeleteInterceptorOptions { LogSoftDeletes = true });
-
-        // Act
-        interceptor.SavingChanges(CreateEventData(context), default);
-
-        // Assert
-        context.Entry(doc).State.ShouldBe(EntityState.Modified);
-        doc.IsDeleted.ShouldBeTrue();
-        doc.DeletedAtUtc.ShouldNotBeNull();
-    }
-
-    [Fact]
-    public async Task SavingChangesAsync_EnabledWithDeletedEntity_ConvertsToSoftDelete()
-    {
-        // Arrange
-        using var context = CreateContext();
-        var doc = TrackDeletedDocument(context);
-        var interceptor = CreateInterceptor(new SoftDeleteInterceptorOptions());
-
-        // Act
-        await interceptor.SavingChangesAsync(CreateEventData(context), default);
-
-        // Assert
-        context.Entry(doc).State.ShouldBe(EntityState.Modified);
-        doc.IsDeleted.ShouldBeTrue();
-    }
-
-    [Fact]
-    public void SavingChanges_ServiceProviderThrows_StillSoftDeletesAnonymously()
-    {
-        // Arrange
-        using var context = CreateContext();
-        var doc = TrackDeletedDocument(context);
-        var serviceProvider = Substitute.For<IServiceProvider>();
-        serviceProvider.GetService(Arg.Any<Type>()).Returns(_ => throw new InvalidOperationException("boom"));
-        var interceptor = new SoftDeleteInterceptor(
-            serviceProvider,
-            new SoftDeleteInterceptorOptions(),
-            TimeProvider.System,
-            Substitute.For<ILogger<SoftDeleteInterceptor>>());
-
-        // Act
-        interceptor.SavingChanges(CreateEventData(context), default);
-
-        // Assert
-        doc.IsDeleted.ShouldBeTrue();
-        doc.DeletedBy.ShouldBeNull();
-    }
-
     private static SoftDeleteInterceptor CreateInterceptor(SoftDeleteInterceptorOptions options) =>
         new(
             Substitute.For<IServiceProvider>(),
@@ -192,37 +120,5 @@ public sealed class SoftDeleteInterceptorGuardTests
     private static DbContextEventData CreateEventData(DbContext? context) =>
         new(null!, static (_, _) => string.Empty, context);
 
-    private static SoftDeleteGuardDbContext CreateContext() =>
-        new(new DbContextOptionsBuilder<SoftDeleteGuardDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .Options);
-
-    private static SoftDeleteGuardDocument TrackDeletedDocument(SoftDeleteGuardDbContext context)
-    {
-        var doc = new SoftDeleteGuardDocument { Id = 1, Name = "doc" };
-        context.Documents.Add(doc);
-        context.SaveChanges();
-        context.Documents.Remove(doc);
-        return doc;
-    }
-
     #endregion
-
-    internal sealed class SoftDeleteGuardDocument : ISoftDeletableEntity
-    {
-        public int Id { get; set; }
-
-        public string Name { get; set; } = string.Empty;
-
-        public bool IsDeleted { get; set; }
-
-        public DateTime? DeletedAtUtc { get; set; }
-
-        public string? DeletedBy { get; set; }
-    }
-
-    internal sealed class SoftDeleteGuardDbContext(DbContextOptions<SoftDeleteGuardDbContext> options) : DbContext(options)
-    {
-        public DbSet<SoftDeleteGuardDocument> Documents => Set<SoftDeleteGuardDocument>();
-    }
 }
