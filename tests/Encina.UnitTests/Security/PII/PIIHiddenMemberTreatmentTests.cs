@@ -10,7 +10,7 @@ namespace Encina.UnitTests.Security.PII;
 
 /// <summary>
 /// A member that hides a decorated member of the same name inherits the treatment of the hidden member
-/// unless it carries an attribute of its own (#1834).
+/// unless it carries an attribute of its own (#5860).
 /// </summary>
 public sealed class PIIHiddenMemberTreatmentTests : IDisposable
 {
@@ -61,6 +61,33 @@ public sealed class PIIHiddenMemberTreatmentTests : IDisposable
     {
         [PII(PIIType.CreditCard)]
         public new string Email { get; set; } = "4111111111111111";
+    }
+
+    private class LogOnlyBase
+    {
+        [MaskInLogs]
+        public string TrackingId { get; set; } = string.Empty;
+    }
+
+    private sealed class PlainLogOnlyShadow : LogOnlyBase
+    {
+        public new string TrackingId { get; set; } = "tracking-sentinel-value";
+    }
+
+    private class SensitiveNoteBase
+    {
+        [SensitiveData]
+        public string Note { get; set; } = string.Empty;
+    }
+
+    private sealed class PlainSensitiveShadow : SensitiveNoteBase
+    {
+        public new string Note { get; set; } = "note-sentinel-value";
+    }
+
+    private sealed class NonStringLogOnlyShadow : LogOnlyBase
+    {
+        public new int TrackingId { get; set; } = 1;
     }
 
     private static PIIMasker CreateSut() =>
@@ -124,6 +151,36 @@ public sealed class PIIHiddenMemberTreatmentTests : IDisposable
 
         ex.Message.ShouldContain("[SensitiveData]");
         ex.Message.ShouldNotContain("[PII]");
+    }
+
+    [Fact]
+    public void MaskObject_StringMemberHidingASensitiveDataMember_MasksTheValue()
+    {
+        var result = CreateSut().MaskObject(new PlainSensitiveShadow());
+
+        result.Note.ShouldNotBe("note-sentinel-value");
+    }
+
+    [Fact]
+    public void MaskForLog_StringMemberHidingAMaskInLogsMember_MasksTheValue()
+    {
+        var result = CreateSut().MaskForLog(new PlainLogOnlyShadow());
+
+        result.TrackingId.ShouldNotBe("tracking-sentinel-value");
+    }
+
+    [Fact]
+    public void MaskObject_StringMemberHidingAMaskInLogsMember_LeavesTheValueInNonLogContexts()
+    {
+        var result = CreateSut().MaskObject(new PlainLogOnlyShadow());
+
+        result.TrackingId.ShouldBe("tracking-sentinel-value");
+    }
+
+    [Fact]
+    public void MaskForLog_NonStringMemberHidingAMaskInLogsMember_FailsClosed()
+    {
+        Should.Throw<InvalidOperationException>(() => CreateSut().MaskForLog(new NonStringLogOnlyShadow()));
     }
 
     [Fact]
