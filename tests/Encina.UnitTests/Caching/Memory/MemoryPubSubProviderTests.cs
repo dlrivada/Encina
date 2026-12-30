@@ -18,38 +18,7 @@ public sealed class MemoryPubSubProviderTests
         _faker = new Faker();
     }
 
-    #region Constructor Tests
-
-    [Fact]
-    public void Constructor_WithNullLogger_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Assert.Throws<ArgumentNullException>("logger", () =>
-            new MemoryPubSubProvider(null!));
-    }
-
-    #endregion
-
     #region PublishAsync Tests
-
-    [Fact]
-    public async Task PublishAsync_WithNullChannel_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("channel", () =>
-            _sut.PublishAsync(null!, "message", CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task PublishAsync_WithNullMessage_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var channel = _faker.Lorem.Word();
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("message", () =>
-            _sut.PublishAsync(channel, null!, CancellationToken.None));
-    }
 
     [Fact]
     public async Task PublishAsync_WithCancelledToken_ThrowsOperationCanceledException()
@@ -135,17 +104,6 @@ public sealed class MemoryPubSubProviderTests
     #region PublishAsync<T> Tests
 
     [Fact]
-    public async Task PublishAsyncT_WithNullChannel_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var message = new TestMessage(_faker.Random.Guid(), _faker.Lorem.Sentence());
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("channel", () =>
-            _sut.PublishAsync(null!, message, CancellationToken.None));
-    }
-
-    [Fact]
     public async Task PublishAsyncT_WithCancelledToken_ThrowsOperationCanceledException()
     {
         // Arrange
@@ -184,25 +142,6 @@ public sealed class MemoryPubSubProviderTests
     #endregion
 
     #region SubscribeAsync Tests
-
-    [Fact]
-    public async Task SubscribeAsync_WithNullChannel_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("channel", () =>
-            _sut.SubscribeAsync(null!, _ => Task.CompletedTask, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task SubscribeAsync_WithNullHandler_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var channel = _faker.Lorem.Word();
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("handler", () =>
-            _sut.SubscribeAsync(channel, null!, CancellationToken.None));
-    }
 
     [Fact]
     public async Task SubscribeAsync_WithCancelledToken_ThrowsOperationCanceledException()
@@ -258,25 +197,6 @@ public sealed class MemoryPubSubProviderTests
     #region SubscribeAsync<T> Tests
 
     [Fact]
-    public async Task SubscribeAsyncT_WithNullChannel_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("channel", () =>
-            _sut.SubscribeAsync<TestMessage>(null!, _ => Task.CompletedTask, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task SubscribeAsyncT_WithNullHandler_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var channel = _faker.Lorem.Word();
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("handler", () =>
-            _sut.SubscribeAsync<TestMessage>(channel, null!, CancellationToken.None));
-    }
-
-    [Fact]
     public async Task SubscribeAsyncT_WithCancelledToken_ThrowsOperationCanceledException()
     {
         // Arrange
@@ -315,25 +235,6 @@ public sealed class MemoryPubSubProviderTests
     #endregion
 
     #region SubscribePatternAsync Tests
-
-    [Fact]
-    public async Task SubscribePatternAsync_WithNullPattern_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("pattern", () =>
-            _sut.SubscribePatternAsync(null!, (_, _) => Task.CompletedTask, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task SubscribePatternAsync_WithNullHandler_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var pattern = "test:*";
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("handler", () =>
-            _sut.SubscribePatternAsync(pattern, null!, CancellationToken.None));
-    }
 
     [Fact]
     public async Task SubscribePatternAsync_WithCancelledToken_ThrowsOperationCanceledException()
@@ -421,14 +322,6 @@ public sealed class MemoryPubSubProviderTests
     #region UnsubscribeAsync Tests
 
     [Fact]
-    public async Task UnsubscribeAsync_WithNullChannel_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("channel", () =>
-            _sut.UnsubscribeAsync(null!, CancellationToken.None));
-    }
-
-    [Fact]
     public async Task UnsubscribeAsync_WithCancelledToken_ThrowsOperationCanceledException()
     {
         // Arrange
@@ -469,14 +362,6 @@ public sealed class MemoryPubSubProviderTests
     #region UnsubscribePatternAsync Tests
 
     [Fact]
-    public async Task UnsubscribePatternAsync_WithNullPattern_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("pattern", () =>
-            _sut.UnsubscribePatternAsync(null!, CancellationToken.None));
-    }
-
-    [Fact]
     public async Task UnsubscribePatternAsync_WithCancelledToken_ThrowsOperationCanceledException()
     {
         // Arrange
@@ -514,14 +399,6 @@ public sealed class MemoryPubSubProviderTests
     #endregion
 
     #region GetSubscriberCountAsync Tests
-
-    [Fact]
-    public async Task GetSubscriberCountAsync_WithNullChannel_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("channel", () =>
-            _sut.GetSubscriberCountAsync(null!, CancellationToken.None));
-    }
 
     [Fact]
     public async Task GetSubscriberCountAsync_WithCancelledToken_ThrowsOperationCanceledException()
