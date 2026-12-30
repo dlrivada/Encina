@@ -1,4 +1,7 @@
 using System.Reflection;
+using Encina.OpenTelemetry;
+using Encina.OpenTelemetry.Cdc;
+using Encina.OpenTelemetry.MessagingStores;
 using Encina.OpenTelemetry.Migrations;
 using Encina.OpenTelemetry.Modules;
 using Encina.OpenTelemetry.QueryCache;
@@ -13,7 +16,7 @@ using Microsoft.Extensions.Hosting;
 namespace Encina.GuardTests.Infrastructure.OpenTelemetry;
 
 /// <summary>
-/// Issue #4316: the metrics initializers take no checked arguments, so their guard surface is
+/// Issues #4315 and #4316: the metrics initializers take no checked arguments, so their guard surface is
 /// "a missing optional dependency is a valid input": start and stop succeed and create only what the
 /// registrations call for.
 /// </summary>
@@ -31,6 +34,12 @@ public sealed class MetricsInitializerGuardTests
         await initializer.StopAsync(CancellationToken.None);
         HoldsMetrics(initializer).ShouldBeFalse();
         return created;
+    }
+
+    private static async Task StartAndStop(IHostedService initializer)
+    {
+        await Should.NotThrowAsync(() => initializer.StartAsync(CancellationToken.None));
+        await Should.NotThrowAsync(() => initializer.StopAsync(CancellationToken.None));
     }
 
     private static ServiceProvider Provider(Action<IServiceCollection>? configure = null)
@@ -96,4 +105,16 @@ public sealed class MetricsInitializerGuardTests
         (await StartThenStopAsync(new QueryCacheMetricsInitializer())).ShouldBeTrue();
         (await StartThenStopAsync(new RepositoryMetricsInitializer())).ShouldBeTrue();
     }
+
+    [Fact]
+    public async Task DatabasePoolMetricsInitializer_WithoutAHealthMonitor_StartsAndStops() =>
+        await StartAndStop(new DatabasePoolMetricsInitializer(Provider()));
+
+    [Fact]
+    public async Task ShardedCdcMetricsInitializer_WithoutCallbacks_StartsAndStops() =>
+        await StartAndStop(new ShardedCdcMetricsInitializer(Provider()));
+
+    [Fact]
+    public async Task MessagingStoreMetricsInitializer_WithoutCallbacks_StartsAndStops() =>
+        await StartAndStop(new MessagingStoreMetricsInitializer(Provider()));
 }

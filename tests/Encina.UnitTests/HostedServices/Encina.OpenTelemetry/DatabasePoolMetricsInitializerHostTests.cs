@@ -34,16 +34,17 @@ public sealed class DatabasePoolMetricsInitializerHostTests
         using var host = BuildHost<DatabasePoolMetricsInitializer>(s => s.AddSingleton(monitor));
         await host.StartAsync();
 
-        ObserveEncinaGauges();
+        ObserveEncinaGauges("Encina.db.");
 
-        reads.ShouldBeGreaterThan(0);
+        // The connections active, connections idle and utilization gauges each read the pool once.
+        reads.ShouldBe(3);
         ShouldNotBeStopping(host);
         await host.StopAsync();
         ShouldHaveLoggedNoWarningOrError(host);
     }
 
     [Fact]
-    public async Task HostStartWithoutAMonitor_StartsAndStopsWithoutRegisteringGauges()
+    public async Task HostStartWithoutAMonitor_StartsAndStopsCleanly()
     {
         using var host = BuildHost<DatabasePoolMetricsInitializer>();
 
@@ -81,7 +82,7 @@ public sealed class DatabasePoolMetricsInitializerHostTests
         await Should.NotThrowAsync(() => service.StartAsync(CancellationToken.None));
         await service.StopAsync(CancellationToken.None);
 
-        ObserveEncinaGauges();
-        reads.ShouldBeGreaterThan(0);
+        ObserveEncinaGauges("Encina.db.");
+        reads.ShouldBe(6);
     }
 }

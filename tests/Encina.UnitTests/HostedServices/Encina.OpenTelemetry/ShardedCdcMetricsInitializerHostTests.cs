@@ -34,16 +34,16 @@ public sealed class ShardedCdcMetricsInitializerHostTests
         using var host = BuildHost<ShardedCdcMetricsInitializer>(s => s.AddSingleton(callbacks));
         await host.StartAsync();
 
-        ObserveEncinaGauges();
+        ObserveEncinaGauges("encina.cdc.sharded.");
 
-        reads.ShouldBeGreaterThan(0);
+        reads.ShouldBe(2);
         ShouldNotBeStopping(host);
         await host.StopAsync();
         ShouldHaveLoggedNoWarningOrError(host);
     }
 
     [Fact]
-    public async Task HostStartWithoutCallbacks_StartsAndStopsWithoutRegisteringGauges()
+    public async Task HostStartWithoutCallbacks_StartsAndStopsCleanly()
     {
         using var host = BuildHost<ShardedCdcMetricsInitializer>();
 
@@ -81,7 +81,7 @@ public sealed class ShardedCdcMetricsInitializerHostTests
         await Should.NotThrowAsync(() => service.StartAsync(CancellationToken.None));
         await service.StopAsync(CancellationToken.None);
 
-        ObserveEncinaGauges();
-        reads.ShouldBeGreaterThan(0);
+        ObserveEncinaGauges("encina.cdc.sharded.");
+        reads.ShouldBe(4);
     }
 }

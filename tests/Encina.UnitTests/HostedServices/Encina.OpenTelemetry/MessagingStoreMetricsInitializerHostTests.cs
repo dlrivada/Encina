@@ -24,9 +24,10 @@ public sealed class MessagingStoreMetricsInitializerHostTests
         using var host = BuildHost<MessagingStoreMetricsInitializer>(s => s.AddSingleton(callbacks));
         await host.StartAsync();
 
-        ObserveEncinaGauges();
+        ObserveEncinaGauges("encina.outbox.pending_count");
+        ObserveEncinaGauges("encina.saga.active_count");
 
-        reads.ShouldBeGreaterThan(0);
+        reads.ShouldBe(2);
         ShouldNotBeStopping(host);
         await host.StopAsync();
         ShouldHaveLoggedNoWarningOrError(host);
@@ -73,7 +74,8 @@ public sealed class MessagingStoreMetricsInitializerHostTests
         await Should.NotThrowAsync(() => service.StartAsync(CancellationToken.None));
         await service.StopAsync(CancellationToken.None);
 
-        ObserveEncinaGauges();
-        reads.ShouldBeGreaterThan(0);
+        ObserveEncinaGauges("encina.outbox.pending_count");
+        ObserveEncinaGauges("encina.saga.active_count");
+        reads.ShouldBe(4);
     }
 }

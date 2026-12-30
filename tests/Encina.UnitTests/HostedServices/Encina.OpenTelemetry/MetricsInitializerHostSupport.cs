@@ -1,4 +1,5 @@
 using System.Diagnostics.Metrics;
+using Encina.OpenTelemetry;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Testing;
 
@@ -6,24 +7,30 @@ namespace Encina.UnitTests.HostedServices.OpenTelemetryHost;
 
 /// <summary>
 /// Shared plumbing of the host tests of the Encina.OpenTelemetry metrics initializers: a real
-/// <see cref="IHost"/> that runs one initializer, a log capture and a <see cref="MeterListener"/> that
-/// pulls the observable gauges, so a test sees the effect of <c>StartAsync</c> on the host and not on a
-/// hand-built instance.
+/// <see cref="IHost"/> built through <c>AddEncinaOpenTelemetry</c>, a log capture and a
+/// <see cref="MeterListener"/> that pulls the observable gauges, so a test sees the effect of
+/// <c>StartAsync</c> on the host and not on a hand-built instance.
 /// </summary>
 internal static class MetricsInitializerHostSupport
 {
-    /// <summary>Builds a host that runs <typeparamref name="TInitializer"/> with fake logging.</summary>
+    /// <summary>
+    /// Builds a host with the public registration and fake logging, and fails if it does not
+    /// register <typeparamref name="TInitializer"/>.
+    /// </summary>
     public static IHost BuildHost<TInitializer>(Action<IServiceCollection>? configure = null)
         where TInitializer : class, IHostedService
     {
-        return new HostBuilder()
+        var host = new HostBuilder()
             .ConfigureServices(services =>
             {
                 services.AddLogging(logging => logging.AddFakeLogging());
                 configure?.Invoke(services);
-                services.AddHostedService<TInitializer>();
+                services.AddEncinaOpenTelemetry();
             })
             .Build();
+
+        host.Services.GetServices<IHostedService>().OfType<TInitializer>().Count().ShouldBe(1);
+        return host;
     }
 
     /// <summary>Gets the log records the host captured.</summary>
@@ -40,16 +47,19 @@ internal static class MetricsInitializerHostSupport
             .ApplicationStopping.IsCancellationRequested.ShouldBeFalse();
 
     /// <summary>
-    /// Pulls every observable instrument of the <c>Encina</c> meter once, which invokes the gauge
-    /// callbacks the initializers registered.
+    /// Pulls once the observable instruments of the <c>Encina</c> meter whose name starts with
+    /// <paramref name="namePrefix"/>. The meter is static, so a prefix keeps the gauges that other
+    /// tests of the process registered, and their callbacks, out of the pull.
     /// </summary>
-    public static void ObserveEncinaGauges()
+    public static void ObserveEncinaGauges(string namePrefix)
     {
         using var listener = new MeterListener
         {
             InstrumentPublished = (instrument, meterListener) =>
             {
-                if (instrument.IsObservable && instrument.Meter.Name == "Encina")
+                if (instrument.IsObservable
+                    && instrument.Meter.Name == "Encina"
+                    && instrument.Name.StartsWith(namePrefix, StringComparison.Ordinal))
                 {
                     meterListener.EnableMeasurementEvents(instrument);
                 }
