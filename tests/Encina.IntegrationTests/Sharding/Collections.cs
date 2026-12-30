@@ -2,6 +2,8 @@ using System.Diagnostics.CodeAnalysis;
 
 using Encina.TestInfrastructure.Fixtures.Sharding;
 
+using Microsoft.EntityFrameworkCore;
+
 using Xunit;
 
 namespace Encina.IntegrationTests.Sharding;
@@ -102,6 +104,22 @@ public class ShardingEFCorePostgreSqlCollection : ICollectionFixture<ShardedPost
 [SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "xUnit requires collection types to end with 'Collection'")]
 public class ShardingEFCoreMySqlCollection : ICollectionFixture<ShardedMySqlFixture>
 {
+    /// <summary>
+    /// Skip reason shared by every EF Core MySQL sharding and reference table test.
+    /// </summary>
+    internal const string SkipReason =
+        "Pomelo 9.0.0 does not support EF Core 10, so EF Core MySQL integration tests are skipped (#2086)";
+
+    /// <summary>
+    /// The EF Core MySQL provider configuration of a shard. It throws while no MySQL provider is referenced:
+    /// once a MySQL provider supports the EF Core version in use (#2086), restore its package reference in the
+    /// test project, replace the body with its configuration (for Pomelo,
+    /// <c>builder.UseMySql(connectionString, ServerVersion.AutoDetect(connectionString))</c>)
+    /// and remove the <c>Skip</c> arguments.
+    /// </summary>
+    internal static void ConfigureProvider<TContext>(DbContextOptionsBuilder<TContext> builder, string connectionString)
+        where TContext : DbContext =>
+        throw new NotSupportedException(SkipReason);
 }
 
 
