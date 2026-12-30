@@ -30,4 +30,37 @@ public class ServiceCollectionExtensionsGuardTests
         => Should.Throw<ArgumentNullException>(() =>
             new ServiceCollection().AddEncinaMongoDB(Substitute.For<IMongoClient>(), null!));
 
+    [Fact]
+    public void AddEncinaUnitOfWork_NullServices_Throws()
+        => Should.Throw<ArgumentNullException>(() =>
+                ((IServiceCollection)null!).AddEncinaUnitOfWork())
+            .ParamName.ShouldBe("services");
+
+    [Fact]
+    public void AddEncinaRepository_NullConfigure_Throws()
+        => Should.Throw<ArgumentNullException>(() =>
+                new ServiceCollection().AddEncinaRepository<TestEntity, Guid>(null!))
+            .ParamName.ShouldBe("configure");
+
+    [Fact]
+    public void AddEncinaBulkOperations_NullServices_Throws()
+        => Should.Throw<ArgumentNullException>(() =>
+                ((IServiceCollection)null!).AddEncinaBulkOperations<TestEntity, Guid>())
+            .ParamName.ShouldBe("services");
+
+    [Fact]
+    public void AddEncinaProcessingActivityMongoDB_NullServices_Throws()
+        => Should.Throw<ArgumentNullException>(() =>
+                ((IServiceCollection)null!).AddEncinaProcessingActivityMongoDB("mongodb://localhost"))
+            .ParamName.ShouldBe("services");
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void AddEncinaProcessingActivityMongoDB_BlankConnectionString_Throws(string connectionString)
+        => Should.Throw<ArgumentException>(() =>
+                new ServiceCollection().AddEncinaProcessingActivityMongoDB(connectionString))
+            .ParamName.ShouldBe("connectionString");
+
+    public class TestEntity { public Guid Id { get; set; } }
 }

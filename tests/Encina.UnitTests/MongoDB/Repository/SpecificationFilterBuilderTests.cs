@@ -268,13 +268,6 @@ public class SpecificationFilterBuilderTests
     #region Edge Case Tests
 
     [Fact]
-    public void BuildFilter_NullSpecification_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => _builder.BuildFilter(null!));
-    }
-
-    [Fact]
     public void BuildFilter_SpecialCharactersInStringSearch_DoesNotThrow()
     {
         // Arrange - using regex special characters
@@ -590,14 +583,6 @@ public class SpecificationFilterBuilderTests
 
         // Assert
         sort.ShouldBeNull();
-    }
-
-    [Fact]
-    public void BuildSortDefinition_NullSpecification_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            _builder.BuildSortDefinition(null!));
     }
 
     #endregion

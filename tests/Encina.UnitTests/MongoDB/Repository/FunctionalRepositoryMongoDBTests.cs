@@ -33,24 +33,6 @@ public class FunctionalRepositoryMongoDBTests
     #region Constructor Tests
 
     [Fact]
-    public void Constructor_NullCollection_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new FunctionalRepositoryMongoDB<TestDocument, Guid>(null!, d => d.Id));
-    }
-
-    [Fact]
-    public void Constructor_NullIdSelector_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new FunctionalRepositoryMongoDB<TestDocument, Guid>(
-                _mockCollection,
-                null!));
-    }
-
-    [Fact]
     public void Constructor_WithRequestContext_CreatesInstance()
     {
         // Arrange
@@ -271,14 +253,6 @@ public class FunctionalRepositoryMongoDBTests
     }
 
     [Fact]
-    public async Task ListAsync_NullSpecification_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => _repository.ListAsync((Specification<TestDocument>)null!));
-    }
-
-    [Fact]
     public async Task ListAsync_MongoException_ReturnsLeftWithPersistenceError()
     {
         // Arrange
@@ -345,14 +319,6 @@ public class FunctionalRepositoryMongoDBTests
         result.IfLeft(error => error.Message.ShouldContain("not found"));
     }
 
-    [Fact]
-    public async Task FirstOrDefaultAsync_NullSpecification_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => _repository.FirstOrDefaultAsync(null!));
-    }
-
     #endregion
 
     #region CountAsync Tests
@@ -411,14 +377,6 @@ public class FunctionalRepositoryMongoDBTests
         // Assert
         result.IsRight.ShouldBeTrue();
         result.IfRight(count => count.ShouldBe(2));
-    }
-
-    [Fact]
-    public async Task CountAsync_NullSpecification_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => _repository.CountAsync(null!));
     }
 
     #endregion
@@ -499,14 +457,6 @@ public class FunctionalRepositoryMongoDBTests
         // Assert
         result.IsRight.ShouldBeTrue();
         result.IfRight(any => any.ShouldBeTrue());
-    }
-
-    [Fact]
-    public async Task AnyAsync_NullSpecification_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => _repository.AnyAsync(null!));
     }
 
     #endregion
@@ -689,14 +639,6 @@ public class FunctionalRepositoryMongoDBTests
         result.IsRight.ShouldBeTrue();
     }
 
-    [Fact]
-    public async Task DeleteAsync_NullEntity_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => _repository.DeleteAsync((TestDocument)null!));
-    }
-
     #endregion
 
     #region AddRangeAsync Tests
@@ -724,14 +666,6 @@ public class FunctionalRepositoryMongoDBTests
         // Assert
         result.IsRight.ShouldBeTrue();
         result.IfRight(list => list.Count.ShouldBe(3));
-    }
-
-    [Fact]
-    public async Task AddRangeAsync_NullEntities_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => _repository.AddRangeAsync(null!));
     }
 
     #endregion
@@ -769,14 +703,6 @@ public class FunctionalRepositoryMongoDBTests
 
         // Assert
         result.IsRight.ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task UpdateRangeAsync_NullEntities_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => _repository.UpdateRangeAsync(null!));
     }
 
     [Fact]
@@ -821,14 +747,6 @@ public class FunctionalRepositoryMongoDBTests
         // Assert
         result.IsRight.ShouldBeTrue();
         result.IfRight(count => count.ShouldBe(2));
-    }
-
-    [Fact]
-    public async Task DeleteRangeAsync_NullSpecification_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => _repository.DeleteRangeAsync(null!));
     }
 
     [Fact]

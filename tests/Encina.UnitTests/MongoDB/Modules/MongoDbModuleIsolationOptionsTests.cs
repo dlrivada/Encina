@@ -106,38 +106,6 @@ public sealed class MongoDbModuleIsolationOptionsTests
     }
 
     [Fact]
-    public void GetDatabaseName_NullBaseName_ThrowsArgumentException()
-    {
-        var options = new MongoDbModuleIsolationOptions();
-
-        Should.Throw<ArgumentException>(() => options.GetDatabaseName(null!, "Orders"));
-    }
-
-    [Fact]
-    public void GetDatabaseName_EmptyBaseName_ThrowsArgumentException()
-    {
-        var options = new MongoDbModuleIsolationOptions();
-
-        Should.Throw<ArgumentException>(() => options.GetDatabaseName("", "Orders"));
-    }
-
-    [Fact]
-    public void GetDatabaseName_NullModuleName_ThrowsArgumentException()
-    {
-        var options = new MongoDbModuleIsolationOptions();
-
-        Should.Throw<ArgumentException>(() => options.GetDatabaseName("MyApp", null!));
-    }
-
-    [Fact]
-    public void GetDatabaseName_EmptyModuleName_ThrowsArgumentException()
-    {
-        var options = new MongoDbModuleIsolationOptions();
-
-        Should.Throw<ArgumentException>(() => options.GetDatabaseName("MyApp", ""));
-    }
-
-    [Fact]
     public void GetDatabaseName_ModuleNameIsLowered()
     {
         var options = new MongoDbModuleIsolationOptions();
