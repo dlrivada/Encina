@@ -336,7 +336,7 @@ public static class StreamingShouldlyExtensions
         return validationError[0];
     }
 
-    // The substring match on the message is a fallback for errors without a field list (removal: #2322).
+    // The substring match on the message stays as a fallback, also when a field list exists (removal: #2322).
     private static bool MentionsProperty(EncinaError error, string propertyName)
         => error.GetValidationErrors().Any(v => v.PropertyName?.Equals(propertyName, StringComparison.OrdinalIgnoreCase) is true)
            || error.Message.Contains(propertyName, StringComparison.OrdinalIgnoreCase)

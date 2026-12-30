@@ -465,16 +465,20 @@ public sealed class StreamingShouldlyExtensionsTests
         found.ShouldBe(error);
     }
 
-    [Fact]
-    public async Task ShouldContainValidationErrorForAsync_WhenPropertyIsAbsentFromTheValidationErrorList_Throws()
+    [Theory]
+    [InlineData("Name")]
+    [InlineData("EmailAddress")]
+    [InlineData(null)]
+    public async Task ShouldContainValidationErrorForAsync_WhenPropertyIsAbsentFromTheValidationErrorList_Throws(
+        string? listedProperty)
     {
-        var stream = CreateStream(Either<EncinaError, int>.Left(ValidationFailureFor("Name")));
+        var stream = CreateStream(Either<EncinaError, int>.Left(ValidationFailureFor(listedProperty)));
 
         await Assert.ThrowsAsync<ShouldAssertException>(
             async () => await stream.ShouldContainValidationErrorForAsync("Email"));
     }
 
-    private static EncinaError ValidationFailureFor(string propertyName) =>
+    private static EncinaError ValidationFailureFor(string? propertyName) =>
         EncinaErrors.Validation(
             "Something is wrong",
             new Dictionary<string, object?>
