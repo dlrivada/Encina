@@ -61,7 +61,7 @@ try {
         $rest = [System.Collections.Generic.List[object]]::new()
         $afterSeparator = $false
         for ($i = $v + 1; $i -lt $tokens.Count; $i++) {
-            if (-not $afterSeparator -and -not $tokens[$i].Quoted -and $tokens[$i].Value -ceq '--') { $afterSeparator = $true; continue }
+            if (-not $afterSeparator -and -not $tokens[$i].Dynamic -and $tokens[$i].Value -ceq '--') { $afterSeparator = $true; continue }
             if ($afterSeparator) { $rest.Add($tokens[$i]) } else { $args5721.Add($tokens[$i]) }
         }
 

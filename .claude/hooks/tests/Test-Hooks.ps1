@@ -2411,6 +2411,11 @@ exit 1
         @('PowerShell', 'dotnet run --project src\X -- -m:2', 2, 'a flag after -- belongs to the program', 'dotnet run'),
         @('PowerShell', 'dotnet test -- --no-build', 2, '--no-build after -- belongs to the test host', 'dotnet test'),
         @('PowerShell', 'dotnet run -c Release', 2, 'a value option is not a file-based app', 'dotnet run'),
+        # Denied: a quoted -- is the same separator (the program receives the same argument).
+        @('PowerShell', 'dotnet run "--" --no-build', 2, 'a quoted -- is the separator: --no-build after it belongs to the program', 'dotnet run'),
+        @('Bash', 'dotnet run "--" --no-build', 2, 'Bash: a quoted -- is the separator', 'dotnet run'),
+        @('PowerShell', "dotnet test '--' -m:2", 2, 'a single-quoted -- hides the flag after it', 'dotnet test'),
+        @('PowerShell', 'dotnet run -m:2 "--" --no-build', 0, 'a quoted -- after the flag is fine', ''),
         # Denied inside chains and bodies, PowerShell syntax.
         @('PowerShell', 'Set-Location x; dotnet build', 2, 'after ;', 'dotnet build'),
         @('PowerShell', 'git status && dotnet test', 2, 'after &&', 'dotnet test'),

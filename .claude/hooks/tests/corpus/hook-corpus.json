@@ -1281,6 +1281,17 @@
       "note": "The words in a string argument are not a dotnet call."
     },
     {
+      "id": "m-5721-quoted-separator-deny",
+      "messageContains": ["dotnet run", "-maxcpucount:2"],
+      "hook": "require-maxcpucount.ps1",
+      "tool": "PowerShell",
+      "command": "dotnet run \"--\" --no-build",
+      "expect": "deny",
+      "source": "#5721",
+      "pending": null,
+      "note": "A quoted -- reaches the program as the same separator, so a --no-build after it is an application argument and no build exemption."
+    },
+    {
       "id": "g-5518-reviewer-scratchpad-selftest-gettemppath-allow",
       "hook": "guard-orchestrator-writes.ps1",
       "agent": "adversarial-reviewer",
