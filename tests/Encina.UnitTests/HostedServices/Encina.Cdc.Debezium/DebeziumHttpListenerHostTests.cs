@@ -127,15 +127,22 @@ public sealed class DebeziumHttpListenerHostTests
         // This request's context is held before the stop begins.
         await accept.WaitForReceivedAsync(receivedBeforeQueued + 1);
 
+        var requestedBeforeStop = accept.Requested;
         var stop = StopWhileReadingBodyAsync(sut);
 
         // The stop drains the request the listener holds; the queued event was not accepted.
         var answer = await ReadAnswerAsync(queuedStream);
 
-        // The drain now waits for a request that never comes: only the advancing clock ends it.
+        // The drain asks for one accept to take the queued request and, once it has aborted it, for another that
+        // never comes: only then may the clock end the drain. Advancing earlier would skip the queued request, as
+        // on Windows the answer arrives (http.sys resets the connection) before the drain has taken it.
         while (!stop.IsCompleted)
         {
-            clock.Advance(TimeSpan.FromSeconds(1));
+            if (accept.Requested >= requestedBeforeStop + 2)
+            {
+                clock.Advance(TimeSpan.FromSeconds(1));
+            }
+
             await Task.Delay(10);
         }
 
@@ -288,12 +295,18 @@ public sealed class DebeziumHttpListenerHostTests
         private readonly Channel<HttpListenerContext> _held = System.Threading.Channels.Channel.CreateUnbounded<HttpListenerContext>();
         private Task? _pump;
         private int _received;
+        private int _requested;
 
         /// <summary>How many requests the listener has handed over so far.</summary>
         public int Received => Volatile.Read(ref _received);
 
+        /// <summary>How many accepts the service (its loop and its stop's drain) has asked for so far.</summary>
+        public int Requested => Volatile.Read(ref _requested);
+
         public Task<HttpListenerContext> AcceptAsync(HttpListener listener)
         {
+            Interlocked.Increment(ref _requested);
+
             // The service calls this from one loop at a time (then from the drain), so the pump starts once.
             _pump ??= PumpAsync(listener);
             return HandOverAsync();
@@ -550,13 +563,11 @@ public sealed class DebeziumHttpListenerHostTests
                 var host = new HostBuilder()
                     .ConfigureServices(services =>
                     {
-                        services.AddSingleton<IHostedService>(_ => accept is null
-                            ? new DebeziumHttpListener(CreateOptions(port), channel, logger)
-                            : new DebeziumHttpListener(CreateOptions(port), channel, logger)
-                            {
-                                AcceptContextAsync = accept,
-                                TimeProvider = clock ?? TimeProvider.System
-                            });
+                        services.AddSingleton<IHostedService>(_ => new DebeziumHttpListener(CreateOptions(port), channel, logger)
+                        {
+                            AcceptContextAsync = accept ?? (static listener => listener.GetContextAsync()),
+                            TimeProvider = clock ?? TimeProvider.System
+                        });
                     })
                     .Build();
 
