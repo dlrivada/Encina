@@ -16,7 +16,9 @@ public abstract class NonceStoreContract
 {
     private const string Nonce = "nonce-1";
 
-    private static readonly TimeSpan Expiry = TimeSpan.FromMinutes(10);
+    // Shorter than the 5-minute cleanup sweep of InMemoryNonceStore, so the facts below prove that the add
+    // itself honours the expiry instead of relying on the sweep to have removed the entry.
+    private static readonly TimeSpan Expiry = TimeSpan.FromMinutes(2);
 
     /// <summary>The controllable clock the store under test reads.</summary>
     protected FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 12, 30, 12, 0, 0, TimeSpan.Zero));
@@ -51,9 +53,9 @@ public abstract class NonceStoreContract
     public async Task TryAddAsync_RefusedReplay_DoesNotExtendTheExpiry()
     {
         await Store.TryAddAsync(Nonce, Expiry);
-        Clock.Advance(TimeSpan.FromMinutes(6));
+        Clock.Advance(Expiry / 2);
         await Store.TryAddAsync(Nonce, Expiry);
-        Clock.Advance(TimeSpan.FromMinutes(4));
+        Clock.Advance(Expiry / 2);
 
         (await Store.ExistsAsync(Nonce)).ShouldBeFalse();
     }
