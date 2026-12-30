@@ -15,10 +15,10 @@ namespace Encina.OpenTelemetry.Resharding;
 /// an OpenTelemetry meter listener starts collecting.
 /// </para>
 /// <para>
-/// If no <see cref="ReshardingMetricsCallbacks"/> is registered (i.e., resharding
-/// is not enabled), this service completes without creating any metrics.
-/// When callbacks are available, the service creates the <see cref="ReshardingMetrics"/>
-/// instance and initializes all instruments.
+/// The service creates the <see cref="ReshardingMetrics"/> instance when
+/// <see cref="ReshardingMetricsCallbacks"/> is registered, or, with no-op callbacks, when
+/// <see cref="IReshardingOrchestrator"/> is registered. Otherwise it completes without
+/// creating any metrics. The orchestrator is never resolved.
 /// </para>
 /// </remarks>
 internal sealed class ReshardingMetricsInitializer : IHostedService
@@ -41,9 +41,11 @@ internal sealed class ReshardingMetricsInitializer : IHostedService
             // Auto-create a no-op callback if resharding orchestrator is registered
             // but no explicit callbacks were provided. This ensures counters and histograms
             // are still active for recording, even without an observable gauge data source.
-            var orchestrator = _serviceProvider.GetService<IReshardingOrchestrator>();
+            // Ask whether it is registered instead of resolving it: building the orchestrator needs
+            // services the application may not have, which would fail the host start.
+            var registrations = _serviceProvider.GetService<IServiceProviderIsService>();
 
-            if (orchestrator is not null)
+            if (registrations?.IsService(typeof(IReshardingOrchestrator)) == true)
             {
                 callbacks = new ReshardingMetricsCallbacks(
                     rowsPerSecondCallback: () => 0.0,
