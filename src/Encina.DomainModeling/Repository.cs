@@ -638,12 +638,16 @@ public sealed record RepositoryError(
     /// Creates an error for a database operation failure.
     /// </summary>
     public static RepositoryError OperationFailed<TEntity>(string operation, Exception exception)
-        where TEntity : class =>
-        new(
+        where TEntity : class
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+
+        return new(
             $"Database operation '{operation}' failed for entity type '{typeof(TEntity).Name}': {exception.Message}",
             "REPOSITORY_OPERATION_FAILED",
             typeof(TEntity),
             InnerException: exception);
+    }
 
     /// <summary>
     /// Creates an error for invalid pagination parameters.
