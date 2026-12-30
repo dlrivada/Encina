@@ -21,7 +21,8 @@ namespace Encina.Messaging.RoutingSlip;
 /// <para>
 /// A run is bounded by the slip's own timeout, or by <see cref="RoutingSlipOptions.DefaultTimeout"/>.
 /// The token passed to the steps and the completion handler is cancelled by the caller's token or by
-/// that bound, measured with the runner's <see cref="TimeProvider"/>.
+/// that bound, measured with the runner's <see cref="TimeProvider"/>. A run whose elapsed time has reached
+/// the bound is past it even when the timer that cancels the token has not fired yet.
 /// </para>
 /// </remarks>
 public sealed class RoutingSlipRunner : IRoutingSlipRunner
@@ -77,6 +78,7 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(initialData);
 
+        var startedAt = _timeProvider.GetTimestamp();
         var routingSlipId = Guid.NewGuid();
         var stopwatch = Stopwatch.StartNew();
         var initialStepCount = definition.Steps.Count;
@@ -105,7 +107,7 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         using var expiry = new CancellationTokenSource();
         using var run = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, expiry.Token);
         using var timer = StartExpiryTimer(expiry, routingSlipId, timeout);
-        var bound = new RunBound(timeout, expiry.Token, cancellationToken);
+        var bound = new RunBound(_timeProvider, startedAt, timeout, expiry.Token, cancellationToken);
 
         try
         {
@@ -214,7 +216,7 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         {
             // Nothing new starts after the bound, whether or not the caller also cancelled: the
             // handler of the exception decides which of the two is reported.
-            bound.Expiry.ThrowIfCancellationRequested();
+            bound.ThrowIfElapsed();
 
             RoutingSlipLog.CompletionHandlerExecuting(_logger, context.RoutingSlipId);
             await definition.OnCompletion(data, context, runToken).ConfigureAwait(false);
@@ -222,7 +224,7 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         }
 
         // Work that ignored its token and finished late is still a run that overran its bound.
-        bound.Expiry.ThrowIfCancellationRequested();
+        bound.ThrowIfElapsed();
     }
 
     /// <summary>
@@ -294,6 +296,7 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         where TData : class, new()
     {
         runToken.ThrowIfCancellationRequested();
+        bound.ThrowIfElapsed();
 
         // Pop the next step
         var step = remainingSteps[0];
@@ -369,9 +372,25 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
     }
 
     /// <summary>The time bound of one run, told apart from the caller's cancellation.</summary>
-    private readonly record struct RunBound(TimeSpan Timeout, CancellationToken Expiry, CancellationToken Caller)
+    private readonly record struct RunBound(
+        TimeProvider Clock,
+        long StartedAt,
+        TimeSpan Timeout,
+        CancellationToken Expiry,
+        CancellationToken Caller)
     {
-        public bool Expired => Expiry.IsCancellationRequested && !Caller.IsCancellationRequested;
+        public bool Expired => Elapsed && !Caller.IsCancellationRequested;
+
+        // The elapsed time counts too: the timer callback that cancels Expiry can still be waiting for a thread.
+        private bool Elapsed => Expiry.IsCancellationRequested || Clock.GetElapsedTime(StartedAt) >= Timeout;
+
+        public void ThrowIfElapsed()
+        {
+            if (Elapsed)
+            {
+                throw new OperationCanceledException();
+            }
+        }
     }
 
     private sealed class StepProgress<TData>(TData initialData)
