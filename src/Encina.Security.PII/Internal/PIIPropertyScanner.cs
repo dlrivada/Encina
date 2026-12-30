@@ -126,26 +126,24 @@ internal static class PIIPropertyScanner
 
     // The member whose property-level attributes apply to <paramref name="property"/>: itself when it
     // carries a masking attribute, otherwise the nearest decorated member of the same name that it hides.
-    internal static PropertyInfo ResolveAttributeSource(PropertyInfo property)
-    {
-        if (HasMaskingAttribute(property))
-        {
-            return property;
-        }
+    internal static PropertyInfo ResolveAttributeSource(PropertyInfo property) =>
+        HasMaskingAttribute(property) ? property : FindHiddenDecoratedMember(property) ?? property;
 
+    private static PropertyInfo? FindHiddenDecoratedMember(PropertyInfo property)
+    {
         for (var baseType = property.DeclaringType?.BaseType; baseType is not null; baseType = baseType.BaseType)
         {
-            foreach (var candidate in baseType.GetProperties(
-                BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+            var candidate = Array.Find(
+                baseType.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
+                member => member.Name == property.Name && HasMaskingAttribute(member));
+
+            if (candidate is not null)
             {
-                if (candidate.Name == property.Name && HasMaskingAttribute(candidate))
-                {
-                    return candidate;
-                }
+                return candidate;
             }
         }
 
-        return property;
+        return null;
     }
 
     private static bool HasMaskingAttribute(PropertyInfo property) =>
