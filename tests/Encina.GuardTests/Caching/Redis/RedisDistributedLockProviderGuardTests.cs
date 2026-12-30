@@ -22,6 +22,16 @@ public sealed class RedisDistributedLockProviderGuardTests
             NullLogger<RedisDistributedLockProvider>.Instance);
 
     [Fact]
+    public async Task TryAcquireAsync_NullResource_Throws()
+        => (await Should.ThrowAsync<ArgumentNullException>(() =>
+            CreateProvider().TryAcquireAsync(
+                null!,
+                TimeSpan.FromSeconds(10),
+                TimeSpan.Zero,
+                TimeSpan.FromMilliseconds(100),
+                CancellationToken.None))).ParamName.ShouldBe("resource");
+
+    [Fact]
     public async Task AcquireAsync_NullResource_Throws()
         => await Should.ThrowAsync<ArgumentNullException>(() =>
             CreateProvider().AcquireAsync(null!, TimeSpan.FromSeconds(10), CancellationToken.None));
