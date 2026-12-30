@@ -280,7 +280,7 @@ Two known cases fail on every attempt, so each such event stalls the stream or i
 - One that has already consumed it (a Debezium Kafka parse failure, a Debezium DDL event) does not yield it again, and a later event saves a position past it.
 - One that reads again (a PostgreSQL decode failure) yields it again and does not advance.
 
-These cycle failures, including exceptions from the stream, are counted apart from event retries. After more than `MaxRetries` consecutive ones with no event handled in between, a placeholder entry (table `unknown`) is written to the dead letter store, if one is configured, and no position is saved. An exception from a position save also ends the cycle, but it repeats at the first backoff step and never reaches that entry.
+These cycle failures, including exceptions from the stream, are counted apart from event retries. After more than `MaxRetries` consecutive ones with no event handled in between, a placeholder entry (table `unknown`) is written to the dead letter store, if one is configured, and no position is saved. An exception from the position save after a successful dispatch also ends the cycle, but it repeats at the first backoff step and never reaches that entry.
 
 **Position saves.** A `Left` from `ICdcPositionStore.SavePositionAsync` after a successful dispatch is currently ignored.
 
