@@ -106,7 +106,8 @@ internal static class PIIPropertyScanner
         SensitiveDataAttribute? classSensitiveAttribute,
         MaskInLogsAttribute? classLogOnlyAttribute)
     {
-        // A member without an attribute of its own inherits the treatment of the member it hides.
+        // A member inherits the always-masked treatment ([PII], [SensitiveData]) of the member it hides,
+        // even when it carries only [MaskInLogs] itself.
         var source = ResolveAttributeSource(property);
 
         // A masking attribute on a value that cannot be masked must not be dropped silently:
@@ -124,18 +125,32 @@ internal static class PIIPropertyScanner
         return ResolveMetadata(property, source, setter, classAttribute, classSensitiveAttribute, classLogOnlyAttribute);
     }
 
-    // The member whose property-level attributes apply to <paramref name="property"/>: itself when it
-    // carries a masking attribute, otherwise the nearest decorated member of the same name that it hides.
+    // The member whose property-level attributes apply to <paramref name="property"/>. An always-masked
+    // attribute ([PII], [SensitiveData]) wins over [MaskInLogs] over the whole hiding chain, the member
+    // itself included: the nearest member carrying [PII] or [SensitiveData] is the source; only when none
+    // exists, the nearest member carrying [MaskInLogs]; otherwise the member itself.
     internal static PropertyInfo ResolveAttributeSource(PropertyInfo property) =>
-        HasMaskingAttribute(property) ? property : FindHiddenDecoratedMember(property) ?? property;
+        FindNearest(property, HasAlwaysMaskedAttribute)
+        ?? FindNearest(property, HasLogOnlyAttribute)
+        ?? property;
 
-    private static PropertyInfo? FindHiddenDecoratedMember(PropertyInfo property)
+    // The member itself, then the members of the same name it hides, nearest first. Public, protected and
+    // internal base members are considered (a private member cannot be hidden by a derived one).
+    private static PropertyInfo? FindNearest(PropertyInfo property, Func<PropertyInfo, bool> hasAttribute)
     {
+        if (hasAttribute(property))
+        {
+            return property;
+        }
+
+        const BindingFlags flags =
+            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+
         for (var baseType = property.DeclaringType?.BaseType; baseType is not null; baseType = baseType.BaseType)
         {
             var candidate = Array.Find(
-                baseType.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
-                member => member.Name == property.Name && HasMaskingAttribute(member));
+                baseType.GetProperties(flags),
+                member => member.Name == property.Name && IsHideable(member) && hasAttribute(member));
 
             if (candidate is not null)
             {
@@ -146,14 +161,21 @@ internal static class PIIPropertyScanner
         return null;
     }
 
-    private static bool HasMaskingAttribute(PropertyInfo property) =>
+    private static bool IsHideable(PropertyInfo member) =>
+        (member.GetMethod ?? member.SetMethod)?.IsPrivate == false;
+
+    private static bool HasAlwaysMaskedAttribute(PropertyInfo property) =>
         property.GetCustomAttribute<PIIAttribute>(inherit: true) is not null
-        || property.GetCustomAttribute<SensitiveDataAttribute>(inherit: true) is not null
-        || property.GetCustomAttribute<MaskInLogsAttribute>(inherit: true) is not null;
+        || property.GetCustomAttribute<SensitiveDataAttribute>(inherit: true) is not null;
+
+    private static bool HasLogOnlyAttribute(PropertyInfo property) =>
+        property.GetCustomAttribute<MaskInLogsAttribute>(inherit: true) is not null;
 
     // Precedence: an always-masked attribute ([PII], [SensitiveData]) wins over the log-only
     // [MaskInLogs] at any level, so adding [MaskInLogs] can never stop masking in responses or audit;
-    // within each kind the property-level attribute wins over the class-level one.
+    // within each kind the property-level attribute wins over the class-level one. The property-level
+    // attributes come from the source member (see ResolveAttributeSource), so an attribute inherited
+    // from a hidden member also wins over the class-level attribute of the derived type.
     private static PropertyMaskingMetadata? ResolveMetadata(
         PropertyInfo property,
         PropertyInfo source,
