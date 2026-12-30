@@ -137,6 +137,7 @@ internal sealed class MongoCdcConnector : ICdcConnector
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             connectionError = Left(CdcErrors.ConnectionFailed("Failed to open MongoDB Change Stream", ex));
             cursor = null!;
         }
@@ -144,6 +145,7 @@ internal sealed class MongoCdcConnector : ICdcConnector
         if (connectionError is not null)
         {
             yield return connectionError.Value;
+            cancellationToken.ThrowIfCancellationRequested();
             yield break;
         }
 
@@ -182,6 +184,8 @@ internal sealed class MongoCdcConnector : ICdcConnector
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                // A read that fails because of the cancellation is a cancellation, not a stream error.
+                cancellationToken.ThrowIfCancellationRequested();
                 streamError = Left(CdcErrors.StreamInterrupted(ex));
                 hasMore = false;
             }
@@ -189,6 +193,7 @@ internal sealed class MongoCdcConnector : ICdcConnector
             if (streamError is not null)
             {
                 yield return streamError.Value;
+                cancellationToken.ThrowIfCancellationRequested();
                 yield break;
             }
 
