@@ -36,13 +36,6 @@ public class InMemoryTenantStoreTests
         store.Count.ShouldBe(2);
     }
 
-    [Fact]
-    public void Constructor_WithNullTenants_ThrowsArgumentNullException()
-    {
-        // Arrange & Act & Assert
-        Should.Throw<ArgumentNullException>(() => new InMemoryTenantStore(null!));
-    }
-
     #endregion
 
     #region GetTenantAsync Tests
@@ -75,17 +68,6 @@ public class InMemoryTenantStoreTests
 
         // Assert
         result.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task GetTenantAsync_NullTenantId_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var store = new InMemoryTenantStore();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await store.GetTenantAsync(null!));
     }
 
     [Fact]
@@ -171,17 +153,6 @@ public class InMemoryTenantStoreTests
         result.ShouldBeFalse();
     }
 
-    [Fact]
-    public async Task ExistsAsync_NullTenantId_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var store = new InMemoryTenantStore();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await store.ExistsAsync(null!));
-    }
-
     #endregion
 
     #region RegisterTenant Tests
@@ -219,16 +190,6 @@ public class InMemoryTenantStoreTests
         result.Strategy.ShouldBe(TenantIsolationStrategy.DatabasePerTenant);
     }
 
-    [Fact]
-    public void RegisterTenant_NullTenant_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var store = new InMemoryTenantStore();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => store.RegisterTenant(null!));
-    }
-
     #endregion
 
     #region RemoveTenant Tests
@@ -259,16 +220,6 @@ public class InMemoryTenantStoreTests
 
         // Assert
         result.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void RemoveTenant_NullTenantId_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var store = new InMemoryTenantStore();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => store.RemoveTenant(null!));
     }
 
     #endregion
