@@ -77,6 +77,22 @@ public abstract class SanitizerContract
             .ShouldBe("<p><strong>Hi</strong></p>");
 
     [Fact]
+    public void Custom_AttributesAndProtocols_FollowTheProfileWhitelist()
+    {
+        var result = CreateSanitizer().Custom(
+            "<a href=\"https://ok.example/\" style=\"color:red\" id=\"x\">a</a>"
+                + "<a href=\"http://no.example/\">b</a><img src=\"ftp://no.example/i\" alt=\"c\">",
+            SanitizationProfiles.RichText);
+
+        result.ShouldContain("href=\"https://ok.example/\"");
+        result.ShouldContain("alt=\"c\"");
+        result.ShouldNotContain("style=");
+        result.ShouldNotContain("id=");
+        result.ShouldNotContain("http://");
+        result.ShouldNotContain("ftp://");
+    }
+
+    [Fact]
     public void SanitizeForSql_QuotesCommentsAndSeparators_AreNeutralized()
     {
         var result = CreateSanitizer().SanitizeForSql("a' OR 1=1; DROP TABLE t -- /* c */ xp_cmdshell");
@@ -95,11 +111,15 @@ public abstract class SanitizerContract
     [InlineData('&')]
     [InlineData('<')]
     [InlineData('>')]
+    [InlineData('"')]
+    [InlineData('\'')]
     public void SanitizeForShell_Metacharacter_IsNeutralized(char metacharacter)
     {
         var result = CreateSanitizer().SanitizeForShell($"a{metacharacter}b");
 
-        result.ShouldBe(OperatingSystem.IsWindows() ? $"a^{metacharacter}b" : $"'a{metacharacter}b'");
+        // POSIX: an embedded single quote closes the quoting, is escaped, and reopens it.
+        var posix = metacharacter == '\'' ? @"'a'\''b'" : $"'a{metacharacter}b'";
+        result.ShouldBe(OperatingSystem.IsWindows() ? $"a^{metacharacter}b" : posix);
     }
 
     [Fact]
@@ -118,6 +138,7 @@ public abstract class SanitizerContract
         var result = CreateSanitizer().SanitizeForXml("<a b=\"c\">&'\u0001\u000B\u001F ok\t</a>");
 
         result.ShouldNotContain("<");
+        result.ShouldNotContain(">");
         result.ShouldNotContain("\"");
         result.ShouldNotContain("'");
         XElement.Parse($"<r>{result}</r>", LoadOptions.PreserveWhitespace).Value
@@ -135,7 +156,7 @@ public sealed class DefaultSanitizerContractTests : SanitizerContract
 /// <summary>Behavior every <see cref="IOutputEncoder"/> implementation must honor, from its XML docs.</summary>
 public abstract class OutputEncoderContract
 {
-    private const string Input = "<a href='x?y=1&z=2#f'>\"q\" \\ / ; { } url(1)</a>\r\n ñ";
+    private const string Input = "<a href='x?y=1&z=2#f'>\"q\" \\ / ; { } url(1) &lt;</a>\r\n ñ";
 
     protected abstract IOutputEncoder CreateEncoder();
 
