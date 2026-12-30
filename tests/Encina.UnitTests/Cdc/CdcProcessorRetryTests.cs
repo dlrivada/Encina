@@ -41,7 +41,7 @@ public sealed class CdcProcessorRetryTests
         await using var harness = new Harness(reyields: false);
         harness.Dispatcher.Behavior = (changeEvent, _) => changeEvent.TableName == "A" ? Fail() : Succeed();
 
-        await harness.RunUntilAsync(() => harness.Positions.Saved.Count >= 1);
+        await harness.RunUntilAsync(() => !harness.Positions.Saved.IsEmpty);
         await harness.RunSomeMoreCyclesAsync();
 
         harness.DeadLetters.GetEntries().Count.ShouldBeGreaterThan(0);
@@ -236,7 +236,7 @@ public sealed class CdcProcessorRetryTests
         harness.Positions.Throws = throws;
         harness.Dispatcher.Behavior = (changeEvent, _) => changeEvent.TableName == "A" ? Fail() : Succeed();
 
-        await harness.RunUntilAsync(() => harness.Positions.Saved.Count >= 1);
+        await harness.RunUntilAsync(() => !harness.Positions.Saved.IsEmpty);
 
         harness.DeadLetters.GetEntries().Count.ShouldBe(1);
         harness.Positions.Saved.ShouldBe([2L]);
@@ -253,7 +253,7 @@ public sealed class CdcProcessorRetryTests
         harness.Dispatcher.Behavior = (changeEvent, attempt) =>
             changeEvent.TableName == "A" && attempt == 1 ? Fail() : Succeed();
 
-        await harness.RunUntilAsync(() => harness.Positions.Saved.Count >= 1);
+        await harness.RunUntilAsync(() => !harness.Positions.Saved.IsEmpty);
 
         harness.Dispatcher.Calls.ToList().ShouldBe(["A", "A", "B"]);
         harness.Positions.Saved.ShouldBe([2L]);
