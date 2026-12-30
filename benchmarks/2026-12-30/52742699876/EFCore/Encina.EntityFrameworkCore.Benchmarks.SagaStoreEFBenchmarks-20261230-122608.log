@@ -1,0 +1,299 @@
+// Validating benchmarks:
+// ***** BenchmarkRunner: Start   *****
+// ***** Found 4 benchmark(s) in total *****
+// ***** Building 1 exe(s) in Parallel: Start   *****
+// start dotnet restore gen.csproj /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.EntityFrameworkCore.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.EntityFrameworkCore.Benchmarks/.bdn/1
+// command took 3.52 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.EntityFrameworkCore.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --no-restore --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.EntityFrameworkCore.Benchmarks/.bdn/1
+// command took 157.21 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.EntityFrameworkCore.Benchmarks/.bdn/1/a --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.EntityFrameworkCore.Benchmarks/.bdn/1
+// command took 10.37 sec and exited with 0
+// ***** Done, took 00:02:51 (171.48 sec)   *****
+// Found 4 benchmarks:
+//   SagaStoreEFBenchmarks.GetAsync: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+//   SagaStoreEFBenchmarks.AddAsync: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+//   SagaStoreEFBenchmarks.UpdateAsync: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+//   SagaStoreEFBenchmarks.GetStuckSagasAsync: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+// **************************
+// Benchmark: SagaStoreEFBenchmarks.GetAsync: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.EntityFrameworkCore.Benchmarks-gen.dll --ipcPort 41037 --benchmarkName Encina.EntityFrameworkCore.Benchmarks.SagaStoreEFBenchmarks.GetSaga --job ShortRun --diagnoserRunMode 3 --benchmarkId 0 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.EntityFrameworkCore.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 443097000.00 ns, 443.0970 ms/op
+
+WorkloadWarmup   1: 1 op, 3852811.00 ns, 3.8528 ms/op
+WorkloadWarmup   2: 1 op, 265679.00 ns, 265.6790 us/op
+WorkloadWarmup   3: 1 op, 182372.00 ns, 182.3720 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 190468.00 ns, 190.4680 us/op
+WorkloadActual   2: 1 op, 225954.00 ns, 225.9540 us/op
+WorkloadActual   3: 1 op, 150943.00 ns, 150.9430 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 262062.00 ns, 262.0620 us/op
+WorkloadResult   1: 1 op, 190468.00 ns, 190.4680 us/op
+WorkloadResult   2: 1 op, 225954.00 ns, 225.9540 us/op
+WorkloadResult   3: 1 op, 150943.00 ns, 150.9430 us/op
+// GC:  0 0 0 10696 1
+
+// AfterAll
+// Benchmark Process 3818 has exited with code 0.
+
+Mean = 189.122 μs, StdErr = 21.664 μs (11.46%), N = 3, StdDev = 37.524 μs
+Min = 150.943 μs, Q1 = 170.706 μs, Median = 190.468 μs, Q3 = 208.211 μs, Max = 225.954 μs
+IQR = 37.505 μs, LowerFence = 114.447 μs, UpperFence = 264.469 μs
+ConfidenceInterval = [-495.449 μs; 873.692 μs] (CI 99.9%), Margin = 684.570 μs (361.97% of Mean)
+Skewness = -0.04, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 3 (75.0 %) benchmark(s) to run. Estimated finish 2026-12-30 12:29 (0h 0m from now) **
+// **************************
+// Benchmark: SagaStoreEFBenchmarks.AddAsync: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.EntityFrameworkCore.Benchmarks-gen.dll --ipcPort 45683 --benchmarkName Encina.EntityFrameworkCore.Benchmarks.SagaStoreEFBenchmarks.AddSaga --job ShortRun --diagnoserRunMode 3 --benchmarkId 1 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.EntityFrameworkCore.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 229051504.00 ns, 229.0515 ms/op
+
+WorkloadWarmup   1: 1 op, 440155.00 ns, 440.1550 us/op
+WorkloadWarmup   2: 1 op, 106449.00 ns, 106.4490 us/op
+WorkloadWarmup   3: 1 op, 98094.00 ns, 98.0940 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 85871.00 ns, 85.8710 us/op
+WorkloadActual   2: 1 op, 79168.00 ns, 79.1680 us/op
+WorkloadActual   3: 1 op, 68178.00 ns, 68.1780 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 147917.00 ns, 147.9170 us/op
+WorkloadResult   1: 1 op, 85871.00 ns, 85.8710 us/op
+WorkloadResult   2: 1 op, 79168.00 ns, 79.1680 us/op
+WorkloadResult   3: 1 op, 68178.00 ns, 68.1780 us/op
+// GC:  0 0 0 3256 1
+
+// AfterAll
+// Benchmark Process 3829 has exited with code 0.
+
+Mean = 77.739 μs, StdErr = 5.157 μs (6.63%), N = 3, StdDev = 8.933 μs
+Min = 68.178 μs, Q1 = 73.673 μs, Median = 79.168 μs, Q3 = 82.519 μs, Max = 85.871 μs
+IQR = 8.847 μs, LowerFence = 60.403 μs, UpperFence = 95.789 μs
+ConfidenceInterval = [-85.226 μs; 240.704 μs] (CI 99.9%), Margin = 162.965 μs (209.63% of Mean)
+Skewness = -0.16, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 2 (50.0 %) benchmark(s) to run. Estimated finish 2026-12-30 12:29 (0h 0m from now) **
+// **************************
+// Benchmark: SagaStoreEFBenchmarks.UpdateAsync: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.EntityFrameworkCore.Benchmarks-gen.dll --ipcPort 42267 --benchmarkName Encina.EntityFrameworkCore.Benchmarks.SagaStoreEFBenchmarks.UpdateSaga --job ShortRun --diagnoserRunMode 3 --benchmarkId 2 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.EntityFrameworkCore.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 231847577.00 ns, 231.8476 ms/op
+
+WorkloadWarmup   1: 1 op, 401322.00 ns, 401.3220 us/op
+WorkloadWarmup   2: 1 op, 110166.00 ns, 110.1660 us/op
+WorkloadWarmup   3: 1 op, 93986.00 ns, 93.9860 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 127249.00 ns, 127.2490 us/op
+WorkloadActual   2: 1 op, 80461.00 ns, 80.4610 us/op
+WorkloadActual   3: 1 op, 76083.00 ns, 76.0830 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 141135.00 ns, 141.1350 us/op
+WorkloadResult   1: 1 op, 127249.00 ns, 127.2490 us/op
+WorkloadResult   2: 1 op, 80461.00 ns, 80.4610 us/op
+WorkloadResult   3: 1 op, 76083.00 ns, 76.0830 us/op
+// GC:  0 0 0 5656 1
+
+// AfterAll
+// Benchmark Process 3839 has exited with code 0.
+
+Mean = 94.598 μs, StdErr = 16.375 μs (17.31%), N = 3, StdDev = 28.361 μs
+Min = 76.083 μs, Q1 = 78.272 μs, Median = 80.461 μs, Q3 = 103.855 μs, Max = 127.249 μs
+IQR = 25.583 μs, LowerFence = 39.898 μs, UpperFence = 142.230 μs
+ConfidenceInterval = [-422.821 μs; 612.017 μs] (CI 99.9%), Margin = 517.419 μs (546.97% of Mean)
+Skewness = 0.37, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 1 (25.0 %) benchmark(s) to run. Estimated finish 2026-12-30 12:29 (0h 0m from now) **
+// **************************
+// Benchmark: SagaStoreEFBenchmarks.GetStuckSagasAsync: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.EntityFrameworkCore.Benchmarks-gen.dll --ipcPort 35091 --benchmarkName Encina.EntityFrameworkCore.Benchmarks.SagaStoreEFBenchmarks.GetStuckSagas --job ShortRun --diagnoserRunMode 3 --benchmarkId 3 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.EntityFrameworkCore.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+WorkloadJitting  1: 1 op, 457115485.00 ns, 457.1155 ms/op
+
+WorkloadWarmup   1: 1 op, 4939171.00 ns, 4.9392 ms/op
+WorkloadWarmup   2: 1 op, 1318673.00 ns, 1.3187 ms/op
+WorkloadWarmup   3: 1 op, 1263820.00 ns, 1.2638 ms/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 1324054.00 ns, 1.3241 ms/op
+WorkloadActual   2: 1 op, 1271484.00 ns, 1.2715 ms/op
+WorkloadActual   3: 1 op, 1265243.00 ns, 1.2652 ms/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 1391459.00 ns, 1.3915 ms/op
+WorkloadResult   1: 1 op, 1324054.00 ns, 1.3241 ms/op
+WorkloadResult   2: 1 op, 1271484.00 ns, 1.2715 ms/op
+WorkloadResult   3: 1 op, 1265243.00 ns, 1.2652 ms/op
+// GC:  0 0 0 334592 1
+
+// AfterAll
+// Benchmark Process 3855 has exited with code 0.
+
+Mean = 1.287 ms, StdErr = 0.019 ms (1.45%), N = 3, StdDev = 0.032 ms
+Min = 1.265 ms, Q1 = 1.268 ms, Median = 1.271 ms, Q3 = 1.298 ms, Max = 1.324 ms
+IQR = 0.029 ms, LowerFence = 1.224 ms, UpperFence = 1.342 ms
+ConfidenceInterval = [0.698 ms; 1.876 ms] (CI 99.9%), Margin = 0.589 ms (45.79% of Mean)
+Skewness = 0.37, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 0 (0.0 %) benchmark(s) to run. Estimated finish 2026-12-30 12:29 (0h 0m from now) **
+// ***** BenchmarkRunner: Finish  *****
+
+// * Export *
+  artifacts/performance/EFCore/results/Encina.EntityFrameworkCore.Benchmarks.SagaStoreEFBenchmarks-report.csv
+  artifacts/performance/EFCore/results/Encina.EntityFrameworkCore.Benchmarks.SagaStoreEFBenchmarks-report-github.md
+  artifacts/performance/EFCore/results/Encina.EntityFrameworkCore.Benchmarks.SagaStoreEFBenchmarks-report.html
+  artifacts/performance/EFCore/results/Encina.EntityFrameworkCore.Benchmarks.SagaStoreEFBenchmarks-report-full-compressed.json
+  artifacts/performance/EFCore/results/Encina.EntityFrameworkCore.Benchmarks.SagaStoreEFBenchmarks-report-default.md
+
+// * Detailed results *
+SagaStoreEFBenchmarks.GetAsync: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3; GC = Concurrent Workstation
+Mean = 189.122 μs, StdErr = 21.664 μs (11.46%), N = 3, StdDev = 37.524 μs
+Min = 150.943 μs, Q1 = 170.706 μs, Median = 190.468 μs, Q3 = 208.211 μs, Max = 225.954 μs
+IQR = 37.505 μs, LowerFence = 114.447 μs, UpperFence = 264.469 μs
+ConfidenceInterval = [-495.449 μs; 873.692 μs] (CI 99.9%), Margin = 684.570 μs (361.97% of Mean)
+Skewness = -0.04, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[116.795 μs ; 174.063 μs) | @
+[174.063 μs ; 242.359 μs) | @@
+---------------------------------------------------
+
+SagaStoreEFBenchmarks.AddAsync: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3; GC = Concurrent Workstation
+Mean = 77.739 μs, StdErr = 5.157 μs (6.63%), N = 3, StdDev = 8.933 μs
+Min = 68.178 μs, Q1 = 73.673 μs, Median = 79.168 μs, Q3 = 82.519 μs, Max = 85.871 μs
+IQR = 8.847 μs, LowerFence = 60.403 μs, UpperFence = 95.789 μs
+ConfidenceInterval = [-85.226 μs; 240.704 μs] (CI 99.9%), Margin = 162.965 μs (209.63% of Mean)
+Skewness = -0.16, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[60.049 μs ; 74.390 μs) | @
+[74.390 μs ; 90.649 μs) | @@
+---------------------------------------------------
+
+SagaStoreEFBenchmarks.UpdateAsync: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3; GC = Concurrent Workstation
+Mean = 94.598 μs, StdErr = 16.375 μs (17.31%), N = 3, StdDev = 28.361 μs
+Min = 76.083 μs, Q1 = 78.272 μs, Median = 80.461 μs, Q3 = 103.855 μs, Max = 127.249 μs
+IQR = 25.583 μs, LowerFence = 39.898 μs, UpperFence = 142.230 μs
+ConfidenceInterval = [-422.821 μs; 612.017 μs] (CI 99.9%), Margin = 517.419 μs (546.97% of Mean)
+Skewness = 0.37, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[75.856 μs ; 127.476 μs) | @@@
+---------------------------------------------------
+
+SagaStoreEFBenchmarks.GetStuckSagasAsync: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3; GC = Concurrent Workstation
+Mean = 1.287 ms, StdErr = 0.019 ms (1.45%), N = 3, StdDev = 0.032 ms
+Min = 1.265 ms, Q1 = 1.268 ms, Median = 1.271 ms, Q3 = 1.298 ms, Max = 1.324 ms
+IQR = 0.029 ms, LowerFence = 1.224 ms, UpperFence = 1.342 ms
+ConfidenceInterval = [0.698 ms; 1.876 ms] (CI 99.9%), Margin = 0.589 ms (45.79% of Mean)
+Skewness = 0.37, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[1.236 ms ; 1.298 ms) | @@
+[1.298 ms ; 1.353 ms) | @
+---------------------------------------------------
+
+// * Summary *
+
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 2.45GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 10.65 GB Available
+.NET SDK 11.0.101
+  [Host]   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  ShortRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+
+Job=ShortRun  InvocationCount=1  IterationCount=3  
+LaunchCount=1  UnrollFactor=1  WarmupCount=3  
+
+| Method             | Mean        | Error     | StdDev    | Ratio | RatioSD | Allocated | Alloc Ratio |
+|------------------- |------------:|----------:|----------:|------:|--------:|----------:|------------:|
+| GetAsync           |   189.12 μs | 684.57 μs | 37.524 μs |  1.00 |    0.00 |  10.45 KB |        1.00 |
+| AddAsync           |    77.74 μs | 162.96 μs |  8.933 μs |  0.42 |    0.09 |   3.18 KB |        0.30 |
+| UpdateAsync        |    94.60 μs | 517.42 μs | 28.361 μs |  0.51 |    0.16 |   5.52 KB |        0.53 |
+| GetStuckSagasAsync | 1,286.93 μs | 589.35 μs | 32.304 μs |  6.99 |    1.25 | 326.75 KB |       31.28 |
+
+// * Warnings *
+MinIterationTime
+  SagaStoreEFBenchmarks.GetAsync: ShortRun           -> The minimum observed iteration time is 150.943us which is very small. It's recommended to increase it to at least 100ms using more operations.
+  SagaStoreEFBenchmarks.AddAsync: ShortRun           -> The minimum observed iteration time is 68.178us which is very small. It's recommended to increase it to at least 100ms using more operations.
+  SagaStoreEFBenchmarks.UpdateAsync: ShortRun        -> The minimum observed iteration time is 76.083us which is very small. It's recommended to increase it to at least 100ms using more operations.
+  SagaStoreEFBenchmarks.GetStuckSagasAsync: ShortRun -> The minimum observed iteration time is 1.265ms which is very small. It's recommended to increase it to at least 100ms using more operations.
+
+// * Legends *
+  Mean        : Arithmetic mean of all measurements
+  Error       : Half of 99.9% confidence interval
+  StdDev      : Standard deviation of all measurements
+  Ratio       : Mean of the ratio distribution ([Current]/[Baseline])
+  RatioSD     : Standard deviation of the ratio distribution ([Current]/[Baseline])
+  Allocated   : Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)
+  Alloc Ratio : Allocated memory ratio distribution ([Current]/[Baseline])
+  1 μs        : 1 Microsecond (0.000001 sec)
+
+// * Diagnostic Output - MemoryDiagnoser *
+
+
+// ***** BenchmarkRunner: End *****
+Run time: 00:00:06 (6.97 sec), executed benchmarks: 4
+
+Global total time: 00:02:58 (178.89 sec), executed benchmarks: 4
+// * Artifacts cleanup *
+Artifacts cleanup is finished
