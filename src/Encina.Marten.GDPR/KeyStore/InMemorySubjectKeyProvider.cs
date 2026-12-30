@@ -391,18 +391,27 @@ public sealed class InMemorySubjectKeyProvider : ISubjectKeyProvider
 
         lock (state.SyncRoot)
         {
-            var info = new SubjectEncryptionInfo
-            {
-                SubjectId = subjectId,
-                Status = state.IsForgotten ? SubjectStatus.Forgotten : SubjectStatus.Active,
-                ActiveKeyVersion = state.IsForgotten ? 0 : (state.Keys.Count > 0 ? state.Keys[^1].Version : 0),
-                TotalKeyVersions = state.IsForgotten ? 0 : state.Keys.Count,
-                CreatedAtUtc = state.CreatedAtUtc,
-                ForgottenAtUtc = state.ForgottenAtUtc
-            };
-
-            return ValueTask.FromResult<Either<EncinaError, SubjectEncryptionInfo>>(Right(info));
+            return ValueTask.FromResult<Either<EncinaError, SubjectEncryptionInfo>>(
+                Right(BuildInfo(state, subjectId)));
         }
+    }
+
+    /// <summary>
+    /// Describes the subject's keys; a forgotten subject reports no key version. The caller holds the subject's lock.
+    /// </summary>
+    private static SubjectEncryptionInfo BuildInfo(SubjectState state, string subjectId)
+    {
+        var keyCount = state.IsForgotten ? 0 : state.Keys.Count;
+
+        return new SubjectEncryptionInfo
+        {
+            SubjectId = subjectId,
+            Status = state.IsForgotten ? SubjectStatus.Forgotten : SubjectStatus.Active,
+            ActiveKeyVersion = keyCount > 0 ? state.Keys[^1].Version : 0,
+            TotalKeyVersions = keyCount,
+            CreatedAtUtc = state.CreatedAtUtc,
+            ForgottenAtUtc = state.ForgottenAtUtc
+        };
     }
 
     /// <summary>

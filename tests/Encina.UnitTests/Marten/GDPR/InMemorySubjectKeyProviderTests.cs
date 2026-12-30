@@ -548,6 +548,86 @@ public sealed class InMemorySubjectKeyProviderTests
         result.IsLeft.ShouldBeTrue();
     }
 
+    // -- Cancellation and store failures (#4514) --
+
+    [Fact]
+    public async Task EveryOperation_CancelledToken_ReturnsKeyStoreErrorAndChangesNothing()
+    {
+        // Arrange
+        await _sut.GetOrCreateSubjectKeyAsync("user-cancel");
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        // Act
+        var errors = new[]
+        {
+            LeftOf(await _sut.GetOrCreateSubjectKeyAsync("user-new", cts.Token)),
+            LeftOf(await _sut.DeleteSubjectKeysAsync("user-cancel", cts.Token)),
+            LeftOf(await _sut.IsSubjectForgottenAsync("user-cancel", cts.Token)),
+            LeftOf(await _sut.RotateSubjectKeyAsync("user-cancel", cts.Token)),
+            LeftOf(await _sut.GetSubjectInfoAsync("user-cancel", cts.Token))
+        };
+
+        // Assert
+        errors.ShouldAllBe(e => e.GetCode().IfNone("") == CryptoShreddingErrors.KeyStoreErrorCode);
+        _sut.SubjectCount.ShouldBe(1);
+        var info = (SubjectEncryptionInfo)await _sut.GetSubjectInfoAsync("user-cancel");
+        info.Status.ShouldBe(SubjectStatus.Active);
+        info.TotalKeyVersions.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task GetOrCreateSubjectKeyAsync_ClockThrows_ReturnsKeyStoreErrorAndStoresNoKey()
+    {
+        // Arrange
+        var sut = new InMemorySubjectKeyProvider(
+            new SwitchableClock { Fails = true },
+            NullLogger<InMemorySubjectKeyProvider>.Instance);
+
+        // Act
+        var result = await sut.GetOrCreateSubjectKeyAsync("user-broken");
+
+        // Assert
+        LeftOf(result).GetCode().IfNone("").ShouldBe(CryptoShreddingErrors.KeyStoreErrorCode);
+        var info = (SubjectEncryptionInfo)await sut.GetSubjectInfoAsync("user-broken");
+        info.Status.ShouldBe(SubjectStatus.Active);
+        info.ActiveKeyVersion.ShouldBe(0);
+        info.TotalKeyVersions.ShouldBe(0);
+        (await sut.RotateSubjectKeyAsync("user-broken")).IsLeft.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task RotateAndDeleteSubjectKeys_ClockThrows_ReturnErrorsAndKeepTheSubject()
+    {
+        // Arrange
+        var clock = new SwitchableClock();
+        var sut = new InMemorySubjectKeyProvider(clock, NullLogger<InMemorySubjectKeyProvider>.Instance);
+        await sut.GetOrCreateSubjectKeyAsync("user-broken");
+        clock.Fails = true;
+
+        // Act
+        var rotation = await sut.RotateSubjectKeyAsync("user-broken");
+        var erasure = await sut.DeleteSubjectKeysAsync("user-broken");
+
+        // Assert
+        LeftOf(rotation).GetCode().IfNone("").ShouldBe(CryptoShreddingErrors.KeyRotationFailedCode);
+        LeftOf(erasure).GetCode().IfNone("").ShouldBe(CryptoShreddingErrors.KeyStoreErrorCode);
+        ((bool)await sut.IsSubjectForgottenAsync("user-broken")).ShouldBeFalse();
+    }
+
+    private static EncinaError LeftOf<T>(LanguageExt.Either<EncinaError, T> result) =>
+        result.Match(
+            Right: _ => throw new ShouldAssertException("Expected Left, got Right."),
+            Left: error => error);
+
+    private sealed class SwitchableClock : TimeProvider
+    {
+        public bool Fails { get; set; }
+
+        public override DateTimeOffset GetUtcNow() =>
+            Fails ? throw new InvalidOperationException("clock failure") : DateTimeOffset.UnixEpoch;
+    }
+
     private static async Task<T[]> RunConcurrentlyAsync<T>(int callers, Func<Task<T>> operation)
     {
         using var start = new ManualResetEventSlim(false);
