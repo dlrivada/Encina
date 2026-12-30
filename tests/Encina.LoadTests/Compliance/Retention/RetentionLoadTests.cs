@@ -540,6 +540,7 @@ internal static class RetentionLoadTests
             sw.Stop();
             Console.WriteLine($" FAIL ({sw.ElapsedMilliseconds}ms)");
             Console.WriteLine($"    Error: {ex.Message}");
+            LoadTestFailures.Record(name, ex);
         }
     }
 

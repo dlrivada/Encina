@@ -48,9 +48,17 @@ public sealed record GetOrderQuery(Guid OrderId) : IQuery<OrderDto>;
 // Requires authentication + role + ownership
 [DenyAnonymous]
 [RequireRole("Manager", "Admin")]
-[RequireOwnership("OwnerId")]
-public sealed record UpdateOrderCommand(Guid Id, string OwnerId, OrderData Data) : ICommand;
+[RequireOwnership("OrderId")]
+public sealed record UpdateOrderCommand(Guid OrderId, OrderData Data) : ICommand;
 ```
+
+`[RequireOwnership]` names the request member that holds the resource id; the owner is resolved on the server from that id by an `IResourceOwnerResolver`. `AddEncinaSecurity` registers none, so register your own (without one the check is denied):
+
+```csharp
+services.AddScoped<IResourceOwnerResolver, OrderOwnerResolver>();
+```
+
+See [Resource ownership](https://github.com/dlrivada/Encina/blob/main/docs/features/security-authorization.md#resource-ownership) for the resolver contract and an example.
 
 ### 3. Set Security Context
 
@@ -69,13 +77,13 @@ app.Use(async (httpContext, next) =>
 
 | Attribute | Description | Logic |
 |-----------|-------------|-------|
-| `[AllowAnonymous]` | Bypasses all security checks | Bypass |
+| `[AllowAnonymous]` | Skips all security checks | Skip |
 | `[DenyAnonymous]` | Requires authenticated identity | Gate |
 | `[RequireRole("A", "B")]` | User needs any listed role | OR |
 | `[RequireAllRoles("A", "B")]` | User needs all listed roles | AND |
 | `[RequirePermission("x:y")]` | Permission via `IPermissionEvaluator` | OR (or AND with `RequireAll`) |
 | `[RequireClaim("type", "value")]` | Claim existence or exact match | Match |
-| `[RequireOwnership("Prop")]` | Resource ownership via `IResourceOwnershipEvaluator` | Match |
+| `[RequireOwnership("ResourceIdProp")]` | Owner resolved by `IResourceOwnerResolver` from the resource id, compared by `IResourceOwnershipEvaluator` | Match |
 
 ## Custom Evaluators
 
@@ -103,7 +111,7 @@ services.AddEncinaSecurity(); // Won't override your registration
 
 - **Tracing**: `Encina.Security` ActivitySource with outcome/denial tags
 - **Metrics**: `security.authorization.total`, `.allowed`, `.denied` (counters), `.duration` (histogram)
-- **Logging**: EventId 50600-50604 via `LoggerMessage.Define` (zero-allocation)
+- **Logging**: EventId 50600-50604 and 50608 via `LoggerMessage.Define` (zero-allocation)
 
 ## Documentation
 

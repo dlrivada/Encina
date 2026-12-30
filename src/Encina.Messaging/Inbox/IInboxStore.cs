@@ -25,7 +25,7 @@ public interface IInboxStore
     /// <summary>
     /// Checks if a message has already been processed.
     /// </summary>
-    /// <param name="messageId">The message ID (IdempotencyKey).</param>
+    /// <param name="messageId">The stored message ID: the composed idempotency key (64 lower-case hexadecimal characters, see <c>InboxMessageKey</c>), not the client's raw key.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Right(Some(message)) if found; Right(None) if not found; Left(error) on infrastructure failure.</returns>
     Task<Either<EncinaError, Option<IInboxMessage>>> GetMessageAsync(string messageId, CancellationToken cancellationToken = default);

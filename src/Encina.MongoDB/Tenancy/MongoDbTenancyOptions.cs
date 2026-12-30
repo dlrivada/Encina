@@ -73,6 +73,12 @@ public sealed class MongoDbTenancyOptions
     /// When <c>false</c>, operations will proceed without tenant filtering,
     /// which may expose data across tenants.
     /// </para>
+    /// <para>
+    /// It also governs database routing. When <c>true</c>, <see cref="IMongoCollectionFactory"/> returns
+    /// <c>Left</c> with <c>TenancyErrors.TenantRequiredCode</c> without a tenant, and resolving a tenant-aware
+    /// repository from the container throws <see cref="InvalidOperationException"/>. When <c>false</c>, both use
+    /// the default database.
+    /// </para>
     /// </remarks>
     public bool RequireTenantContext { get; set; } = true;
 

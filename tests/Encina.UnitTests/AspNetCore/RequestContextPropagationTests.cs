@@ -210,8 +210,10 @@ public sealed class RequestContextPropagationTests
         other.ShouldBe((StatusCodes.Status200OK, "2"));
         missingKey.Status.ShouldBe(StatusCodes.Status409Conflict);
         invocations.Count.ShouldBe(2);
-        inboxStore.IsMessageProcessed("order-1").ShouldBeTrue();
-        inboxStore.IsMessageProcessed("order-2").ShouldBeTrue();
+
+        // Stored under the key scoped to the default tenant (no tenant header), the command type and the user.
+        inboxStore.IsMessageProcessed(StoredKey("order-1")).ShouldBeTrue();
+        inboxStore.IsMessageProcessed(StoredKey("order-2")).ShouldBeTrue();
     }
 
     [Fact]
@@ -266,6 +268,9 @@ public sealed class RequestContextPropagationTests
         capture.AccessorUserId.ShouldBe(intendedUserId);
         capture.AccessorTenantId.ShouldBe(intendedTenantId);
     }
+
+    private static string StoredKey(string clientKey) =>
+        InboxMessageKey.Create(InboxMessageKey.DefaultTenant, typeof(IdempotentCounterCommand), clientKey, "user-123");
 
     private static async Task<(int Status, string Body)> SendWithIdempotencyKeyAsync(HttpClient client, string? idempotencyKey)
     {

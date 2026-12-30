@@ -92,37 +92,37 @@ public sealed class InMemoryReferenceTableStateStoreTests
     }
 
     [Fact]
-    public void GetLastHashAsync_WithNullType_ThrowsArgumentNullException()
+    public async Task GetLastHashAsync_WithNullType_ThrowsArgumentNullException()
     {
-        Assert.ThrowsAsync<ArgumentNullException>(() =>
+        await Assert.ThrowsAsync<ArgumentNullException>(() =>
             _sut.GetLastHashAsync(null!));
     }
 
     [Fact]
-    public void SaveHashAsync_WithNullType_ThrowsArgumentNullException()
+    public async Task SaveHashAsync_WithNullType_ThrowsArgumentNullException()
     {
-        Assert.ThrowsAsync<ArgumentNullException>(() =>
+        await Assert.ThrowsAsync<ArgumentNullException>(() =>
             _sut.SaveHashAsync(null!, "hash"));
     }
 
     [Fact]
-    public void SaveHashAsync_WithNullHash_ThrowsArgumentNullException()
+    public async Task SaveHashAsync_WithNullHash_ThrowsArgumentNullException()
     {
-        Assert.ThrowsAsync<ArgumentNullException>(() =>
+        await Assert.ThrowsAsync<ArgumentNullException>(() =>
             _sut.SaveHashAsync(typeof(int), null!));
     }
 
     [Fact]
-    public void GetLastReplicationTimeAsync_WithNullType_ThrowsArgumentNullException()
+    public async Task GetLastReplicationTimeAsync_WithNullType_ThrowsArgumentNullException()
     {
-        Assert.ThrowsAsync<ArgumentNullException>(() =>
+        await Assert.ThrowsAsync<ArgumentNullException>(() =>
             _sut.GetLastReplicationTimeAsync(null!));
     }
 
     [Fact]
-    public void SaveReplicationTimeAsync_WithNullType_ThrowsArgumentNullException()
+    public async Task SaveReplicationTimeAsync_WithNullType_ThrowsArgumentNullException()
     {
-        Assert.ThrowsAsync<ArgumentNullException>(() =>
+        await Assert.ThrowsAsync<ArgumentNullException>(() =>
             _sut.SaveReplicationTimeAsync(null!, DateTime.UtcNow));
     }
 

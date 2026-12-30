@@ -57,7 +57,15 @@
         "guard"
       ],
       "defaultRule": "*Provider.cs",
-      "reason": "Provider implementation with mockeable deps"
+      "reason": "Provider implementation with mockeable deps",
+      "targets": {
+        "unit": 100,
+        "guard": 15
+      },
+      "justifications": {
+        "unit": "Measured 100 % unit (58 of 58 coverable lines): the real provider is driven with an AesGcmFieldEncryptor and in-memory keys.",
+        "guard": "Measured 19 % guard (11 of 58 coverable lines): guard tests reach the argument checks and the early error returns only."
+      }
     },
     "DefaultTenantKeyResolver.cs": {
       "defaultTests": [
@@ -114,7 +122,15 @@
         "guard"
       ],
       "defaultRule": "*HealthCheck.cs",
-      "reason": "Health check with mockeable service dependencies"
+      "reason": "Health check with mockeable service dependencies",
+      "targets": {
+        "unit": 95,
+        "guard": 5
+      },
+      "justifications": {
+        "unit": "Measured 97 % unit (66 of 68 coverable lines): the check runs against real encryptor and key provider fakes for the healthy and failing paths.",
+        "guard": "Measured 7 % guard (5 of 68 coverable lines): guard tests only reach the constructor and null-argument checks; behavior is covered by the unit flag."
+      }
     },
     "MessageEncryptionErrors.cs": {
       "defaultTests": [
@@ -167,7 +183,19 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 80,
+        "guard": 20,
+        "contract": 80,
+        "property": 100
+      },
+      "justifications": {
+        "unit": "Measured 80 % unit (4 of 5 coverable lines).",
+        "guard": "Measured 20 % guard (1 of 5 coverable lines): the type has no parameter checks, guard tests only construct it.",
+        "contract": "Measured 80 % contract (4 of 5 coverable lines): contract tests instantiate the context and pin its members.",
+        "property": "Measured 100 % property (5 of 5 coverable lines): the property tests build contexts with generated values."
+      }
     },
     "Serialization/EncryptingMessageSerializer.cs": {
       "defaultTests": [

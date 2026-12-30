@@ -126,6 +126,71 @@ public class QueryCacheInterceptorTests
 
     #endregion
 
+    #region Command Source Tests (#5617)
+
+    // Distinct: EF Core keeps an obsolete alias that shares its value with another source.
+    public static TheoryData<CommandSource> CommandSources() => new(Enum.GetValues<CommandSource>().Distinct());
+
+    [Theory]
+    [MemberData(nameof(CommandSources))]
+    public void ReaderExecuting_OnlyALinqQueryReachesTheCache(CommandSource source)
+    {
+        var (interceptor, command, _) = ArrangeCacheMiss();
+        var eventData = CreateCommandEventData(Substitute.For<DbContext>(), source);
+        _keyGenerator.Generate(Arg.Any<DbCommand>(), Arg.Any<DbContext>())
+            .Returns(new QueryCacheKey("key", ["Order"]));
+
+        var result = interceptor.ReaderExecuting(command, eventData, default);
+        interceptor.ReaderExecuted(command, null!, Substitute.For<DbDataReader>());
+
+        result.HasResult.ShouldBeFalse();
+        var expected = source == CommandSource.LinqQuery ? 1 : 0;
+        CacheCalls(nameof(ICacheProvider.GetAsync)).ShouldBe(expected);
+        CacheCalls(nameof(ICacheProvider.SetAsync)).ShouldBe(expected);
+    }
+
+    [Theory]
+    [MemberData(nameof(CommandSources))]
+    public async Task ReaderExecutingAsync_OnlyALinqQueryReachesTheCache(CommandSource source)
+    {
+        var (interceptor, command, _) = ArrangeCacheMiss();
+        var eventData = CreateCommandEventData(Substitute.For<DbContext>(), source);
+        _keyGenerator.Generate(Arg.Any<DbCommand>(), Arg.Any<DbContext>())
+            .Returns(new QueryCacheKey("key", ["Order"]));
+
+        var result = await interceptor.ReaderExecutingAsync(command, eventData, default);
+        await interceptor.ReaderExecutedAsync(command, null!, Substitute.For<DbDataReader>());
+
+        result.HasResult.ShouldBeFalse();
+        CacheCalls(nameof(ICacheProvider.GetAsync)).ShouldBe(source == CommandSource.LinqQuery ? 1 : 0);
+
+        // Whether a query is stored on this path is #1912, so only the bypassed sources are asserted.
+        if (source != CommandSource.LinqQuery)
+        {
+            CacheCalls(nameof(ICacheProvider.SetAsync)).ShouldBe(0);
+        }
+    }
+
+    [Fact]
+    public void ReaderExecuted_ForAWriteAfterAQueryMiss_DoesNotStoreUnderTheQueryKey()
+    {
+        var (interceptor, command, query) = ArrangeCacheMiss();
+        _keyGenerator.Generate(Arg.Any<DbCommand>(), Arg.Any<DbContext>())
+            .Returns(new QueryCacheKey("key", ["Order"]));
+        interceptor.ReaderExecuting(command, query, default);
+
+        interceptor.ReaderExecuting(
+            command, CreateCommandEventData(Substitute.For<DbContext>(), CommandSource.SaveChanges), default);
+        interceptor.ReaderExecuted(command, null!, Substitute.For<DbDataReader>());
+
+        CacheCalls(nameof(ICacheProvider.SetAsync)).ShouldBe(0);
+    }
+
+    private int CacheCalls(string method) =>
+        _cacheProvider.ReceivedCalls().Count(call => call.GetMethodInfo().Name == method);
+
+    #endregion
+
     #region Excluded Entity Types Tests
 
     [Fact]
@@ -532,7 +597,9 @@ public class QueryCacheInterceptorTests
         return CreateCommandEventData(context);
     }
 
-    private static CommandEventData CreateCommandEventData(DbContext? context)
+    private static CommandEventData CreateCommandEventData(
+        DbContext? context,
+        CommandSource commandSource = CommandSource.LinqQuery)
     {
         var eventDefinition = Substitute.For<EventDefinitionBase>(
             Substitute.For<ILoggingOptions>(),
@@ -555,7 +622,7 @@ public class QueryCacheInterceptorTests
             async: false,
             logParameterValues: false,
             startTime: DateTimeOffset.UtcNow,
-            commandSource: CommandSource.LinqQuery);
+            commandSource: commandSource);
     }
 
     private sealed class AuditLog;

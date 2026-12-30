@@ -87,7 +87,7 @@
       },
       "justifications": {
         "unit": "Unit tests drive every route outcome, including the no-match, handler-failure, cancellation, default-route and parallel-evaluation error categories (measured 100%).",
-        "guard": "Guard tests reach only the constructor and RouteAsync argument checks; routing and failure paths are covered by the unit flag (measured 5%)."
+        "guard": "Guard tests reach the constructor and RouteAsync argument checks and one single-route run with the null TimeProvider; the failure and parallel paths are covered by the unit flag (measured 44%)."
       }
     },
     "ContentRouter/ContentRouterBuilder.cs": {
@@ -107,10 +107,19 @@
     },
     "ContentRouter/ContentRouterOptions.cs": {
       "defaultTests": [
-        "unit"
+        "unit",
+        "guard"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO with defaults and validation"
+      "reason": "Configuration POCO with defaults and validation",
+      "targets": {
+        "unit": 100,
+        "guard": 80
+      },
+      "justifications": {
+        "unit": "Unit tests set and read every option and reject the invalid MaxDegreeOfParallelism values (measured 100%).",
+        "guard": "Guard tests drive the validated MaxDegreeOfParallelism setter and construct the defaults; the accessors of options they never read stay uncovered (measured 92%)."
+      }
     },
     "ContentRouter/ContentRouterResult.cs": {
       "defaultTests": [
@@ -710,10 +719,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Orchestrator with injectable store, factory and serializer",
-      "targets": { "unit": 100, "guard": 30, "integration": 75 },
+      "targets": { "unit": 100, "guard": 60, "integration": 75 },
       "justifications": {
         "unit": "The orchestration paths run against a fake store with the real serializer; the round trip of every cached error category, the missing-field and the unknown-value replay of #4247 are asserted through the real orchestrator (measured 100% unit).",
-        "guard": "The constructor and argument checks plus one guard test that replays a cached error through the real orchestrator and serializer with null metadata (measured 34%); the store and retry paths are not guard-reachable.",
+        "guard": "The constructor and argument checks, the tenant-required refusal with the multi-tenancy marker, the user-required refusal, one guard test that replays a cached error through the real orchestrator and serializer with null metadata, and the pipeline behavior run through the real orchestrator with a context that has no identity (measured 64%); the store and retry paths are not guard-reachable.",
         "integration": "Real-database retry contract tests drive the store through the orchestrator; the uncovered lines are provider error branches."
       }
     },
@@ -726,14 +735,14 @@
       "defaultRule": "*PipelineBehavior.cs",
       "reason": "Mediator pipeline with mockeable next delegate",
       "targets": {
-        "unit": 95,
-        "guard": 5,
+        "unit": 100,
+        "guard": 85,
         "contract": 5,
         "integration": 85
       },
       "justifications": {
-        "unit": "Every routing branch (non-idempotent request, nested dispatch, missing key, orchestrated processing) runs against a fake store (measured 97%).",
-        "guard": "Only the constructor null check is guard-reachable (measured 6%).",
+        "unit": "Every routing branch (non-idempotent request, nested dispatch, missing key, orchestrated processing) runs against a fake store (measured 100%).",
+        "guard": "The constructor null check and one guard test that runs the behavior through the real orchestrator with a context whose identity is null, which executes the idempotent-request path (measured 91%); the nested-dispatch and missing-key branches are covered by the unit tests.",
         "contract": "The contract tests construct the behavior without dispatching through it, so only the constructor runs (measured 6%).",
         "integration": "The inbox integration tests process real messages through the behavior on every provider (measured 91%)."
       }
@@ -1233,12 +1242,12 @@
       "defaultRule": "*Builder.cs",
       "reason": "Fluent builder with validation",
       "targets": {
-        "unit": 95,
-        "guard": 75
+        "unit": 100,
+        "guard": 90
       },
       "justifications": {
-        "unit": "Unit tests cover step registration, default names, completion, timeout and every build path (measured 100%).",
-        "guard": "Guard tests reach the slip type, completion handler and timeout checks and the builds used by the runner guard tests (measured 78%)."
+        "unit": "Unit tests build slips with every builder method, including both completion handler overloads and both timeout limits (measured 100%).",
+        "guard": "Guard tests reach the slip type, completion handler and both timeout range checks and the builds used by the runner guard tests (measured 90%)."
       }
     },
     "RoutingSlip/RoutingSlipContext.cs": {
@@ -1262,14 +1271,42 @@
         "unit"
       ],
       "defaultRule": "*ErrorCodes.cs",
-      "reason": "Error code constants"
+      "reason": "Error code constants",
+      "targets": {
+        "unit": 0
+      },
+      "justifications": {
+        "unit": "Only public string constants, which compile to no executable line, so no flag can cover anything."
+      }
     },
-    "RoutingSlip/RoutingSlipOptions.cs": {
+    "RoutingSlip/RoutingSlipErrorDetails.cs": {
       "defaultTests": [
         "unit"
       ],
+      "defaultRule": "*.cs",
+      "reason": "Public constant keys of the error details, no executable code",
+      "targets": {
+        "unit": 0
+      },
+      "justifications": {
+        "unit": "Only public string constants, which compile to no executable line, so no flag can cover anything."
+      }
+    },
+    "RoutingSlip/RoutingSlipOptions.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO with defaults and validation"
+      "reason": "Configuration POCO with defaults and validation",
+      "targets": {
+        "unit": 100,
+        "guard": 100
+      },
+      "justifications": {
+        "unit": "Unit tests read every default, set every property and check both timeout range limits (measured 100%).",
+        "guard": "Guard tests reach the timeout range validation (zero, negative and above the timer maximum) and the defaults the runner guard tests read (measured 100%)."
+      }
     },
     "RoutingSlip/RoutingSlipResult.cs": {
       "defaultTests": [
@@ -1295,12 +1332,12 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "unit": 95,
-        "guard": 75
+        "unit": 99,
+        "guard": 95
       },
       "justifications": {
-        "unit": "Unit tests run whole slips, steps, compensation and the cancellation and failure error categories; the unreachable Right branch that builds routingslip.step_failed cannot be asserted through a public result, so the completeness static scan is its check (measured 99%).",
-        "guard": "Guard tests reach the constructor and RunAsync argument checks and the runs they start (measured 77%)."
+        "unit": "Unit tests run whole slips, steps, compensation, timeouts and the cancellation and failure error categories; the unreachable Right branch that builds routingslip.step_failed cannot be asserted through a public result, so the completeness static scan is its check (measured 99%).",
+        "guard": "Guard tests reach the constructor and RunAsync argument checks, the runs they start, the timeout expiry and the fail-closed compensation paths (measured 96%)."
       }
     },
     "RoutingSlip/RoutingSlipStatus.cs": {
@@ -1320,7 +1357,7 @@
       "reason": "Fluent builder with validation",
       "targets": {
         "unit": 95,
-        "guard": 60
+        "guard": 65
       },
       "justifications": {
         "unit": "Unit tests cover every Execute and Compensate overload, metadata and the closing methods with and without Execute (measured 95%).",
@@ -1622,12 +1659,12 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "unit": 90,
-        "guard": 35
+        "unit": 98,
+        "guard": 48
       },
       "justifications": {
-        "unit": "Unit tests run every strategy, timeout, cancellation and failure path through the real runner, including the derived category of quorum_not_reached and all_scatters_failed (measured 91%).",
-        "guard": "Guard tests reach the constructor and ExecuteAsync argument checks (measured 39%)."
+        "unit": "Unit tests run every strategy, timeout, cancellation and failure path through the real runner, including a handler's and gather's own cancellation versus cancellation through the received token (measured 99.6%).",
+        "guard": "Guard tests reach the constructor and ExecuteAsync argument checks and the success path of a fan-out; the strategy, cancellation and failure branches are unit territory (measured 48.6%)."
       }
     },
     "Scheduling/CompiledExpressionScheduledMessageDispatcher.cs": {

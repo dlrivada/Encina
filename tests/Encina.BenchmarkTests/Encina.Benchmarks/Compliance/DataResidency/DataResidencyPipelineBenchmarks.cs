@@ -1,4 +1,5 @@
 using BenchmarkDotNet.Attributes;
+using Encina.Benchmarks.Infrastructure;
 using Encina.Caching;
 using Encina.Compliance.DataResidency;
 using Encina.Compliance.DataResidency.Abstractions;
@@ -71,6 +72,19 @@ public class DataResidencyPipelineBenchmarks
             DataResidencyEnforcementMode.Disabled,
             allowedRegions: ["DE"],
             currentRegionCode: "US");
+
+        AssertExpectedBranch();
+    }
+
+    // Runs every scenario once outside the measured loop: each body throws when its request lands on the wrong
+    // branch (a Left where Right is expected, a Right where the denial is the measured outcome).
+    private void AssertExpectedBranch()
+    {
+        Pipeline_BlockMode_Allowed().GetAwaiter().GetResult();
+        Pipeline_BlockMode_Blocked().GetAwaiter().GetResult();
+        Pipeline_WarnMode().GetAwaiter().GetResult();
+        Pipeline_DisabledMode().GetAwaiter().GetResult();
+        Pipeline_NoAttribute().GetAwaiter().GetResult();
     }
 
     [GlobalCleanup]
@@ -92,8 +106,7 @@ public class DataResidencyPipelineBenchmarks
         using var scope = _blockAllowedProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
         var command = new ResidencyBenchCommand("DE");
-        var result = await encina.Send(command);
-        return result.Match(Left: _ => -1, Right: v => v);
+        return BenchmarkResult.Unwrap(await encina.Send(command));
     }
 
     // ────────────────────────────────────────────────────────────
@@ -106,8 +119,7 @@ public class DataResidencyPipelineBenchmarks
         using var scope = _blockNonAllowedProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
         var command = new ResidencyBenchCommand("US");
-        var result = await encina.Send(command);
-        return result.Match(Left: _ => -1, Right: v => v);
+        return BenchmarkResult.ExpectDenied(await encina.Send(command), DataResidencyErrors.RegionNotAllowedCode);
     }
 
     // ────────────────────────────────────────────────────────────
@@ -120,8 +132,7 @@ public class DataResidencyPipelineBenchmarks
         using var scope = _warnProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
         var command = new ResidencyBenchCommand("US");
-        var result = await encina.Send(command);
-        return result.Match(Left: _ => -1, Right: v => v);
+        return BenchmarkResult.Unwrap(await encina.Send(command));
     }
 
     // ────────────────────────────────────────────────────────────
@@ -134,8 +145,7 @@ public class DataResidencyPipelineBenchmarks
         using var scope = _disabledProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
         var command = new ResidencyBenchCommand("US");
-        var result = await encina.Send(command);
-        return result.Match(Left: _ => -1, Right: v => v);
+        return BenchmarkResult.Unwrap(await encina.Send(command));
     }
 
     // ────────────────────────────────────────────────────────────
@@ -148,8 +158,7 @@ public class DataResidencyPipelineBenchmarks
         using var scope = _blockAllowedProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
         var command = new NoResidencyBenchCommand("any-data");
-        var result = await encina.Send(command);
-        return result.Match(Left: _ => -1, Right: v => v);
+        return BenchmarkResult.Unwrap(await encina.Send(command));
     }
 
     // ────────────────────────────────────────────────────────────

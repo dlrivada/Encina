@@ -106,7 +106,11 @@ $mods = @($ben.modules | ForEach-Object { [ordered]@{ n = $_.name; methods = @($
 
 # load-test runs
 $load = Get-PublishedJson "$base/load-tests/data/latest.json"
-$sc = foreach ($m in $load.modules) { foreach ($s in $m.scenarios) { [ordered]@{ module = $m.name; n = $s.name; rps = $s.rps; p95 = $s.p95Ms; p99 = $s.p99Ms; err = $s.errorRate; carried = [bool]$m.carriedForward } } }
+# A freshly measured module can still hold carried-forward scenarios (the flag is on the scenario; old entries do not have it).
+$sc = foreach ($m in $load.modules) {
+    $modCarried = [bool]$m.carriedForward -or [bool](@($m.scenarios | Where-Object { [bool]$_.PSObject.Properties['carriedForward']?.Value }).Count)
+    foreach ($s in $m.scenarios) { [ordered]@{ module = $m.name; n = $s.name; rps = $s.rps; p95 = $s.p95Ms; p99 = $s.p99Ms; err = $s.errorRate; carried = $modCarried } }
+}
 [ordered]@{ asOf = (ConvertTo-IsoUtc $load.timestamp); runId = "$($load.runId)"; sha = "$($load.sha)"; url = "$base/load-tests/dashboard/"; overall = $load.overall; scenarios = @($sc) } |
     ConvertTo-Json -Depth 6 -Compress | Set-Content -Encoding utf8 -LiteralPath (Join-Path $out 'loadtests.json')
 

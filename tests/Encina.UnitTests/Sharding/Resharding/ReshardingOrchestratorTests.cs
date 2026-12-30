@@ -306,6 +306,60 @@ public sealed class ReshardingOrchestratorTests
         reshardingResult.IsSuccess.ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task ExecuteAsync_PhaseFails_ReturnsLeftWithPhaseErrorAndLogsFailure()
+    {
+        // Arrange: the copying phase fails, so the executor returns a Left that the orchestrator logs and returns.
+        var rebalancer = Substitute.For<IShardRebalancer>();
+        var topologyProvider = Substitute.For<IShardTopologyProvider>();
+        var stateStore = Substitute.For<IReshardingStateStore>();
+        var services = Substitute.For<IReshardingServices>();
+        var logger = Substitute.For<ILogger<ReshardingOrchestrator>>();
+        topologyProvider.GetTopology().Returns(CreateTopology());
+        var orchestrator = new ReshardingOrchestrator(
+            rebalancer, topologyProvider, stateStore, services, CreateOptions(), logger);
+
+        stateStore.SaveStateAsync(Arg.Any<ReshardingState>(), Arg.Any<CancellationToken>())
+            .Returns(Either<EncinaError, Unit>.Right(unit));
+        services.CopyBatchAsync(
+                Arg.Any<string>(), Arg.Any<string>(), Arg.Any<KeyRange>(),
+                Arg.Any<int>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
+            .Returns(Either<EncinaError, CopyBatchResult>.Left(
+                EncinaErrors.Create(ReshardingErrorCodes.StateStoreFailed, "Copy exploded.")));
+
+        var plan = CreatePlan();
+
+        // Act
+        var result = await orchestrator.ExecuteAsync(plan, CreateOptions());
+
+        // Assert: the failure is returned, not a failed Right result
+        result.IsLeft.ShouldBeTrue();
+        ExtractLeft(result).GetCode().IfNone(string.Empty).ShouldBe(ReshardingErrorCodes.CopyFailed);
+
+        // Assert: the orchestrator logged the failure at Error level with the resharding id and the error code
+        var failureLogs = logger.ReceivedCalls()
+            .Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log))
+            .Select(call => call.GetArguments())
+            .Where(args => (LogLevel)args[0]! == LogLevel.Error
+                && args[2]!.ToString()!.StartsWith("Resharding failed.", StringComparison.Ordinal))
+            .Select(args => args[2]!.ToString()!)
+            .ToList();
+        failureLogs.Count.ShouldBe(1);
+        failureLogs[0].ShouldContain(plan.Id.ToString());
+        failureLogs[0].ShouldContain(ReshardingErrorCodes.CopyFailed);
+
+        // Assert: the final "completed" state is never persisted after a failure
+        await stateStore.DidNotReceive().SaveStateAsync(
+            Arg.Is<ReshardingState>(s => s.CurrentPhase == ReshardingPhase.Completed),
+            Arg.Any<CancellationToken>());
+
+        // Assert: the in-flight registration is released, so a new run is not rejected as concurrent
+        var second = await orchestrator.ExecuteAsync(CreatePlan(), CreateOptions());
+        second.IsLeft.ShouldBeTrue();
+        ExtractLeft(second).GetCode().IfNone(string.Empty)
+            .ShouldNotBe(ReshardingErrorCodes.ConcurrentReshardingNotAllowed);
+    }
+
     #endregion
 
     #region RollbackAsync

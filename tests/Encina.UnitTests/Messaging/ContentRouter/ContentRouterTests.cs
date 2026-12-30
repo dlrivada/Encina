@@ -504,6 +504,83 @@ public sealed class ContentRouterTests
     }
 
     [Fact]
+    public async Task RouteAsync_WhenMatchedRouteThrowsHandlerTimeout_ReturnsRouteExecutionFailed()
+    {
+        // Arrange: OperationCanceledException from the handler while the caller's token is still live
+        var router = CreateRouter();
+        var definition = CreateDefinition<TestMessage, string>(
+            routes:
+            [
+                CreateRouteWithException<TestMessage, string>(
+                    "Route1",
+                    _ => true,
+                    new TaskCanceledException("handler timeout"))
+            ]);
+
+        var message = new TestMessage("A", 1);
+
+        // Act
+        var result = await router.RouteAsync(definition, message, CancellationToken.None);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        var error = result.LeftAsEnumerable().First();
+        error.GetCode().Match(
+            code => code.ShouldBe(ContentRouterErrorCodes.RouteExecutionFailed),
+            () => throw new InvalidOperationException("Expected error code"));
+    }
+
+    [Fact]
+    public async Task RouteAsync_WhenDefaultRouteThrowsHandlerTimeout_ReturnsRouteExecutionFailed()
+    {
+        // Arrange: same handler timeout on the default route must produce the same code as the matched route
+        var router = CreateRouter();
+        var defaultRoute = CreateRouteWithException<TestMessage, string>(
+            "Default",
+            _ => true,
+            new TaskCanceledException("handler timeout"));
+        var definition = CreateDefinition<TestMessage, string>(defaultRoute: defaultRoute);
+
+        var message = new TestMessage("A", 1);
+
+        // Act
+        var result = await router.RouteAsync(definition, message, CancellationToken.None);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        var error = result.LeftAsEnumerable().First();
+        error.GetCode().Match(
+            code => code.ShouldBe(ContentRouterErrorCodes.RouteExecutionFailed),
+            () => throw new InvalidOperationException("Expected error code"));
+    }
+
+    [Fact]
+    public async Task RouteAsync_WhenDefaultRouteCancelledByCaller_ReturnsRouterCancelled()
+    {
+        // Arrange
+        var router = CreateRouter();
+        var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        var defaultRoute = CreateRouteWithException<TestMessage, string>(
+            "Default",
+            _ => true,
+            new OperationCanceledException(cts.Token));
+        var definition = CreateDefinition<TestMessage, string>(defaultRoute: defaultRoute);
+
+        var message = new TestMessage("A", 1);
+
+        // Act
+        var result = await router.RouteAsync(definition, message, cts.Token);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        var error = result.LeftAsEnumerable().First();
+        error.GetCode().Match(
+            code => code.ShouldBe(ContentRouterErrorCodes.RouterCancelled),
+            () => throw new InvalidOperationException("Expected error code"));
+    }
+
+    [Fact]
     public async Task RouteAsync_WhenMultipleRoutesAndFirstFails_StopsOnError()
     {
         // Arrange
@@ -552,6 +629,109 @@ public sealed class ContentRouterTests
         result.IsRight.ShouldBeTrue();
         var routerResult = result.RightAsEnumerable().First();
         routerResult.RouteResults.Count.ShouldBe(1);
+    }
+
+    #endregion
+
+    #region RouteAsync - Parallel ordering (#3810)
+
+    [Theory]
+    [InlineData(0, 1, 2, 3)]
+    [InlineData(3, 2, 1, 0)]
+    [InlineData(2, 0, 3, 1)]
+    public async Task RouteAsync_Parallel_ReturnsResultsInPriorityOrderWhateverTheCompletionOrder(params int[] releaseOrder)
+    {
+        var result = await RouteInReleaseOrderAsync(releaseOrder, failing: []);
+
+        var routed = result.RightAsEnumerable().First();
+        routed.RouteResults.Select(r => r.RouteName).ShouldBe(["Route0", "Route1", "Route2", "Route3"]);
+        routed.RouteResults.Select(r => r.Result).ShouldBe([0, 1, 2, 3]);
+    }
+
+    [Theory]
+    [InlineData(0, 1, 2, 3)]
+    [InlineData(3, 2, 1, 0)]
+    public async Task RouteAsync_Parallel_WithTwoFailures_ReturnsTheHigherPriorityError(params int[] releaseOrder)
+    {
+        var result = await RouteInReleaseOrderAsync(releaseOrder, failing: [1, 3]);
+
+        result.LeftAsEnumerable().First().Message.ShouldBe("failed-1");
+    }
+
+    [Fact]
+    public async Task RouteAsync_Parallel_RunsTheRemainingHandlersAfterOneFails()
+    {
+        var invoked = 0;
+        var error = EncinaErrors.Create("TEST", "first failed");
+        var definition = ContentRouterBuilder.Create<TestMessage, int>()
+            .When(_ => true).RouteTo(_ => Left<EncinaError, int>(error))
+            .When(_ => true).RouteTo(_ => Right<EncinaError, int>(++invoked))
+            .Build();
+        var router = CreateRouter(new ContentRouterOptions
+        {
+            AllowMultipleMatches = true,
+            EvaluateInParallel = true,
+            MaxDegreeOfParallelism = 1
+        });
+
+        var result = await router.RouteAsync(definition, new TestMessage("A", 1));
+
+        result.IsLeft.ShouldBeTrue();
+        invoked.ShouldBe(1);
+    }
+
+    // Holds every handler until all have started, then completes them one by one in releaseOrder.
+    private static async Task<Either<EncinaError, ContentRouterResult<int>>> RouteInReleaseOrderAsync(
+        int[] releaseOrder,
+        int[] failing)
+    {
+        var count = releaseOrder.Length;
+
+        // The release sources run continuations inline, so SetResult completes a route before the next release.
+        var releases = Enumerable.Range(0, count).Select(_ => new TaskCompletionSource()).ToArray();
+        var started = Enumerable.Range(0, count)
+            .Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously))
+            .ToArray();
+        var builder = ContentRouterBuilder.Create<TestMessage, int>();
+
+        async Task<Either<EncinaError, int>> HandleAsync(int index)
+        {
+            await releases[index].Task.ConfigureAwait(false);
+            return failing.Contains(index)
+                ? Left<EncinaError, int>(EncinaErrors.Create("TEST", $"failed-{index}"))
+                : Right<EncinaError, int>(index);
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            var index = i;
+            builder.When($"Route{index}", _ => true).WithPriority(index).RouteTo((_, _) =>
+            {
+                var pending = HandleAsync(index);
+                started[index].SetResult();
+                return new ValueTask<Either<EncinaError, int>>(pending);
+            });
+        }
+
+        var router = CreateRouter(new ContentRouterOptions
+        {
+            AllowMultipleMatches = true,
+            EvaluateInParallel = true,
+            MaxDegreeOfParallelism = count
+        });
+        var routing = router.RouteAsync(builder.Build(), new TestMessage("A", 1)).AsTask();
+        await Task.WhenAll(started.Select(s => s.Task)).WaitAsync(TimeSpan.FromSeconds(30));
+
+        // On a pool thread (no synchronization context) so the continuations stay inline.
+        await Task.Run(() =>
+        {
+            foreach (var index in releaseOrder)
+            {
+                releases[index].SetResult();
+            }
+        });
+
+        return await routing.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     #endregion

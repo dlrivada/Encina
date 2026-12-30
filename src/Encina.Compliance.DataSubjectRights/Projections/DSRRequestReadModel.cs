@@ -189,7 +189,9 @@ public sealed class DSRRequestReadModel : IReadModel
     /// <para>
     /// A restriction is considered active when the request exercises the
     /// <see cref="DataSubjectRight.Restriction"/> right and is still being processed
-    /// (not yet completed, rejected, or expired). This is used by
+    /// (not yet completed, rejected, or expired). A request whose deadline was extended under
+    /// Article 12(3) (<see cref="DSRRequestStatus.Extended"/>) is still being processed, so its
+    /// restriction stays active. This is used by
     /// <c>ProcessingRestrictionPipelineBehavior</c> to enforce Article 18(2).
     /// </para>
     /// <para>
@@ -199,5 +201,6 @@ public sealed class DSRRequestReadModel : IReadModel
     /// </remarks>
     public bool HasActiveRestriction =>
         RightType == DataSubjectRight.Restriction &&
-        Status is DSRRequestStatus.Received or DSRRequestStatus.IdentityVerified or DSRRequestStatus.InProgress;
+        Status is DSRRequestStatus.Received or DSRRequestStatus.IdentityVerified or DSRRequestStatus.InProgress
+            or DSRRequestStatus.Extended;
 }

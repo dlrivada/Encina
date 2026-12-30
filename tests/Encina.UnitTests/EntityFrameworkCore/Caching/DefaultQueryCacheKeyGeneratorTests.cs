@@ -221,6 +221,25 @@ public class DefaultQueryCacheKeyGeneratorTests
     }
 
     [Fact]
+    public void GenerateWithTenant_DifferentWhitespaceTenantIds_ProduceTheKeyWithoutTenant()
+    {
+        // Arrange
+        var context = CreateMockDbContext();
+        var command = CreateMockCommand("SELECT * FROM Orders");
+        var spaceTenant = CreateRequestContext(tenantId: " ");
+        var tabTenant = CreateRequestContext(tenantId: "\t");
+
+        // Act
+        var spaceKey = _sut.Generate(command, context, spaceTenant);
+        var tabKey = _sut.Generate(command, context, tabTenant);
+        var noTenantKey = _sut.Generate(command, context);
+
+        // Assert — a blank tenant id counts as no tenant, so these ids do not separate keys
+        spaceKey.Key.ShouldBe(tabKey.Key);
+        spaceKey.Key.ShouldBe(noTenantKey.Key);
+    }
+
+    [Fact]
     public void GenerateWithTenant_DifferentTenants_ProduceDifferentKeys()
     {
         // Arrange

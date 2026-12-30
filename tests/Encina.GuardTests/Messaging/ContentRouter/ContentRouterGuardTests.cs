@@ -10,6 +10,33 @@ namespace Encina.GuardTests.Messaging.ContentRouter;
 /// </summary>
 public class ContentRouterGuardTests
 {
+    #region ContentRouterOptions.MaxDegreeOfParallelism
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-2)]
+    [InlineData(int.MinValue)]
+    public void MaxDegreeOfParallelism_OutOfRange_ThrowsArgumentOutOfRangeException(int value)
+    {
+        var options = new ContentRouterOptions();
+
+        Action act = () => options.MaxDegreeOfParallelism = value;
+
+        Should.Throw<ArgumentOutOfRangeException>(act).ParamName.ShouldBe("MaxDegreeOfParallelism");
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public void MaxDegreeOfParallelism_InRange_IsStored(int value)
+    {
+        var options = new ContentRouterOptions { MaxDegreeOfParallelism = value };
+
+        options.MaxDegreeOfParallelism.ShouldBe(value);
+    }
+
+    #endregion
+
     #region ContentRouter Constructor
 
     [Fact]
@@ -33,12 +60,21 @@ public class ContentRouterGuardTests
     }
 
     [Fact]
-    public void ContentRouter_NullTimeProvider_UsesSystemDefault()
+    public async Task ContentRouter_NullTimeProvider_RoutesWithTheSystemClock()
     {
-        var act = () => new ContentRouterClass(
+        var router = new ContentRouterClass(
             new ContentRouterOptions(), NullLogger<ContentRouterClass>.Instance, timeProvider: null);
+        var definition = ContentRouterBuilder.Create<TestMessage, string>()
+            .When("only", _ => true)
+            .RouteTo(_ => Either<EncinaError, string>.Right("ok"))
+            .Build();
+        var before = DateTime.UtcNow;
 
-        Should.NotThrow(act);
+        var result = await router.RouteAsync(definition, new TestMessage());
+
+        var routed = result.RightAsEnumerable().First().RouteResults.ShouldHaveSingleItem();
+        routed.Result.ShouldBe("ok");
+        routed.ExecutedAtUtc.ShouldBeGreaterThanOrEqualTo(before);
     }
 
     #endregion

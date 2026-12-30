@@ -41,6 +41,18 @@ public sealed record CacheScenarioContext(
     }
 
     /// <summary>
+    /// Generates a unique cache key that does not carry the harness key prefix, for providers that add
+    /// their own prefix when they store the key.
+    /// </summary>
+    /// <param name="prefix">The key group.</param>
+    /// <returns>A unique cache key without the harness key prefix.</returns>
+    public string NextUnprefixedKey(string prefix)
+    {
+        var sequence = Interlocked.Increment(ref _keySequence);
+        return $"{prefix}:{sequence}";
+    }
+
+    /// <summary>
     /// Generates a deterministic cache key for same-key concurrent access testing.
     /// </summary>
     /// <param name="bucketId">The bucket identifier (0-based).</param>

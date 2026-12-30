@@ -28,9 +28,9 @@ namespace Encina.Compliance.BreachNotification.Detection;
 /// thread-safe via <see cref="ConcurrentBag{T}"/>.
 /// </para>
 /// <para>
-/// If an individual rule fails during evaluation, its error is logged but does not
-/// prevent other rules from executing. The method only returns an error if the
-/// detection process itself cannot be started.
+/// Every rule is evaluated. A rule that returns <c>Left</c> or throws is logged and listed in
+/// <see cref="BreachDetectionResult.FailedRuleNames"/>. The method only returns an error if
+/// detection could not run.
 /// </para>
 /// </remarks>
 public sealed class DefaultBreachDetector : IBreachDetector
@@ -60,57 +60,71 @@ public sealed class DefaultBreachDetector : IBreachDetector
     }
 
     /// <inheritdoc />
-    public async ValueTask<Either<EncinaError, IReadOnlyList<PotentialBreach>>> DetectAsync(
+    public async ValueTask<Either<EncinaError, BreachDetectionResult>> DetectAsync(
         SecurityEvent securityEvent,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(securityEvent);
 
         var detectedBreaches = new List<PotentialBreach>();
+        var failedRuleNames = new List<string>();
 
         foreach (var rule in _rules.Values)
         {
-            try
-            {
-                _logger.LogDebug(
-                    "Evaluating rule '{RuleName}' for security event '{EventId}' of type {EventType}",
-                    rule.Name, securityEvent.Id, securityEvent.EventType);
-
-                var result = await rule.EvaluateAsync(securityEvent, cancellationToken);
-
-                result.Match(
-                    Right: optionalBreach =>
-                    {
-                        optionalBreach.IfSome(breach =>
-                        {
-                            detectedBreaches.Add(breach);
-                            _logger.LogInformation(
-                                "Rule '{RuleName}' detected potential breach for event '{EventId}': {Description}",
-                                rule.Name, securityEvent.Id, breach.Description);
-                        });
-                    },
-                    Left: error =>
-                    {
-                        _logger.LogWarning(
-                            "Rule '{RuleName}' evaluation failed for event '{EventId}': {ErrorCode}",
-                            rule.Name, securityEvent.Id, error.GetCode().IfNone("encina.unknown"));
-                    });
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(
-                    ex.ForLogging(),
-                    "Rule '{RuleName}' threw an exception evaluating event '{EventId}'",
-                    rule.Name, securityEvent.Id);
-            }
+            await EvaluateRuleAsync(rule, securityEvent, detectedBreaches, failedRuleNames, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         _logger.LogDebug(
-            "Detection complete for event '{EventId}': {BreachCount} potential breaches detected",
-            securityEvent.Id, detectedBreaches.Count);
+            "Detection complete for event '{EventId}': {BreachCount} potential breaches detected, {FailedCount} rules failed",
+            securityEvent.Id, detectedBreaches.Count, failedRuleNames.Count);
 
-        return Right<EncinaError, IReadOnlyList<PotentialBreach>>(
-            detectedBreaches.AsReadOnly());
+        return Right<EncinaError, BreachDetectionResult>(
+            new BreachDetectionResult(detectedBreaches.AsReadOnly(), failedRuleNames.AsReadOnly()));
+    }
+
+    private async ValueTask EvaluateRuleAsync(
+        IBreachDetectionRule rule,
+        SecurityEvent securityEvent,
+        List<PotentialBreach> detectedBreaches,
+        List<string> failedRuleNames,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            _logger.LogDebug(
+                "Evaluating rule '{RuleName}' for security event '{EventId}' of type {EventType}",
+                rule.Name, securityEvent.Id, securityEvent.EventType);
+
+            var result = await rule.EvaluateAsync(securityEvent, cancellationToken).ConfigureAwait(false);
+
+            result.Match(
+                Right: optionalBreach =>
+                {
+                    optionalBreach.IfSome(breach =>
+                    {
+                        detectedBreaches.Add(breach);
+                        _logger.LogInformation(
+                            "Rule '{RuleName}' detected potential breach for event '{EventId}': {Description}",
+                            rule.Name, securityEvent.Id, breach.Description);
+                    });
+                },
+                Left: error =>
+                {
+                    failedRuleNames.Add(rule.Name);
+                    _logger.LogWarning(
+                        "Rule '{RuleName}' evaluation failed for event '{EventId}': {ErrorCode}",
+                        rule.Name, securityEvent.Id, error.GetCode().IfNone("encina.unknown"));
+                });
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            failedRuleNames.Add(rule.Name);
+            _logger.LogError(
+                ex.ForLogging(),
+                "Rule '{RuleName}' threw an exception evaluating event '{EventId}'",
+                rule.Name, securityEvent.Id);
+        }
     }
 
     /// <inheritdoc />

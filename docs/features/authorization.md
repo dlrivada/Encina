@@ -92,55 +92,94 @@ public record CreateOrderCommand(string Product) : ICommand<OrderId>;
 // This query has no attributes, so DefaultQueryPolicy applies automatically
 public record GetOrdersQuery : IQuery<List<Order>>;
 
-// This query opts out — [AllowAnonymous] bypasses all authorization
+// This query opts out — [AllowAnonymous] skips all authorization
 [AllowAnonymous]
 public record GetPublicCatalogQuery : IQuery<Catalog>;
 ```
 
 ### 3. Resource-Based Authorization
 
-Use `[ResourceAuthorize]` when the authorization decision depends on the request data (e.g., ownership checks). The request object is passed as the **resource** to ASP.NET Core's `IAuthorizationService.AuthorizeAsync(user, resource, policy)`:
+Use `[ResourceAuthorize]` when the authorization decision depends on the data the request itself carries. The request object is passed as the **resource** to ASP.NET Core's `IAuthorizationService.AuthorizeAsync(user, resource, policy)`:
 
 ```csharp
 // Step 1: Mark the command for resource-based authorization
-[ResourceAuthorize("CanEditOrder")]
-public record UpdateOrderCommand(OrderId Id, string NewStatus) : ICommand<Order>;
+[ResourceAuthorize("CanTransferAmount")]
+[RequireOwnership("FromAccountId")]
+public record TransferFundsCommand(Guid FromAccountId, Guid ToAccountId, decimal Amount) : ICommand<Transfer>;
 
 // Step 2: Register the policy with a custom requirement
 builder.Services.AddEncinaAuthorization(configurePolicies: policies =>
 {
-    policies.AddPolicy("CanEditOrder", p =>
-        p.Requirements.Add(new OrderOwnerRequirement()));
+    policies.AddPolicy("CanTransferAmount", p =>
+        p.Requirements.Add(new TransferLimitRequirement(MaxAmount: 10_000m)));
 });
 
-// Step 3: Implement the authorization handler
-public class OrderOwnerHandler
-    : AuthorizationHandler<OrderOwnerRequirement, UpdateOrderCommand>
+// Step 3: Implement the authorization handler; it reads only what the request carries.
+// The amount of a transfer exists only in the request, so there is no stored copy to load.
+public class TransferLimitHandler
+    : AuthorizationHandler<TransferLimitRequirement, TransferFundsCommand>
 {
     protected override Task HandleRequirementAsync(
         AuthorizationHandlerContext context,
-        OrderOwnerRequirement requirement,
-        UpdateOrderCommand resource)
+        TransferLimitRequirement requirement,
+        TransferFundsCommand resource)
     {
-        var userId = context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        if (userId == resource.OwnerId)
+        if (resource.Amount > 0 && resource.Amount <= requirement.MaxAmount)
             context.Succeed(requirement);
 
         return Task.CompletedTask;
     }
 }
 
+public sealed record TransferLimitRequirement(decimal MaxAmount) : IAuthorizationRequirement;
+
 // Step 4: Register the handler
-builder.Services.AddSingleton<IAuthorizationHandler, OrderOwnerHandler>();
+builder.Services.AddSingleton<IAuthorizationHandler, TransferLimitHandler>();
 ```
 
 `[ResourceAuthorize]` can be combined with `[Authorize]` — both are checked (AND logic).
 
+This policy checks the amount only; the right to use `FromAccountId` is an ownership check, see below.
+
+For ownership, the owner is not part of the request: the owner is resolved on the server from the resource id. There are two ways:
+
+- Declare `[RequireOwnership("OrderId")]` on the request and register an `IResourceOwnerResolver`; see [Resource ownership](security-authorization.md#resource-ownership).
+- Load the resource in the handler and authorize it with `IResourceAuthorizer`, described next.
+
 ### 4. IResourceAuthorizer (In-Handler Authorization)
 
-For scenarios where authorization depends on data loaded from the database (not available at attribute time), inject `IResourceAuthorizer` into your handler:
+For scenarios where authorization depends on data loaded from the database (not available at attribute time), such as the owner of an order, inject `IResourceAuthorizer` into your handler. The handler loads the resource from the resource id and the policy handler reads the owner from the loaded resource:
 
 ```csharp
+// The request carries only the resource id and the new data, never the owner
+public record UpdateOrderCommand(Guid OrderId, string NewStatus) : ICommand<Order>;
+
+// The policy handler compares the owner stored on the loaded Order with the current user
+public sealed record OrderOwnerRequirement : IAuthorizationRequirement;
+
+public class OrderOwnerHandler : AuthorizationHandler<OrderOwnerRequirement, Order>
+{
+    protected override Task HandleRequirementAsync(
+        AuthorizationHandlerContext context,
+        OrderOwnerRequirement requirement,
+        Order resource)
+    {
+        var userId = context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (userId is not null && userId == resource.OwnerId)
+            context.Succeed(requirement);
+
+        return Task.CompletedTask;
+    }
+}
+
+// Register the policy and its handler
+builder.Services.AddEncinaAuthorization(configurePolicies: policies =>
+{
+    policies.AddPolicy("CanEditOrder", p =>
+        p.Requirements.Add(new OrderOwnerRequirement()));
+});
+builder.Services.AddSingleton<IAuthorizationHandler, OrderOwnerHandler>();
+
 public class UpdateOrderHandler : ICommandHandler<UpdateOrderCommand, Order>
 {
     private readonly IResourceAuthorizer _authorizer;

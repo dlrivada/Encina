@@ -1,4 +1,5 @@
 using BenchmarkDotNet.Attributes;
+using Encina.Benchmarks.Infrastructure;
 using Encina.Compliance.PrivacyByDesign;
 using Encina.Compliance.PrivacyByDesign.Model;
 using LanguageExt;
@@ -48,6 +49,19 @@ public class PrivacyByDesignPipelineBenchmarks
         _blockNonCompliantProvider = BuildProvider(PrivacyByDesignEnforcementMode.Block);
         _warnProvider = BuildProvider(PrivacyByDesignEnforcementMode.Warn);
         _disabledProvider = BuildProvider(PrivacyByDesignEnforcementMode.Disabled);
+
+        AssertExpectedBranch();
+    }
+
+    // Runs every scenario once outside the measured loop: each body throws when its request lands on the wrong
+    // branch (a Left where Right is expected, a Right where the denial is the measured outcome).
+    private void AssertExpectedBranch()
+    {
+        Pipeline_BlockMode_Compliant().GetAwaiter().GetResult();
+        Pipeline_BlockMode_NonCompliant().GetAwaiter().GetResult();
+        Pipeline_WarnMode().GetAwaiter().GetResult();
+        Pipeline_DisabledMode().GetAwaiter().GetResult();
+        Pipeline_NoAttribute().GetAwaiter().GetResult();
     }
 
     [GlobalCleanup]
@@ -69,8 +83,7 @@ public class PrivacyByDesignPipelineBenchmarks
         using var scope = _blockCompliantProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
         var command = new PrivacyBenchCommand { ProductId = "P001", Quantity = 5 };
-        var result = await encina.Send(command);
-        return result.Match(Left: _ => -1, Right: v => v);
+        return BenchmarkResult.Unwrap(await encina.Send(command));
     }
 
     // ────────────────────────────────────────────────────────────
@@ -88,8 +101,7 @@ public class PrivacyByDesignPipelineBenchmarks
             Quantity = 5,
             TrackingId = "track-123" // unnecessary field with value
         };
-        var result = await encina.Send(command);
-        return result.Match(Left: _ => -1, Right: v => v);
+        return BenchmarkResult.ExpectDenied(await encina.Send(command), PrivacyByDesignErrors.DataMinimizationViolationCode);
     }
 
     // ────────────────────────────────────────────────────────────
@@ -107,8 +119,7 @@ public class PrivacyByDesignPipelineBenchmarks
             Quantity = 5,
             TrackingId = "track-123"
         };
-        var result = await encina.Send(command);
-        return result.Match(Left: _ => -1, Right: v => v);
+        return BenchmarkResult.Unwrap(await encina.Send(command));
     }
 
     // ────────────────────────────────────────────────────────────
@@ -126,8 +137,7 @@ public class PrivacyByDesignPipelineBenchmarks
             Quantity = 5,
             TrackingId = "track-123"
         };
-        var result = await encina.Send(command);
-        return result.Match(Left: _ => -1, Right: v => v);
+        return BenchmarkResult.Unwrap(await encina.Send(command));
     }
 
     // ────────────────────────────────────────────────────────────
@@ -140,8 +150,7 @@ public class PrivacyByDesignPipelineBenchmarks
         using var scope = _blockCompliantProvider.CreateScope();
         var encina = scope.ServiceProvider.GetRequiredService<IEncina>();
         var command = new NoPrivacyBenchCommand("any-data");
-        var result = await encina.Send(command);
-        return result.Match(Left: _ => -1, Right: v => v);
+        return BenchmarkResult.Unwrap(await encina.Send(command));
     }
 
     // ────────────────────────────────────────────────────────────

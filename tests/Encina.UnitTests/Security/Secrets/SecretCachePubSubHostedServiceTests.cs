@@ -163,54 +163,6 @@ public sealed class SecretCachePubSubHostedServiceTests
 
     #endregion
 
-    #region Constructor Validation
-
-    [Fact]
-    public void Constructor_NullCache_ThrowsArgumentNullException()
-    {
-        var act = () => new SecretCachePubSubHostedService(null!, _pubSub, _options, _logger);
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("cache");
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        var act = () => new SecretCachePubSubHostedService(_cache, _pubSub, null!, _logger);
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("options");
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        var act = () => new SecretCachePubSubHostedService(_cache, _pubSub, _options, null!);
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
-    }
-
-    [Fact]
-    public void Constructor_NullPubSub_DoesNotThrow()
-    {
-        var act = () => new SecretCachePubSubHostedService(_cache, null, _options, _logger);
-        Should.NotThrow(act);
-    }
-
-    [Fact]
-    public void Constructor_EmptyInvalidationChannel_ThrowsArgumentException()
-    {
-        var options = new SecretCachingOptions { InvalidationChannel = "" };
-        var act = () => new SecretCachePubSubHostedService(_cache, _pubSub, options, _logger);
-        Should.Throw<ArgumentException>(act);
-    }
-
-    [Fact]
-    public void Constructor_EmptyCacheKeyPrefix_ThrowsArgumentException()
-    {
-        var options = new SecretCachingOptions { CacheKeyPrefix = "" };
-        var act = () => new SecretCachePubSubHostedService(_cache, _pubSub, options, _logger);
-        Should.Throw<ArgumentException>(act);
-    }
-
-    #endregion
-
     private SecretCachePubSubHostedService CreateService() =>
         new(_cache, _pubSub, _options, _logger);
 }

@@ -136,21 +136,62 @@ public sealed class SecurityCoreContractTests
     public async Task OwnershipEvaluator_ContextWithoutUserId_IsNeverOwner()
     {
         var evaluator = new DefaultResourceOwnershipEvaluator();
-        var resource = new Owned("");
 
-        (await evaluator.IsOwnerAsync(SecurityContext.Anonymous, resource, nameof(Owned.OwnerId))).ShouldBeFalse();
+        (await evaluator.IsOwnerAsync(SecurityContext.Anonymous, "")).ShouldBeFalse();
     }
 
     [Fact]
-    public async Task OwnershipEvaluator_MatchesOnlyExactPublicPropertyValue()
+    public async Task OwnershipEvaluator_MatchesOnlyTheExactResolvedOwner()
     {
         var evaluator = new DefaultResourceOwnershipEvaluator();
         var context = new SecurityContext(Principal(new Claim("sub", "u1")));
 
-        (await evaluator.IsOwnerAsync(context, new Owned("u1"), nameof(Owned.OwnerId))).ShouldBeTrue();
-        (await evaluator.IsOwnerAsync(context, new Owned("U1"), nameof(Owned.OwnerId))).ShouldBeFalse("comparison is ordinal");
-        (await evaluator.IsOwnerAsync(context, new Owned(null), nameof(Owned.OwnerId))).ShouldBeFalse();
-        (await evaluator.IsOwnerAsync(context, new Owned("u1"), "DoesNotExist")).ShouldBeFalse("unknown property denies");
+        (await evaluator.IsOwnerAsync(context, "u1")).ShouldBeTrue();
+        (await evaluator.IsOwnerAsync(context, "U1")).ShouldBeFalse("comparison is ordinal");
+        (await evaluator.IsOwnerAsync(context, null)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Pipeline_Ownership_ResolvedOwnerIsTheCaller_ReachesHandler()
+    {
+        var context = new SecurityContext(Principal(new Claim("sub", "u1")));
+
+        var result = await Run<SecuredByOwnership>(
+            new FixedAccessor(context), new SecurityOptions(), new StoredOwnerResolver("u1"));
+
+        result.IsRight.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Pipeline_Ownership_StoredOwnerDiffersFromCaller_IsDenied()
+    {
+        var context = new SecurityContext(Principal(new Claim("sub", "u1")));
+
+        var result = await Run<SecuredByOwnership>(
+            new FixedAccessor(context), new SecurityOptions(), new StoredOwnerResolver("someone"));
+
+        AssertDenied(result, EncinaErrorCodes.AuthorizationNotOwner);
+    }
+
+    [Fact]
+    public async Task Pipeline_Ownership_WithoutResolver_IsDenied()
+    {
+        var context = new SecurityContext(Principal(new Claim("sub", "u1")));
+
+        var result = await Run<SecuredByOwnership>(new FixedAccessor(context), new SecurityOptions());
+
+        AssertDenied(result, EncinaErrorCodes.AuthorizationNotOwner);
+    }
+
+    [Fact]
+    public async Task OwnerResolver_ContractReturnsStoredOwnerOrNull()
+    {
+        IResourceOwnerResolver resolver = new StoredOwnerResolver("u1");
+
+        var found = await resolver.ResolveOwnerIdAsync(typeof(SecuredByOwnership), "r1");
+
+        found.IsRight.ShouldBeTrue();
+        found.Match(owner => owner, _ => "left").ShouldBe("u1");
     }
 
     // -- SecurityErrors --
@@ -167,7 +208,7 @@ public sealed class SecurityCoreContractTests
             (SecurityErrors.PermissionDenied(type, ["p"], "u1"), EncinaErrorCodes.AuthorizationPermissionDenied),
             (SecurityErrors.ClaimMissing(type, "c", "v", "u1"), EncinaErrorCodes.AuthorizationClaimMissing),
             (SecurityErrors.ClaimMissing(type, "c", null, "u1"), EncinaErrorCodes.AuthorizationClaimMissing),
-            (SecurityErrors.NotOwner(type, "OwnerId", "u1"), EncinaErrorCodes.AuthorizationNotOwner)
+            (SecurityErrors.NotOwner(type, "OrderId", "u1"), EncinaErrorCodes.AuthorizationNotOwner)
         };
 
         foreach (var (error, code) in errors)
@@ -366,7 +407,8 @@ public sealed class SecurityCoreContractTests
             new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
     }
 
-    private static ValueTask<Either<EncinaError, Unit>> Run<TRequest>(FixedAccessor accessor, SecurityOptions options)
+    private static ValueTask<Either<EncinaError, Unit>> Run<TRequest>(
+        FixedAccessor accessor, SecurityOptions options, IResourceOwnerResolver? resolver = null)
         where TRequest : ICommand<Unit>, new()
     {
         var behavior = new SecurityPipelineBehavior<TRequest, Unit>(
@@ -374,7 +416,8 @@ public sealed class SecurityCoreContractTests
             new DefaultPermissionEvaluator(),
             new DefaultResourceOwnershipEvaluator(),
             Options.Create(options),
-            NullLogger<SecurityPipelineBehavior<TRequest, Unit>>.Instance);
+            NullLogger<SecurityPipelineBehavior<TRequest, Unit>>.Instance,
+            resolver);
 
         return behavior.Handle(
             new TRequest(),
@@ -415,7 +458,12 @@ public sealed class SecurityCoreContractTests
         public IServiceScope CreateScope() => throw new InvalidOperationException("secret-detail");
     }
 
-    private sealed record Owned(string? OwnerId);
+    private sealed class StoredOwnerResolver(string owner) : IResourceOwnerResolver
+    {
+        public ValueTask<Either<EncinaError, LanguageExt.Option<string>>> ResolveOwnerIdAsync(
+            Type requestType, object resourceId, CancellationToken cancellationToken = default)
+            => new(LanguageExt.Prelude.Right<EncinaError, LanguageExt.Option<string>>(LanguageExt.Prelude.Some(owner)));
+    }
 
     [RequireRole("Admin")]
     private sealed class SecuredByRole : ICommand<Unit>;
@@ -426,10 +474,10 @@ public sealed class SecurityCoreContractTests
     [RequirePermission("orders:write")]
     private sealed class SecuredByPermission : ICommand<Unit>;
 
-    [RequireOwnership("OwnerId")]
+    [RequireOwnership("OrderId")]
     private sealed class SecuredByOwnership : ICommand<Unit>
     {
-        public string OwnerId { get; init; } = "someone";
+        public string OrderId { get; init; } = "order-1";
     }
 
     [RequireClaim("flag", "on")]

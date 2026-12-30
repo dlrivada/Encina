@@ -308,7 +308,7 @@
     document.getElementById('load-subtitle').textContent =
       `${o.totalScenarios ?? 0} scenarios (${o.passingScenarios ?? 0} pass, ${o.failingScenarios ?? 0} fail)`;
     const mp = [];
-    if (o.meanThroughputOps != null) mp.push(`Mean throughput: ${o.meanThroughputOps.toLocaleString()} ops/s`);
+    if (o.meanThroughputOps != null) mp.push(`Mean measured throughput: ${o.meanThroughputOps.toLocaleString()} ops/s`);
     if (o.meanP95Ms != null) mp.push(`Mean P95: ${o.meanP95Ms.toFixed(2)} ms`);
     document.getElementById('load-metrics').textContent = mp.join(' · ');
     renderLoadFilters();
@@ -320,7 +320,7 @@
     const rows = [];
     for (const m of (state.load?.modules || []))
       for (const s of (m.scenarios || []))
-        rows.push({ area: m.name, name: s.name, rps: s.rps || 0, mean: s.meanMs || 0,
+        rows.push({ area: m.name, name: s.name, rps: s.rps != null ? s.rps : -1, offered: s.offeredRps != null ? s.offeredRps : -1, mean: s.meanMs || 0,
           p50: s.p50Ms || 0, p95: s.p95Ms || 0, p99: s.p99Ms || 0, errorRate: s.errorRate || 0, n: s.requestCount || 0 });
     return rows;
   }
@@ -349,7 +349,8 @@
     tbody.innerHTML = rows.map(r => {
       const ec = r.errorRate >= 0.01 ? 'status-fail' : 'status-pass';
       return `<tr><td>${esc(r.area)}</td><td>${esc(r.name)}</td>
-        <td class="num">${r.rps.toLocaleString()}</td><td class="num">${r.mean.toFixed(2)}</td>
+        <td class="num">${r.rps >= 0 ? r.rps.toLocaleString() : '&mdash;'}</td>
+        <td class="num">${r.offered >= 0 ? r.offered.toLocaleString() : '&mdash;'}</td><td class="num">${r.mean.toFixed(2)}</td>
         <td class="num">${r.p50.toFixed(2)}</td><td class="num">${r.p95.toFixed(2)}</td>
         <td class="num">${r.p99.toFixed(2)}</td><td class="num ${ec}">${(r.errorRate * 100).toFixed(3)}%</td>
         <td class="num">${r.n.toLocaleString()}</td></tr>`;
@@ -365,9 +366,9 @@
       }
     });
     document.getElementById('load-copy-table')?.addEventListener('click', () => {
-      const h = ['Area','Scenario','RPS','Mean(ms)','P50','P95','P99','Error Rate','Requests'];
+      const h = ['Area','Scenario','Throughput(ops/s)','Offered(ops/s)','Mean(ms)','P50','P95','P99','Error Rate','Requests'];
       const lines = [h.join('\t')];
-      for (const r of flattenLoad()) lines.push([r.area,r.name,r.rps,r.mean,r.p50,r.p95,r.p99,(r.errorRate*100).toFixed(3)+'%',r.n].join('\t'));
+      for (const r of flattenLoad()) lines.push([r.area,r.name,r.rps >= 0 ? r.rps : '',r.offered >= 0 ? r.offered : '',r.mean,r.p50,r.p95,r.p99,(r.errorRate*100).toFixed(3)+'%',r.n].join('\t'));
       navigator.clipboard.writeText(lines.join('\n')).then(() => {
         const b = document.getElementById('load-copy-table'); const o = b.textContent; b.textContent = 'Copied!'; setTimeout(() => b.textContent = o, 1500);
       });

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 
@@ -93,7 +92,7 @@ public sealed class ContentRouter : IContentRouter
 
             return BuildRoutingResult(results, matchingRoutes.Count, routingId, stopwatch);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             ContentRouterLog.RoutingCancelled(_logger, routingId);
             return EncinaErrors.Create(ContentRouterErrorCodes.RouterCancelled, ErrorCategory.Cancelled, "Routing was cancelled");
@@ -270,6 +269,13 @@ public sealed class ContentRouter : IContentRouter
                     return Left<EncinaError, ContentRouterResult<TResult>>(error); // NOSONAR S6966: LanguageExt Left is a pure function
                 });
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            stepStopwatch.Stop();
+            stopwatch.Stop();
+            ContentRouterLog.RoutingCancelled(_logger, routingId);
+            return EncinaErrors.Create(ContentRouterErrorCodes.RouterCancelled, ErrorCategory.Cancelled, "Default route execution was cancelled");
+        }
         catch (Exception ex)
         {
             stepStopwatch.Stop();
@@ -335,13 +341,13 @@ public sealed class ContentRouter : IContentRouter
             CancellationToken = cancellationToken
         };
 
-        var results = new ConcurrentBag<InternalRouteResult<TResult>>();
+        // Each result goes to its route's slot, so the list is in priority order whatever finishes first.
+        var results = new InternalRouteResult<TResult>[routes.Count];
 
-        await Parallel.ForEachAsync(routes, options, async (route, ct) =>
+        await Parallel.ForEachAsync(Enumerable.Range(0, routes.Count), options, async (index, ct) =>
         {
-            var result = await ExecuteRouteAsync(route, message, routingId, ct)
+            results[index] = await ExecuteRouteAsync(routes[index], message, routingId, ct)
                 .ConfigureAwait(false);
-            results.Add(result);
         }).ConfigureAwait(false);
 
         return [.. results];
@@ -377,7 +383,7 @@ public sealed class ContentRouter : IContentRouter
                     return InternalRouteResult<TResult>.Failure(route.Name, error, stopwatch.Elapsed, executedAt);
                 });
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             stopwatch.Stop();
             ContentRouterLog.RoutingCancelled(_logger, routingId);

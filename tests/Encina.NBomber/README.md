@@ -18,7 +18,20 @@ This project provides comprehensive load testing scenarios for five categories:
 
 ### Database Load Tests
 
-The database runner is not wired into the harness yet. `db-uow`, `db-tenancy` and `db-readwrite` are not in the scenario table below, so they exit with code 2 as unknown scenarios until a follow-up change adds the runner. The profiles `tests/Encina.LoadTests/profiles/nbomber.database-uow.json`, `nbomber.database-tenancy.json` and `nbomber.database-readwrite.json` name those `db-*` scenarios, so `--profile` with one of them, or the `--nbomber` alias of `run-load-harness` (for example `--nbomber database-uow`), also exits with code 2 until then. The database steps of `.github/workflows/load-tests.yml` have `continue-on-error: true`: the three steps exit with code 2, their `outcome` is `failure` but their `conclusion` is `success`, so the run and the job stay green until `continue-on-error` is dropped from those steps (#2048). The `--provider` and `--feature` options are parsed but no scenario uses them today; the change that adds the runner also removes `--feature`.
+The database runner (`DatabaseScenarioRunner`) is wired into the harness. The scenario name selects the function: `--scenario db-uow` runs the Unit of Work scenarios, `db-tenancy` the Tenancy scenarios and `db-readwrite` the Read/Write separation scenarios. `db-all` is not a scenario and exits with code 2 as unknown.
+
+```bash
+dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
+    --scenario db-uow \
+    --provider efcore-postgresql
+```
+
+- `--provider` is required for the three `db-*` names and accepts a comma-separated list. A missing or unrecognised value exits with code 2 and prints `Valid providers: ...`.
+- The 10 valid providers are `ado`, `dapper` and `efcore`, each with `sqlserver`, `postgresql` and `mysql` (for example `ado-mysql`), plus `mongodb`. SQLite is outside the provider matrix (ADR-024). `db-readwrite` with `mongodb` is rejected before any container starts (exit code 2, with a message naming the provider), because `mongodb` has no read/write separation.
+- Each provider starts its own Testcontainers container, so a Docker host is required. If any requested provider fails to initialise, the run fails with exit code 1 naming the provider(s), and the containers that did start are released; a run that builds zero scenarios also exits with code 1.
+- `--duration` and `--warmup` are not honoured by the three database scenario factories yet: each scenario has its own hard-coded load simulation and none has a warmup. Most scenarios inject at a fixed rate for one minute; the Unit of Work stress scenario injects for two minutes, and the tenant isolation scenario keeps up to 50 copies constant for two minutes.
+- `db-tenancy` creates its `load_test_tenants` table itself when a relational provider (PostgreSQL, SQL Server or MySQL) is initialised, together with an index on the tenant column. A run exits with code 1 if any scenario has no successful request, because that scenario measured nothing.
+- The profiles `tests/Encina.LoadTests/profiles/nbomber.database-uow.json`, `nbomber.database-tenancy.json` and `nbomber.database-readwrite.json` do not load today: their `providers` JSON array does not deserialize into a string, so `--profile` and the `--nbomber` alias of `run-load-harness` exit with code 1 for the database scenarios (tracked as a follow-up). Pass `--scenario` and `--provider` on the command line. `--feature` was removed.
 
 ### Scenario table
 
@@ -33,11 +46,14 @@ The database runner is not wired into the harness yet. `db-uow`, `db-tenancy` an
 | `caching` | Caching; the provider comes from `--caching-provider` |
 | `locking` | Distributed locking; the provider comes from `--locking-provider` |
 | `brokers` | Message brokers; the provider comes from `--broker-provider` |
+| `db-uow`, `db-tenancy`, `db-readwrite` | Database Unit of Work, Tenancy and Read/Write separation; `--provider` is required |
 
 Exit codes:
 
-- An unknown name prints `Unknown scenario '<x>'. Known scenarios: <list>.` to stderr and exits with code 2.
-- A run whose dispatch builds zero scenarios exits with code 1.
+- `0`: the run finished and every scenario had at least one successful request. `--help` (or `-h`) also exits with `0`: it prints the usage (options, scenarios, exit codes) and is checked before the argument errors, so `--help --bogus` still exits with `0`; a `--profile` that fails to load or an invalid caching, locking or broker provider name exits with code 1 first, even with `--help`.
+- `1`: no scenario was built or ran; any scenario had no successful request (zero requests, or every request failed); a requested database provider failed to initialise; an invalid caching, locking or broker provider name; or a profile that is missing, cannot be parsed or fails to load. The line that reports a scenario with no successful request prints scenario names and counts, never error messages; the other messages (for example a provider that fails to initialise, or an invalid cache provider) name the provider.
+- `2`: an unknown `--scenario` (prints `Unknown scenario '<x>'. Known scenarios: <list>.` to stderr), a `db-*` scenario with a missing or unrecognised `--provider` or, for `db-readwrite`, a provider without read/write separation, or an unknown command-line option or an option without its value (only the option name is printed, never its value), or an invalid value of `--messaging-feature`, `--caching-feature`, `--locking-feature`, `--broker-feature` or `--idgen-feature` (the message names the option, never the value; the same invalid value inside a `--profile` file still exits with code 1 because the profile fails to load). An option followed by another option (any token starting with `--`) counts as missing its value. Argument errors are reported before a profile is loaded, so `--profile missing.json --bogus` exits with code 2 (an invalid caching, locking or broker provider name given together with another argument error still exits with code 1). `--feature` was removed, so it is an unknown option.
+- The exit code does not check an error-rate threshold. `global.maxErrorRate` is defined in the `.github/ci/nbomber-*-thresholds.json` files, but no workflow step or script reads it today. Enforcing the profile's error rate in the exit code is tracked in [#5746](https://github.com/dlrivada/Encina/issues/5746).
 
 ### Messaging Load Tests
 
@@ -116,8 +132,7 @@ dotnet run --project tests/Encina.NBomber -- \
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `--provider` | Database provider name | `efcore-sqlserver` |
-| `--feature` | Feature: `UnitOfWork`, `Tenancy`, `ReadWrite`, `All` | `All` |
+| `--provider` | Database provider name or comma-separated list; required for `db-uow`, `db-tenancy` and `db-readwrite` | none |
 
 ### Messaging Options
 
