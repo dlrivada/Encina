@@ -262,6 +262,21 @@ public sealed class CdcHappyPathAndConstructorGuardTests
         sut.ShouldNotBeNull();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CdcProcessor_OptionalTimeProvider_Constructs(bool useNull)
+    {
+        var sp = Substitute.For<IServiceProvider>();
+        var sut = new CdcProcessor(
+            sp,
+            NullLogger<CdcProcessor>.Instance,
+            new CdcOptions(),
+            deadLetterStore: null,
+            timeProvider: useNull ? null : TimeProvider.System);
+        sut.ShouldNotBeNull();
+    }
+
     // ─── ShardedCdcProcessor ───
 
     [Fact]
