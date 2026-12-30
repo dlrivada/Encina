@@ -1,0 +1,146 @@
+// Validating benchmarks:
+// ***** BenchmarkRunner: Start   *****
+// ***** Found 1 benchmark(s) in total *****
+// ***** Building 1 exe(s) in Parallel: Start   *****
+// start dotnet restore gen.csproj /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.MySQL.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.MySQL.Benchmarks/.bdn/1
+// command took 2.39 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.MySQL.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --no-restore --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.MySQL.Benchmarks/.bdn/1
+// command took 105.21 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.MySQL.Benchmarks/.bdn/1/a --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.MySQL.Benchmarks/.bdn/1
+// command took 6.94 sec and exited with 0
+// ***** Done, took 00:01:54 (114.81 sec)   *****
+// Found 1 benchmarks:
+//   BulkOperationsBenchmarks.BulkInsert_100Rows: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+// **************************
+// Benchmark: BulkOperationsBenchmarks.BulkInsert_100Rows: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.ADO.MySQL.Benchmarks-gen.dll --ipcPort 41527 --benchmarkName Encina.ADO.MySQL.Benchmarks.Benchmarks.BulkOperationsBenchmarks.BulkInsert_100Rows --job ShortRun --diagnoserRunMode 3 --benchmarkId 0 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.MySQL.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+
+[testcontainers.org 00:00:00.22] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 29.4.2
+  Kernel Version: 7.0.0-1024-azure
+  API Version: 1.54
+  Operating System: Ubuntu 26.04.1 LTS
+  Total Memory: 15.61 GB
+[testcontainers.org 00:00:00.32] Searching Docker registry credential in CredsStore
+[testcontainers.org 00:00:00.32] Searching Docker registry credential in CredHelpers
+[testcontainers.org 00:00:00.32] Searching Docker registry credential in Auths
+[testcontainers.org 00:00:00.32] Searching Docker registry credential in Auths
+[testcontainers.org 00:00:00.32] Docker registry credential https://index.docker.io/v1/ found
+[testcontainers.org 00:00:00.99] Docker image testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0 created
+[testcontainers.org 00:00:01.16] Docker container 8e856234a212 created
+[testcontainers.org 00:00:01.24] Start Docker container 8e856234a212
+[testcontainers.org 00:00:01.41] Wait for Docker container 8e856234a212 to complete readiness checks
+[testcontainers.org 00:00:02.44] Docker container 8e856234a212 ready
+[testcontainers.org 00:00:07.71] Docker image mysql:9.1 created
+[testcontainers.org 00:00:11.13] Docker container ca9bf7f48cf9 created
+[testcontainers.org 00:00:11.14] Start Docker container ca9bf7f48cf9
+[testcontainers.org 00:00:11.25] Execute "mkdir /var/lib/mysql-files" at Docker container ca9bf7f48cf9
+[testcontainers.org 00:00:11.27] Add file to tar archive: Content length: 47 byte(s), Target file: "/etc/mysql/my.cnf", UID: 0, GID: 0, Mode: 0600
+[testcontainers.org 00:00:11.30] Copy tar archive to container: Content length: 47 byte(s), Docker container: ca9bf7f48cf9
+[testcontainers.org 00:00:11.33] Wait for Docker container ca9bf7f48cf9 to complete readiness checks
+[testcontainers.org 00:00:11.34] Execute "mysql encina_bench --wait --silent --execute=SELECT 1;" at Docker container ca9bf7f48cf9
+[testcontainers.org 00:00:17.38] Execute "mysql encina_bench --wait --silent --execute=SELECT 1;" at Docker container ca9bf7f48cf9
+[testcontainers.org 00:00:22.42] Docker container ca9bf7f48cf9 ready
+WorkloadJitting  1: 1 op, 122278312.00 ns, 122.2783 ms/op
+
+WorkloadWarmup   1: 1 op, 1204838.00 ns, 1.2048 ms/op
+WorkloadWarmup   2: 1 op, 651052.00 ns, 651.0520 us/op
+WorkloadWarmup   3: 1 op, 652494.00 ns, 652.4940 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1 op, 784123.00 ns, 784.1230 us/op
+WorkloadActual   2: 1 op, 621908.00 ns, 621.9080 us/op
+WorkloadActual   3: 1 op, 517200.00 ns, 517.2000 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1 op, 959858.00 ns, 959.8580 us/op
+[testcontainers.org 00:00:22.96] Delete Docker container ca9bf7f48cf9
+WorkloadResult   1: 1 op, 784123.00 ns, 784.1230 us/op
+WorkloadResult   2: 1 op, 621908.00 ns, 621.9080 us/op
+WorkloadResult   3: 1 op, 517200.00 ns, 517.2000 us/op
+// GC:  0 0 0 62608 1
+
+// AfterAll
+// Benchmark Process 3567 has exited with code 0.
+
+Mean = 641.077 μs, StdErr = 77.648 μs (12.11%), N = 3, StdDev = 134.490 μs
+Min = 517.200 μs, Q1 = 569.554 μs, Median = 621.908 μs, Q3 = 703.015 μs, Max = 784.123 μs
+IQR = 133.462 μs, LowerFence = 369.362 μs, UpperFence = 903.208 μs
+ConfidenceInterval = [-1,812.521 μs; 3,094.675 μs] (CI 99.9%), Margin = 2,453.598 μs (382.73% of Mean)
+Skewness = 0.14, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 0 (0.0 %) benchmark(s) to run. Estimated finish 2026-12-30 20:29 (0h 0m from now) **
+// ***** BenchmarkRunner: Finish  *****
+
+// * Export *
+  artifacts/performance/ADOMySQL/results/Encina.ADO.MySQL.Benchmarks.Benchmarks.BulkOperationsBenchmarks-report.csv
+  artifacts/performance/ADOMySQL/results/Encina.ADO.MySQL.Benchmarks.Benchmarks.BulkOperationsBenchmarks-report-github.md
+  artifacts/performance/ADOMySQL/results/Encina.ADO.MySQL.Benchmarks.Benchmarks.BulkOperationsBenchmarks-report.html
+  artifacts/performance/ADOMySQL/results/Encina.ADO.MySQL.Benchmarks.Benchmarks.BulkOperationsBenchmarks-report-full-compressed.json
+
+// * Detailed results *
+BulkOperationsBenchmarks.BulkInsert_100Rows: ShortRun(InvocationCount=1, IterationCount=3, LaunchCount=1, UnrollFactor=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 641.077 μs, StdErr = 77.648 μs (12.11%), N = 3, StdDev = 134.490 μs
+Min = 517.200 μs, Q1 = 569.554 μs, Median = 621.908 μs, Q3 = 703.015 μs, Max = 784.123 μs
+IQR = 133.462 μs, LowerFence = 369.362 μs, UpperFence = 903.208 μs
+ConfidenceInterval = [-1,812.521 μs; 3,094.675 μs] (CI 99.9%), Margin = 2,453.598 μs (382.73% of Mean)
+Skewness = 0.14, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[447.163 μs ; 691.945 μs) | @@
+[691.945 μs ; 906.514 μs) | @
+---------------------------------------------------
+
+// * Summary *
+
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V45 4.13GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 9.3 GB Available
+.NET SDK 11.0.101
+  [Host]   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  ShortRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+Job=ShortRun  InvocationCount=1  IterationCount=3  
+LaunchCount=1  UnrollFactor=1  WarmupCount=3  
+
+| Method             | Mean     | Error      | StdDev   | Ratio | Allocated | Alloc Ratio |
+|------------------- |---------:|-----------:|---------:|------:|----------:|------------:|
+| BulkInsert_100Rows | 641.1 μs | 2,453.6 μs | 134.5 μs |  1.00 |  61.14 KB |        1.00 |
+
+// * Warnings *
+MinIterationTime
+  BulkOperationsBenchmarks.BulkInsert_100Rows: ShortRun -> The minimum observed iteration time is 517.2us which is very small. It's recommended to increase it to at least 100ms using more operations.
+
+// * Legends *
+  Mean        : Arithmetic mean of all measurements
+  Error       : Half of 99.9% confidence interval
+  StdDev      : Standard deviation of all measurements
+  Ratio       : Mean of the ratio distribution ([Current]/[Baseline])
+  Allocated   : Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)
+  Alloc Ratio : Allocated memory ratio distribution ([Current]/[Baseline])
+  1 μs        : 1 Microsecond (0.000001 sec)
+
+// * Diagnostic Output - MemoryDiagnoser *
+
+
+// ***** BenchmarkRunner: End *****
+Run time: 00:00:23 (23.62 sec), executed benchmarks: 1
+
+Global total time: 00:02:18 (138.72 sec), executed benchmarks: 1
+// * Artifacts cleanup *
+Artifacts cleanup is finished

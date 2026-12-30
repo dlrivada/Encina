@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Security.PII.Benchmarks.PIIMaskerBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 3.22GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 11.26 GB Available
+.NET SDK 11.0.101
+  [Host]     : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  Job-YFEFPZ : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  ShortRun   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method            </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>Mean  </th><th>Error </th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>Mask_SSN</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>413.78 ns</td><td>3.639 ns</td><td>2.407 ns</td><td>4.31</td><td>0.03</td><td>0.0310</td><td>520 B</td><td>2.32</td>
+</tr><tr><td>Mask_WithRegexPattern</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>596.16 ns</td><td>6.714 ns</td><td>4.441 ns</td><td>6.21</td><td>0.05</td><td>0.0229</td><td>384 B</td><td>1.71</td>
+</tr><tr><td>MaskObject_NoAttributes</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3,498.75 ns</td><td>13.748 ns</td><td>8.181 ns</td><td>36.47</td><td>0.18</td><td>0.0763</td><td>1328 B</td><td>5.93</td>
+</tr><tr><td>MaskForAudit_SingleField</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>5,789.86 ns</td><td>31.991 ns</td><td>21.160 ns</td><td>60.35</td><td>0.33</td><td>0.1526</td><td>2600 B</td><td>11.61</td>
+</tr><tr><td>MaskForAudit_NonGeneric</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>5,685.04 ns</td><td>56.189 ns</td><td>33.437 ns</td><td>59.26</td><td>0.42</td><td>0.1450</td><td>2440 B</td><td>10.89</td>
+</tr><tr><td>MaskForLog_SingleField</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>5,806.95 ns</td><td>29.070 ns</td><td>19.228 ns</td><td>60.53</td><td>0.32</td><td>0.1373</td><td>2312 B</td><td>10.32</td>
+</tr><tr><td>MaskForLog_MultiField</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>10,706.24 ns</td><td>45.587 ns</td><td>30.153 ns</td><td>111.60</td><td>0.56</td><td>0.2594</td><td>4368 B</td><td>19.50</td>
+</tr><tr><td>Mask_CreditCard</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>510.21 ns</td><td>6.191 ns</td><td>4.095 ns</td><td>5.32</td><td>0.05</td><td>0.0324</td><td>544 B</td><td>2.43</td>
+</tr><tr><td>Mask_Email</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>95.94 ns</td><td>0.649 ns</td><td>0.429 ns</td><td>1.00</td><td>0.00</td><td>0.0134</td><td>224 B</td><td>1.00</td>
+</tr><tr><td>MaskObject_MultiField</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>14,833.94 ns</td><td>123.235 ns</td><td>81.512 ns</td><td>154.62</td><td>1.05</td><td>0.3815</td><td>6400 B</td><td>28.57</td>
+</tr><tr><td>MaskObject_SingleField</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>5,892.73 ns</td><td>24.298 ns</td><td>14.459 ns</td><td>61.42</td><td>0.30</td><td>0.1526</td><td>2600 B</td><td>11.61</td>
+</tr><tr><td>Mask_Phone</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>429.86 ns</td><td>2.829 ns</td><td>1.871 ns</td><td>4.48</td><td>0.03</td><td>0.0310</td><td>520 B</td><td>2.32</td>
+</tr><tr><td>Mask_SSN</td><td>ShortRun</td><td>3</td><td>1</td><td>425.20 ns</td><td>93.353 ns</td><td>5.117 ns</td><td>4.14</td><td>0.10</td><td>0.0310</td><td>520 B</td><td>2.32</td>
+</tr><tr><td>Mask_WithRegexPattern</td><td>ShortRun</td><td>3</td><td>1</td><td>621.10 ns</td><td>60.506 ns</td><td>3.317 ns</td><td>6.05</td><td>0.13</td><td>0.0229</td><td>384 B</td><td>1.71</td>
+</tr><tr><td>MaskObject_NoAttributes</td><td>ShortRun</td><td>3</td><td>1</td><td>3,257.99 ns</td><td>511.975 ns</td><td>28.063 ns</td><td>31.72</td><td>0.73</td><td>0.0763</td><td>1328 B</td><td>5.93</td>
+</tr><tr><td>MaskForAudit_SingleField</td><td>ShortRun</td><td>3</td><td>1</td><td>5,774.16 ns</td><td>815.035 ns</td><td>44.675 ns</td><td>56.21</td><td>1.28</td><td>0.1526</td><td>2600 B</td><td>11.61</td>
+</tr><tr><td>MaskForAudit_NonGeneric</td><td>ShortRun</td><td>3</td><td>1</td><td>5,683.12 ns</td><td>1,065.068 ns</td><td>58.380 ns</td><td>55.32</td><td>1.30</td><td>0.1450</td><td>2440 B</td><td>10.89</td>
+</tr><tr><td>MaskForLog_SingleField</td><td>ShortRun</td><td>3</td><td>1</td><td>5,901.67 ns</td><td>608.264 ns</td><td>33.341 ns</td><td>57.45</td><td>1.28</td><td>0.1373</td><td>2312 B</td><td>10.32</td>
+</tr><tr><td>MaskForLog_MultiField</td><td>ShortRun</td><td>3</td><td>1</td><td>10,929.56 ns</td><td>697.198 ns</td><td>38.216 ns</td><td>106.39</td><td>2.34</td><td>0.2594</td><td>4368 B</td><td>19.50</td>
+</tr><tr><td>Mask_CreditCard</td><td>ShortRun</td><td>3</td><td>1</td><td>545.15 ns</td><td>53.766 ns</td><td>2.947 ns</td><td>5.31</td><td>0.12</td><td>0.0324</td><td>544 B</td><td>2.43</td>
+</tr><tr><td>Mask_Email</td><td>ShortRun</td><td>3</td><td>1</td><td>102.77 ns</td><td>47.717 ns</td><td>2.616 ns</td><td>1.00</td><td>0.00</td><td>0.0134</td><td>224 B</td><td>1.00</td>
+</tr><tr><td>MaskObject_MultiField</td><td>ShortRun</td><td>3</td><td>1</td><td>14,917.91 ns</td><td>481.633 ns</td><td>26.400 ns</td><td>145.22</td><td>3.17</td><td>0.3815</td><td>6400 B</td><td>28.57</td>
+</tr><tr><td>MaskObject_SingleField</td><td>ShortRun</td><td>3</td><td>1</td><td>5,928.60 ns</td><td>113.894 ns</td><td>6.243 ns</td><td>57.71</td><td>1.26</td><td>0.1526</td><td>2600 B</td><td>11.61</td>
+</tr><tr><td>Mask_Phone</td><td>ShortRun</td><td>3</td><td>1</td><td>435.98 ns</td><td>141.324 ns</td><td>7.746 ns</td><td>4.24</td><td>0.11</td><td>0.0310</td><td>520 B</td><td>2.32</td>
+</tr></tbody></table>
+</body>
+</html>

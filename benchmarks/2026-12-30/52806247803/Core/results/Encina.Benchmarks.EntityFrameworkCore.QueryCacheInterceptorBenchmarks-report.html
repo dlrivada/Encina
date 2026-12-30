@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Benchmarks.EntityFrameworkCore.QueryCacheInterceptorBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V45 4.30GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 10.54 GB Available
+.NET SDK 11.0.101
+  [Host]     : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  Job-YFEFPZ : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  ShortRun   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                         </th><th>Job </th><th>IterationCount</th><th>LaunchCount</th><th>Mean </th><th>Error </th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Gen0</th><th>Gen1</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>&#39;Key generation (simple query)&#39;</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>7,746.3 ns</td><td>571.66 ns</td><td>378.12 ns</td><td>1.00</td><td>0.00</td><td>0.4425</td><td>0.1450</td><td>7808 B</td><td>1.00</td>
+</tr><tr><td>&#39;Key generation (complex JOIN query)&#39;</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>13,236.5 ns</td><td>706.22 ns</td><td>420.26 ns</td><td>1.71</td><td>0.09</td><td>0.8545</td><td>0.2899</td><td>15360 B</td><td>1.97</td>
+</tr><tr><td>&#39;Key generation with tenant&#39;</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>11,373.6 ns</td><td>665.68 ns</td><td>440.31 ns</td><td>1.47</td><td>0.09</td><td>0.9003</td><td>0.2289</td><td>16048 B</td><td>2.06</td>
+</tr><tr><td>&#39;Cache hit (memory)&#39;</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>8,626.2 ns</td><td>844.89 ns</td><td>558.84 ns</td><td>1.12</td><td>0.09</td><td>0.4425</td><td>0.1526</td><td>8336 B</td><td>1.07</td>
+</tr><tr><td>&#39;Cache miss (memory)&#39;</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>179.0 ns</td><td>2.20 ns</td><td>1.31 ns</td><td>0.02</td><td>0.00</td><td>0.0072</td><td>-</td><td>120 B</td><td>0.02</td>
+</tr><tr><td>&#39;CachedDataReader read (5 rows)&#39;</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>3,984.9 ns</td><td>56.08 ns</td><td>37.09 ns</td><td>0.52</td><td>0.02</td><td>0.1602</td><td>-</td><td>2712 B</td><td>0.35</td>
+</tr><tr><td>&#39;CachedDataReader read (1000 rows)&#39;</td><td>Job-YFEFPZ</td><td>10</td><td>Default</td><td>17,687.6 ns</td><td>263.56 ns</td><td>156.84 ns</td><td>2.29</td><td>0.11</td><td>0.4883</td><td>-</td><td>8592 B</td><td>1.10</td>
+</tr><tr><td>&#39;Key generation (simple query)&#39;</td><td>ShortRun</td><td>3</td><td>1</td><td>8,727.8 ns</td><td>13,278.22 ns</td><td>727.82 ns</td><td>1.00</td><td>0.00</td><td>0.4425</td><td>0.1526</td><td>7424 B</td><td>1.00</td>
+</tr><tr><td>&#39;Key generation (complex JOIN query)&#39;</td><td>ShortRun</td><td>3</td><td>1</td><td>14,209.9 ns</td><td>19,003.65 ns</td><td>1,041.65 ns</td><td>1.64</td><td>0.16</td><td>0.8545</td><td>0.2899</td><td>14336 B</td><td>1.93</td>
+</tr><tr><td>&#39;Key generation with tenant&#39;</td><td>ShortRun</td><td>3</td><td>1</td><td>12,202.0 ns</td><td>6,445.36 ns</td><td>353.29 ns</td><td>1.40</td><td>0.11</td><td>0.9003</td><td>0.2289</td><td>15280 B</td><td>2.06</td>
+</tr><tr><td>&#39;Cache hit (memory)&#39;</td><td>ShortRun</td><td>3</td><td>1</td><td>8,824.2 ns</td><td>8,982.47 ns</td><td>492.36 ns</td><td>1.02</td><td>0.09</td><td>0.4425</td><td>0.1526</td><td>7568 B</td><td>1.02</td>
+</tr><tr><td>&#39;Cache miss (memory)&#39;</td><td>ShortRun</td><td>3</td><td>1</td><td>182.7 ns</td><td>105.03 ns</td><td>5.76 ns</td><td>0.02</td><td>0.00</td><td>0.0072</td><td>-</td><td>120 B</td><td>0.02</td>
+</tr><tr><td>&#39;CachedDataReader read (5 rows)&#39;</td><td>ShortRun</td><td>3</td><td>1</td><td>4,021.5 ns</td><td>734.71 ns</td><td>40.27 ns</td><td>0.46</td><td>0.04</td><td>0.1602</td><td>-</td><td>2712 B</td><td>0.37</td>
+</tr><tr><td>&#39;CachedDataReader read (1000 rows)&#39;</td><td>ShortRun</td><td>3</td><td>1</td><td>17,948.4 ns</td><td>4,515.29 ns</td><td>247.50 ns</td><td>2.07</td><td>0.16</td><td>0.4883</td><td>-</td><td>8592 B</td><td>1.16</td>
+</tr></tbody></table>
+</body>
+</html>
