@@ -224,9 +224,9 @@ public sealed class DbLeaseTests
     }
 
     [Fact]
-    public void Guards_NullConnection_Throw()
+    public async Task Guards_NullConnection_Throw()
     {
         Should.Throw<ArgumentNullException>(() => DbLease.Enlisted(null!, null));
-        Should.ThrowAsync<ArgumentNullException>(() => DbLease.IndependentAsync(null!, null, CancellationToken.None));
+        await Should.ThrowAsync<ArgumentNullException>(() => DbLease.IndependentAsync(null!, null, CancellationToken.None));
     }
 }

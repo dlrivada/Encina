@@ -276,6 +276,72 @@ public sealed class AIActGuardExtendedTests
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
     }
 
+    [Fact]
+    public async Task PipelineBehavior_Handle_NullContext_Throws()
+    {
+        var sut = new AIActCompliancePipelineBehavior<CompliantRequest, Unit>(
+            Substitute.For<IAIActComplianceValidator>(), Options.Create(new AIActOptions()),
+            NullLogger<AIActCompliancePipelineBehavior<CompliantRequest, Unit>>.Instance);
+
+        var act = async () => await sut.Handle(
+            new CompliantRequest(), null!, () => throw new InvalidOperationException(), CancellationToken.None);
+
+        (await Should.ThrowAsync<ArgumentNullException>(act)).ParamName.ShouldBe("context");
+    }
+
+    [Fact]
+    public async Task PipelineBehavior_NullOversightGate_IsAcceptedAndRefusesOversightRequests()
+    {
+        var validator = Substitute.For<IAIActComplianceValidator>();
+#pragma warning disable CA2012 // NSubstitute internally manages ValueTask lifecycle
+        validator.ValidateAsync(Arg.Any<CompliantRequest>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult<Either<EncinaError, AIActComplianceResult>>(new AIActComplianceResult
+            {
+                SystemId = "guard-compliant",
+                RiskLevel = AIRiskLevel.HighRisk,
+                IsProhibited = false,
+                RequiresHumanOversight = true,
+                RequiresTransparency = false,
+                EvaluatedAtUtc = _time.GetUtcNow()
+            }));
+#pragma warning restore CA2012
+        var sut = new AIActCompliancePipelineBehavior<CompliantRequest, Unit>(
+            validator, Options.Create(new AIActOptions()),
+            NullLogger<AIActCompliancePipelineBehavior<CompliantRequest, Unit>>.Instance, oversightGate: null);
+
+        var result = await sut.Handle(
+            new CompliantRequest(), RequestContext.CreateForTest(), () => throw new InvalidOperationException(), CancellationToken.None);
+
+        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(AIActErrors.HumanOversightNotConfiguredCode);
+    }
+
+    [Fact]
+    public void HumanOversightGateContext_ToString_OmitsTheRequest()
+    {
+        var context = new HumanOversightGateContext
+        {
+            Request = "secret-payload",
+            SystemId = "guard-system",
+            RequestTypeName = "Guard.Request",
+            CorrelationId = "corr",
+            Reason = null
+        };
+
+        context.ToString().ShouldContain("guard-system");
+        context.ToString().ShouldNotContain("secret-payload");
+        context.Reason.ShouldBeNull();
+        context.Request.ShouldBe("secret-payload");
+    }
+
+    [Fact]
+    public void Errors_HumanOversightNotConfigured_IsInternal()
+    {
+        var error = AIActErrors.HumanOversightNotConfigured(typeof(CompliantRequest), "guard-compliant");
+
+        error.GetCode().IfNone(string.Empty).ShouldBe(AIActErrors.HumanOversightNotConfiguredCode);
+        error.GetCategory().ShouldBe(ErrorCategory.Internal);
+    }
+
     // -- Options validator --
 
     [Fact]
