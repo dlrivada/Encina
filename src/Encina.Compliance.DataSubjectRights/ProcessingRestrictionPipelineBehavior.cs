@@ -243,9 +243,18 @@ public sealed class ProcessingRestrictionPipelineBehavior<TRequest, TResponse> :
     {
         try
         {
-            return await _dsrService
+            var result = await _dsrService
                 .HasActiveRestrictionAsync(subjectId, cancellationToken)
                 .ConfigureAwait(false);
+
+            // A store may turn the caller's cancellation into a Left instead of throwing (#4539);
+            // a cancelled request is not a failed lookup, so the cancellation propagates.
+            if (result.IsLeft)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            return result;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {

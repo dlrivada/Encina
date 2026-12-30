@@ -324,6 +324,8 @@ public sealed class DataSubjectRightsDiagnosticsErrorMessageLeakTests
 
         result.IsRight.ShouldBeTrue();
         capture.AssertNoSentinel();
+        capture.AssertOutcome("failed");
+        capture.AssertMetricOutcome("error");
     }
 
     #endregion

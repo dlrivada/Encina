@@ -542,6 +542,30 @@ public class ProcessingRestrictionPipelineBehaviorTests
             await behavior.Handle(new PersonalDataCommand("subject-1"), _context, NextStep(), cts.Token));
     }
 
+    [Theory]
+    [InlineData(DSREnforcementMode.Block)]
+    [InlineData(DSREnforcementMode.Warn)]
+    public async Task Handle_LookupReturnsLeftAfterCallerCancelled_PropagatesCancellation(DSREnforcementMode mode)
+    {
+        // A store may convert the caller's cancellation into a Left instead of throwing (#4539).
+        using var cts = new CancellationTokenSource();
+        _extractor.ExtractSubjectId(Arg.Any<PersonalDataCommand>(), Arg.Any<IRequestContext>())
+            .Returns("subject-1");
+        _dsrService.HasActiveRestrictionAsync("subject-1", Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                cts.Cancel();
+                return Left<EncinaError, bool>(DSRErrors.StoreError("HasActiveRestriction", "cancelled"));
+            });
+
+        var behavior = CreateBehavior<PersonalDataCommand>(mode);
+
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
+            await behavior.Handle(new PersonalDataCommand("subject-1"), _context, NextStep(), cts.Token));
+
+        _nextStepCalled.ShouldBeFalse();
+    }
+
     [Fact]
     public async Task Handle_TenantRequired_BlockMode_FailsClosedAndDoesNotCallNext()
     {
