@@ -43,6 +43,17 @@ try {
         '--test-adapter-path', '--version-suffix', '--artifacts-path', '--source', '--environment', '-e',
         '--runsettings', '--blame-hang-timeout', '--blame-crash-dump-type', '--blame-hang-dump-type'
 
+    # One argument of the corrected command, quoted for the shell of the payload so it stays one argument (a filter
+    # with `|`, a path with a space). A dynamic token keeps its raw text so a variable still expands.
+    function Format-CommandArg($Token, [bool]$ForBash) {
+        $text = [string]$Token.Value
+        if ($Token.Dynamic) { return $text }
+        $plain = if ($ForBash) { '^[A-Za-z0-9_\-./:=+,@]+$' } else { '^[A-Za-z0-9_\-./:=+,@\\]+$' }
+        if ($text -match $plain) { return $text }
+        if ($ForBash) { return "'" + $text.Replace("'", "'\''") + "'" }
+        return "'" + $text.Replace("'", "''") + "'"
+    }
+
     foreach ($tokens in (Split-CommandStatements -Text $command -Bash:$bash)) {
         $k = Resolve-Executable $tokens
         if ($k -lt 0 -or $tokens[$k].Dynamic) { continue }
@@ -113,8 +124,8 @@ try {
         # MSBuild honours the last switch, so one wrong switch denies even next to a valid one (`-m:2 -m:8`).
         if ($allowed -or ($hasFlag -and $badTokens.Count -eq 0)) { continue }
 
-        $kept = @($args5721 | Where-Object { -not $badTokens.Contains($_) } | ForEach-Object { $_.Value })
-        $corrected = (@('dotnet', $verb) + $kept + '-maxcpucount:2' + $(if ($rest.Count) { @('--') + @($rest | ForEach-Object { $_.Value }) } else { @() })) -join ' '
+        $kept = @($args5721 | Where-Object { -not $badTokens.Contains($_) } | ForEach-Object { Format-CommandArg $_ $bash })
+        $corrected = (@('dotnet', $verb) + $kept + '-maxcpucount:2' + $(if ($rest.Count) { @('--') + @($rest | ForEach-Object { Format-CommandArg $_ $bash }) } else { @() })) -join ' '
         $found = if ($badTokens.Count) { "its -maxcpucount/-m switch ('$((@($badTokens) | ForEach-Object { $_.Value }) -join "', '")') is not '-maxcpucount:N' with N from 1 to 4" } else { 'it has no -maxcpucount:N' }
         [Console]::Error.WriteLine("Blocked: 'dotnet $verb' must carry an explicit -maxcpucount:N with N from 1 to 4 (#5721, orchestration rule of 2026-12-24); $found. The dotnet CLI ignores the -maxcpucount:1 of Directory.Build.rsp (it forwards -maxcpucount with no number, all cores) and opened 31 MSBuild nodes on 2026-12-24. Run: $corrected . Use the colon form (-m 2 / -maxcpucount 2 with a space is read by MSBuild as a second project, MSB1008); a command that compiles nothing says so with --no-build, and a file-based app is run with 'dotnet run --file x.cs'.")
         exit 2

@@ -1335,6 +1335,17 @@
       "note": "The attached form --file=<app>.cs is the same file-based app as --file <app>.cs, which the file-based app build rejects the flag for."
     },
     {
+      "id": "m-5721-corrected-command-quotes-filter-deny",
+      "messageContains": ["Run: dotnet test --filter 'FullyQualifiedName~A|FullyQualifiedName~B' -maxcpucount:2"],
+      "hook": "require-maxcpucount.ps1",
+      "tool": "PowerShell",
+      "command": "dotnet test --filter \"FullyQualifiedName~A|FullyQualifiedName~B\"",
+      "expect": "deny",
+      "source": "#5721",
+      "pending": null,
+      "note": "The corrected command in the message quotes the filter, so a pasted replay does not turn the | into a pipeline."
+    },
+    {
       "id": "g-5518-reviewer-scratchpad-selftest-gettemppath-allow",
       "hook": "guard-orchestrator-writes.ps1",
       "agent": "adversarial-reviewer",

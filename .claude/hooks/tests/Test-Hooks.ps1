@@ -2443,6 +2443,15 @@ exit 1
         @('Bash', 'dotnet run --file=.github/scripts/x.cs', 0, 'Bash: run --file=path', ''),
         @('PowerShell', 'dotnet run --file=x.txt', 2, 'an attached --file that is not a .cs file is no file-based app', 'dotnet run'),
         @('PowerShell', 'dotnet run --filex=a.cs', 2, 'a longer option starting with --file is no file-based app', 'dotnet run'),
+        # Denied: the corrected command in the message keeps each argument one argument (shell-appropriate quoting).
+        @('PowerShell', 'dotnet test --filter "FullyQualifiedName~A|FullyQualifiedName~B"', 2, 'the corrected command quotes a filter with a pipe (PowerShell)', "Run: dotnet test --filter 'FullyQualifiedName~A\|FullyQualifiedName~B' -maxcpucount:2 \."),
+        @('Bash', 'dotnet test --filter "FullyQualifiedName~A|FullyQualifiedName~B"', 2, 'the corrected command quotes a filter with a pipe (Bash)', "Run: dotnet test --filter 'FullyQualifiedName~A\|FullyQualifiedName~B' -maxcpucount:2 \."),
+        @('PowerShell', 'dotnet build "my dir\x.csproj"', 2, 'the corrected command keeps a path with a space as one argument (PowerShell)', "Run: dotnet build 'my dir\\x\.csproj' -maxcpucount:2 \."),
+        @('Bash', 'dotnet build "my dir/x.csproj"', 2, 'the corrected command keeps a path with a space as one argument (Bash)', "Run: dotnet build 'my dir/x\.csproj' -maxcpucount:2 \."),
+        @('PowerShell', 'dotnet run --project src\X -- --name "a b"', 2, 'the arguments after -- are quoted too', "Run: dotnet run --project src\\X -maxcpucount:2 -- --name 'a b' \."),
+        @('PowerShell', "dotnet build 'it''s here\x.csproj'", 2, 'a single quote inside an argument is doubled (PowerShell)', "'it''s here\\x\.csproj'"),
+        @('Bash', 'dotnet build "it''s here/x.csproj"', 2, 'a single quote inside an argument is closed and escaped (Bash)', "'it'\\''s here/x\.csproj'"),
+        @('PowerShell', 'foreach ($p in $projects) { dotnet build $p }', 2, 'a variable argument stays unquoted so it still expands', 'Run: dotnet build \$p -maxcpucount:2 \.'),
         # Denied inside chains and bodies, PowerShell syntax.
         @('PowerShell', 'Set-Location x; dotnet build', 2, 'after ;', 'dotnet build'),
         @('PowerShell', 'git status && dotnet test', 2, 'after &&', 'dotnet test'),
