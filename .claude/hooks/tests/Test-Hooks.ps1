@@ -2452,6 +2452,10 @@ exit 1
         @('PowerShell', "dotnet build 'it''s here\x.csproj'", 2, 'a single quote inside an argument is doubled (PowerShell)', "'it''s here\\x\.csproj'"),
         @('Bash', 'dotnet build "it''s here/x.csproj"', 2, 'a single quote inside an argument is closed and escaped (Bash)', "'it'\\''s here/x\.csproj'"),
         @('PowerShell', 'foreach ($p in $projects) { dotnet build $p }', 2, 'a variable argument stays unquoted so it still expands', 'Run: dotnet build \$p -maxcpucount:2 \.'),
+        # Denied: a comma or @ is not a plain PowerShell token (an array or a splat when pasted), so it is quoted there.
+        @('PowerShell', 'dotnet test --filter "A,B"', 2, 'the corrected command quotes a comma (PowerShell)', "Run: dotnet test --filter 'A,B' -maxcpucount:2 \."),
+        @('PowerShell', 'dotnet build "@x"', 2, 'the corrected command quotes a leading @ (PowerShell)', "Run: dotnet build '@x' -maxcpucount:2 \."),
+        @('Bash', 'dotnet test --filter "A,B"', 2, 'Bash: a comma stays plain', "Run: dotnet test --filter A,B -maxcpucount:2 \."),
         # Denied inside chains and bodies, PowerShell syntax.
         @('PowerShell', 'Set-Location x; dotnet build', 2, 'after ;', 'dotnet build'),
         @('PowerShell', 'git status && dotnet test', 2, 'after &&', 'dotnet test'),

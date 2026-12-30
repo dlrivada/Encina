@@ -8,15 +8,19 @@
 #
 # Each statement is analysed with the tokenizer of _command-text.ps1 (chains, pipes, `if`/`foreach` bodies and
 # `pwsh -Command` / `bash -c` wrappers are statements of their own). A statement is denied when it runs `dotnet`
-# with the verb build, test, publish, pack or run and, among the arguments before a standalone `--`, has:
+# with the verb build, test, publish, pack or run and, among the arguments before a standalone `--` (a quoted
+# `"--"` or `'--'` is the same separator), has:
 #   - no `-maxcpucount:N`, `-m:N`, `/maxcpucount:N`, `--maxcpucount:N` (only the colon form: MSBuild rejects `-m=2` and `-maxcpucount=2` as unknown switches, MSB1001) with N in 1..4, and
 #   - no `--no-build` (nothing is compiled), and
 #   - no help switch (-h, --help, -?, /?), and
-#   - no file-based app: `dotnet run --file x.cs`, `dotnet run x.cs`, `dotnet build x.cs` (the first positional
-#     argument ends in .cs; the file-based app build rejects the flag).
+#   - no file-based app: `dotnet run --file x.cs`, `dotnet run --file=x.cs`, `dotnet run --file:x.cs`, `dotnet run x.cs`,
+#     `dotnet build x.cs` (the first positional argument ends in .cs; a slash MSBuild switch such as `/p:A=b.cs` is
+#     not a positional argument; the file-based app build rejects the flag).
 # `-maxcpucount:8`, `-maxcpucount:0`, `-m:0` and a bare `-m` / `-maxcpucount` (all cores) are denied. The space
-# forms `-m 2` and `-maxcpucount 2` are denied too: MSBuild reads the 2 as a second project (MSB1008, measured).
-# A flag whose value is a variable (`-m:$n`) cannot be read and is accepted.
+# forms `-m 2` and `-maxcpucount 2` are denied too: MSBuild reads the 2 as a second project (MSB1008, measured),
+# and so is an equals form (`-m=8`) even next to a valid switch.
+# A flag whose value has a variable part (`-m:$n`) cannot be read and is accepted, unless its literal numeric prefix
+# is already out of range (`-m:16$x`, `-m:5$x`): then it is denied.
 #
 # Out of scope, never denied: `dotnet --version`, `format`, `new`, `restore`, `tool`, `nuget`, `clean`, `exec`,
 # `watch`, `vstest` and `dotnet msbuild`/`dotnet build-server` (their own flags are the caller's business; the
@@ -48,7 +52,7 @@ try {
     function Format-CommandArg($Token, [bool]$ForBash) {
         $text = [string]$Token.Value
         if ($Token.Dynamic) { return $text }
-        $plain = if ($ForBash) { '^[A-Za-z0-9_\-./:=+,@]+$' } else { '^[A-Za-z0-9_\-./:=+,@\\]+$' }
+        $plain = if ($ForBash) { '^[A-Za-z0-9_\-./:=+,@]+$' } else { '^[A-Za-z0-9_\-./:=+\\]+$' }
         if ($text -match $plain) { return $text }
         if ($ForBash) { return "'" + $text.Replace("'", "'\''") + "'" }
         return "'" + $text.Replace("'", "''") + "'"
