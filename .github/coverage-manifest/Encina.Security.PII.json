@@ -25,7 +25,7 @@
         "unit": 0
       },
       "justifications": {
-        "unit": "The file holds source-generated [LoggerMessage] delegates that Cobertura reports without executable lines (measured: no coverable lines in either flag); the failure and opt-out messages (50655 and 50659 to 50664) are asserted by the PII unit tests through FakeLogger by EventId."
+        "unit": "The file holds source-generated [LoggerMessage] delegates that Cobertura reports without executable lines (measured: no coverable lines in either flag); the failure and opt-out messages (50655 and 50659 to 50664) are asserted by the PII unit tests through capturing test loggers by EventId."
       }
     },
     "Health/PIIHealthCheck.cs": { "defaultTests": ["unit"], "reason": "Health check — no constructor guards" },
@@ -98,7 +98,7 @@
       "reason": "Options validator with a ThrowIfNull guard on Validate",
       "targets": { "unit": 95, "guard": 75 },
       "justifications": {
-        "unit": "Both opt-out warnings (AllowUnkeyedHash and MaskInLogs = false, EventId 50659 and 50664) and their once-per-service-provider behaviour run with a FakeLogger and the real validator (measured 100%).",
+        "unit": "Both opt-out warnings (AllowUnkeyedHash and MaskInLogs = false, EventId 50659 and 50664) and their once-per-service-provider behaviour run with capturing test loggers and the real validator (measured 100%).",
         "guard": "Guard tests execute the ThrowIfNull of Validate and the failure paths up to the log branches (measured 78%); the opt-out logging is behaviour covered by unit tests."
       }
     },
