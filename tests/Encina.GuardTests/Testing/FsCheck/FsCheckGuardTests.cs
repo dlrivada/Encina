@@ -140,6 +140,22 @@ public sealed class FsCheckGuardTests
     }
 
     [Fact]
+    public void AlphaNumericString_NegativeMinLength_Throws()
+    {
+        Should.Throw<ArgumentOutOfRangeException>(() =>
+            GenExtensions.AlphaNumericString(-1, 10))
+            .ParamName.ShouldBe("minLength");
+    }
+
+    [Fact]
+    public void AlphaNumericString_MaxLengthBelowMinLength_Throws()
+    {
+        Should.Throw<ArgumentOutOfRangeException>(() =>
+            GenExtensions.AlphaNumericString(10, 5))
+            .ParamName.ShouldBe("maxLength");
+    }
+
+    [Fact]
     public void OrNullValue_ValidGen_ReturnsGen()
     {
         var gen = Gen.Constant(42).OrNullValue();
