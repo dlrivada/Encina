@@ -46,6 +46,17 @@ public sealed class PIIHiddenMemberTreatmentTests : IDisposable
         public new int Email { get; set; } = 1;
     }
 
+    private class SensitiveBase
+    {
+        [SensitiveData]
+        public string Secret { get; set; } = string.Empty;
+    }
+
+    private sealed class NonStringSensitiveShadow : SensitiveBase
+    {
+        public new int Secret { get; set; } = 1;
+    }
+
     private sealed class OwnAttributeShadow : DecoratedBase
     {
         [PII(PIIType.CreditCard)]
@@ -59,25 +70,60 @@ public sealed class PIIHiddenMemberTreatmentTests : IDisposable
     [Fact]
     public void MaskObject_MemberHidingADecoratedMember_InheritsTheTreatmentOfTheHiddenMember()
     {
-        var result = CreateSut().MaskObject(new PlainShadow());
+        var sut = CreateSut();
 
-        result.Email.ShouldNotContain(EmailValue);
-        result.Email.ShouldNotBeNullOrEmpty();
+        var result = sut.MaskObject(new PlainShadow());
+
+        result.Email.ShouldBe(sut.Mask(EmailValue, PIIType.Email));
+        result.Email.ShouldNotBe(EmailValue);
+    }
+
+    [Fact]
+    public void MaskForLog_MemberHidingADecoratedMember_InheritsTheTreatmentOfTheHiddenMember()
+    {
+        var sut = CreateSut();
+
+        var result = sut.MaskForLog(new PlainShadow());
+
+        result.Email.ShouldBe(sut.Mask(EmailValue, PIIType.Email));
+        result.Email.ShouldNotBe(EmailValue);
     }
 
     [Fact]
     public void MaskObject_MemberHidingTwiceAcrossTheHierarchy_InheritsTheTreatmentOfTheHiddenMember()
     {
-        var result = CreateSut().MaskObject(new PlainGrandchild());
+        var sut = CreateSut();
 
-        result.Email.ShouldNotContain(EmailValue);
-        result.Email.ShouldNotBeNullOrEmpty();
+        var result = sut.MaskObject(new PlainGrandchild());
+
+        result.Email.ShouldBe(sut.Mask(EmailValue, PIIType.Email));
+        result.Email.ShouldNotBe(EmailValue);
     }
 
     [Fact]
     public void MaskObject_NonStringMemberHidingADecoratedStringMember_FailsClosed()
     {
         Should.Throw<InvalidOperationException>(() => CreateSut().MaskObject(new NonStringShadow()));
+    }
+
+    [Fact]
+    public void MaskObject_NonStringMemberHidingAPIIMember_NamesTheAttributeThatApplies()
+    {
+        var ex = Should.Throw<InvalidOperationException>(() => CreateSut().MaskObject(new NonStringShadow()));
+
+        ex.Message.ShouldContain("'Email'");
+        ex.Message.ShouldContain(nameof(NonStringShadow));
+        ex.Message.ShouldContain("[PII]");
+        ex.Message.ShouldNotContain("SensitiveData");
+    }
+
+    [Fact]
+    public void MaskObject_NonStringMemberHidingASensitiveDataMember_NamesTheAttributeThatApplies()
+    {
+        var ex = Should.Throw<InvalidOperationException>(() => CreateSut().MaskObject(new NonStringSensitiveShadow()));
+
+        ex.Message.ShouldContain("[SensitiveData]");
+        ex.Message.ShouldNotContain("[PII]");
     }
 
     [Fact]
