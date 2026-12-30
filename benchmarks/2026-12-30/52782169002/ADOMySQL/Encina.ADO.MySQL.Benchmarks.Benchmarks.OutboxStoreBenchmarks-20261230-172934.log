@@ -1,0 +1,243 @@
+// Validating benchmarks:
+// ***** BenchmarkRunner: Start   *****
+// ***** Found 2 benchmark(s) in total *****
+// ***** Building 1 exe(s) in Parallel: Start   *****
+// start dotnet restore gen.csproj /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.MySQL.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.MySQL.Benchmarks/.bdn/1
+// command took 2.16 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.MySQL.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --no-restore --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.MySQL.Benchmarks/.bdn/1
+// command took 100.53 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.MySQL.Benchmarks/.bdn/1/a --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.MySQL.Benchmarks/.bdn/1
+// command took 6.64 sec and exited with 0
+// ***** Done, took 00:01:49 (109.64 sec)   *****
+// Found 2 benchmarks:
+//   OutboxStoreBenchmarks.AddAsync_Single: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+//   OutboxStoreBenchmarks.GetPendingMessagesAsync_Batch100: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+// **************************
+// Benchmark: OutboxStoreBenchmarks.AddAsync_Single: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.ADO.MySQL.Benchmarks-gen.dll --ipcPort 37961 --benchmarkName Encina.ADO.MySQL.Benchmarks.Benchmarks.OutboxStoreBenchmarks.AddAsync_Single --job ShortRun --diagnoserRunMode 3 --benchmarkId 0 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.MySQL.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+[testcontainers.org 00:00:00.28] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 29.4.2
+  Kernel Version: 7.0.0-1024-azure
+  API Version: 1.54
+  Operating System: Ubuntu 26.04.1 LTS
+  Total Memory: 15.61 GB
+[testcontainers.org 00:00:00.38] Searching Docker registry credential in CredsStore
+[testcontainers.org 00:00:00.38] Searching Docker registry credential in CredHelpers
+[testcontainers.org 00:00:00.38] Searching Docker registry credential in Auths
+[testcontainers.org 00:00:00.38] Searching Docker registry credential in Auths
+[testcontainers.org 00:00:00.38] Docker registry credential https://index.docker.io/v1/ found
+[testcontainers.org 00:00:01.25] Docker image testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0 created
+[testcontainers.org 00:00:01.42] Docker container d5b196b91b10 created
+[testcontainers.org 00:00:01.50] Start Docker container d5b196b91b10
+[testcontainers.org 00:00:01.83] Wait for Docker container d5b196b91b10 to complete readiness checks
+[testcontainers.org 00:00:02.86] Docker container d5b196b91b10 ready
+[testcontainers.org 00:00:08.36] Docker image mysql:9.1 created
+[testcontainers.org 00:00:11.72] Docker container 0ab6aeb47694 created
+[testcontainers.org 00:00:11.72] Start Docker container 0ab6aeb47694
+[testcontainers.org 00:00:11.82] Execute "mkdir /var/lib/mysql-files" at Docker container 0ab6aeb47694
+[testcontainers.org 00:00:11.84] Add file to tar archive: Content length: 47 byte(s), Target file: "/etc/mysql/my.cnf", UID: 0, GID: 0, Mode: 0600
+[testcontainers.org 00:00:11.86] Copy tar archive to container: Content length: 47 byte(s), Docker container: 0ab6aeb47694
+[testcontainers.org 00:00:11.89] Wait for Docker container 0ab6aeb47694 to complete readiness checks
+[testcontainers.org 00:00:11.89] Execute "mysql encina_bench --wait --silent --execute=SELECT 1;" at Docker container 0ab6aeb47694
+[testcontainers.org 00:00:17.93] Execute "mysql encina_bench --wait --silent --execute=SELECT 1;" at Docker container 0ab6aeb47694
+[testcontainers.org 00:00:17.97] Docker container 0ab6aeb47694 ready
+WorkloadJitting  1: 1 op, 1704216.00 ns, 1.7042 ms/op
+
+WorkloadPilot    1: 1 op, 1229208.00 ns, 1.2292 ms/op
+
+WorkloadPilot    1: 16 op, 9952064.00 ns, 622.0040 us/op
+WorkloadPilot    2: 32 op, 16999105.00 ns, 531.2220 us/op
+WorkloadPilot    3: 64 op, 33255979.00 ns, 519.6247 us/op
+WorkloadPilot    4: 128 op, 70363089.00 ns, 549.7116 us/op
+WorkloadPilot    5: 256 op, 140126772.00 ns, 547.3702 us/op
+WorkloadPilot    6: 512 op, 335956833.00 ns, 656.1657 us/op
+WorkloadPilot    7: 1024 op, 575944994.00 ns, 562.4463 us/op
+
+WorkloadWarmup   1: 1024 op, 596831745.00 ns, 582.8435 us/op
+WorkloadWarmup   2: 1024 op, 600308907.00 ns, 586.2392 us/op
+WorkloadWarmup   3: 1024 op, 571200435.00 ns, 557.8129 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 1024 op, 578392806.00 ns, 564.8367 us/op
+WorkloadActual   2: 1024 op, 563388937.00 ns, 550.1845 us/op
+WorkloadActual   3: 1024 op, 572099504.00 ns, 558.6909 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 1024 op, 563925078.00 ns, 550.7081 us/op
+[testcontainers.org 00:00:23.76] Delete Docker container 0ab6aeb47694
+WorkloadResult   1: 1024 op, 578392806.00 ns, 564.8367 us/op
+WorkloadResult   2: 1024 op, 563388937.00 ns, 550.1845 us/op
+WorkloadResult   3: 1024 op, 572099504.00 ns, 558.6909 us/op
+// GC:  0 0 0 7161008 1024
+
+// AfterAll
+// Benchmark Process 3546 has exited with code 0.
+
+Mean = 557.904 μs, StdErr = 4.248 μs (0.76%), N = 3, StdDev = 7.358 μs
+Min = 550.185 μs, Q1 = 554.438 μs, Median = 558.691 μs, Q3 = 561.764 μs, Max = 564.837 μs
+IQR = 7.326 μs, LowerFence = 543.449 μs, UpperFence = 572.753 μs
+ConfidenceInterval = [423.672 μs; 692.136 μs] (CI 99.9%), Margin = 134.232 μs (24.06% of Mean)
+Skewness = -0.11, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 1 (50.0 %) benchmark(s) to run. Estimated finish 2026-12-30 17:32 (0h 0m from now) **
+// **************************
+// Benchmark: OutboxStoreBenchmarks.GetPendingMessagesAsync_Batch100: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.ADO.MySQL.Benchmarks-gen.dll --ipcPort 44567 --benchmarkName Encina.ADO.MySQL.Benchmarks.Benchmarks.OutboxStoreBenchmarks.GetPendingMessagesAsync_Batch100 --job ShortRun --diagnoserRunMode 3 --benchmarkId 1 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.MySQL.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX512 BITALG+VBMI2+VNNI+VPOPCNTDQ,AVX512 IFMA+VBMI,AVX512 F+BW+CD+DQ+VL,AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL,AvxVnni VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+[testcontainers.org 00:00:00.21] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 29.4.2
+  Kernel Version: 7.0.0-1024-azure
+  API Version: 1.54
+  Operating System: Ubuntu 26.04.1 LTS
+  Total Memory: 15.61 GB
+[testcontainers.org 00:00:00.45] Docker container 69bc2815e070 created
+[testcontainers.org 00:00:00.52] Start Docker container 69bc2815e070
+[testcontainers.org 00:00:00.64] Wait for Docker container 69bc2815e070 to complete readiness checks
+[testcontainers.org 00:00:01.67] Docker container 69bc2815e070 ready
+[testcontainers.org 00:00:01.73] Docker container 6055c0691a9c created
+[testcontainers.org 00:00:01.73] Start Docker container 6055c0691a9c
+[testcontainers.org 00:00:01.83] Execute "mkdir /var/lib/mysql-files" at Docker container 6055c0691a9c
+[testcontainers.org 00:00:01.85] Add file to tar archive: Content length: 47 byte(s), Target file: "/etc/mysql/my.cnf", UID: 0, GID: 0, Mode: 0600
+[testcontainers.org 00:00:01.87] Copy tar archive to container: Content length: 47 byte(s), Docker container: 6055c0691a9c
+[testcontainers.org 00:00:01.91] Wait for Docker container 6055c0691a9c to complete readiness checks
+[testcontainers.org 00:00:01.91] Execute "mysql encina_bench --wait --silent --execute=SELECT 1;" at Docker container 6055c0691a9c
+[testcontainers.org 00:00:07.96] Execute "mysql encina_bench --wait --silent --execute=SELECT 1;" at Docker container 6055c0691a9c
+[testcontainers.org 00:00:08.00] Docker container 6055c0691a9c ready
+WorkloadJitting  1: 1 op, 34541877.00 ns, 34.5419 ms/op
+
+WorkloadPilot    1: 1 op, 1115485.00 ns, 1.1155 ms/op
+
+WorkloadPilot    1: 16 op, 6895411.00 ns, 430.9632 us/op
+WorkloadPilot    2: 32 op, 11348330.00 ns, 354.6353 us/op
+WorkloadPilot    3: 64 op, 22321724.00 ns, 348.7769 us/op
+WorkloadPilot    4: 128 op, 41967665.00 ns, 327.8724 us/op
+WorkloadPilot    5: 256 op, 90501232.00 ns, 353.5204 us/op
+WorkloadPilot    6: 512 op, 176347169.00 ns, 344.4281 us/op
+WorkloadPilot    7: 1024 op, 351134004.00 ns, 342.9043 us/op
+WorkloadPilot    8: 2048 op, 725348790.00 ns, 354.1742 us/op
+
+WorkloadWarmup   1: 2048 op, 658697306.00 ns, 321.6295 us/op
+WorkloadWarmup   2: 2048 op, 661158781.00 ns, 322.8314 us/op
+WorkloadWarmup   3: 2048 op, 671942138.00 ns, 328.0967 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 2048 op, 677306095.00 ns, 330.7159 us/op
+WorkloadActual   2: 2048 op, 680652424.00 ns, 332.3498 us/op
+WorkloadActual   3: 2048 op, 677304084.00 ns, 330.7149 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 2048 op, 692390213.00 ns, 338.0812 us/op
+[testcontainers.org 00:00:14.66] Delete Docker container 6055c0691a9c
+WorkloadResult   1: 2048 op, 677306095.00 ns, 330.7159 us/op
+WorkloadResult   2: 2048 op, 680652424.00 ns, 332.3498 us/op
+WorkloadResult   3: 2048 op, 677304084.00 ns, 330.7149 us/op
+// GC:  6 0 0 101736224 2048
+
+// AfterAll
+// Benchmark Process 4163 has exited with code 0.
+
+Mean = 331.260 μs, StdErr = 0.545 μs (0.16%), N = 3, StdDev = 0.944 μs
+Min = 330.715 μs, Q1 = 330.715 μs, Median = 330.716 μs, Q3 = 331.533 μs, Max = 332.350 μs
+IQR = 0.817 μs, LowerFence = 329.489 μs, UpperFence = 332.759 μs
+ConfidenceInterval = [314.045 μs; 348.476 μs] (CI 99.9%), Margin = 17.216 μs (5.20% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 0 (0.0 %) benchmark(s) to run. Estimated finish 2026-12-30 17:32 (0h 0m from now) **
+// ***** BenchmarkRunner: Finish  *****
+
+// * Export *
+  artifacts/performance/ADOMySQL/results/Encina.ADO.MySQL.Benchmarks.Benchmarks.OutboxStoreBenchmarks-report.csv
+  artifacts/performance/ADOMySQL/results/Encina.ADO.MySQL.Benchmarks.Benchmarks.OutboxStoreBenchmarks-report-github.md
+  artifacts/performance/ADOMySQL/results/Encina.ADO.MySQL.Benchmarks.Benchmarks.OutboxStoreBenchmarks-report.html
+  artifacts/performance/ADOMySQL/results/Encina.ADO.MySQL.Benchmarks.Benchmarks.OutboxStoreBenchmarks-report-full-compressed.json
+
+// * Detailed results *
+OutboxStoreBenchmarks.AddAsync_Single: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 557.904 μs, StdErr = 4.248 μs (0.76%), N = 3, StdDev = 7.358 μs
+Min = 550.185 μs, Q1 = 554.438 μs, Median = 558.691 μs, Q3 = 561.764 μs, Max = 564.837 μs
+IQR = 7.326 μs, LowerFence = 543.449 μs, UpperFence = 572.753 μs
+ConfidenceInterval = [423.672 μs; 692.136 μs] (CI 99.9%), Margin = 134.232 μs (24.06% of Mean)
+Skewness = -0.11, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[543.489 μs ; 555.068 μs) | @
+[555.068 μs ; 568.460 μs) | @@
+---------------------------------------------------
+
+OutboxStoreBenchmarks.GetPendingMessagesAsync_Batch100: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4; GC = Concurrent Workstation
+Mean = 331.260 μs, StdErr = 0.545 μs (0.16%), N = 3, StdDev = 0.944 μs
+Min = 330.715 μs, Q1 = 330.715 μs, Median = 330.716 μs, Q3 = 331.533 μs, Max = 332.350 μs
+IQR = 0.817 μs, LowerFence = 329.489 μs, UpperFence = 332.759 μs
+ConfidenceInterval = [314.045 μs; 348.476 μs] (CI 99.9%), Margin = 17.216 μs (5.20% of Mean)
+Skewness = 0.38, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[330.674 μs ; 332.391 μs) | @@@
+---------------------------------------------------
+
+// * Summary *
+
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 9V45 4.18GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 9.2 GB Available
+.NET SDK 11.0.101
+  [Host]   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  ShortRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+
+| Method                           | Mean     | Error     | StdDev  | Ratio | Gen0   | Allocated | Alloc Ratio |
+|--------------------------------- |---------:|----------:|--------:|------:|-------:|----------:|------------:|
+| AddAsync_Single                  | 557.9 μs | 134.23 μs | 7.36 μs |  1.00 |      - |   6.83 KB |        1.00 |
+| GetPendingMessagesAsync_Batch100 | 331.3 μs |  17.22 μs | 0.94 μs |  0.59 | 2.9297 |  48.51 KB |        7.10 |
+
+// * Legends *
+  Mean        : Arithmetic mean of all measurements
+  Error       : Half of 99.9% confidence interval
+  StdDev      : Standard deviation of all measurements
+  Ratio       : Mean of the ratio distribution ([Current]/[Baseline])
+  Gen0        : GC Generation 0 collects per 1000 operations
+  Allocated   : Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)
+  Alloc Ratio : Allocated memory ratio distribution ([Current]/[Baseline])
+  1 μs        : 1 Microsecond (0.000001 sec)
+
+// * Diagnostic Output - MemoryDiagnoser *
+
+
+// ***** BenchmarkRunner: End *****
+Run time: 00:00:39 (39.58 sec), executed benchmarks: 2
+
+Global total time: 00:02:29 (149.52 sec), executed benchmarks: 2
+// * Artifacts cleanup *
+Artifacts cleanup is finished
