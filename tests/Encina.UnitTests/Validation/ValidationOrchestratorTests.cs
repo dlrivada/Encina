@@ -75,6 +75,34 @@ public sealed class ValidationOrchestratorTests
     }
 
     [Fact]
+    public async Task ValidateAsync_WhenValidationFails_CarriesTheFieldErrorsInTheDetails()
+    {
+        // Arrange
+        var provider = Substitute.For<IValidationProvider>();
+        var validationFailure = ValidationResult.Failure(
+        [
+            new ValidationError("Name", "Name is required"),
+            new ValidationError(null, "The order is empty")
+        ]);
+        provider.ValidateAsync<TestRequest>(Arg.Any<TestRequest>(), Arg.Any<IRequestContext>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<ValidationResult>(validationFailure));
+
+        var orchestrator = new ValidationOrchestrator(provider);
+
+        // Act
+        var result = await orchestrator.ValidateAsync<TestRequest, string>(
+            new TestRequest(""), RequestContext.Create(), CancellationToken.None);
+
+        // Assert
+        var error = result.ShouldBeValidationError();
+        error.GetDetails()[EncinaErrorMetadataKeys.ValidationErrors]
+            .ShouldBeAssignableTo<IReadOnlyList<ValidationError>>()!
+            .ShouldBe(validationFailure.Errors);
+        error.GetValidationErrors().ShouldBe(validationFailure.Errors);
+        error.Message.ShouldBe(validationFailure.ToErrorMessage(nameof(TestRequest)));
+    }
+
+    [Fact]
     public async Task ValidateAsync_WhenTokenIsAlreadyCancelled_ReturnsLeftWithoutCallingProvider()
     {
         // Arrange
