@@ -52,6 +52,10 @@ namespace Encina.Compliance.BreachNotification;
 /// from a custom <see cref="IBreachDetector"/>, so that recoverability does not retry it. An error
 /// returned by the handler itself is passed through unchanged when the behavior does not replace it.
 /// </para>
+/// <para>
+/// Detection also runs when the handler returned a <c>Left</c>. So in Block mode a detected breach, or a
+/// failed or incomplete detection, replaces that <c>Left</c> with a permanent error of this behavior.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>
@@ -112,6 +116,11 @@ public sealed class BreachDetectionPipelineBehavior<TRequest, TResponse> : IPipe
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// For a monitored request, detection runs after <paramref name="nextStep"/> even when the handler returned
+    /// a <c>Left</c>. In Block mode a detected breach, or a failed or incomplete detection, replaces that
+    /// <c>Left</c> with a permanent error of this behavior.
+    /// </remarks>
     public async ValueTask<Either<EncinaError, TResponse>> Handle(
         TRequest request,
         IRequestContext context,

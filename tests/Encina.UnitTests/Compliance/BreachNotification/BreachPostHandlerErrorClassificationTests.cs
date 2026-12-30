@@ -2,7 +2,9 @@
 
 using Encina.Compliance.BreachNotification;
 using Encina.Compliance.BreachNotification.Abstractions;
+using Encina.Compliance.BreachNotification.Detection;
 using Encina.Compliance.BreachNotification.Model;
+using Encina.Messaging.Recoverability;
 using Encina.Recoverability;
 using Encina.Testing.Identity;
 using LanguageExt;
@@ -92,6 +94,107 @@ public class BreachPostHandlerErrorClassificationTests
         _classifier.Classify(error, null).ShouldBe(ErrorClassification.Permanent);
     }
 
+    [Fact]
+    public async Task Handle_UnderRecoverability_TransientSoundingRuleName_RunsHandlerAndRecordsBreachOnce()
+    {
+        var breachService = BreachServiceSubstitute();
+        var behavior = BehaviorWithRule("ConnectionAnomalyRule", breachService);
+        var recoverability = new RecoverabilityPipelineBehavior<ClassificationMonitoredRequest, Unit>(
+            Options.Create(new RecoverabilityOptions
+            {
+                ImmediateRetries = 3,
+                ImmediateRetryDelay = TimeSpan.Zero,
+                UseJitter = false
+            }),
+            NullLogger<RecoverabilityPipelineBehavior<ClassificationMonitoredRequest, Unit>>.Instance);
+        var request = new ClassificationMonitoredRequest();
+        var context = RequestContext.CreateForTest();
+        var handlerRuns = 0;
+
+        var result = await recoverability.Handle(
+            request,
+            context,
+            () => behavior.Handle(
+                request,
+                context,
+                () =>
+                {
+                    handlerRuns++;
+                    return ValueTask.FromResult<Either<EncinaError, Unit>>(unit);
+                },
+                CancellationToken.None),
+            CancellationToken.None);
+
+        GetError(result).GetCode().IfNone(string.Empty).ShouldBe(BreachNotificationErrors.BreachDetectedCode);
+        handlerRuns.ShouldBe(1);
+        await breachService.ReceivedWithAnyArgs(1).RecordBreachAsync(default!, default, default!, default, default!);
+    }
+
+    [Fact]
+    public async Task Handle_BlockModeHandlerReturnedTransientLeft_ReplacesItWithPermanentBreachDetected()
+    {
+        var breachService = BreachServiceSubstitute();
+        var behavior = BehaviorWithRule("MassDataExfiltration", breachService);
+        var handlerError = EncinaErrors.Create(
+            "custom.store_unavailable",
+            ErrorCategory.Unavailable,
+            "The store connection timed out.",
+            details: new Dictionary<string, object?> { [OutboundErrorMetadataKeys.Transient] = true });
+
+        var result = await behavior.Handle(
+            new ClassificationMonitoredRequest(),
+            RequestContext.CreateForTest(),
+            () => ValueTask.FromResult<Either<EncinaError, Unit>>(Left<EncinaError, Unit>(handlerError)),
+            CancellationToken.None);
+
+        var error = GetError(result);
+        error.GetCode().IfNone(string.Empty).ShouldBe(BreachNotificationErrors.BreachDetectedCode);
+        error.GetDetails()[OutboundErrorMetadataKeys.Transient].ShouldBe(false);
+        await breachService.ReceivedWithAnyArgs(1).RecordBreachAsync(default!, default, default!, default, default!);
+    }
+
+    [Fact]
+    public async Task Handle_BlockModeHandlerReturnedTransientLeft_DetectionFails_ReplacesItWithPermanentError()
+    {
+        var detector = DetectorReturning(BreachNotificationErrors.DetectionFailed("rules unavailable"));
+        var handlerError = EncinaErrors.Create(
+            "custom.store_unavailable",
+            ErrorCategory.Unavailable,
+            "The store connection timed out.",
+            details: new Dictionary<string, object?> { [OutboundErrorMetadataKeys.Transient] = true });
+
+        var error = await HandleAndGetErrorAsync(detector, Left<EncinaError, Unit>(handlerError));
+
+        error.GetCode().IfNone(string.Empty).ShouldBe(BreachNotificationErrors.DetectionFailedCode);
+        error.GetDetails()[OutboundErrorMetadataKeys.Transient].ShouldBe(false);
+    }
+
+    private static IBreachNotificationService BreachServiceSubstitute()
+    {
+        var breachService = Substitute.For<IBreachNotificationService>();
+        breachService.RecordBreachAsync(default!, default, default!, default, default!)
+            .ReturnsForAnyArgs(ValueTask.FromResult<Either<EncinaError, Guid>>(Guid.NewGuid()));
+        return breachService;
+    }
+
+    private static BreachDetectionPipelineBehavior<ClassificationMonitoredRequest, Unit> BehaviorWithRule(
+        string ruleName,
+        IBreachNotificationService breachService) =>
+        new(
+            new DefaultBreachDetector([new NamedRule(ruleName)], NullLogger<DefaultBreachDetector>.Instance),
+            breachService,
+            Options.Create(new BreachNotificationOptions
+            {
+                EnforcementMode = BreachDetectionEnforcementMode.Block
+            }),
+            new FakeTimeProvider(),
+            NullLogger<BreachDetectionPipelineBehavior<ClassificationMonitoredRequest, Unit>>.Instance);
+
+    private static EncinaError GetError(Either<EncinaError, Unit> result) =>
+        result.Match(
+            Right: _ => throw new ShouldAssertException("Expected an error."),
+            Left: e => e);
+
     private static IBreachDetector DetectorReturning(EncinaError error)
     {
         var detector = Substitute.For<IBreachDetector>();
@@ -101,7 +204,9 @@ public class BreachPostHandlerErrorClassificationTests
         return detector;
     }
 
-    private static async Task<EncinaError> HandleAndGetErrorAsync(IBreachDetector detector)
+    private static async Task<EncinaError> HandleAndGetErrorAsync(
+        IBreachDetector detector,
+        Either<EncinaError, Unit>? handlerResult = null)
     {
         var behavior = new BreachDetectionPipelineBehavior<ClassificationMonitoredRequest, Unit>(
             detector,
@@ -116,12 +221,27 @@ public class BreachPostHandlerErrorClassificationTests
         var result = await behavior.Handle(
             new ClassificationMonitoredRequest(),
             RequestContext.CreateForTest(),
-            () => ValueTask.FromResult<Either<EncinaError, Unit>>(unit),
+            () => ValueTask.FromResult(handlerResult ?? Right<EncinaError, Unit>(unit)),
             CancellationToken.None);
 
-        return result.Match(
-            Right: _ => throw new ShouldAssertException("Expected an error."),
-            Left: e => e);
+        return GetError(result);
+    }
+
+    private sealed class NamedRule(string name) : IBreachDetectionRule
+    {
+        public string Name => name;
+
+        public ValueTask<Either<EncinaError, Option<PotentialBreach>>> EvaluateAsync(
+            SecurityEvent securityEvent,
+            CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(Right<EncinaError, Option<PotentialBreach>>(Some(new PotentialBreach
+            {
+                DetectionRuleName = name,
+                Severity = BreachSeverity.High,
+                Description = "Test breach",
+                SecurityEvent = securityEvent,
+                DetectedAtUtc = securityEvent.OccurredAtUtc
+            })));
     }
 
     [BreachMonitored]

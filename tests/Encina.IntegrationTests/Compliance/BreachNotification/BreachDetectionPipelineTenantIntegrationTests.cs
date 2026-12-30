@@ -144,11 +144,11 @@ public sealed class BreachDetectionPipelineTenantIntegrationTests
         var tenantA = $"tenant-a-{Guid.NewGuid():N}";
         using var scope = provider.CreateScope();
         var behavior = ActivatorUtilities.CreateInstance<
-            BreachDetectionPipelineBehavior<TenantMonitoredRequest, Unit>>(scope.ServiceProvider);
+            BreachDetectionPipelineBehavior<TenantExportRequest, Unit>>(scope.ServiceProvider);
 
-        // Act
+        // Act: the rule name, MassDataExfiltration, matches no message pattern of the error classifier
         var result = await behavior.Handle(
-            new TenantMonitoredRequest("user-1"),
+            new TenantExportRequest("user-1"),
             RequestContext.CreateForTest().WithTenantId(tenantA),
             () => ValueTask.FromResult<Either<EncinaError, Unit>>(Unit.Default),
             CancellationToken.None);
@@ -159,7 +159,35 @@ public sealed class BreachDetectionPipelineTenantIntegrationTests
             Left: e => e);
         error.GetCode().IfNone(string.Empty).ShouldBe(BreachNotificationErrors.BreachDetectedCode);
         new DefaultErrorClassifier().Classify(error, null).ShouldBe(ErrorClassification.Permanent);
-        (await GetByTenantAsync(provider, tenantA)).Count.ShouldBe(1);
+        error.GetDetails()[OutboundErrorMetadataKeys.Transient].ShouldBe(false);
+        var breaches = await GetByTenantAsync(provider, tenantA);
+        breaches.Count.ShouldBe(1);
+        breaches[0].DetectedByRule.ShouldBe("MassDataExfiltration");
+    }
+
+    [Fact]
+    public async Task Pipeline_BlockModeRuleFailsWithoutBreach_ReturnsPermanentErrorAndRecordsNothing()
+    {
+        // Arrange: no built-in rule handles DataModification, so only the failing rule matters
+        using var provider = BuildServiceProvider(BreachDetectionEnforcementMode.Block);
+        provider.GetRequiredService<IBreachDetector>().RegisterDetectionRule(new FailingRule());
+        var tenantA = $"tenant-a-{Guid.NewGuid():N}";
+        using var scope = provider.CreateScope();
+        var behavior = ActivatorUtilities.CreateInstance<
+            BreachDetectionPipelineBehavior<TenantUpdateRequest, Unit>>(scope.ServiceProvider);
+
+        // Act
+        var result = await behavior.Handle(
+            new TenantUpdateRequest("user-1"),
+            RequestContext.CreateForTest().WithTenantId(tenantA),
+            () => ValueTask.FromResult<Either<EncinaError, Unit>>(Unit.Default),
+            CancellationToken.None);
+
+        // Assert
+        var error = (EncinaError)result;
+        error.GetCode().IfNone(string.Empty).ShouldBe(BreachNotificationErrors.DetectionRulesFailedCode);
+        error.GetDetails()[OutboundErrorMetadataKeys.Transient].ShouldBe(false);
+        (await GetByTenantAsync(provider, tenantA)).ShouldBeEmpty();
     }
 
     private sealed class FailingRule : IBreachDetectionRule
@@ -174,4 +202,10 @@ public sealed class BreachDetectionPipelineTenantIntegrationTests
 
     [BreachMonitored(EventType = SecurityEventType.UnauthorizedAccess)]
     public sealed record TenantMonitoredRequest(string UserId) : ICommand<Unit>;
+
+    [BreachMonitored(EventType = SecurityEventType.DataExfiltration)]
+    public sealed record TenantExportRequest(string UserId) : ICommand<Unit>;
+
+    [BreachMonitored(EventType = SecurityEventType.DataModification)]
+    public sealed record TenantUpdateRequest(string UserId) : ICommand<Unit>;
 }
