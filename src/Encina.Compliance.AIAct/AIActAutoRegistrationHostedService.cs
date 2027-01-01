@@ -58,6 +58,8 @@ internal sealed class AIActAutoRegistrationHostedService : IHostedService
         {
             foreach (var type in assembly.GetTypes())
             {
+                cancellationToken.ThrowIfCancellationRequested();
+
                 var highRiskAttr = type.GetCustomAttribute<HighRiskAIAttribute>();
                 if (highRiskAttr is not null)
                 {
