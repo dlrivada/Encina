@@ -237,12 +237,14 @@ internal static partial class DSRLogMessages
     // Restriction (8335-8337)
     // ========================================================================
 
-    /// <summary>Processing restriction applied for a subject.</summary>
+    /// <summary>
+    /// Processing restriction applied for a subject. The data subject's free-text reason is never logged.
+    /// </summary>
     [LoggerMessage(
         EventId = 8335,
         Level = LogLevel.Information,
-        Message = "Processing restriction applied. Reason={Reason}")]
-    internal static partial void RestrictionApplied(this ILogger logger, string reason);
+        Message = "Processing restriction applied.")]
+    internal static partial void RestrictionApplied(this ILogger logger);
 
     /// <summary>Processing blocked due to active restriction (Block mode).</summary>
     [LoggerMessage(
@@ -262,12 +264,15 @@ internal static partial class DSRLogMessages
     // Objection (8338)
     // ========================================================================
 
-    /// <summary>Objection recorded for a subject against a processing purpose.</summary>
+    /// <summary>
+    /// Objection recorded for a subject against a processing purpose. The purpose is data-subject
+    /// supplied free text and is never logged.
+    /// </summary>
     [LoggerMessage(
         EventId = 8338,
         Level = LogLevel.Information,
-        Message = "Objection recorded. ProcessingPurpose={ProcessingPurpose}")]
-    internal static partial void ObjectionRecorded(this ILogger logger, string processingPurpose);
+        Message = "Objection recorded.")]
+    internal static partial void ObjectionRecorded(this ILogger logger);
 
     // ========================================================================
     // Pipeline / restriction check (8339-8341)

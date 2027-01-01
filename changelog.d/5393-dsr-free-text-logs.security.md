@@ -1,0 +1,1 @@
+- `Encina.Compliance.DataSubjectRights` no longer writes free text supplied by the data subject to the logs: the processing restriction (event 8335) and objection (event 8338) Information events now carry no request text. (#5393)
