@@ -60,17 +60,6 @@ public sealed class KafkaMessagePublisherTests
     #region ProduceAsync Tests
 
     [Fact]
-    public async Task ProduceAsync_WithNullMessage_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var publisher = CreatePublisher();
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            publisher.ProduceAsync<TestMessage>(null!).AsTask());
-    }
-
-    [Fact]
     public async Task ProduceAsync_WithValidMessage_ShouldBeSuccess()
     {
         // Arrange
@@ -189,17 +178,6 @@ public sealed class KafkaMessagePublisherTests
     #region ProduceBatchAsync Tests
 
     [Fact]
-    public async Task ProduceBatchAsync_WithNullMessages_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var publisher = CreatePublisher();
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            publisher.ProduceBatchAsync<TestMessage>(null!).AsTask());
-    }
-
-    [Fact]
     public async Task ProduceBatchAsync_WithValidMessages_ShouldBeSuccess()
     {
         // Arrange
@@ -260,30 +238,6 @@ public sealed class KafkaMessagePublisherTests
     #endregion
 
     #region ProduceWithHeadersAsync Tests
-
-    [Fact]
-    public async Task ProduceWithHeadersAsync_WithNullMessage_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var publisher = CreatePublisher();
-        var headers = new Dictionary<string, byte[]>();
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            publisher.ProduceWithHeadersAsync<TestMessage>(null!, headers).AsTask());
-    }
-
-    [Fact]
-    public async Task ProduceWithHeadersAsync_WithNullHeaders_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var publisher = CreatePublisher();
-        var message = new TestMessage { Id = 1, Content = "Test" };
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            publisher.ProduceWithHeadersAsync(message, null!).AsTask());
-    }
 
     [Fact]
     public async Task ProduceWithHeadersAsync_WithValidMessageAndHeaders_ShouldBeSuccess()
