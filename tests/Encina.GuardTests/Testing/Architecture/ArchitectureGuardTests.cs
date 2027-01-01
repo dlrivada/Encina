@@ -422,6 +422,8 @@ public sealed class ArchitectureGuardTests
         var results = OptionReaderRule.Analyze([typeof(GuardOptionSamples)]).ToDictionary(static result => result.PropertyName);
 
         results["Used"].Kind.ShouldBe(OptionPropertyReadKind.Read);
+        results["ViaMember"].Kind.ShouldBe(OptionPropertyReadKind.Read);
+        results["Copied"].Kind.ShouldBe(OptionPropertyReadKind.CopyOnly);
         results["Unused"].Kind.ShouldBe(OptionPropertyReadKind.Unread);
         results["Unused"].IsUnread.ShouldBeTrue();
     }
@@ -462,11 +464,21 @@ public static class GuardOptionSamples
         public int Used { get; set; }
 
         public int Unused { get; set; }
+
+        public int ViaMember { get; set; }
+
+        public int Copied { get; set; }
+
+        public int Twice() => ViaMember * 2;
     }
+
+    public sealed class SampleCopySettings { public int Target { get; set; } }
 
     public static class SampleReader
     {
-        public static int Read(SampleOptions options) => options.Used;
+        public static int Read(SampleOptions options) => options.Used + options.Twice();
+
+        public static SampleCopySettings Copy(SampleOptions options) => new() { Target = options.Copied };
     }
 }
 #pragma warning restore CA1034

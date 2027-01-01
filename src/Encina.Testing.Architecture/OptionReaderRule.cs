@@ -308,17 +308,8 @@ public static class OptionReaderRule
 
         public List<OptionPropertyReadResult> Results()
         {
-            foreach (var reads in Reachable().Select(key => _selfReads.GetValueOrDefault(key)).OfType<HashSet<Candidate>>())
-            {
-                reads.ToList().ForEach(static candidate => candidate.DirectRead = true);
-            }
-
-            var read = _candidates.Where(static candidate => candidate.DirectRead).ToHashSet();
-            while (_candidates.Where(candidate => !read.Contains(candidate) && candidate.CopyTargets.Overlaps(read)).ToList() is { Count: > 0 } reached)
-            {
-                read.UnionWith(reached);
-            }
-
+            MarkMemberReads();
+            var read = ReadSet();
             return _candidates
                 .Select(candidate => new OptionPropertyReadResult(
                     AssemblyNameOf(candidate),
@@ -328,6 +319,26 @@ public static class OptionReaderRule
                     candidate.CopyTargets.Select(IdOf).Order(StringComparer.Ordinal).ToList()))
                 .OrderBy(static result => result.Id, StringComparer.Ordinal)
                 .ToList();
+        }
+
+        private void MarkMemberReads()
+        {
+            foreach (var reads in Reachable().Select(key => _selfReads.GetValueOrDefault(key)).OfType<HashSet<Candidate>>())
+            {
+                reads.ToList().ForEach(static candidate => candidate.DirectRead = true);
+            }
+        }
+
+        // A copy source is read when its destination is read, through any chain of copies.
+        private HashSet<Candidate> ReadSet()
+        {
+            var read = _candidates.Where(static candidate => candidate.DirectRead).ToHashSet();
+            while (_candidates.Where(candidate => !read.Contains(candidate) && candidate.CopyTargets.Overlaps(read)).ToList() is { Count: > 0 } reached)
+            {
+                read.UnionWith(reached);
+            }
+
+            return read;
         }
 
         private static string AssemblyNameOf(Candidate candidate) => candidate.OptionType.Assembly.GetName().Name ?? string.Empty;
