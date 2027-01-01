@@ -3,7 +3,8 @@ using Encina.Compliance.Anonymization;
 namespace Encina.GuardTests.Compliance.Anonymization;
 
 /// <summary>
-/// Guard tests for <see cref="AnonymizationAutoRegistrationHostedService"/> constructor null checks.
+/// Guard tests for <see cref="AnonymizationAutoRegistrationHostedService"/>: constructor null checks,
+/// the start token check, and a start and stop over an assembly list.
 /// </summary>
 public class AnonymizationAutoRegistrationHostedServiceGuardTests
 {
