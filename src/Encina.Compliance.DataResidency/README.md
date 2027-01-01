@@ -12,9 +12,9 @@ GDPR Chapter V (Articles 44-49) data sovereignty and residency enforcement for E
 - **Pipeline-Level Enforcement** -- `DataResidencyPipelineBehavior` validates residency and transfer compliance before processing
 - **Region Registry** -- 50+ pre-defined regions (27 EU, 3 EEA, 15+ adequacy countries) with `RegionRegistry.GetByCode`
 - **Fluent Policy Configuration** -- `AddPolicy()` builder API with `AllowEU()`, `AllowEEA()`, `AllowAdequate()`, `RequireAdequacyDecision()`
-- **Three Enforcement Modes** -- `Block` (reject), `Warn` (log and proceed), `Disabled` (no-op)
+- **Three Enforcement Modes** -- `Block` (reject), `Warn` (log and proceed; a `[NoCrossBorderTransfer]` request is still denied when the region is not the home region or is unresolved), `Disabled` (no-op)
 - **Data Location Tracking** -- Record where data is stored for GDPR Article 30 compliance
-- **No-Cross-Border Attribute** -- `[NoCrossBorderTransfer]` for same-region-only processing
+- **No-Cross-Border Attribute** -- `[NoCrossBorderTransfer]` for home-region-only processing (`DefaultRegion`); needs an `IRegionContextProvider` that reports the real region (the default one always reports `DefaultRegion`)
 - **Immutable Audit Trail** -- Every residency decision recorded via `IResidencyAuditStore`
 - **Railway Oriented Programming** -- All operations return `Either<EncinaError, T>`, no exceptions
 - **Full Observability** -- OpenTelemetry tracing, 7 counters, 2 histograms, 35 structured log events, health check
@@ -213,14 +213,14 @@ regionResult.Match(
 | Mode | Behavior | Use Case |
 |------|----------|----------|
 | `Block` | Non-compliant transfers/storage are rejected with `EncinaError` | Production (recommended) |
-| `Warn` | Log warning, allow response to proceed | Migration/testing phase (default) |
+| `Warn` | Log warning, allow response to proceed; exception: a `[NoCrossBorderTransfer]` request is denied when the region is not the home region or is unresolved | Migration/testing phase (default) |
 | `Disabled` | Skip all residency checks | Development environments |
 
 ## Configuration Options
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `DefaultRegion` | `Region?` | `null` | Default deployment region (fallback for region resolution) |
+| `DefaultRegion` | `Region?` | `null` | Default deployment region (fallback for region resolution); also the home region that `[NoCrossBorderTransfer]` requires; the default `IRegionContextProvider` always reports it, so that control needs a provider that reports the real region |
 | `EnforcementMode` | `DataResidencyEnforcementMode` | `Warn` | How to handle residency violations |
 | `TrackDataLocations` | `bool` | `true` | Record data locations via `IDataLocationStore` |
 | `TrackAuditTrail` | `bool` | `true` | Record all residency decisions in audit store |

@@ -71,7 +71,8 @@ public sealed class DataResidencyCategoryAgreementIntegrationTests
         var patientBehavior = await HandleAsync<AgreementPatient.Command>(new AgreementPatient.Command());
         var statsBehavior = await HandleAsync<AgreementStats.Command>(new AgreementStats.Command());
         var router = new DefaultRegionRouter(
-            _policyService, _regionProvider, NullLogger<DefaultRegionRouter>.Instance);
+            _policyService, _regionProvider, Options.Create(new DataResidencyOptions { DefaultRegion = RegionRegistry.DE }),
+            NullLogger<DefaultRegionRouter>.Instance);
         var patientRoute = await router.DetermineTargetRegionAsync(new AgreementPatient.Command());
         var statsRoute = await router.DetermineTargetRegionAsync(new AgreementStats.Command());
 
@@ -152,6 +153,7 @@ public sealed class DataResidencyCategoryAgreementIntegrationTests
             Options.Create(new DataResidencyOptions
             {
                 EnforcementMode = DataResidencyEnforcementMode.Block,
+                DefaultRegion = RegionRegistry.DE,
                 TrackDataLocations = false
             }),
             TimeProvider.System,
