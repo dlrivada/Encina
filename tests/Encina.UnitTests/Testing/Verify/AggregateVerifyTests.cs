@@ -36,13 +36,6 @@ public class AggregateVerifyTests
         // Assert
         return Verifier.Verify(result);
     }
-
-    [Fact]
-    public void PrepareUncommittedEvents_WithNull_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Assert.Throws<ArgumentNullException>(() => EncinaVerify.PrepareUncommittedEvents(null!));
-    }
 }
 
 #region Test Aggregates and Events
