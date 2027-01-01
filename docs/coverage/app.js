@@ -44,8 +44,7 @@
   }
 
   // Effective target = per-flag targets weighted by each flag's applicable lines (obligations
-  // model). 0 when the package has no targets or no applicable lines. Shared by the package
-  // table and the Copy to Excel handler so both report the same number.
+  // model). 0 when the package has no targets or no applicable lines.
   function effectiveTargetOf(pkg) {
     if (!pkg.perFlagTarget || !pkg.perFlag) return 0;
     let totalApplicable = 0, totalTargetLines = 0;
@@ -55,6 +54,26 @@
       totalTargetLines += Math.round(applicable * flagTarget / 100);
     }
     return totalApplicable > 0 ? Math.round(totalTargetLines * 100 / totalApplicable * 100) / 100 : 0;
+  }
+
+  // Gap column = sum of the per-flag line gaps: the negative ones when any flag misses its target,
+  // otherwise the positive ones. Shared by the package table, its sort and the Copy to Excel handler.
+  function gapOf(pkg) {
+    let sumNegative = 0, sumPositive = 0, allFlagsMet = true;
+    if (pkg.perFlagTarget && pkg.perFlag) {
+      for (const [flag, flagTarget] of Object.entries(pkg.perFlagTarget)) {
+        const d = pkg.perFlag[flag];
+        const gap = (d?.covered ?? 0) - Math.round((d?.total ?? 0) * flagTarget / 100);
+        const pct = d && d.total > 0 ? d.coverage : 0;
+        if (Math.round(pct) < flagTarget) {
+          allFlagsMet = false;
+          sumNegative += gap;
+        } else {
+          sumPositive += gap;
+        }
+      }
+    }
+    return { lines: allFlagsMet ? sumPositive : sumNegative, allFlagsMet };
   }
 
   // Map category short codes to flag names
@@ -420,27 +439,15 @@
     if (!isMeasured(pkg)) return -Infinity; // not measured sorts below any measured value, including 0% and negative gaps
     if (col === 'lines') return pkg.lines;
     if (col === 'combined') return pkg.coverage;
-    if (col === 'gap') {
-      // Sum of negative flag gaps (lines), or positive if all met
-      if (!pkg.perFlagTarget || !pkg.perFlag) return 0;
-      let sumNeg = 0, sumPos = 0, hasNeg = false;
-      for (const [flag, ft] of Object.entries(pkg.perFlagTarget)) {
-        const d = pkg.perFlag?.[flag];
-        const covered = d?.covered ?? 0;
-        const applicable = d?.total ?? 0;
-        const targetLines = Math.round(applicable * ft / 100);
-        const gap = covered - targetLines;
-        if (Math.round(d ? (d.total > 0 ? d.coverage : 0) : 0) < ft) {
-          hasNeg = true; sumNeg += gap;
-        } else { sumPos += gap; }
-      }
-      return hasNeg ? sumNeg : sumPos;
-    }
+    if (col === 'gap') return gapOf(pkg).lines;
     // Flag columns: unit, guard, contract, property, integration
     const d = pkg.perFlag?.[col];
     if (!d) return -1; // no data sorts last
     return d.total > 0 ? d.coverage : 0;
   }
+
+  // The rows the table currently shows, in display order; Copy to Excel exports exactly these.
+  let shownPackages = [];
 
   function renderPackages() {
     pkgBody.innerHTML = '';
@@ -461,6 +468,8 @@
       });
     }
 
+    shownPackages = filtered;
+
     for (const pkg of filtered) {
       // A package with a manifest and no measured lines (#2827): one "not measured" cell, never 0%,
       // never a pass or a fail. Old snapshots have no `measured` field and count as measured.
@@ -480,32 +489,7 @@
 
       // Effective target = weighted by applicable lines per flag (obligations model)
       const effectiveTarget = effectiveTargetOf(pkg);
-      let allFlagsMeetTarget = true;
-      let sumNegativeGapLines = 0;
-      let sumPositiveGapLines = 0;
-      let hasNegativeGaps = false;
-      if (pkg.perFlagTarget && pkg.perFlag) {
-        for (const [flag, flagTarget] of Object.entries(pkg.perFlagTarget)) {
-          const d = pkg.perFlag?.[flag];
-          const flagApplicable = d?.total ?? 0;
-          const flagCovered = d?.covered ?? 0;
-          const flagTargetLines = Math.round(flagApplicable * flagTarget / 100);
-          const pct = d ? (d.total > 0 ? d.coverage : 0) : 0;
-          const roundedPct = Math.round(pct);
-          if (roundedPct < flagTarget) {
-            allFlagsMeetTarget = false;
-            hasNegativeGaps = true;
-            sumNegativeGapLines += (flagCovered - flagTargetLines); // negative value
-          } else {
-            sumPositiveGapLines += (flagCovered - flagTargetLines); // positive value
-          }
-        }
-      } else {
-        allFlagsMeetTarget = true;
-      }
-
-      // Gap = sum of negative flag gaps (lines short), or sum of positive if all met
-      const gapLinesVal = hasNegativeGaps ? sumNegativeGapLines : sumPositiveGapLines;
+      const { lines: gapLinesVal, allFlagsMet: allFlagsMeetTarget } = gapOf(pkg);
       const gapClass = allFlagsMeetTarget ? 'gap-positive' : 'gap-negative';
       const gapStr = (gapLinesVal >= 0 ? '+' : '') + gapLinesVal.toLocaleString();
       const gapLines = gapStr;
@@ -649,16 +633,19 @@
   });
 
   // ── Copy to Excel (TSV) ────────────────────────────────────────────
+  let copyResetTimer;
   document.getElementById('copy-table').addEventListener('click', async e => {
     const btn = e.target;
-    const headers = ['Package', 'Unit', 'U Tgt', 'U Lines', 'Guard', 'G Tgt', 'G Lines', 'Contract', 'C Tgt', 'C Lines', 'Property', 'P Tgt', 'P Lines', 'Integ', 'I Tgt', 'I Lines', 'Combined', 'Gap', 'Lines'];
+    const headers = ['Package', 'Unit', 'U Tgt', 'U Lines', 'Guard', 'G Tgt', 'G Lines', 'Contract', 'C Tgt', 'C Lines', 'Property', 'P Tgt', 'P Lines', 'Integ', 'I Tgt', 'I Lines', 'Combined', 'Gap', 'Lines', 'Measured'];
     const rows = [headers.join('\t')];
-    for (const pkg of allPackages) {
-      // Unmeasured packages are skipped (#2827, #2922): the table lists them as "not measured";
-      // a spreadsheet gets only rows with numbers.
-      if (!isMeasured(pkg)) continue;
+    for (const pkg of shownPackages) {
+      // An unmeasured package (#2827) keeps its row: blank numeric cells, never text or 0.
+      if (!isMeasured(pkg)) {
+        rows.push([pkg.name, ...Array(headers.length - 2).fill(''), 'no'].join('\t'));
+        continue;
+      }
       const catTests = null;
-      const gap = pkg.coverage - effectiveTargetOf(pkg);
+      const gap = gapOf(pkg).lines;
       const ft = pkg.perFlagTarget || {};
       const fl = (flag) => pkg.perFlag?.[flag]?.total ?? '-';
       rows.push([
@@ -669,14 +656,28 @@
         flagCellText(pkg.perFlag, 'property', catTests, pkg.perFlagTarget), ft.property != null ? ft.property + '%' : '-', fl('property'),
         flagCellText(pkg.perFlag, 'integration', catTests, pkg.perFlagTarget), ft.integration != null ? ft.integration + '%' : '-', fl('integration'),
         Math.round(pkg.coverage) + '%',
-        (gap >= 0 ? '+' : '') + Math.round(gap) + '%',
-        pkg.lines
+        (gap >= 0 ? '+' : '') + gap,
+        pkg.lines,
+        'yes'
       ].join('\t'));
     }
-    await navigator.clipboard.writeText(rows.join('\n'));
-    btn.textContent = 'Copied!';
-    btn.classList.add('copied');
-    setTimeout(() => { btn.textContent = 'Copy to Excel'; btn.classList.remove('copied'); }, 2000);
+
+    let copied = true;
+    try {
+      await navigator.clipboard.writeText(rows.join('\n'));
+    } catch (err) {
+      copied = false;
+      console.error('Copy to Excel failed:', err);
+    }
+    clearTimeout(copyResetTimer);
+    btn.textContent = copied ? 'Copied!' : 'Copy failed';
+    btn.classList.toggle('copied', copied);
+    btn.style.color = btn.style.borderColor = copied ? '' : 'var(--bar-red)';
+    copyResetTimer = setTimeout(() => {
+      btn.textContent = 'Copy to Excel';
+      btn.classList.remove('copied');
+      btn.style.color = btn.style.borderColor = '';
+    }, 2000);
   });
 
   // ── File detail (click package name) ────────────────────────────────
@@ -813,19 +814,6 @@
     }
     const overallPctForCenter = ovTotalT > 0 ? Math.round(ovTotalC * 100 / ovTotalT * 100) / 100 : 0;
 
-    // Pre-compute effective target for each package (same logic as table)
-    function pkgEffectiveTarget(pkg) {
-      if (!pkg.perFlagTarget || !pkg.perFlag) return 50; // fallback
-      let totalApplicable = 0, totalTargetLines = 0;
-      for (const [flag, ft] of Object.entries(pkg.perFlagTarget)) {
-        const d = pkg.perFlag?.[flag];
-        const applicable = d?.total ?? 0;
-        totalApplicable += applicable;
-        totalTargetLines += Math.round(applicable * ft / 100);
-      }
-      return totalApplicable > 0 ? totalTargetLines * 100 / totalApplicable : 50;
-    }
-
     // Check if all flags meet their individual targets
     function pkgAllFlagsMet(pkg) {
       if (!pkg.perFlagTarget) return false; // no targets = can't be green
@@ -845,7 +833,6 @@
       const cov = pkgCoverage(pkg);
       // Color based on per-flag target compliance (consistent with table)
       const allMet = pkgAllFlagsMet(pkg);
-      const effectiveT = pkgEffectiveTarget(pkg);
       // Force red when any flag misses target (same logic as BAR column)
       ctx.fillStyle = allMet ? '#238636' : '#da3633';
       ctx.globalAlpha = 0.6 + (cov / 100) * 0.4;
