@@ -1,0 +1,3 @@
+- `PIIMasker` verifies on the copy a member redacted by a sensitive field pattern also for a type with its own `JsonConverter` (a non-empty scalar, array or object under a matching key) and for a public `readonly` field included with `[JsonInclude]`; when the redacted value cannot be confirmed, masking fails closed with an `InvalidOperationException` that names the type and never a key or a value (#5861).
+- A converter that masks its own output with another text, or writes the matching key under another spelling on the copy, now fails closed instead of returning the copy.
+- Masking fails closed with an `InvalidOperationException` when the serializer returns no copy, instead of returning the original object (#5861).
