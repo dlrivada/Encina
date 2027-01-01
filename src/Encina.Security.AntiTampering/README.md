@@ -132,15 +132,17 @@ public sealed record ProcessPaymentReminder(Guid ReminderId) : ICommand<Unit>;
 
 ## Error Codes
 
-| Code | Description |
-|------|-------------|
-| `antitampering.key_not_found` | Key ID not registered |
-| `antitampering.signature_invalid` | HMAC mismatch |
-| `antitampering.signature_missing` | Signature header missing |
-| `antitampering.timestamp_expired` | Request too old |
-| `antitampering.nonce_reused` | Replay attack detected |
-| `antitampering.nonce_missing` | Nonce header missing |
-| `antitampering.no_http_context` | `[RequireSignature]` request has no `HttpContext` to validate against (fail-closed) |
+| Code | HTTP status | Description |
+|------|-------------|-------------|
+| `antitampering.key_not_found` | 500 | Unknown key ID when calling `IRequestSigner` directly; never returned by the validation pipeline |
+| `antitampering.signature_invalid` | 401 | HMAC mismatch, unknown key ID, or a key ID other than the required one |
+| `antitampering.signature_missing` | 400 | Signature or key ID header missing |
+| `antitampering.timestamp_expired` | 401 | Timestamp header missing, unparsable or expired (outside the tolerance) |
+| `antitampering.nonce_reused` | 401 | Replay attack detected |
+| `antitampering.nonce_missing` | 400 | Nonce header missing |
+| `antitampering.no_http_context` | 500 | `[RequireSignature]` request has no `HttpContext` to validate against (fail-closed) |
+
+The status follows from the error category ([ADR-062](../../docs/architecture/adr/062-error-category-contract.md)). `antitampering.key_not_found` is a server fault, and the validation pipeline never returns it to a caller. For a well-formed (Base64) signature, an unknown key ID, or a key ID other than the one `[RequireSignature(KeyId = ...)]` requires, answers `antitampering.signature_invalid`, the same answer as a wrong signature. If you get `signature_invalid`, check the key ID spelling too. A custom `IKeyProvider` must return `AntiTamperingErrors.KeyNotFound(keyId)` for an unknown key ID; any other key provider failure keeps its own error.
 
 ## Documentation
 

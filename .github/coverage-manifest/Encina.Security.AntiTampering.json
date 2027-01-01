@@ -25,7 +25,12 @@
     },
     "AntiTamperingErrors.cs": {
       "defaultTests": ["unit"],
-      "reason": "Static error factory methods — no guard clauses"
+      "reason": "Static error factory methods — no guard clauses",
+      "targets": { "unit": 100, "guard": 0 },
+      "justifications": {
+        "unit": "SecurityErrorCategoryTests and the pipeline tests call all seven factories, which are single expressions without branches (measured 100%).",
+        "guard": "The factories validate none of their parameters and have no null checks, so there is no argument check for a guard test to reach."
+      }
     },
     "AntiTamperingOptions.cs": {
       "defaultTests": ["unit", "guard"],
@@ -106,7 +111,12 @@
     },
     "Pipeline/HMACValidationPipelineBehavior.cs": {
       "defaultTests": ["unit", "guard"],
-      "reason": "Pipeline behavior with ThrowIfNull guards on constructor"
+      "reason": "Pipeline behavior with ThrowIfNull guards on constructor",
+      "targets": { "unit": 80, "guard": 5 },
+      "justifications": {
+        "unit": "HMACValidationPipelineBehaviorTests, the no-HttpContext tests and SignatureRejectionScenarioTests cover every rejection path, the success path and the key-not-found remap (measured 85.4%); the rest is optional tracing and metrics branches.",
+        "guard": "Guard tests cover the constructor ThrowIfNull checks (measured 6.0%); Handle checks no arguments and its paths need an HttpContext, signer and nonce store, which belong to the unit flag."
+      }
     },
     "ServiceCollectionExtensions.cs": {
       "defaultTests": ["unit", "guard"],
