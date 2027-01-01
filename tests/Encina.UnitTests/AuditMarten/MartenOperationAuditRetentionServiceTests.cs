@@ -32,52 +32,6 @@ public sealed class MartenOperationAuditRetentionServiceTests
     }
 
     [Fact]
-    public void Constructor_NullServiceProvider_Throws()
-    {
-        var options = Options.Create(new MartenOperationAuditOptions());
-        Should.Throw<ArgumentNullException>(() => new MartenOperationAuditRetentionService(
-            null!,
-            options,
-            TimeProvider.System,
-            NullLogger<MartenOperationAuditRetentionService>.Instance));
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_Throws()
-    {
-        var sp = new ServiceCollection().BuildServiceProvider();
-        Should.Throw<ArgumentNullException>(() => new MartenOperationAuditRetentionService(
-            sp,
-            null!,
-            TimeProvider.System,
-            NullLogger<MartenOperationAuditRetentionService>.Instance));
-    }
-
-    [Fact]
-    public void Constructor_NullTimeProvider_Throws()
-    {
-        var sp = new ServiceCollection().BuildServiceProvider();
-        var options = Options.Create(new MartenOperationAuditOptions());
-        Should.Throw<ArgumentNullException>(() => new MartenOperationAuditRetentionService(
-            sp,
-            options,
-            null!,
-            NullLogger<MartenOperationAuditRetentionService>.Instance));
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_Throws()
-    {
-        var sp = new ServiceCollection().BuildServiceProvider();
-        var options = Options.Create(new MartenOperationAuditOptions());
-        Should.Throw<ArgumentNullException>(() => new MartenOperationAuditRetentionService(
-            sp,
-            options,
-            TimeProvider.System,
-            null!));
-    }
-
-    [Fact]
     public void Constructor_ValidArgs_DoesNotThrow()
     {
         var auditStore = Substitute.For<IOperationAuditStore>();

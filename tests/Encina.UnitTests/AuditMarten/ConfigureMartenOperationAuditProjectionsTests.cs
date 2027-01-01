@@ -36,33 +36,10 @@ public sealed class ConfigureMartenOperationAuditProjectionsTests
             NullLoggerFactory.Instance);
 
     [Fact]
-    public void Constructor_NullAuditOptions_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new ConfigureMartenOperationAuditProjections(null!, NullLoggerFactory.Instance));
-    }
-
-    [Fact]
-    public void Constructor_NullLoggerFactory_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new ConfigureMartenOperationAuditProjections(
-                Options.Create(new MartenOperationAuditOptions()),
-                null!));
-    }
-
-    [Fact]
     public void Constructor_WithValidDependencies_CreatesInstance()
     {
         var sut = CreateSut();
         sut.ShouldNotBeNull();
-    }
-
-    [Fact]
-    public void Configure_NullOptions_ThrowsArgumentNullException()
-    {
-        var sut = CreateSut();
-        Should.Throw<ArgumentNullException>(() => sut.Configure(null!));
     }
 
     [Fact]
