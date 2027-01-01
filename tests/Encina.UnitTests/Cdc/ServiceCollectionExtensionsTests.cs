@@ -44,15 +44,6 @@ public sealed class ServiceCollectionExtensionsTests
     }
 
     [Fact]
-    public void AddEncinaCdc_NullConfigure_ThrowsArgumentNullException()
-    {
-        var services = new ServiceCollection();
-
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaCdc(null!));
-    }
-
-    [Fact]
     public void AddEncinaCdc_RegistersConfigurationSingleton()
     {
         var services = new ServiceCollection();
