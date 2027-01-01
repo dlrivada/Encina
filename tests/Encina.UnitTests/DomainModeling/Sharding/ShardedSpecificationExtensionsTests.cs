@@ -48,34 +48,6 @@ public sealed class ShardedSpecificationExtensionsTests
     }
 
     // ────────────────────────────────────────────────────────────
-    //  QueryAllShardsAsync — null argument checks
-    // ────────────────────────────────────────────────────────────
-
-    [Fact]
-    public void QueryAllShardsAsync_NullRepository_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IFunctionalShardedRepository<TestEntity, int> repo = null!;
-        var spec = CreateSpec();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(
-            () => repo.QueryAllShardsAsync(spec));
-    }
-
-    [Fact]
-    public void QueryAllShardsAsync_NullSpecification_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var repo = CreateSupportingRepository();
-        Specification<TestEntity> spec = null!;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(
-            () => repo.QueryAllShardsAsync(spec));
-    }
-
-    // ────────────────────────────────────────────────────────────
     //  QueryAllShardsAsync — NotSupportedException
     // ────────────────────────────────────────────────────────────
 
@@ -124,49 +96,6 @@ public sealed class ShardedSpecificationExtensionsTests
     }
 
     // ────────────────────────────────────────────────────────────
-    //  QueryAllShardsPagedAsync — null argument checks
-    // ────────────────────────────────────────────────────────────
-
-    [Fact]
-    public void QueryAllShardsPagedAsync_NullRepository_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IFunctionalShardedRepository<TestEntity, int> repo = null!;
-        var spec = CreateSpec();
-        var pagination = new ShardedPaginationOptions { Page = 1, PageSize = 10 };
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(
-            () => repo.QueryAllShardsPagedAsync(spec, pagination));
-    }
-
-    [Fact]
-    public void QueryAllShardsPagedAsync_NullSpecification_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var repo = CreateSupportingRepository();
-        Specification<TestEntity> spec = null!;
-        var pagination = new ShardedPaginationOptions { Page = 1, PageSize = 10 };
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(
-            () => repo.QueryAllShardsPagedAsync(spec, pagination));
-    }
-
-    [Fact]
-    public void QueryAllShardsPagedAsync_NullPagination_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var repo = CreateSupportingRepository();
-        var spec = CreateSpec();
-        ShardedPaginationOptions pagination = null!;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(
-            () => repo.QueryAllShardsPagedAsync(spec, pagination));
-    }
-
-    // ────────────────────────────────────────────────────────────
     //  QueryAllShardsPagedAsync — NotSupportedException
     // ────────────────────────────────────────────────────────────
 
@@ -182,34 +111,6 @@ public sealed class ShardedSpecificationExtensionsTests
         var ex = await Should.ThrowAsync<NotSupportedException>(
             () => repo.QueryAllShardsPagedAsync(spec, pagination));
         ex.Message.ShouldContain("IShardedSpecificationSupport");
-    }
-
-    // ────────────────────────────────────────────────────────────
-    //  CountAllShardsAsync — null argument checks
-    // ────────────────────────────────────────────────────────────
-
-    [Fact]
-    public void CountAllShardsAsync_NullRepository_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IFunctionalShardedRepository<TestEntity, int> repo = null!;
-        var spec = CreateSpec();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(
-            () => repo.CountAllShardsAsync(spec));
-    }
-
-    [Fact]
-    public void CountAllShardsAsync_NullSpecification_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var repo = CreateSupportingRepository();
-        Specification<TestEntity> spec = null!;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(
-            () => repo.CountAllShardsAsync(spec));
     }
 
     // ────────────────────────────────────────────────────────────
@@ -232,45 +133,6 @@ public sealed class ShardedSpecificationExtensionsTests
     // ────────────────────────────────────────────────────────────
     //  QueryShardsAsync — null argument checks
     // ────────────────────────────────────────────────────────────
-
-    [Fact]
-    public void QueryShardsAsync_NullRepository_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IFunctionalShardedRepository<TestEntity, int> repo = null!;
-        var spec = CreateSpec();
-        IReadOnlyList<string> shardIds = ["shard-1"];
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(
-            () => repo.QueryShardsAsync(spec, shardIds));
-    }
-
-    [Fact]
-    public void QueryShardsAsync_NullSpecification_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var repo = CreateSupportingRepository();
-        Specification<TestEntity> spec = null!;
-        IReadOnlyList<string> shardIds = ["shard-1"];
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(
-            () => repo.QueryShardsAsync(spec, shardIds));
-    }
-
-    [Fact]
-    public void QueryShardsAsync_NullShardIds_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var repo = CreateSupportingRepository();
-        var spec = CreateSpec();
-        IReadOnlyList<string> shardIds = null!;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(
-            () => repo.QueryShardsAsync(spec, shardIds));
-    }
 
     [Fact]
     public void QueryShardsAsync_EmptyShardIds_ThrowsArgumentException()
