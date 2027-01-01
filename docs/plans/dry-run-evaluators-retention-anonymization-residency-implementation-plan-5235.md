@@ -32,7 +32,7 @@
 1. **Checks on the response.** Retention and Anonymization decide after the handler, from the response value (the entity id of the response, the populated fields, the result of `TrackEntityAsync` and of the transformations). A dry-run that never calls the handler cannot answer them. The evaluator reports `Indeterminate` for that part and answers everything it can from types and configuration. Because #3112 counts `Indeterminate` as a denial, every request whose response is decorated shows `WouldDeny` in the report; #3112 has no outcome for "applies, answerable only after the handler". This is Dilemma D2.
 2. **`EvaluateAsync` receives the request, the behaviors key on the response type.** The evaluator resolves `TResponse` from the single `IRequest<TResponse>` of the request type (Trivial T3); none or several is `Indeterminate`.
 3. **The region is the one of the process that runs the dry-run.** `IRegionContextProvider.GetCurrentRegionAsync` takes no `IRequestContext` and a request carries no region, so the only region an evaluator can see is the provider's ambient or default one (`DataResidencyOptions.DefaultRegion` for the default provider, `DefaultRegionContextProvider.cs` lines 54-74). A `WouldAllow` therefore means "the region of this process is allowed", not "the request would be allowed where it runs", and a custom provider that reads an ambient `HttpContext` or tenant finds none when the CLI of #3112 runs the evaluator. Dilemma D5; the finding detail names the region source.
-4. **`[NoCrossBorderTransfer]` is never enforced** (`DataResidencyPipelineBehavior.cs` lines 221-229 and 257-272: it selects the data category and writes a debug log). Dilemma D4; defect recorded in issue #5247.
+4. **`[NoCrossBorderTransfer]` was never enforced** (`DataResidencyPipelineBehavior.cs` lines 221-229 and 257-272 on the parent: it selected the data category and wrote a debug log). Dilemma D4; defect recorded in issue #5247, fixed by a separate pull request that denies the request outside `DefaultRegion`.
 5. **A `[RetentionPeriod]` with a `DataCategory` and no `Days` or `Years` is dropped** by the scan (`RetentionValidationPipelineBehavior.cs` lines 431 and 450), so the policy fallback at line 365 is unreachable and the response is not tracked, against the attribute's documentation. The evaluator mirrors the behavior (`NotApplicable` with its own code); defect recorded in issue #5248.
 6. **A metric increment.** `DefaultResidencyPolicyService.IsAllowedAsync` adds to `DataResidencyDiagnostics.PolicyChecksTotal` (`DefaultResidencyPolicyService.cs` line 328) when it finds a non-empty policy; an evaluator calling it counts one policy check. Dilemma D3.
 7. **The residency policy read is not tenant-filtered** (`DefaultResidencyPolicyService.cs` lines 249-251 query by category and `IsActive` only), the same read the behavior makes; the evaluator changes nothing and inherits the result (defect recorded in issue #5246). Issue #1921 shows the other side: the stored policy, not the attribute, decides, in the behavior and so in the evaluator.
@@ -40,7 +40,7 @@
 Dilemma D1: How the dry-run reuses policy code (inherited from Design Choice 1 of #3112, still pending the maintainer; this plan does not decide it).
 Dilemma D2: What an evaluator reports for a check that exists but can only be answered after the handler (Retention and Anonymization).
 Dilemma D3: Whether the DataResidency evaluator may increment `PolicyChecksTotal` by calling `IResidencyPolicyService.IsAllowedAsync`.
-Dilemma D4: What the DataResidency evaluator reports for `[NoCrossBorderTransfer]`, which the behavior does not enforce.
+Dilemma D4: What the DataResidency evaluator reports for `[NoCrossBorderTransfer]`, which the behavior enforces against the home region (`DefaultRegion`).
 Dilemma D5: Which region the DataResidency evaluator evaluates, and what it reports when that region cannot be resolved.
 Dilemma D6: What the DataResidency evaluator does with a `Left` of the policy lookup (a finding, or the `Left` returned unchanged as row C1 of #3112 says for an evaluator).
 
@@ -119,7 +119,7 @@ Dilemma D6: What the DataResidency evaluator does with a `Left` of the policy lo
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) Mirror the behavior: `WouldAllow` with the code `residency.dry_run.no_cross_border_not_enforced`, plus the region finding the behavior makes** | Evaluator and behavior decide equally (the contract test passes); the code tells the operator the attribute is declared and not enforced; no new behavior is invented | A reader of the outcome alone may believe the transfer is prevented; the code and the follow-up bug carry the truth |
+| **A) Mirror the behavior: the home-region check of #5247 (`WouldDeny` with the code `residency.dry_run.region_not_home` when the provider's region is not `DataResidencyOptions.DefaultRegion`, or none is configured); when the region matches, `Indeterminate` with the code `residency.dry_run.home_region_unverified`, never `WouldAllow`** | Evaluator and behavior decide equally where the behavior denies (the contract test passes); a match is not reported as a pass, because the default provider always reports `DefaultRegion` and the dry-run cannot prove where the process runs | A matching region shows as `Indeterminate` (a denial in the #3112 report), so an operator must read the code to see why |
 | **B) `Indeterminate` with the same code, so the report shows `WouldDeny`** | Never reads as a pass for a declared prohibition | Diverges from the behavior, which allows; every request with the attribute shows a denial that does not occur at runtime, and the contract test needs an exception for it |
 | **C) Wait for the fix of the defect and add the finding then** | The evaluator matches the final behavior | The attribute is silently unreported in the dry-run until then, which hides exactly the gap an operator wants to see |
 
@@ -127,8 +127,8 @@ Dilemma D6: What the DataResidency evaluator does with a `Left` of the policy lo
 
 ### Rationale
 
-- A keeps the one invariant the contract test checks (same decision) and is honest through the code; B wins for a deployment that treats the attribute as a binding promise and prefers a false alarm; C wins if the fix of the defect lands first (then the finding follows the fixed behavior, and A's code is removed in the same pull request as the fix). The defect itself is not fixed here (issue #5247).
-- Caveat of A: `WouldAllow` gives exit code 0 in the #3112 CLI for a request whose declared prohibition is not enforced, so the CLI and the guide must show `residency.dry_run.no_cross_border_not_enforced` prominently. A is compatible with failing closed only because the evaluator mirrors a behavior defect (#5247) that it does not decide.
+- The defect of issue #5247 (the attribute was never enforced) is fixed by a separate pull request: the behavior denies a `[NoCrossBorderTransfer]` request outside `DefaultRegion`. A keeps the one invariant the contract test checks (same decision) and never reports a pass it cannot prove; B (always `Indeterminate`) wins for a deployment that prefers a false alarm; C (report nothing until the fix lands) is obsolete once the fix is merged. The evaluator is not written here.
+- Caveat of A: a matching region is `Indeterminate`, not `WouldAllow`, because the dry-run process reports the region of the provider (the default one always reports `DefaultRegion`), so the CLI and the guide must explain `residency.dry_run.home_region_unverified`.
 
 **Class:** Dilemma
 
@@ -256,7 +256,8 @@ Outcomes are `DryRunOutcome` of #3112. "Behavior" is the file position the findi
 | `residency.dry_run.region_allowed` | WouldAllow | `IsAllowedAsync` returned `true` | 326-327 |
 | `residency.cross_border_denied` | WouldDeny | `RequireAdequacyDecision` and `HasAdequacy(region, isCertified)` is false | 365-409 |
 | `residency.dry_run.adequacy_confirmed` | WouldAllow | `RequireAdequacyDecision` and `HasAdequacy` is true | 378-382 |
-| `residency.dry_run.no_cross_border_not_enforced` | WouldAllow | `[NoCrossBorderTransfer]` present (D4, defect #5247) | 208-209, 221-229 |
+| `residency.dry_run.region_not_home` | WouldDeny | `[NoCrossBorderTransfer]` present and the provider's region is not `DefaultRegion`, or none is configured (D4, fix of #5247) | 208-209, 221-229 |
+| `residency.dry_run.home_region_unverified` | Indeterminate | `[NoCrossBorderTransfer]` present and the provider's region is `DefaultRegion` (a match cannot prove where the process runs) | 208-209, 221-229 |
 
 The data location recording after the handler (lines 274-286, 415-438) never denies (a failure is a logged warning) and the evaluator does not call it: no finding.
 
@@ -372,7 +373,7 @@ TASK:
 KEY RULES:
 - Never call IDataLocationService.RegisterLocationAsync or the handler; call the same read members as the behavior so a custom service decides the same way.
 - The region evaluated is the one the provider resolves in the dry-run process: a Left from the region provider is Indeterminate (residency.dry_run.region_unresolvable), never WouldDeny; a Left from the policy service is a WouldDeny finding with its own code (D6, pending the maintainer); never put EncinaError.Message, a region code of a subject or a tenant id in a finding.
-- [NoCrossBorderTransfer] is reported as residency.dry_run.no_cross_border_not_enforced (WouldAllow); do not change the behavior.
+- [NoCrossBorderTransfer] is reported as residency.dry_run.region_not_home (WouldDeny) or residency.dry_run.home_region_unverified (Indeterminate), never WouldAllow; do not change the behavior.
 - The DI test builds the provider with ValidateOnBuild and ValidateScopes; the evaluator must be scoped.
 
 REFERENCE FILES:
@@ -584,7 +585,7 @@ One deferred item (row 10, #5246). The other two defects found, #5247 and #5248,
 |-----------|-------|-------|
 | #3112 D3 (`ConsentDryRunEvaluator`) | #3112 | The pattern these three follow |
 | #3112 D5 (guide) | #3112 | PR-4 extends it |
-| `[NoCrossBorderTransfer]` unenforced | #5247 | D4; the finding code is removed in the PR that fixes it |
+| `[NoCrossBorderTransfer]` home-region check | #5247 | D4; the evaluator mirrors the fixed behavior and never reports `WouldAllow` |
 | `[RetentionPeriod]` without period ignored | #5248 | The evaluator reports `retention.dry_run.attribute_without_period` until fixed |
 | DataResidency policy lookup ignores the tenant | #5246 | Inherited by the evaluator (S7) |
 | #1921, #686 | open | Stored policy decides, not the attribute; territorial exemption may later make a control not applicable |
