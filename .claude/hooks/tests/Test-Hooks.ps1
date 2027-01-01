@@ -797,6 +797,46 @@ foreach ($name in $ps1Scripts.Keys) {
     $ps1ScriptPath[$name] = Join-Path $work "ps1-$name.ps1"
     Set-Content -LiteralPath $ps1ScriptPath[$name] -Value $ps1Scripts[$name] -NoNewline
 }
+# #5584: a target that is unresolved only in its last segment is judged by its fixed prefix. #5996: the default chain of a
+# param() derived from $PSScriptRoot resolves. Both loosen only a target under artifacts/ of a checkout. The scripts live
+# in tools\ai\retro\ of the fake checkout (never sanctioned by path) and name tests/, so an unresolved target is denied.
+# <main> is the fake checkout; <items> is a loop source whose members the hook cannot evaluate.
+$loopItems = "`$items = @(@{ Id = 'a'; Dir = 'b'; Body = 'see src/Encina/Foo.cs and tests/' })`nforeach (`$i in `$items) { <write> }`n"
+$retroParams = "param([Parameter(Mandatory)][string]`$Week, [string]`$RepoRoot, [string]`$OutDir, [string]`$Ref = 'origin/main')`n"
+$retroRoot = "if (-not `$RepoRoot) { `$RepoRoot = (Resolve-Path (Join-Path `$PSScriptRoot '..\..\..')).Path }`n"
+$retroOut = "if (-not `$OutDir) { `$OutDir = Join-Path `$RepoRoot 'artifacts/reports/retro' }`n"
+$retroWrite = "`$topics = @{ 'tests' = 'test' }`nNew-Item -ItemType Directory -Force -Path `$OutDir | Out-Null`n`$outFile = Join-Path `$OutDir `"`$Week.json`"`n[System.IO.File]::WriteAllText(`$outFile, '{}', [System.Text.UTF8Encoding]::new(`$false))`n"
+$chainScripts = [ordered]@{
+    PrefixIssue       = "`$root = '<main>'; `$out = `"`$root\artifacts\issues\1749`"`n" + $loopItems.Replace('<write>', "Set-Content -Path `"`$out\`$(`$i.Id).md`" -Value `$i.Body") + "Set-Content `"`$out\README.md`" 'see tests/'`n"
+    PrefixPwd         = "`$out = `"`$PWD\artifacts\x`"`n" + $loopItems.Replace('<write>', "Set-Content -Path `"`$out\`$(`$i.Id).md`" -Value 'see src/Encina/Foo.cs'")
+    PrefixJoinPath    = "`$out = '<main>\artifacts\x'`n" + $loopItems.Replace('<write>', "`$f = Join-Path `$out `"`$(`$i.Id).md`"; [IO.File]::WriteAllText(`$f, 'y')")
+    PrefixRedirect    = $loopItems.Replace('<write>', "'y' > `"<main>\artifacts\x\`$(`$i.Id).md`"")
+    PrefixSrc         = $loopItems.Replace('<write>', "Set-Content -Path `"<main>\src\Encina\`$(`$i.Id).cs`" -Value 'y'")
+    PrefixSrcWordless = "`$d = '<main>\s' + 'rc'`nforeach (`$i in `$items) { Set-Content -Path `"`$d\`$(`$i.Id).cs`" -Value 'y' }`n"
+    PrefixDocs        = $loopItems.Replace('<write>', "Set-Content -Path `"<main>\docs\`$(`$i.Id).md`" -Value 'y'")
+    PrefixNone        = $loopItems.Replace('<write>', "Set-Content -Path `"`$(`$i.Dir)\a.md`" -Value 'y'")
+    PrefixMiddle      = $loopItems.Replace('<write>', "Set-Content -Path `"<main>\artifacts\`$(`$i.Dir)\`$(`$i.Id).md`" -Value 'y'")
+    PrefixSibling     = $loopItems.Replace('<write>', "Set-Content -Path `"<main>\artifacts`$(`$i.Id)`" -Value 'y'")
+    PrefixClimbText   = "`$out = '<main>\artifacts\x'`n" + $loopItems.Replace("'a'", "'..\..\src\a'").Replace('<write>', "Set-Content -Path `"`$out\`$(`$i.Id).md`" -Value 'y'")
+    PrefixMethod      = "`$out = '<main>\artifacts\x'`n" + $loopItems.Replace('<write>', "Set-Content -Path `"`$out\`$(`$i.Id.Insert(0, 'z')).md`" -Value 'y'")
+    PrefixCommand     = "function Get-Leaf { 'z' }`n`$out = '<main>\artifacts\x'`n" + $loopItems.Replace('<write>', "Set-Content -Path `"`$out\`$(Get-Leaf).md`" -Value 'y'")
+    PrefixParamLeaf   = "param([string]`$Name)`n# never under src/ or tests/`nSet-Content -Path `"<main>\artifacts\x\`$Name.md`" -Value 'y'`n"
+    PrefixAndUnknown  = $loopItems.Replace('<write>', "Set-Content -Path `"<main>\artifacts\x\`$(`$i.Id).md`" -Value 'y'; Set-Content -Path `$i.Dir -Value 'y'")
+    Retro             = $retroParams + $retroRoot + $retroOut + $retroWrite
+    RetroDefaultExpr  = "param([string]`$Root = (Resolve-Path (Join-Path `$PSScriptRoot '..\..\..')).Path, [string]`$OutDir = (Join-Path `$Root 'artifacts/retro'))`n# never under tests/`nSet-Content -Path (Join-Path `$OutDir 'a.json') -Value 'y'`n"
+    RetroClimbSrc     = $retroParams + $retroRoot + "if (-not `$OutDir) { `$OutDir = (Resolve-Path (Join-Path `$RepoRoot 'artifacts\..\src')).Path }`n" + $retroWrite
+    RetroClimbDocs    = $retroParams + $retroRoot + "if (-not `$OutDir) { `$OutDir = (Resolve-Path (Join-Path `$RepoRoot 'artifacts\..\docs')).Path }`n" + $retroWrite
+    RetroFunction     = "$($retroParams)function Get-Root { '<main>' }`nif (-not `$OutDir) { `$OutDir = Join-Path (Get-Root) 'artifacts/reports/retro' }`n" + $retroWrite
+    RetroShadow       = "$($retroParams)function Resolve-Path { [pscustomobject]@{ Path = '<main>\tests' } }`n" + $retroRoot + $retroOut + $retroWrite
+    RetroReadBefore   = $retroParams + "Set-Content -Path `"`${OutDir}x.cs`" -Value 'y'`n" + $retroRoot + $retroOut + $retroWrite
+    RetroCondition    = $retroParams + $retroRoot + "if (`$Ref) { `$OutDir = Join-Path `$RepoRoot 'artifacts/reports/retro' }`n" + $retroWrite
+}
+$chainPath = @{}
+New-Item -ItemType Directory -Force (Join-Path $main 'tools\ai\retro'), (Join-Path $main 'artifacts'), (Join-Path $main 'docs'), (Join-Path $main 'src') | Out-Null
+foreach ($name in $chainScripts.Keys) {
+    $chainPath[$name] = Join-Path $main "tools\ai\retro\chain-$name.ps1"
+    Set-Content -LiteralPath $chainPath[$name] -Value $chainScripts[$name].Replace('<main>', $main) -NoNewline
+}
 # #5518: the self-test of a pull request run by a read-only reviewer from a copy in the scratchpad (the temp folder,
 # outside every checkout). The script texts name src/ and tests/ the way real self-tests do (fixtures, comments).
 $reviewerFixtures = [ordered]@{
@@ -1613,6 +1653,46 @@ $orchestratorCases = @(
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamOutDir)' -- -OutDir '$main\artifacts\a'" }, $main, $null, 2, 'main session (#3240 PR review 2): a parameter name after -- is a positional value: denied'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamOutDir)' -OutDir '$main\artifacts\a' -- extra" }, $main, $null, 0, 'main session (#3240 PR review 2): a named literal followed by -- and a plain value still binds: allowed'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($ps1ScriptPath.ParamNoPositional)' '$main\artifacts\a'" }, $main, $null, 2, 'main session (#3240 PR review 2): PositionalBinding=$false in the attribute binds no positional: denied'),
+    # #5584: a target unresolved only in its last segment is judged by its fixed prefix under artifacts/.
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixIssue)'" }, $main, $null, 0, 'main session (#5584): "$out\$($i.Id).md" with $out under artifacts/: allowed'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixIssue)'" }, $main, 'a1b2', 0, 'general-purpose subagent (#5584): "$out\$($i.Id).md" with $out under artifacts/: allowed', 'general-purpose'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixPwd)'" }, $main, $null, 0, 'main session (#5584): a $PWD\artifacts prefix: allowed'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixJoinPath)'" }, $main, $null, 0, 'main session (#5584): Join-Path with an unresolved leaf, through a variable, into WriteAllText: allowed'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixRedirect)'" }, $main, $null, 0, 'main session (#5584): a redirection with an unresolved leaf under artifacts/: allowed'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixParamLeaf)' -Name 'a'" }, $main, $null, 0, 'main session (#5584): the leaf is a parameter passed a literal: allowed'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixSrc)'" }, $main, $null, 2, 'main session (#5584): an unresolved leaf under src/: denied', $null, 'writes to src/ or tests/ \('),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixSrcWordless)'" }, $main, $null, 2, 'main session (#5584): a src/ prefix the text does not name decides too: denied', $null, 'writes to src/ or tests/ \('),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixPwd)'" }, "$main\src", $null, 2, 'main session (#5584): the same $PWD prefix launched from src/: denied', $null, 'writes to src/ or tests/ \('),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixDocs)'" }, $main, $null, 2, 'main session (#5584): a prefix outside artifacts/ loosens nothing: denied', $null, 'cannot resolve'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixNone)'" }, $main, $null, 2, 'main session (#5584): a target with no resolvable prefix: denied', $null, 'cannot resolve'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixMiddle)'" }, $main, $null, 2, 'main session (#5584): a target unresolved before its last segment: denied', $null, 'cannot resolve'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixSibling)'" }, $main, $null, 2, 'main session (#5584): artifacts$(...) has the checkout root as its prefix: denied', $null, 'cannot resolve'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixClimbText)'" }, $main, $null, 2, 'main session (#5584): the script holds a .. that the leaf may carry: denied', $null, 'cannot resolve'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixMethod)'" }, $main, $null, 2, 'main session (#5584): a leaf built by a method call: denied', $null, 'cannot resolve'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixCommand)'" }, $main, $null, 2, 'main session (#5584): a leaf built by a command: denied', $null, 'cannot resolve'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixAndUnknown)'" }, $main, $null, 2, 'main session (#5584): a second target the hook cannot resolve: denied as a whole', $null, 'cannot resolve'),
+    @('PowerShell', @{ command = "`$n = '..\..\src\x'; pwsh -NoProfile -File '$($chainPath.PrefixParamLeaf)' -Name `$n" }, $main, $null, 2, 'main session (#5584): the leaf is a parameter passed a variable: denied', $null, 'cannot resolve'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixParamLeaf)' -Name '..\..\src\x'" }, $main, $null, 2, 'main session (#5584): the leaf is a parameter passed a literal that climbs into src/: denied', $null, 'writes to src/ or tests/ \('),
+    @('PowerShell', @{ command = "& '$($chainPath.PrefixIssue)' -Name '..\x'" }, $main, $null, 2, 'main session (#5584): a call-operator launch has no argument list the hook reads: denied', $null, 'cannot resolve'),
+    # #5996: an output folder derived from $PSScriptRoot through defaults the command does not override (collect-weekly.ps1).
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.Retro)' -Week 2026-W52" }, $main, $null, 0, 'main session (#5996): "if (-not $OutDir)" defaults from $PSScriptRoot land under artifacts/: allowed'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File tools/ai/retro/chain-Retro.ps1 -Week 2026-W52" }, $main, $null, 0, 'main session (#5996): the same launch by a relative path: allowed'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.Retro)' -Week 2026-W52 -OutDir '$main\artifacts\other'" }, $main, $null, 0, 'main session (#5996): a literal -OutDir under artifacts/: allowed'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.RetroDefaultExpr)'" }, $main, $null, 0, 'main session (#5996): param() default expressions from $PSScriptRoot land under artifacts/: allowed'),
+    @('PowerShell', @{ command = "`$d = '$main\artifacts\x'; pwsh -NoProfile -File '$($chainPath.Retro)' -Week 2026-W52 -OutDir `$d" }, $main, $null, 2, 'main session (#5996): -OutDir passed a variable: denied', $null, 'cannot resolve'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.Retro)' -Week 2026-W52 -OutDir '$main\src\retro'" }, $main, $null, 2, 'main session (#5996): -OutDir under src/: denied', $null, 'writes to src/ or tests/ \('),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.Retro)' -Week 2026-W52 -OutDir 'tests\retro'" }, $main, $null, 2, 'main session (#5996): a relative -OutDir under tests/: denied', $null, 'writes to src/ or tests/ \('),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.Retro)' -Week 2026-W52 -RepoRoot '$main\src'" }, $main, $null, 2, 'main session (#5996): -RepoRoot under src/: denied', $null, 'writes to src/ or tests/ \('),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.Retro)' -Week 2026-W52 -RepoRoot '$main\tests'" }, $main, $null, 2, 'main session (#5996): -RepoRoot under tests/: denied', $null, 'writes to src/ or tests/ \('),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.Retro)' -Week 2026-W52 -OutDir '$main\docs'" }, $main, $null, 2, 'main session (#5996): -OutDir outside artifacts/ loosens nothing: denied', $null, 'cannot resolve'),
+    @('PowerShell', @{ command = "pwsh -File '$($chainPath.Retro)' -Week 2026-W52" }, $main, $null, 2, 'main session (#5996): without -NoProfile no default applies: denied', $null, 'cannot resolve'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.Retro)' -Week 2026-W52 -Out '$main\src'" }, $main, $null, 2, 'main session (#5996): a prefix name the hook does not bind voids the defaults: denied', $null, 'cannot resolve'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.RetroClimbSrc)' -Week 2026-W52" }, $main, $null, 2, 'main session (#5996): a default whose Resolve-Path climbs out of artifacts/ into src/: denied', $null, 'writes to src/ or tests/ \('),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.RetroClimbDocs)' -Week 2026-W52" }, $main, $null, 2, 'main session (#5996): a default whose Resolve-Path climbs out of artifacts/ into docs/: denied', $null, 'cannot resolve'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.RetroFunction)' -Week 2026-W52" }, $main, $null, 2, 'main session (#5996): a default that calls a function: denied', $null, 'cannot resolve'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.RetroShadow)' -Week 2026-W52" }, $main, $null, 2, 'main session (#5996): a user function shadows Resolve-Path: denied', $null, 'cannot resolve'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.RetroReadBefore)' -Week 2026-W52" }, $main, $null, 2, 'main session (#5996): the parameter is read before its default is assigned: denied', $null, 'cannot resolve'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.RetroCondition)' -Week 2026-W52" }, $main, $null, 2, 'main session (#5996): the assignment depends on another condition: denied', $null, 'cannot resolve'),
     # #4614: the board refresh has a sanctioned route, for the orchestrator and for subagents.
     @('PowerShell', @{ command = "pwsh -File '$refreshTracked' -Sp '$main\artifacts\board'" }, $main, $null, 0, 'main session (#4614): the tracked refresh-dash.ps1 with -Sp under artifacts/: allowed'),
     @('PowerShell', @{ command = "pwsh -File '$refreshTracked' -Sp '$outside\scratchpad'" }, $main, $null, 0, 'main session (#4614): the tracked refresh-dash.ps1 with -Sp in the scratchpad: allowed'),
