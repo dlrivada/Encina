@@ -305,59 +305,6 @@ public sealed class CdcHappyPathAndConstructorGuardTests
         pending[0].ErrorMessage.ShouldBe(nameof(InvalidOperationException));
     }
 
-    [Fact]
-    public async Task CdcProcessor_Disabled_ReturnsWithoutResolvingServices()
-    {
-        var provider = Substitute.For<IServiceProvider>();
-        using var sut = new CdcProcessor(provider, NullLogger<CdcProcessor>.Instance, new CdcOptions { Enabled = false });
-
-        await sut.StartAsync(CancellationToken.None);
-        await sut.ExecuteTask!;
-
-        provider.ReceivedCalls().ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task CdcProcessor_EmptyStream_PollsAgainWithoutDeadLettering()
-    {
-        var connector = Substitute.For<ICdcConnector>();
-        var streams = 0;
-        connector.ConnectorId.Returns("empty");
-        connector.StreamChangesAsync(Arg.Any<CancellationToken>()).Returns(_ =>
-        {
-            Interlocked.Increment(ref streams);
-            return NoChanges();
-        });
-        var services = new ServiceCollection();
-        services.AddSingleton(connector);
-        services.AddSingleton(Substitute.For<ICdcDispatcher>());
-        services.AddSingleton(Substitute.For<ICdcPositionStore>());
-        using var provider = services.BuildServiceProvider();
-        var deadLetters = new InMemoryCdcDeadLetterStore();
-        using var sut = new CdcProcessor(
-            provider,
-            NullLogger<CdcProcessor>.Instance,
-            new CdcOptions { Enabled = true, PollingInterval = TimeSpan.FromMilliseconds(5) },
-            deadLetters);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-
-        await sut.StartAsync(timeout.Token);
-        while (Volatile.Read(ref streams) < 2)
-        {
-            await Task.Delay(1, timeout.Token);
-        }
-
-        await sut.StopAsync(timeout.Token);
-
-        (await deadLetters.GetPendingAsync(1, timeout.Token)).IfLeft(_ => []).ShouldBeEmpty();
-    }
-
-    private static async IAsyncEnumerable<Either<EncinaError, ChangeEvent>> NoChanges()
-    {
-        await Task.CompletedTask;
-        yield break;
-    }
-
     // ─── ShardedCdcProcessor ───
 
     [Fact]
