@@ -97,4 +97,11 @@ internal static partial class CdcCacheInvalidationLog
         Message = "Cache invalidation subscriber stopped on channel '{Channel}'")]
     public static partial void SubscriberStopped(
         ILogger logger, string channel);
+
+    [LoggerMessage(
+        EventId = 11898,
+        Level = LogLevel.Warning,
+        Message = "Cache invalidation subscriber failed to unsubscribe from channel '{Channel}'")]
+    public static partial void SubscriberUnsubscribeFailed(
+        ILogger logger, Exception exception, string channel);
 }
