@@ -41,40 +41,6 @@ public class MartenAggregateRepositoryTests
             _session, _requestContext, _logger, _options);
     }
 
-    // Constructor null guard tests
-
-    [Fact]
-    public void Constructor_NullSession_ThrowsArgumentNullException()
-    {
-        var act = () => new MartenAggregateRepository<TestAggregate>(
-            null!, _requestContext, _logger, _options);
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("session");
-    }
-
-    [Fact]
-    public void Constructor_NullRequestContext_ThrowsArgumentNullException()
-    {
-        var act = () => new MartenAggregateRepository<TestAggregate>(
-            _session, null!, _logger, _options);
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("requestContext");
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        var act = () => new MartenAggregateRepository<TestAggregate>(
-            _session, _requestContext, null!, _options);
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        var act = () => new MartenAggregateRepository<TestAggregate>(
-            _session, _requestContext, _logger, null!);
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("options");
-    }
-
     [Fact]
     public void Constructor_WithMetadataEnabled_CreatesEnrichmentService()
     {
@@ -223,14 +189,6 @@ public class MartenAggregateRepositoryTests
     // SaveAsync tests
 
     [Fact]
-    public async Task SaveAsync_NullAggregate_ThrowsArgumentNullException()
-    {
-        var sut = CreateSut();
-        var act = () => sut.SaveAsync(null!);
-        await Should.ThrowAsync<ArgumentNullException>(act);
-    }
-
-    [Fact]
     public async Task SaveAsync_NoUncommittedEvents_ReturnsRightUnit()
     {
         // Arrange
@@ -350,14 +308,6 @@ public class MartenAggregateRepositoryTests
     }
 
     // CreateAsync tests
-
-    [Fact]
-    public async Task CreateAsync_NullAggregate_ThrowsArgumentNullException()
-    {
-        var sut = CreateSut();
-        var act = () => sut.CreateAsync(null!);
-        await Should.ThrowAsync<ArgumentNullException>(act);
-    }
 
     [Fact]
     public async Task CreateAsync_NoUncommittedEvents_ReturnsLeft()

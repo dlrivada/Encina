@@ -301,16 +301,6 @@ public sealed class RetentionReferenceTests
         model.IsShredded.ShouldBeFalse();
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("  ")]
-    public void ProjectionConstructors_BlankExpiredPlaceholder_Throw(string? placeholder)
-    {
-        Should.Throw<ArgumentException>(() => new OperationAuditEntryProjection("[S]", placeholder!, NullLogger<OperationAuditEntryProjection>.Instance));
-        Should.Throw<ArgumentException>(() => new ReadAuditEntryProjection("[S]", placeholder!, NullLogger<ReadAuditEntryProjection>.Instance));
-    }
-
     [Fact]
     public void Options_ExpiredPlaceholder_DefaultsToExpired() =>
         new MartenOperationAuditOptions().ExpiredPlaceholder.ShouldBe("[EXPIRED]");

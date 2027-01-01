@@ -62,4 +62,18 @@ public sealed class RetentionReferenceGuardTests
     public void ReadProjection_NullExpiredPlaceholder_Throws() =>
         Should.Throw<ArgumentNullException>(() =>
             new ReadAuditEntryProjection("[S]", null!, NullLogger<ReadAuditEntryProjection>.Instance));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void ProjectionConstructors_BlankExpiredPlaceholder_Throw(string? placeholder)
+    {
+        Should.Throw<ArgumentException>(() =>
+                new OperationAuditEntryProjection("[S]", placeholder!, NullLogger<OperationAuditEntryProjection>.Instance))
+            .ParamName.ShouldBe("expiredPlaceholder");
+        Should.Throw<ArgumentException>(() =>
+                new ReadAuditEntryProjection("[S]", placeholder!, NullLogger<ReadAuditEntryProjection>.Instance))
+            .ParamName.ShouldBe("expiredPlaceholder");
+    }
 }
