@@ -176,6 +176,45 @@ public sealed class CuttingOverPhaseTests
             .ShouldBe(ReshardingErrorCodes.CutoverFailed);
     }
 
+    [Fact]
+    public async Task Cutover_WhenTheCallerCancelsInsideThePredicate_Propagates()
+    {
+        // Arrange
+        var (sut, _) = CreateSut();
+        using var cts = new CancellationTokenSource();
+        var context = CreateCutoverContext(
+            services: CreateSuccessfulServices(),
+            onCutoverStarting: async (_, token) =>
+            {
+                await cts.CancelAsync();
+                token.ThrowIfCancellationRequested();
+                return true;
+            });
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => sut.ExecuteAsync(context, cts.Token));
+    }
+
+    [Fact]
+    public async Task Cutover_WhenThePredicateCancelsOnItsOwn_IsInternal()
+    {
+        // Arrange: the caller's token is not cancelled, so this is a failure of the predicate
+        var (sut, _) = CreateSut();
+        var context = CreateCutoverContext(
+            services: CreateSuccessfulServices(),
+            onCutoverStarting: (_, _) => throw new OperationCanceledException("its own timeout"));
+
+        // Act
+        var result = await sut.ExecuteAsync(context);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        var error = ExtractLeft(result);
+        error.GetCode().IfNone(string.Empty).ShouldBe(ReshardingErrorCodes.CutoverFailed);
+        error.GetCategory().ShouldBe(ErrorCategory.Internal);
+    }
+
     #endregion
 
     #region ExecuteAsync - Replication Lag Check Fails
