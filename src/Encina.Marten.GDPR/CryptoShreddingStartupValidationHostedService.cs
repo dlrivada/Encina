@@ -56,25 +56,24 @@ internal sealed class CryptoShreddingStartupValidationHostedService : IHostedLif
     /// Validates before any hosted service starts (<see cref="IHostedLifecycleService.StartingAsync"/> runs before every
     /// <c>StartAsync</c>), so a misconfiguration stops the host before Marten's async daemon processes an event.
     /// </summary>
-    public Task StartingAsync(CancellationToken cancellationToken)
+    public async Task StartingAsync(CancellationToken cancellationToken)
     {
         // Before the ValidateOnStartup exit: the opt-out of the scan never opts out of the key store rule (ADR-050).
-        CheckKeyStore();
+        await CheckKeyStoreAsync().ConfigureAwait(false);
 
         if (!_options.ValidateOnStartup)
         {
             _logger.StartupValidationSkipped();
-            return Task.CompletedTask;
+            return;
         }
 
         var store = _services.GetRequiredService<IDocumentStore>();
         var serializer = RequireWrappedSerializer(store);
         serializer.VerifyContractModifierInstalled();
-        CheckInfrastructure(store);
+        await CheckInfrastructureAsync(store).ConfigureAwait(false);
 
         var typeCount = ValidateTypes(serializer);
         _logger.StartupValidationCompleted(typeCount);
-        return Task.CompletedTask;
     }
 
     public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
@@ -96,14 +95,15 @@ internal sealed class CryptoShreddingStartupValidationHostedService : IHostedLif
 
     // -- Infrastructure --------------------------------------------------------------------------------------------
 
-    private void CheckInfrastructure(IDocumentStore store)
+    private async Task CheckInfrastructureAsync(IDocumentStore store)
     {
         if (store.Options is StoreOptions { Projections.Errors.SkipSerializationErrors: true })
         {
             throw Infrastructure(CryptoShreddingConfigurationProblem.ProjectionSkipsSerializationErrors, typeof(StoreOptions));
         }
 
-        using var scope = _services.CreateScope();
+        // Async disposal: a scoped service may implement only IAsyncDisposable.
+        await using var scope = _services.CreateAsyncScope();
         CheckErasureStrategy(scope.ServiceProvider);
         CheckLocator(scope.ServiceProvider);
     }
@@ -169,9 +169,9 @@ internal sealed class CryptoShreddingStartupValidationHostedService : IHostedLif
 
     // The in-memory store loses every key on restart, so outside Development (or with no known environment) the
     // host does not start. Fail closed, no switch (ADR-050, #1191).
-    private void CheckKeyStore()
+    private async Task CheckKeyStoreAsync()
     {
-        using var scope = _services.CreateScope();
+        await using var scope = _services.CreateAsyncScope();
         if (scope.ServiceProvider.GetService<ISubjectKeyProvider>() is not InMemorySubjectKeyProvider)
         {
             return;
