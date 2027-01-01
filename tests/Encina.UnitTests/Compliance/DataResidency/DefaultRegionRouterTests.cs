@@ -4,6 +4,7 @@ using Encina.Compliance.DataResidency.Attributes;
 using Encina.Compliance.DataResidency.Model;
 using LanguageExt;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using Shouldly;
 using static LanguageExt.Prelude;
@@ -21,7 +22,112 @@ public class DefaultRegionRouterTests
 
     public DefaultRegionRouterTests()
     {
-        _sut = new DefaultRegionRouter(_policyService, _contextProvider, _logger);
+        // The home region is US: the marked requests below run in US, so they reach the policy checks
+        _sut = CreateRouter(RegionRegistry.US);
+    }
+
+    private DefaultRegionRouter CreateRouter(Region? homeRegion) =>
+        new(_policyService, _contextProvider,
+            Options.Create(new DataResidencyOptions { DefaultRegion = homeRegion }), _logger);
+
+    [Fact]
+    public async Task DetermineTargetRegionAsync_WhenMarkedRequestRunsOutsideTheHomeRegion_ShouldDenyEvenIfThePolicyAllowsIt()
+    {
+        // Arrange: a stored policy that allows DE cannot relax [NoCrossBorderTransfer]
+        SetCurrentRegion(RegionRegistry.DE);
+        SetAllowed("health-data", RegionRegistry.DE, Right<EncinaError, bool>(true));
+
+        // Act
+        var result = await _sut.DetermineTargetRegionAsync(new NoCrossBorderCategoryRequest());
+
+        // Assert
+        ErrorCodeOf(result).ShouldBe(DataResidencyErrors.RegionNotAllowedCode);
+    }
+
+    [Fact]
+    public async Task DetermineTargetRegionAsync_WhenMarkedRequestHasNoDataResidencyAttribute_ShouldStillDenyOutsideTheHomeRegion()
+    {
+        // Arrange
+        SetCurrentRegion(RegionRegistry.DE);
+
+        // Act
+        var result = await _sut.DetermineTargetRegionAsync(new MarkedOnlyRequest());
+
+        // Assert
+        ErrorCodeOf(result).ShouldBe(DataResidencyErrors.RegionNotAllowedCode);
+        await _policyService.DidNotReceiveWithAnyArgs().IsAllowedAsync(default!, default!, default);
+    }
+
+    [Fact]
+    public async Task DetermineTargetRegionAsync_WhenMarkedRequestRunsInTheHomeRegionWithoutDataResidency_ShouldRouteThere()
+    {
+        // Arrange
+        SetCurrentRegion(RegionRegistry.US);
+
+        // Act
+        var result = await _sut.DetermineTargetRegionAsync(new MarkedOnlyRequest());
+
+        // Assert
+        result.Match(Right: r => r, Left: _ => null!).ShouldBe(RegionRegistry.US);
+    }
+
+    [Fact]
+    public async Task DetermineTargetRegionAsync_WhenNoHomeRegionIsConfigured_ShouldDenyAMarkedRequest()
+    {
+        // Arrange
+        var sut = CreateRouter(homeRegion: null);
+        SetCurrentRegion(RegionRegistry.US);
+
+        // Act
+        var result = await sut.DetermineTargetRegionAsync(new MarkedOnlyRequest());
+
+        // Assert
+        ErrorCodeOf(result).ShouldBe(DataResidencyErrors.RegionNotAllowedCode);
+    }
+
+    [Fact]
+    public async Task DetermineTargetRegionAsync_WhenTheHomeRegionCodeIsBlank_ShouldDenyAMarkedRequest()
+    {
+        // Arrange: a blank home code is "no home region", even when the current region has the same blank code
+        var blank = RegionRegistry.US with { Code = " " };
+        var sut = CreateRouter(homeRegion: blank);
+        SetCurrentRegion(blank);
+
+        // Act
+        var result = await sut.DetermineTargetRegionAsync(new MarkedOnlyRequest());
+
+        // Assert
+        ErrorCodeOf(result).ShouldBe(DataResidencyErrors.RegionNotAllowedCode);
+    }
+
+    [Fact]
+    public async Task DetermineTargetRegionAsync_WhenNoHomeRegionIsConfigured_ShouldNotAffectAnUnmarkedRequest()
+    {
+        // Arrange
+        var sut = CreateRouter(homeRegion: null);
+        SetCurrentRegion(RegionRegistry.DE);
+
+        // Act
+        var result = await sut.DetermineTargetRegionAsync(new UnattributedRequest());
+
+        // Assert
+        result.Match(Right: r => r, Left: _ => null!).ShouldBe(RegionRegistry.DE);
+    }
+
+    [Fact]
+    public async Task DefaultRegionContextProvider_WithoutDefaultRegion_ShouldReturnRegionNotResolved()
+    {
+        // Arrange: the default provider cannot resolve a region without DefaultRegion
+        var provider = new DefaultRegionContextProvider(
+            Options.Create(new DataResidencyOptions()),
+            Substitute.For<ILogger<DefaultRegionContextProvider>>());
+
+        // Act
+        var result = await provider.GetCurrentRegionAsync();
+
+        // Assert
+        result.Match(Right: _ => string.Empty, Left: e => e.GetCode().IfNone(string.Empty))
+            .ShouldBe(DataResidencyErrors.RegionNotResolvedCode);
     }
 
     [Fact]
@@ -294,6 +400,9 @@ public class DefaultRegionRouterTests
     private sealed class NoCrossBorderCategoryRequest;
 
     private sealed class UnattributedRequest;
+
+    [NoCrossBorderTransfer]
+    private sealed class MarkedOnlyRequest;
 
     [DataResidency("DE", DataCategory = "personal-data")]
     [NoCrossBorderTransfer(DataCategory = "health-data")]

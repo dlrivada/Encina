@@ -7,6 +7,7 @@ using Encina.Compliance.DataResidency.Model;
 using LanguageExt;
 
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 using static LanguageExt.Prelude;
 
@@ -20,6 +21,9 @@ namespace Encina.Compliance.DataResidency;
 /// <para>
 /// The default router uses the following logic:
 /// 1. Resolve the current region from <see cref="IRegionContextProvider"/>.
+/// 1a. If the request carries <see cref="NoCrossBorderTransferAttribute"/> (with or without
+/// <see cref="DataResidencyAttribute"/>), return an error unless the current region is
+/// <see cref="DataResidencyOptions.DefaultRegion"/>; no policy can relax this.
 /// 2. Check if the current region is allowed for the data category via <see cref="IResidencyPolicyService"/>.
 /// 3. If allowed, route to the current region.
 /// 4. If not allowed and the request carries <see cref="NoCrossBorderTransferAttribute"/>, return an error.
@@ -48,6 +52,7 @@ public sealed class DefaultRegionRouter : IRegionRouter
 {
     private readonly IResidencyPolicyService _residencyPolicyService;
     private readonly IRegionContextProvider _regionContextProvider;
+    private readonly DataResidencyOptions _options;
     private readonly ILogger<DefaultRegionRouter> _logger;
 
     /// <summary>
@@ -55,18 +60,22 @@ public sealed class DefaultRegionRouter : IRegionRouter
     /// </summary>
     /// <param name="residencyPolicyService">Policy service for checking region compliance.</param>
     /// <param name="regionContextProvider">Provider for the current region context.</param>
+    /// <param name="options">Data residency options; <see cref="DataResidencyOptions.DefaultRegion"/> is the home region for <see cref="NoCrossBorderTransferAttribute"/>.</param>
     /// <param name="logger">Logger for diagnostic messages.</param>
     public DefaultRegionRouter(
         IResidencyPolicyService residencyPolicyService,
         IRegionContextProvider regionContextProvider,
+        IOptions<DataResidencyOptions> options,
         ILogger<DefaultRegionRouter> logger)
     {
         ArgumentNullException.ThrowIfNull(residencyPolicyService);
         ArgumentNullException.ThrowIfNull(regionContextProvider);
+        ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(logger);
 
         _residencyPolicyService = residencyPolicyService;
         _regionContextProvider = regionContextProvider;
+        _options = options.Value;
         _logger = logger;
     }
 
@@ -81,9 +90,18 @@ public sealed class DefaultRegionRouter : IRegionRouter
         return await regionResult.MatchAsync(
             RightAsync: async currentRegion =>
             {
-                // Step 2: Extract data category from the request type's [DataResidency] attribute.
                 // The runtime type, as the dispatcher uses: a request held as its interface keeps its attributes.
-                var requestType = request?.GetType() ?? typeof(TRequest);
+                var requestType = RuntimeTypeOf(request);
+                var isNoCrossBorder = requestType.IsDefined(typeof(NoCrossBorderTransferAttribute), inherit: true);
+
+                // [NoCrossBorderTransfer]: only the home region (DefaultRegion) may run the request,
+                // with or without [DataResidency] and whatever a stored policy says.
+                if (isNoCrossBorder && !IsHomeRegion(currentRegion))
+                {
+                    return DenyOutsideHomeRegion(requestType, currentRegion);
+                }
+
+                // Step 2: Extract data category from the request type's [DataResidency] attribute.
                 var dataCategory = ResolveDataCategory(requestType);
 
                 if (dataCategory is null)
@@ -111,7 +129,7 @@ public sealed class DefaultRegionRouter : IRegionRouter
                         }
 
                         // Step 4: [NoCrossBorderTransfer] forbids selecting any other region
-                        if (requestType.IsDefined(typeof(NoCrossBorderTransferAttribute), inherit: true))
+                        if (isNoCrossBorder)
                         {
                             return Left<EncinaError, Region>(
                                 DataResidencyErrors.RegionNotAllowed(dataCategory, currentRegion.Code));
@@ -152,6 +170,24 @@ public sealed class DefaultRegionRouter : IRegionRouter
                     });
             },
             Left: error => Left<EncinaError, Region>(error));
+    }
+
+    // The runtime type when there is an instance, TRequest otherwise.
+    private static Type RuntimeTypeOf<TRequest>(TRequest request) => request?.GetType() ?? typeof(TRequest);
+
+    // Fail closed: with no home region configured (or one with a blank code), no region is the home region.
+    private bool IsHomeRegion(Region currentRegion) =>
+        _options.DefaultRegion is { } home && !string.IsNullOrWhiteSpace(home.Code) && home.Equals(currentRegion);
+
+    private Either<EncinaError, Region> DenyOutsideHomeRegion(Type requestType, Region currentRegion)
+    {
+        _logger.LogWarning(
+            "Request type '{RequestType}' is marked [NoCrossBorderTransfer] and region '{RegionCode}' is not the home region "
+            + "(home region configured: {HomeRegionConfigured}) — no region selected",
+            requestType.Name, currentRegion.Code, _options.DefaultRegion is not null);
+
+        return Left<EncinaError, Region>(DataResidencyErrors.RegionNotAllowed(
+            DataResidencyCategoryResolver.Resolve(requestType), currentRegion.Code));
     }
 
     // Same derivation as DataResidencyPipelineBehavior; null only without [DataResidency].
