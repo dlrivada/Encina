@@ -346,11 +346,11 @@ public sealed class CdcProcessorRetryTests
     {
         // #5962: a Left or an exception from an interceptor fails the dispatch.
         var interceptor = new FailingInterceptor(throws);
+        var dispatcherLogger = new FakeLogger<CdcDispatcher>();
         await using var harness = new Harness(reyields: false, withDeadLetterStore: false, configureServices: services =>
         {
-            services.AddSingleton(new AttemptRecorder());
-            services.AddScoped<AttemptState>();
             AddProductionCdc<SucceedingHandler>(services);
+            services.AddSingleton<ILogger<CdcDispatcher>>(dispatcherLogger);
             services.AddSingleton<ICdcEventInterceptor>(interceptor);
         });
 
@@ -359,7 +359,8 @@ public sealed class CdcProcessorRetryTests
         harness.Positions.Saved.ShouldBeEmpty();
         var records = harness.Logger.Collector.GetSnapshot();
         records.ShouldContain(r => r.Id.Id == 11896);
-        records.ShouldNotContain(r => r.Message.Contains(SecretMessage));
+        records.Concat(dispatcherLogger.Collector.GetSnapshot()).ShouldNotContain(r => r.Message.Contains(SecretMessage)
+            || (r.Exception != null && r.Exception.Message.Contains(SecretMessage)));
     }
 
     /// <summary>Registers CDC as an application does: <c>AddEncinaCdc</c>, so the dispatcher is the singleton.</summary>
