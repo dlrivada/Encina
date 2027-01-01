@@ -133,6 +133,16 @@ public static class RequestIdentityErrors
         => EncinaErrors.Create(RequestIdentityErrorCodes.UnsupportedAccessor, ErrorCategory.Internal, UnsupportedAccessorMessage);
 
     /// <summary>
+    /// The error returned when an identity scope is not opened because the operation was cancelled.
+    /// It carries no data, so one instance is preallocated and returned on every read.
+    /// </summary>
+    /// <value>An <see cref="EncinaError"/> with code <see cref="EncinaErrorCodes.RequestCancelled"/>.</value>
+    public static EncinaError ScopeCancelled { get; } = EncinaErrors.Create(
+        EncinaErrorCodes.RequestCancelled,
+        ErrorCategory.Cancelled,
+        "The identity scope was not opened because the operation was cancelled.");
+
+    /// <summary>
     /// Creates the error returned when a persisted identity cannot be rebuilt.
     /// </summary>
     /// <param name="reason">Which part of the persisted identity failed validation (fixed text, never a value).</param>
