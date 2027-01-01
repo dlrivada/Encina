@@ -149,8 +149,9 @@ public sealed class HangfireGuardTests
     [Fact]
     public void UseEncinaAutomaticRetry_NegativeAttempts_Throws()
     {
-        Should.Throw<ArgumentOutOfRangeException>(() =>
+        var ex = Should.Throw<ArgumentOutOfRangeException>(() =>
             new global::Hangfire.Common.JobFilterCollection().UseEncinaAutomaticRetry(-1));
+        ex.ParamName.ShouldBe("attempts");
     }
 
     [Fact]
