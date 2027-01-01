@@ -114,6 +114,28 @@ public sealed class SecretCachePubSubHostedServiceHostTests
         ServiceRecords(host).ShouldNotContain(r => r.Level >= LogLevel.Warning);
     }
 
+    [Fact]
+    public async Task InvalidationMessage_WhenTheEvictionFails_IsLoggedRedactedAndDoesNotReachThePubSub()
+    {
+        Func<SecretCacheInvalidationMessage, Task>? handler = null;
+        SetupSubscribe(call =>
+        {
+            handler = call.Arg<Func<SecretCacheInvalidationMessage, Task>>();
+            return Task.FromResult(Substitute.For<IAsyncDisposable>());
+        });
+        _cache.RemoveByPatternAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new InvalidOperationException("secret detail")));
+        using var host = BuildHost();
+        await host.StartAsync().WaitAsync(SafetyTimeout);
+
+        await handler.ShouldNotBeNull()(new SecretCacheInvalidationMessage("name", "BulkInvalidate", DateTime.UnixEpoch));
+
+        var logged = ServiceRecords(host).Where(r => r.Exception is not null).ShouldHaveSingleItem();
+        logged.Level.ShouldBe(LogLevel.Warning);
+        logged.Exception!.ToString().ShouldNotContain("secret detail");
+        await host.StopAsync().WaitAsync(SafetyTimeout);
+    }
+
     private void SetupSubscribe(Func<NSubstitute.Core.CallInfo, Task<IAsyncDisposable>> subscribe) =>
         _pubSub.SubscribeAsync(
                 Arg.Any<string>(),
