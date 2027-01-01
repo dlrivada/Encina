@@ -224,6 +224,24 @@ public sealed class PIIRedactionVerificationTests : IDisposable
         copy.Token.ShouldBe("[REDACTED]");
     }
 
+    private sealed class ExtensionDataDto
+    {
+        public string Name { get; set; } = "visible";
+
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement>? Extra { get; set; }
+    }
+
+    [Fact]
+    public void MaskObject_ExtensionDataKeyMatchingAPattern_IsRedactedWithoutFailing()
+    {
+        var source = JsonSerializer.Deserialize<ExtensionDataDto>($$"""{"Name":"visible","ApiKey":"{{SecretValue}}"}""")!;
+
+        var copy = CreateSut().MaskObject(source);
+
+        copy.Extra!["ApiKey"].GetString().ShouldBe("[REDACTED]");
+    }
+
     [Fact]
     public void MaskObject_DictionaryWithAKeyMatchingAPattern_IsRedactedWithoutFailing()
     {

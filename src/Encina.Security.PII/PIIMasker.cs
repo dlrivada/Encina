@@ -566,19 +566,12 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
         && IsSensitiveField(key)
         && !string.IsNullOrEmpty(jsonValue.ToString());
 
-    private static Type? GetMemberType(MemberInfo member) => member switch
-    {
-        PropertyInfo property => property.PropertyType,
-        FieldInfo field => field.FieldType,
-        _ => null,
-    };
+    // Only properties and fields are admitted by BuildJsonKeys.
+    private static Type GetMemberType(MemberInfo member) =>
+        member is PropertyInfo property ? property.PropertyType : ((FieldInfo)member).FieldType;
 
-    private static object? ReadMember(MemberInfo member, object instance) => member switch
-    {
-        PropertyInfo property => property.GetValue(instance),
-        FieldInfo field => field.GetValue(instance),
-        _ => null,
-    };
+    private static object? ReadMember(MemberInfo member, object instance) =>
+        member is PropertyInfo property ? property.GetValue(instance) : ((FieldInfo)member).GetValue(instance);
 
     private static void EnsureRedacted(object copy, Type type, List<MemberInfo> members)
     {
@@ -816,7 +809,7 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
         {
             foreach (var info in typeInfo.Properties)
             {
-                // Properties, and public fields the serializer includes ([JsonInclude], IncludeFields).
+                // Properties, and public fields the serializer includes ([JsonInclude]).
                 if (info.AttributeProvider is MemberInfo { MemberType: MemberTypes.Property or MemberTypes.Field } member)
                 {
                     byMember[(member.DeclaringType!, member.MetadataToken)] = info.Name;
