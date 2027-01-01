@@ -2,6 +2,7 @@ using Encina;
 using Encina.Testing;
 using Encina.Testing.Handlers;
 using Encina.UnitTests.Testing.TestFixtures;
+using Encina.Validation;
 using LanguageExt;
 using Shouldly;
 using static LanguageExt.Prelude;
@@ -327,6 +328,47 @@ public sealed class HandlerSpecificationTests
 
         // Act & Assert
         Should.Throw<ArgumentException>(() => spec.CallThenValidationError());
+    }
+
+    [Fact]
+    public async Task ThenValidationError_WhenPropertiesOnlyInDetailsList_ReturnsError()
+    {
+        // Arrange
+        var spec = new TestableSpec(() => new DetailsListValidationErrorHandler(
+            new ValidationError(null, "The request is not valid"),
+            new ValidationError("Email", "Value is required"),
+            new ValidationError("Name", "Value is required")));
+        await spec.CallWhen();
+
+        // Act
+        var error = spec.CallThenValidationError("email", "Name");
+
+        // Assert
+        error.Message.ShouldBe("Validation failed");
+    }
+
+    [Fact]
+    public async Task ThenValidationError_WhenPropertyAbsentFromDetailsListAndMessage_Throws()
+    {
+        // Arrange
+        var spec = new TestableSpec(() => new DetailsListValidationErrorHandler(
+            new ValidationError(null, "The request is not valid"),
+            new ValidationError("Name", "Value is required")));
+        await spec.CallWhen();
+
+        // Act & Assert
+        Should.Throw<Xunit.Sdk.TrueException>(() => spec.CallThenValidationError("Email"));
+    }
+
+    private sealed class DetailsListValidationErrorHandler(params ValidationError[] fieldErrors)
+        : IRequestHandler<TestRequest, TestResponse>
+    {
+        public Task<Either<EncinaError, TestResponse>> Handle(TestRequest request, CancellationToken cancellationToken)
+        {
+            return Task.FromResult<Either<EncinaError, TestResponse>>(EncinaErrors.Validation(
+                "Validation failed",
+                new Dictionary<string, object?> { [EncinaErrorMetadataKeys.ValidationErrors] = fieldErrors }));
+        }
     }
 
     #endregion

@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Encina.Testing.Shouldly;
+using Encina.Validation;
 using LanguageExt;
 using Shouldly;
 
@@ -452,6 +453,39 @@ public sealed class StreamingShouldlyExtensionsTests
 
         ex.Message.ShouldContain("validation error for property 'Email'");
     }
+
+    [Fact]
+    public async Task ShouldContainValidationErrorForAsync_WhenPropertyIsOnlyInTheValidationErrorList_ReturnsError()
+    {
+        var error = ValidationFailureFor("Email");
+        var stream = CreateStream(Either<EncinaError, int>.Left(error));
+
+        var found = await stream.ShouldContainValidationErrorForAsync("email");
+
+        found.ShouldBe(error);
+    }
+
+    [Theory]
+    [InlineData("Name")]
+    [InlineData("EmailAddress")]
+    [InlineData(null)]
+    public async Task ShouldContainValidationErrorForAsync_WhenPropertyIsAbsentFromTheValidationErrorList_Throws(
+        string? listedProperty)
+    {
+        var stream = CreateStream(Either<EncinaError, int>.Left(ValidationFailureFor(listedProperty)));
+
+        await Assert.ThrowsAsync<ShouldAssertException>(
+            async () => await stream.ShouldContainValidationErrorForAsync("Email"));
+    }
+
+    private static EncinaError ValidationFailureFor(string? propertyName) =>
+        EncinaErrors.Validation(
+            "Something is wrong",
+            new Dictionary<string, object?>
+            {
+                [EncinaErrorMetadataKeys.ValidationErrors] =
+                    new[] { new ValidationError(propertyName, "The value is not valid.") }
+            });
 
     #endregion
 

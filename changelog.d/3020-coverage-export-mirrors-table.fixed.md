@@ -1,0 +1,1 @@
+- The coverage dashboard's Copy to Excel export now mirrors the package table (same rows after filter and search, same sort order, same line-based Gap), lists unmeasured packages with blank numeric cells and a `Measured` column, and reports a clipboard failure on the button (#3020).
