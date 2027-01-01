@@ -336,10 +336,11 @@ function Test-ScriptHasWriteApi([string]$Text) {
 # #5584, #5996: the closed form, a small subset of PowerShell in which every path a script can write is a finite list the
 # hook computes. Test-ClosedScript is the only way a target the rules above cannot resolve is allowed, and the argument
 # for it is short:
-#   1. Nothing but what is listed here runs: the AST types, commands, parameter names, types and methods are allowlists. So
-#      there is no function, script block, splat, `data` section, scope prefix or drive, no assignment to a property or an
-#      element, and no parameter that names a variable (-OutVariable, -Variable, ...): a variable changes only through an
-#      assignment, a `foreach` or the param() block, and a literal array or record never changes.
+#   1. Nothing but what is listed here runs: the AST types, the commands with their own parameters, the operators, types and
+#      static calls are allowlists. So there is no function, script block, splat, `data` section, scope prefix or drive, no
+#      method of an object, no `-as`, no assignment to a property or an element, and no parameter that names a variable
+#      (-OutVariable, -Variable, ...): a variable changes only through an assignment, a `foreach` or the param() block, and a
+#      literal array or record never changes. What writes is a redirection or a call marked as a writer, whose path is known.
 #   2. A variable is read only after one of its assignments has run (the assignment precedes the read in the same block or an
 #      enclosing one), and its value is then one of ALL the values the script assigns to it.
 #   3. No such assignment can fail and leave the variable empty: Resolve-Path counts only for a folder that holds the script
@@ -349,20 +350,29 @@ function Test-ScriptHasWriteApi([string]$Text) {
 # the last segment of a target.
 $script:ClosedNodes = 'ScriptBlockAst', 'NamedBlockAst', 'StatementBlockAst', 'ParamBlockAst', 'ParameterAst', 'AttributeAst', 'NamedAttributeArgumentAst', 'TypeConstraintAst',
     'PipelineAst', 'CommandAst', 'CommandParameterAst', 'CommandExpressionAst', 'FileRedirectionAst', 'MergingRedirectionAst', 'AssignmentStatementAst', 'IfStatementAst',
-    'ForEachStatementAst', 'ThrowStatementAst', 'ExitStatementAst', 'ReturnStatementAst', 'StringConstantExpressionAst', 'ConstantExpressionAst', 'ExpandableStringExpressionAst',
-    'VariableExpressionAst', 'MemberExpressionAst', 'InvokeMemberExpressionAst', 'IndexExpressionAst', 'ArrayLiteralAst', 'ArrayExpressionAst', 'HashtableAst', 'ParenExpressionAst',
-    'SubExpressionAst', 'ConvertExpressionAst', 'TypeExpressionAst', 'BinaryExpressionAst', 'UnaryExpressionAst'
-$script:ClosedWriters = 'set-content', 'add-content', 'out-file', 'new-item'
-$script:ClosedCommands = $script:ClosedWriters + @('out-null', 'out-string', 'join-path', 'split-path', 'resolve-path', 'test-path', 'get-content', 'get-childitem', 'get-date', 'select-string', 'select-object',
-    'sort-object', 'convertto-json', 'convertfrom-json', 'write-output', 'write-host')
-$script:ClosedSwitches = 'force', 'nonewline', 'append', 'recurse', 'raw', 'quiet', 'simplematch', 'casesensitive', 'compress', 'unique', 'descending', 'file', 'directory', 'noclobber', 'leaf', 'parent', 'ashashtable'
-$script:ClosedValues = 'path', 'literalpath', 'filepath', 'value', 'inputobject', 'encoding', 'itemtype', 'pattern', 'property', 'expandproperty', 'first', 'last', 'skip', 'filter', 'depth', 'pathtype',
-    'childpath', 'separator', 'foregroundcolor', 'erroraction', 'format', 'width'
-$script:ClosedTypes = '^(string|int|bool|switch|object|string\[\]|object\[\]|pscustomobject|ordered|hashtable|datetime|guid|math|regex|io\.(path|file|directory)|text\.utf8encoding)$'
-$script:ClosedStatic = '^(io\.path::(combine|join|getfilename|getdirectoryname|getextension|getfilenamewithoutextension|getfullpath)|io\.file::(exists|readall\w+|writeall\w+|appendall\w+)|io\.directory::(exists|createdirectory)|string::(join|format|isnullorempty|isnullorwhitespace)|math::\w+|guid::newguid|regex::(escape|replace|ismatch)|text\.utf8encoding::new)$'
-$script:ClosedMethods = 'tostring', 'trim', 'trimend', 'trimstart', 'replace', 'substring', 'split', 'tolower', 'tolowerinvariant', 'toupper', 'toupperinvariant', 'padleft', 'padright', 'contains', 'startswith', 'endswith'
+    'ForEachStatementAst', 'ThrowStatementAst', 'ExitStatementAst', 'StringConstantExpressionAst', 'ConstantExpressionAst', 'ExpandableStringExpressionAst', 'VariableExpressionAst',
+    'MemberExpressionAst', 'InvokeMemberExpressionAst', 'ArrayLiteralAst', 'ArrayExpressionAst', 'HashtableAst', 'ParenExpressionAst', 'SubExpressionAst', 'ConvertExpressionAst',
+    'TypeExpressionAst', 'BinaryExpressionAst', 'UnaryExpressionAst'
+# Per command: its positional parameters in order, its other parameters with a value, its switches, and whether it writes to
+# the first positional one. Only the full names: PowerShell gives an exact name priority, and a prefix binds by its own rules.
+$script:ClosedCommands = @{
+    'set-content'   = @(@('path', 'value'), @('literalpath', 'encoding'), @('force', 'nonewline'), $true)
+    'add-content'   = @(@('path', 'value'), @('literalpath', 'encoding'), @('force', 'nonewline'), $true)
+    'out-file'      = @(@('filepath', 'encoding'), @('literalpath', 'inputobject'), @('force', 'nonewline', 'append'), $true)
+    'new-item'      = @(@(, 'path'), @('itemtype', 'value'), @(, 'force'), $true)
+    'join-path'     = @(@('path', 'childpath'), @(), @(), $false)
+    'resolve-path'  = @(@(, 'path'), @(), @(), $false)
+    'test-path'     = @(@(, 'path'), @('literalpath', 'pathtype'), @(), $false)
+    'select-string' = @(@('pattern', 'path'), @(), @('quiet', 'simplematch'), $false)
+    'out-null'      = @(@(), @(), @(), $false)
+    'write-output'  = @(@(, 'inputobject'), @(), @(), $false)
+    'write-host'    = @(@(, 'object'), @(, 'foregroundcolor'), @(), $false)
+}
+$script:ClosedOperators = 'And', 'Or', 'Ieq', 'Ine', 'Ilike', 'Inotlike', 'Imatch', 'Inotmatch', 'Plus', 'Format'
+$script:ClosedTypes = 'string', 'int', 'bool', 'switch', 'object', 'pscustomobject', 'ordered', 'io.file', 'io.directory', 'text.utf8encoding'
+$script:ClosedStatic = 'io.file::writealltext', 'io.file::writealllines', 'io.file::appendalltext', 'io.file::appendalllines', 'io.directory::createdirectory', 'text.utf8encoding::new'
 # Names PowerShell sets, keeps constant or reads itself: an assignment to one does not give it the assigned value.
-$script:ClosedAutomatic = '^([_?$^]|args|input|matches|foreach|switch|this|sender|event\w*|error\w*|lastexitcode|stacktrace|myinvocation|host|home|pid|pwd|profile|null|true|false|ofs|shellid|executioncontext|nestedpromptlevel|outputencoding|consolefilename|enabledexperimentalfeatures|is(windows|linux|macos|coreclr)|maximum\w+|\w+preference|log\w+event|ps\w+)$'
+$script:ClosedAutomatic = '^([_?$^]|formatenumerationlimit|args|input|matches|foreach|switch|this|sender|event\w*|error\w*|lastexitcode|stacktrace|myinvocation|host|home|pid|pwd|profile|null|true|false|ofs|shellid|executioncontext|nestedpromptlevel|outputencoding|consolefilename|enabledexperimentalfeatures|is(windows|linux|macos|coreclr)|maximum\w+|\w+preference|log\w+event|ps\w+)$'
 
 # $Launch: the start value of each parameter the hook knows (a string, an AST, or DBNull for an empty one). $IsGuarded tells
 # whether a full path is under src/ or tests/. Returns Safe (every target is under artifacts/) and Guarded (a target that is
@@ -401,6 +411,8 @@ function Test-ClosedScript($Root, [hashtable]$Launch, [string]$ScriptFull, [stri
     function Get-FillStatement($Assignment, [string]$Key) {
         $body = $Assignment.Parent
         $if = $body.Parent
+        # Only a parameter starts empty for sure; another variable may be one the host defines, and the statement is skipped.
+        if ($null -eq $Root.ParamBlock -or @($Root.ParamBlock.Parameters | Where-Object { (Get-Key $_.Name) -eq $Key }).Count -ne 1) { return $null }
         if ($null -eq $if -or $if.GetType().Name -ne 'IfStatementAst' -or $if.Clauses.Count -ne 1 -or $null -ne $if.ElseClause -or $body.Statements.Count -ne 1) { return $null }
         $not = Get-Inner $if.Clauses[0].Item1
         if ($not.GetType().Name -ne 'UnaryExpressionAst' -or [string]$not.TokenKind -notin 'Not', 'Exclaim') { return $null }
@@ -415,7 +427,8 @@ function Test-ClosedScript($Root, [hashtable]$Launch, [string]$ScriptFull, [stri
         if ($null -eq $a) { return $null }
         $from = $null
         switch ($a.GetType().Name) {
-            'StringConstantExpressionAst' { if (-not $Member) { return [string]$a.Value } }
+            # PowerShell drops the quotes and escapes inside a bare word, so one counts only when it is its own value.
+            'StringConstantExpressionAst' { if (-not $Member -and ([string]$a.StringConstantType -ne 'BareWord' -or [string]$a.Value -ceq $a.Extent.Text)) { return [string]$a.Value } }
             'ConstantExpressionAst' { if (-not $Member -and $a.Value -is [int]) { return [string]$a.Value } }
             'ExpandableStringExpressionAst' { if (-not $Member) { return (Get-ExpandedValues $a) } }
             'ConvertExpressionAst' { if ($Member -and $a.Type.TypeName.FullName -in 'pscustomobject', 'ordered') { return (Get-Values $a.Child $Member) } }
@@ -445,11 +458,11 @@ function Test-ClosedScript($Root, [hashtable]$Launch, [string]$ScriptFull, [stri
     }
     function Get-ExpandedValues($String) {
         $raw = $String.Extent.Text
-        $start = if ([string]$String.StringConstantType -eq 'DoubleQuoted') { 1 } elseif ([string]$String.StringConstantType -eq 'BareWord') { 0 } else { return $null }
+        if ([string]$String.StringConstantType -ne 'DoubleQuoted') { return $null }
         $values = ''
-        $cursor = $start
+        $cursor = 1
         foreach ($n in (@($String.NestedExpressions | Sort-Object { $_.Extent.StartOffset }) + @($null))) {
-            $from = if ($null -ne $n) { $n.Extent.StartOffset - $String.Extent.StartOffset } else { $raw.Length - $start }
+            $from = if ($null -ne $n) { $n.Extent.StartOffset - $String.Extent.StartOffset } else { $raw.Length - 1 }
             if ($from -lt $cursor) { return $null }
             $text = $raw.Substring($cursor, $from - $cursor)
             if ($text -match '[`"\u201C-\u201F]') { return $null }
@@ -555,8 +568,8 @@ function Test-ClosedScript($Root, [hashtable]$Launch, [string]$ScriptFull, [stri
             $kind = $n.GetType().Name
             if ($kind -notin $script:ClosedNodes) { return $result }
             switch ($kind) {
-                { $_ -in 'TypeConstraintAst', 'TypeExpressionAst' } { if (($n.TypeName.FullName -replace '^(?i)system\.', '') -notmatch $script:ClosedTypes) { return $result } }
-                'AttributeAst' { if ($n.TypeName.FullName -notmatch '^(Parameter|CmdletBinding|Validate\w+)$') { return $result } }
+                { $_ -in 'TypeConstraintAst', 'TypeExpressionAst' } { if (($n.TypeName.FullName -replace '^(?i)system\.', '') -notin $script:ClosedTypes) { return $result } }
+                'AttributeAst' { if ($n.TypeName.FullName -notin 'Parameter', 'CmdletBinding', 'ValidateSet', 'ValidateNotNullOrEmpty') { return $result } }
                 'PipelineAst' { if ($n.Background) { return $result } }
                 'VariableExpressionAst' { if ($n.Splatted -or (Get-Key $n) -match ':|^psdefaultparametervalues$') { return $result } }
                 'StringConstantExpressionAst' { if ([string]$n.StringConstantType -eq 'BareWord' -and [string]$n.Value -match '^-' -and $n.Parent.GetType().Name -eq 'CommandAst') { return $result } }
@@ -588,36 +601,40 @@ function Test-ClosedScript($Root, [hashtable]$Launch, [string]$ScriptFull, [stri
                 }
                 'FileRedirectionAst' { if (-not ($n.Location.GetType().Name -eq 'VariableExpressionAst' -and (Get-Key $n.Location) -eq 'null')) { $targets.Add($n.Location) } }
                 'InvokeMemberExpressionAst' {
-                    if ($n.Member.GetType().Name -ne 'StringConstantExpressionAst') { return $result }
-                    $method = ([string]$n.Member.Value).ToLowerInvariant()
-                    if (-not $n.Static) { if ($method -notin $script:ClosedMethods) { return $result }; continue }
-                    if ($n.Expression.GetType().Name -ne 'TypeExpressionAst') { return $result }
-                    $call = (($n.Expression.TypeName.FullName -replace '^(?i)system\.', '') + "::$method").ToLowerInvariant()
-                    if ($call -notmatch $script:ClosedStatic) { return $result }
-                    if ($call -match '::(writeall|appendall|createdirectory)') { $targets.Add($(if ($null -ne $n.Arguments) { $n.Arguments[0] })) }
+                    # The path is the first argument of every call listed but the constructor of the encoding.
+                    if (-not $n.Static -or $n.Member.GetType().Name -ne 'StringConstantExpressionAst' -or $n.Expression.GetType().Name -ne 'TypeExpressionAst') { return $result }
+                    $call = ($n.Expression.TypeName.FullName -replace '^(?i)system\.', '') + "::$($n.Member.Value)"
+                    if ($call -notin $script:ClosedStatic) { return $result }
+                    if ($call -ne 'text.utf8encoding::new') { $targets.Add($(if ($null -ne $n.Arguments) { $n.Arguments[0] })) }
                 }
+                'MemberExpressionAst' { if ($n.Static) { return $result } }
+                'BinaryExpressionAst' { if ([string]$n.Operator -notin $script:ClosedOperators) { return $result } }
                 'CommandAst' {
                     $name = [string]$n.GetCommandName()
-                    if ([string]$n.InvocationOperator -ne 'Unknown' -or $name -notin $script:ClosedCommands) { return $result }
+                    if ([string]$n.InvocationOperator -ne 'Unknown' -or -not $script:ClosedCommands.ContainsKey($name)) { return $result }
+                    $slots, $values, $switches, $writes = $script:ClosedCommands[$name]
                     $named = @{}
-                    $positional = [System.Collections.Generic.List[object]]::new()
+                    $positional = [System.Collections.Generic.Queue[object]]::new()
                     for ($i = 1; $i -lt $n.CommandElements.Count; $i++) {
                         $e = $n.CommandElements[$i]
-                        if ($e.GetType().Name -ne 'CommandParameterAst') { $positional.Add($e); continue }
-                        if ($e.ParameterName -in $script:ClosedSwitches) { continue }
-                        if ($e.ParameterName -notin $script:ClosedValues -or $named.ContainsKey($e.ParameterName)) { return $result }
-                        if ($null -ne $e.Argument) { $named[$e.ParameterName] = $e.Argument }
-                        elseif (++$i -lt $n.CommandElements.Count -and $n.CommandElements[$i].GetType().Name -ne 'CommandParameterAst') { $named[$e.ParameterName] = $n.CommandElements[$i] }
-                        else { return $result }
+                        if ($e.GetType().Name -ne 'CommandParameterAst') { $positional.Enqueue($e); continue }
+                        if ($null -ne $e.Argument) { return $result }
+                        if ($e.ParameterName -in $switches) { continue }
+                        # -LiteralPath takes the place of the path, so a positional argument never does.
+                        $parameter = if ($e.ParameterName -ieq 'literalpath') { $slots[0] } else { $e.ParameterName }
+                        if ($e.ParameterName -notin ($slots + $values) -or $named.ContainsKey($parameter)) { return $result }
+                        if (++$i -ge $n.CommandElements.Count -or $n.CommandElements[$i].GetType().Name -eq 'CommandParameterAst') { return $result }
+                        $named[$parameter] = $n.CommandElements[$i]
                     }
-                    if ($name -notin $script:ClosedWriters) { continue }
+                    foreach ($slot in $slots) { if ($positional.Count -gt 0 -and -not $named.ContainsKey($slot)) { $named[$slot] = $positional.Dequeue() } }
+                    if ($positional.Count -gt 0) { return $result }
+                    if (-not $writes) { continue }
                     if ($name -eq 'new-item') {
                         # A piped object can bind -Name, and a link sends later writes elsewhere.
                         $type = $named['itemtype']
                         if (-not [object]::ReferenceEquals($n.Parent.PipelineElements[0], $n) -or ($null -ne $type -and ($type.GetType().Name -ne 'StringConstantExpressionAst' -or [string]$type.Value -notin 'File', 'Directory'))) { return $result }
                     }
-                    $target = foreach ($parameter in 'path', 'literalpath', 'filepath') { if ($named.ContainsKey($parameter)) { $named[$parameter]; break } }
-                    $targets.Add($(if ($null -ne $target) { $target } elseif ($positional.Count -gt 0) { $positional[0] }))
+                    $targets.Add($named[$slots[0]])
                 }
             }
         }

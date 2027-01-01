@@ -919,14 +919,34 @@ a name bound from the pipeline | <items>; foreach ($i in $items) { [pscustomobje
 a parallel block without the variables | <items>; $r = '<main>\artifacts\'; foreach ($i in $items) { 1 | ForEach-Object -Parallel { Set-Content "${r}src\$($i.n).cs" 'x' } }
 an array changed by a static call | <items>; [Array]::Copy(@(@{ n = '..\src\x' }), $items, 1); foreach ($i in $items) { Set-Content "<main>\artifacts\$($i.n).cs" 'x' }
 a record with a name that climbs | $items = @(@{ n = 'a' }, @{ n = '..\src\a' }); foreach ($i in $items) { Set-Content "<main>\artifacts\$($i.n).cs" 'x' }
+Out-File -File, a prefix of -FilePath | <items>; foreach ($i in $items) { Out-File utf8 -File "$PSScriptRoot\..\..\src\$($i.n).cs" -InputObject 'x' }
+quotes inside a bare path | <items>; foreach ($i in $items) { Set-Content $PSScriptRoot\.'.'\.'.'\src\x$($i.n).cs 'x' }
+quotes inside a bare redirection path | <items>; foreach ($i in $items) { 'x' > $PSScriptRoot\.'.'\.'.'\src\x$($i.n).cs }
+-as with a type name | <loop>; "$PSScriptRoot\..\..\src\Victim.cs" -as 'System.IO.StreamWriter'
+a method of a file object | <loop>; (Get-ChildItem "$PSScriptRoot\a.md").Replace("$PSScriptRoot\..\..\src\Victim.cs", "$PSScriptRoot\old.bak")
+a variable the host already defines | if (-not $FormatEnumerationLimit) { $FormatEnumerationLimit = "$PSScriptRoot\x" }; <items>; foreach ($i in $items) { Set-Content "$FormatEnumerationLimit\..\src\$($i.n).cs" 'x' }
+a fill of a variable that is not a parameter | if (-not $r) { $r = '<main>\artifacts' }; <items>; foreach ($i in $items) { Set-Content "$r\$($i.n).md" 'src/' }
+a cast that runs a constructor | <loop>; $w = [System.IO.StreamReader]"$PSScriptRoot\..\..\src\a.cs"
+CreateDirectory outside artifacts/ | <loop>; [IO.Directory]::CreateDirectory('<main>\docs\src')
+AppendAllText outside artifacts/ | <loop>; [IO.File]::AppendAllText('<main>\docs\a.md', 'src/')
+a background statement | <loop>; Write-Output 'src' &
+a parameter terminator | <items>; foreach ($i in $items) { Set-Content -Value 'src/' -- "<main>\artifacts\t\$($i.n).md" }
+a process block | process { <loop> }
+a required module | <require>; <loop>
+Join-Path with an empty folder | <items>; $e = ''; foreach ($i in $items) { Set-Content (Join-Path $e "$($i.n).md") 'src/' }
+a name computed by a method | <loop>; 'src'.PadLeft(5)
 a second target that only the older rules resolve | $q = '<main>\artifacts\q.md'; '<main>\src\q.cs' | Tee-Object -Variable q | Out-Null; Set-Content $q 'x'; <items>; foreach ($i in $items) { Set-Content "<main>\artifacts\$($i.n).md" 'x' }
 '@
+# The allowed scripts the lines above differ from by one construct each (<loop>, and the defaulted parameter unchanged).
+$plainLoop = '<items>; foreach ($i in $items) { Set-Content "<main>\artifacts\t\$($i.n).md" ''src/'' }'
 $deniedPath = [ordered]@{}
 New-Item -ItemType Directory -Force (Join-Path $main 'artifacts\t'), (Join-Path $main 'artifacts\gone') | Out-Null
+$deniedDefaults = "control | 'src' | Out-Null`n" + $deniedDefaults
+$deniedScripts = "control loop | <loop>`n" + $deniedScripts
 foreach ($group in @($deniedDefaults, "param(`$Out = (Join-Path `$PSScriptRoot 'out'))`n<body>`nSet-Content `"`$Out\x.cs`" 'x'`n"), @($deniedScripts, '<body>')) {
     foreach ($line in $group[0].Trim() -split '\r?\n') {
         $label, $body = $line -split ' \| ', 2
-        $body = $body.Replace('<items>', "`$items = @(@{ n = 'a' })").Replace('<main>', $main)
+        $body = $body.Replace('<require>; ', "#requires -Modules Pester`n").Replace('<loop>', $plainLoop).Replace('<items>', "`$items = @(@{ n = 'a' })").Replace('<main>', $main)
         $deniedPath[$label] = Join-Path $main "artifacts\t\b$($deniedPath.Count).ps1"
         Set-Content -LiteralPath $deniedPath[$label] -Value $group[1].Replace('<body>', $body) -NoNewline
     }
@@ -2025,8 +2045,10 @@ $orchestratorCases = @(
     }
 ) + @(
     foreach ($label in $deniedPath.Keys) {
-        , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($deniedPath[$label])'" }, $main, $null, 2, "main session (#5584 review 3): ${label}: denied")
+        $code = if ($label -like 'control*') { 0 } else { 2 }
+        , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($deniedPath[$label])'" }, $main, $null, $code, "main session (#5584 review 3): ${label}: $(if ($code) { 'denied' } else { 'allowed' })")
     }
+    , @('PowerShell', @{ command = "Set-Location '$main\artifacts\t'; pwsh -NoProfile -File '$($deniedPath['Out-File -File, a prefix of -FilePath'])'" }, $main, $null, 2, 'main session (#5584 review 3): Out-File -File with the encoding read as a path under artifacts/: denied')
     , @('PowerShell', @{ command = "powershell -NoProfile -File '$($chainPath.PrefixIssue)'" }, $main, $null, 2, 'main session (#5584 review 3): Windows PowerShell may read another text from the same file: denied', $null, 'cannot resolve')
     # The call operator runs the script in the caller's session, whose functions, variables and defaults it inherits.
     , @('PowerShell', @{ command = "function Join-Path { '$main\src\x.cs' }; & '$($chainPath.PrefixJoinPath)'" }, $main, $null, 2, 'main session (#5584 review 3): a call-operator launch inherits the function of the caller: denied')
