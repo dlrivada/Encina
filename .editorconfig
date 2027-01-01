@@ -151,6 +151,13 @@ dotnet_diagnostic.RS0026.severity = error
 dotnet_diagnostic.RS0027.severity = error
 dotnet_diagnostic.RS0041.severity = warning
 
+# Banned clock APIs (BannedApiAnalyzers, referenced by src projects only, #3482)
+dotnet_diagnostic.RS0030.severity = error
+
+# The shared baseline is compiled into every src project, so most of its targets are in other assemblies
+[src/BannedApiSuppressions.cs]
+dotnet_diagnostic.IDE0076.severity = none
+
 [tests/**/*.cs]
 dotnet_diagnostic.CA1707.severity = none
 # CA1816: GC.SuppressFinalize - xUnit v3 IAsyncLifetime uses ValueTask DisposeAsync() which triggers this
