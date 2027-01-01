@@ -5,7 +5,7 @@
 > **Complexity**: Medium (6 phases, provider-independent, 12 files)
 > **Estimated Scope**: about 200 lines of production code and about 490 lines of tests, about 760 lines in total
 > **Parent**: EPIC [#3667](https://github.com/dlrivada/Encina/issues/3667), piece R02a
-> **Code does not start until Design Choice 1 (D1) is answered by the maintainer.**
+> **Code does not start until Design Choice 1 (D1) is answered by the maintainer.** D2 decides whether `Unit` is in R02a; this plan assumes its recommended option A.
 
 ---
 
@@ -16,7 +16,7 @@ Encina replaces LanguageExt `Either<EncinaError, T>` with its own C# 15 union ([
 R02a only adds: no existing signature changes, LanguageExt stays referenced, and no package is converted. The pull request goes into the integration branch `feat/rop-union-migration`, not into `main` ([branch rules](../engineering/rop-migration-branch-rules.md), section 1).
 
 - **Included**: `Result<T>`, `EncinaErrors.Uninitialized`, its code in `EncinaErrorCodes`, the public API lines, the per-file coverage targets and unit, guard, contract and property tests.
-- **Not included** (decided elsewhere): combinators, async forms and the JSON converter (R02b); `Unit` (see D2); factories such as `Result.Success` and an Encina `Option<T>` (decisions of [#4228](https://github.com/dlrivada/Encina/issues/4228)); any change to `EitherHelpers` (it converts with its own slice).
+- **Not included** (decided elsewhere): combinators, async forms and the JSON converter (R02b); `Unit` (only under the recommended option of D2, which is pending); factories such as `Result.Success` and an Encina `Option<T>` (decisions of [#4228](https://github.com/dlrivada/Encina/issues/4228)); any change to `EitherHelpers` (it converts with its own slice).
 - **Standards**: the C# 15 union specification and language reference, and ADR-064.
 - **Affected packages**: `Encina` only.
 - **Provider category**: none. The type is provider-independent, so no store, cache, transport, lock or validation provider changes.
@@ -27,7 +27,7 @@ The plan rests on the design-architect document of 2027-01-01 (a local artifact,
 
 ## Design Choices
 
-Choices 1 to 3 are the ones with a real alternative; choices 4 to 8 are settled by existing rules and records. Only the maintainer answers a Dilemma.
+Choices 1 to 3 are Dilemmas; choices 4 to 8 are settled by existing rules and records. Only the maintainer answers a Dilemma.
 
 <details>
 <summary><strong>1. (D1) What pattern matching sees on a success whose value is <code>null</code></strong></summary>
@@ -59,7 +59,7 @@ Winning scenario of each: **A** when generic code must handle every success in o
 <details>
 <summary><strong>2. (D2) When the Encina <code>Unit</code> type lands</strong></summary>
 
-C# looks in the enclosing namespaces before the `using` directives, and every namespace in `src/` and `tests/` starts with `Encina`. A public `Encina.Unit` therefore changes the meaning of `Unit` at once in hundreds of files that still use LanguageExt, while the Prelude value `unit` and the existing `PublicAPI` lines stay `LanguageExt.Unit`.
+The records put `Unit` inside R02a: the R02a row of the #3667 decomposition (line 303 of the v3 register) and line 11 of [the recipe](../engineering/rop-conversion-recipe.md). The same row also requires R02a to build with LanguageExt still referenced, because it only adds files. C# looks in the enclosing namespaces before the `using` directives, and every namespace in `src/` and `tests/` starts with `Encina`. A public `Encina.Unit` therefore changes the meaning of `Unit` at once in hundreds of files that still use LanguageExt, while the Prelude value `unit` and the existing `PublicAPI` lines stay `LanguageExt.Unit`. The two requirements cannot both hold as written.
 
 ### Options Considered
 
@@ -67,35 +67,34 @@ C# looks in the enclosing namespaces before the `using` directives, and every na
 |--------|------|------|
 | **A) With the first conversion**, in its own small slice right before `S-Core-01` | R02a only adds files, and R02b and R03 keep the full CI; `Result<T>` does not need `Unit` to be tested | Recipe line 11 and the slice register change; the slice opens the half-converted period, so its tests run only when Core is complete |
 | **B) In R02a, accepting the break** | `Result<Unit>` exists from day one | Core stops compiling at R02a, and R03 cannot run its test projects |
-| **C) Prepare `main` first** with `using Unit = LanguageExt.Unit;` inside the namespace of each affected file | `Unit` is tested before any conversion | About 834 files, some 56 pull requests, all deleted later; these are compatibility aliases |
+| **C) Prepare `main` first** with `using Unit = LanguageExt.Unit;` inside the namespace of each affected file | `Unit` is tested before any conversion | About 834 files, some 56 pull requests, all deleted later; these are compatibility aliases, which AGENTS.md section 3 rules out |
+| **D) In R02a with every use rewritten** to `Encina.Unit`, in one pull request with the label `size-exception-approved` | `Result<Unit>` exists from the start and R02a keeps its recorded scope; no alias | A mechanical change across hundreds of files (405 `src/` and 429 `tests/` files by a text scan, and 241 `PublicAPI` lines), far over 15 files and 1500 lines; it changes existing signatures, so R02a no longer only adds files |
 
-### Chosen Option: **A — with the first conversion**, in its own small slice right before `S-Core-01`, not in R02a
+Winning scenario of each: **A** when R02a must stay add-only; **B** when having `Result<Unit>` from day one matters more than CI on the next slices; **C** when `Unit` must be fully tested before any conversion and throwaway edits are acceptable; **D** when the maintainer accepts one size-exception mechanical change so that `Result<Unit>` exists from the start.
+
+### Chosen Option: **A — with the first conversion** (recommended, pending the maintainer)
 
 ### Rationale
 
-- Option B breaks the rule that R02a only adds files and builds with LanguageExt referenced.
-- Option C adds compatibility aliases, which AGENTS.md forbids.
-- [The recipe](../engineering/rop-conversion-recipe.md) says at line 11 that `Unit` lands in R02a. That line must be corrected. It is a task of the recipe docs pull request (design 10.2); this plan does not edit the recipe.
+- Option A is a small slice of its own right before `S-Core-01`. It keeps R02a add-only, building with LanguageExt referenced.
+- Option B stops Core compiling at R02a; option C adds compatibility aliases; option D is a large change that mixes a mechanical sweep with the new type.
+- If A is chosen, line 11 of the recipe must be corrected. It is a task of the recipe docs pull request (design 10.2); this plan does not edit the recipe. If B, C or D is chosen, this plan is revised before any code.
 
-**Class:** Settled
-
-**Settled by:** AGENTS.md section 3 (no compatibility aliases: option C needs `using Unit = LanguageExt.Unit;` in about 834 files); design 1.3 and the R02a row of the #3667 decomposition (line 303 of the v3 register: R02a only adds files, so option B, which breaks Core compilation, does not comply).
-
-**Verified:** pending (no adversarial review yet)
+**Class:** Dilemma
 
 </details>
 
 <details>
 <summary><strong>3. (D3) The new name of <code>EitherHelpers</code></strong></summary>
 
-[The recipe](../engineering/rop-conversion-recipe.md), section 2.4, leaves this rename to R02a. It does not block R02a's code: the file converts in its own slice (`S-Core-05`), and 48 `src/` files call it today.
+[The recipe](../engineering/rop-conversion-recipe.md), section 2.4, leaves this rename to R02a. The same section already states that the helper does not move to a static `Result` class, because #4228 D6 rules out the `Result` factory class in v1, and says that this is derived from D6, not decided separately. Option B would therefore reopen that statement. The rename does not block R02a's code: the file converts in its own slice (`S-Core-05`), and 48 `src/` files call it today.
 
 ### Options Considered
 
 | Option | Pros | Cons |
 |--------|------|------|
 | **A) `ResultHelpers`** | A plain rename; no second public type called `Result` | A generic name |
-| **B) A static class `Result`** | Callers find `Result.TryAsync(...)` by typing the carrier's name | A second public `Result`, which invites the factories that [#4228](https://github.com/dlrivada/Encina/issues/4228) (D6) left out |
+| **B) A static class `Result`** | Callers find `Result.TryAsync(...)` by typing the carrier's name | A second public `Result`, which invites the factories that [#4228](https://github.com/dlrivada/Encina/issues/4228) (D6) left out; recipe section 2.4 says the helper does not move there |
 
 Keeping the name is not an option: `Either` leaves Encina, and AGENTS.md section 3 keeps no legacy.
 
@@ -213,18 +212,20 @@ Keeping the name is not an option: `Either` leaves Encina, and AGENTS.md section
 
 | Option | Pros | Cons |
 |--------|------|------|
-| **A) No `ToString` override and no `DebuggerDisplay`**: the text is the type name | Satisfies the rule with no code; no personal data in logs | A debugger shows no content in the text form |
-| **B) Override that prints the value or the message** | Easier debugging | Can leak personal data into logs and traces |
+| **A) No `ToString` override and no `DebuggerDisplay`**: the text is the type name | Satisfies the rules with no code; no personal data in logs | A debugger or an assertion failure does not say which case it is |
+| **B) Override that prints only the case and, for a failure, the error code**, never the value or the message | Logs and assertion failures say which case it is, without personal data | Code with no caller today; one more member to test |
+| **C) Override that prints the value or the message** | Easier debugging | Can leak personal data; printing the message breaks AGENTS.md section 3 |
 
 ### Chosen Option: **A — no override**
 
 ### Rationale
 
-- A result can wrap any value and any error message, and both may carry personal data.
+- The Message rule of AGENTS.md section 3 reads: "`EncinaError.Message` NEVER reaches logs, activity tags, health-check results or plaintext storage; record only the error code or the exception type." It excludes printing the message (option C). It does not cover the value, which may carry personal data of its own.
+- Option B complies with that rule. It is left out because no current caller needs it (AGENTS.md section 3: every line serves a current purpose), and adding an override later breaks nothing.
 
 **Class:** Settled
 
-**Settled by:** AGENTS.md section 3 (`EncinaError.Message` never reaches logs, activity tags or health-check results); design 3.2, invariant 6.
+**Settled by:** AGENTS.md section 3 (the `EncinaError.Message` rule rules out option C; "every line serves a current purpose" rules out option B, which has no current caller); design 3.2, invariant 6, and 4.2.
 
 **Verified:** pending (no adversarial review yet)
 
@@ -243,13 +244,15 @@ Keeping the name is not an option: `Either` leaves Encina, and AGENTS.md section
 
 1. **Gate** (do not start code until all hold):
    - D1 is answered by the maintainer and recorded in `## Maintainer Decisions`.
+   - D2 is answered too. This plan assumes option A; with another answer the plan is revised first.
    - `main` is synced into `feat/rop-union-migration` (done by the lane). Today the branch is 492 commits behind `main` and `EncinaError` on it is still a `readonly record struct`, so `EncinaError?` would be `Nullable<EncinaError>` and the null guard would never fire.
-2. **Create** `src/Encina/Results/Result.cs` with the target shape of Phase 2, then **create** `tests/Encina.UnitTests/Results/ResultTests.cs` with the probes first (design 9.3 could not run them):
+2. **Modify** `src/Encina/Errors/EncinaErrorCodes.cs` (`public const string ResultUninitialized = "encina.result.uninitialized";`) and `src/Encina/Results/EncinaErrors.cs` (`public static EncinaError Uninitialized { get; }`, preallocated, that code, category `Internal`, no exception and no details), because the type of the next step uses them.
+3. **Create** `src/Encina/Results/Result.cs` with the target shape of Phase 2, then **create** `tests/Encina.UnitTests/Results/ResultTests.cs` with the probe tests, before any other test (design 9.3 could not run them):
    - the three-arm switch (`T value`, `null`, `EncinaError`) over a `null` success, for a reference `T` and for `int?`, with the behavior D1 chose;
    - `T = object` with a `string` or an `Exception` source: `return text;`, `ValueTask.FromResult<Result<object?>>(text)` and `new Result<object>((object)text)` must be successes; observe what a plain `new Result<object>("text")` builds, because both constructors apply and C# may pick `EncinaError`;
    - `return null;` for a nullable `T`: record whether it compiles; if it is a compile error, write `(T?)null` and document it;
    - every row of the `default` table below.
-3. If a probe contradicts the design, stop and report before writing more code.
+4. If a probe contradicts the design, stop and report before writing more code.
 
 **Behavior of `default(Result<T>)`** (design 4.3), one theory per row for `int`, `string`, `string?`, `int?`, `object` and an interface:
 
@@ -276,7 +279,7 @@ Keeping the name is not an option: `Either` leaves Encina, and AGENTS.md section
 
 ```text
 CONTEXT: Encina (.NET 11, C# 15), EPIC #3667, issue #6131, plan docs/plans/result-carrier-core-implementation-plan-6131.md. Base branch feat/rop-union-migration, after main has been synced into it. Do not start before Design Choice 1 is answered in "## Maintainer Decisions".
-TASK: Write the probe tests in tests/Encina.UnitTests/Results/ResultTests.cs first (three-arm switch over a null success for a reference T and int?; T = object with string or Exception sources; return null;; every default(Result<T>) row of Phase 1), with the minimal src/Encina/Results/Result.cs they need.
+TASK: Add EncinaErrorCodes.ResultUninitialized and EncinaErrors.Uninitialized; create src/Encina/Results/Result.cs with the target shape of Phase 2; then write the probe tests in tests/Encina.UnitTests/Results/ResultTests.cs before any other test (three-arm switch over a null success for a reference T and int?; T = object with string or Exception sources; return null;; every default(Result<T>) row of Phase 1).
 KEY RULES: Follow the D1 answer exactly. If a probe contradicts the plan, stop and report. Never change a design choice yourself. No LanguageExt in the new files.
 REFERENCE FILES: src/Encina/Errors/EncinaError.cs, src/Encina/Results/EncinaErrors.cs, docs/engineering/rop-conversion-recipe.md, docs/architecture/adr/064-rop-result-union.md, artifacts/spikes/3662/Types.cs.
 ```
@@ -290,7 +293,7 @@ REFERENCE FILES: src/Encina/Errors/EncinaError.cs, src/Encina/Results/EncinaErro
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Finish** `src/Encina/Results/Result.cs` (namespace `Encina`, `[Union] public readonly struct Result<T> : IUnion`), with XML documentation and an example. Target shape (the two members marked D1 show the recommended option B):
+1. **Finish** `src/Encina/Results/Result.cs` (namespace `Encina`, `[Union] public readonly struct Result<T> : IUnion`), with XML documentation and an example. Target shape. `HasValue` and `TryGetValue(out T)`, including its `[NotNullWhen(true)] out T?` signature, depend on D1 and show the recommended option B; if A or C is chosen, this plan is revised before any code:
 
 ```csharp
 [Union]
@@ -312,10 +315,10 @@ public readonly struct Result<T> : IUnion
     public bool IsFailure => !_isSuccess;
 
     public object? Value => _isSuccess ? _value : ErrorOrUninitialized;
-    public bool HasValue => !_isSuccess || _value is not null;                          // D1
+    public bool HasValue => !_isSuccess || _value is not null;                          // depends on D1
 
-    public bool TryGetValue([NotNullWhen(true)] out T? value)
-    { value = _value; return _isSuccess && _value is not null; }                        // D1
+    public bool TryGetValue([NotNullWhen(true)] out T? value)                           // depends on D1
+    { value = _value; return _isSuccess && _value is not null; }                        // depends on D1
 
     public bool TryGetValue([NotNullWhen(true)] out EncinaError? error)
     { error = _isSuccess ? null : ErrorOrUninitialized; return !_isSuccess; }
@@ -350,25 +353,23 @@ public readonly struct Result<T> : IUnion
 <summary><strong>Prompt for AI Agents — Phase 2</strong></summary>
 
 ```text
-CONTEXT: Issue #6131. The probe tests of Phase 1 exist and pass or have been reported.
+CONTEXT: Issue #6131, plan docs/plans/result-carrier-core-implementation-plan-6131.md. The probe tests of Phase 1 exist and pass or have been reported.
 TASK: Complete src/Encina/Results/Result.cs with the public surface of Phase 2, XML documentation and an example.
-KEY RULES: Nullable enabled, zero warnings; fix or suppress (with justification) any analyzer finding. Each member keeps a complexity of 3 or less (CRAP gate). No value or message in any text form. No member the plan excludes.
+KEY RULES: HasValue and TryGetValue(out T), with its [NotNullWhen(true)] out T? signature, depend on D1; follow the recorded answer, and if it is A or C stop: the plan is revised before any code. Nullable enabled, zero warnings; fix or suppress (with justification) any analyzer finding. Each member keeps a complexity of 3 or less (CRAP gate). No value or message in any text form. No member the plan excludes.
 REFERENCE FILES: src/Encina/Errors/EncinaError.cs, docs/engineering/rop-conversion-recipe.md (sections 2 to 6), docs/architecture/adr/062-error-category-contract.md.
 ```
 
 </details>
 
-### Phase 3: Errors, public API and coverage manifest
+### Phase 3: Public API and coverage manifest
 
-> **Goal**: The uninitialized error, its code and the tracked surface.
+> **Goal**: The tracked surface and the per-file targets.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Modify** `src/Encina/Results/EncinaErrors.cs`: add `public static EncinaError Uninitialized { get; }`, preallocated, code `EncinaErrorCodes.ResultUninitialized`, category `Internal`, no exception and no details.
-2. **Modify** `src/Encina/Errors/EncinaErrorCodes.cs`: add `public const string ResultUninitialized = "encina.result.uninitialized";`.
-3. **Modify** `src/Encina/PublicAPI.Unshipped.txt`. The analyzer (RS0016, RS0017) gives the final text; predicted lines: `Encina.Result<T>` with its constructors, implicit operators, `IsSuccess`, `IsFailure`, `HasValue`, the two `TryGetValue`, `Value`, `EncinaErrors.Uninitialized` and `EncinaErrorCodes.ResultUninitialized`.
-4. **Modify** `.github/coverage-manifest/Encina.json` for the new file.
+1. **Modify** `src/Encina/PublicAPI.Unshipped.txt`. The analyzer (RS0016, RS0017) gives the final text; predicted lines: `Encina.Result<T>` with its constructors, implicit operators, `IsSuccess`, `IsFailure`, `HasValue`, the two `TryGetValue`, `Value`, `EncinaErrors.Uninitialized` and `EncinaErrorCodes.ResultUninitialized`.
+2. **Modify** `.github/coverage-manifest/Encina.json` for the new file.
 
 Proposed targets for `Encina/Results/Result.cs`: unit 100, guard 25, contract 80, property 80. The worker sets the final value from the measurement and never lowers it afterwards.
 
@@ -391,9 +392,9 @@ These two keep their targets: one static property is added to `EncinaErrors`, an
 <summary><strong>Prompt for AI Agents — Phase 3</strong></summary>
 
 ```text
-CONTEXT: Issue #6131. src/Encina/Results/Result.cs is complete.
-TASK: Add EncinaErrors.Uninitialized and EncinaErrorCodes.ResultUninitialized, update PublicAPI.Unshipped.txt and the coverage manifest .github/coverage-manifest/Encina.json with the per-file targets and one-sentence justifications of Phase 3.
-KEY RULES: The error is preallocated, data-free, category Internal. Never lower an existing target. Codes are encina.<area>.<name>.
+CONTEXT: Issue #6131, plan docs/plans/result-carrier-core-implementation-plan-6131.md. src/Encina/Results/Result.cs is complete; EncinaErrors.Uninitialized and its code exist since Phase 1.
+TASK: Update PublicAPI.Unshipped.txt and the coverage manifest .github/coverage-manifest/Encina.json with the per-file targets and one-sentence justifications of Phase 3.
+KEY RULES: The analyzer gives the final API text. Never lower an existing target.
 REFERENCE FILES: src/Encina/Results/EncinaErrors.cs, src/Encina/Errors/EncinaErrorCodes.cs, tests/Encina.UnitTests/Core/EncinaErrorCodesTests.cs, .github/coverage-manifest/Encina.json.
 ```
 
@@ -419,6 +420,7 @@ No regression test rule applies: this is not a bug fix.
 Acceptance, by command, on the synced branch:
 
 - `dotnet build Encina.slnx -c Release -maxcpucount:4` with 0 warnings and LanguageExt still referenced.
+- The three-arm switch over a null success, for a reference `T` and for `int?`, behaves as decided in D1 and is pinned by a test in `ResultTests.cs`.
 - `tests\Encina.UnitTests`, `GuardTests`, `ContractTests` and `PropertyTests` each pass with `-maxcpucount:4`.
 - The "Per-file targets" table of `coverage-report.cs` meets the targets of Phase 3, and `--check-justifications` passes.
 - The diff changes no existing signature in `src/`.
@@ -429,7 +431,7 @@ Acceptance, by command, on the synced branch:
 <summary><strong>Prompt for AI Agents — Phase 4</strong></summary>
 
 ```text
-CONTEXT: Issue #6131. Type, error and code are in place.
+CONTEXT: Issue #6131, plan docs/plans/result-carrier-core-implementation-plan-6131.md. Type, error and code are in place.
 TASK: Finish the unit tests and add the guard, contract and property tests of Phase 4; run the acceptance commands and report the per-flag table.
 KEY RULES: AAA, deterministic, Shouldly through Encina.Testing.Shouldly, FsCheck through Encina.Testing.FsCheck. Execute real code. Every dotnet test or build command carries -maxcpucount:N with N from 1 to 4. Outputs go under artifacts/.
 REFERENCE FILES: tests/Encina.UnitTests/Core/EncinaErrorCodesTests.cs, .github/coverage-manifest/Encina.json, docs/testing/coverage-measurement-methodology.md.
@@ -455,7 +457,7 @@ REFERENCE FILES: tests/Encina.UnitTests/Core/EncinaErrorCodesTests.cs, .github/c
 <summary><strong>Prompt for AI Agents — Phase 5</strong></summary>
 
 ```text
-CONTEXT: Issue #6131. The cross-cutting matrix marks all 12 functions not applicable.
+CONTEXT: Issue #6131, plan docs/plans/result-carrier-core-implementation-plan-6131.md. The cross-cutting matrix marks all 12 functions not applicable.
 TASK: Add the text-form test and verify that no logging, tracing, DI or health code was introduced.
 KEY RULES: Do not add observability code to a value type. The text form never contains the value or EncinaError.Message.
 REFERENCE FILES: src/Encina/Results/Result.cs, src/Encina/Errors/EncinaError.cs, AGENTS.md (sections 3 and 6).
@@ -474,7 +476,7 @@ REFERENCE FILES: src/Encina/Results/Result.cs, src/Encina/Errors/EncinaError.cs,
 2. **Create** `changelog.d/6131-result-carrier-core.added.md`.
 3. **Create** `docs/knowledge/issues/6131.md`.
 4. Not changed in this pull request, with the reason: the guide page and the ROADMAP row are [#5028](https://github.com/dlrivada/Encina/issues/5028); the documentation review is [#6006](https://github.com/dlrivada/Encina/issues/6006); the package README and `docs/features/` describe no conversion yet; `docs/INVENTORY.md` lists no files of `Results/`; no new ADR, because ADR-064 sends its open points to the recipe and the sub-issues; no release notes.
-5. Recipe corrections go to `main` in a separate docs pull request, not here: line 11 and section 2.1 (where `Unit` goes, D2), section 3 (`{ }`, `return default;`, `T = object`) and section 2.4 (after D3). Avoid a clash with [PR #6044](https://github.com/dlrivada/Encina/pull/6044).
+5. Recipe corrections go to `main` in a separate docs pull request, not here: line 11 and section 2.1 (where `Unit` goes, after D2), section 3 (`{ }`, `return default;`, `T = object`) and section 2.4 (after D3). Avoid a clash with [PR #6044](https://github.com/dlrivada/Encina/pull/6044).
 6. Final build and tests with the Phase 4 commands.
 
 </details>
@@ -483,7 +485,7 @@ REFERENCE FILES: src/Encina/Results/Result.cs, src/Encina/Errors/EncinaError.cs,
 <summary><strong>Prompt for AI Agents — Phase 6</strong></summary>
 
 ```text
-CONTEXT: Issue #6131. Code and tests are complete.
+CONTEXT: Issue #6131, plan docs/plans/result-carrier-core-implementation-plan-6131.md. Code and tests are complete.
 TASK: Check XML docs, write the changelog fragment and the knowledge record, run the acceptance commands and list the recipe corrections for the separate docs pull request.
 KEY RULES: English only; never edit CHANGELOG.md's Unreleased section; do not edit the recipe in this pull request; no AI attribution.
 REFERENCE FILES: changelog.d/README.md, docs/knowledge/issues/1174.md (format), docs/engineering/rop-conversion-recipe.md.
@@ -551,12 +553,13 @@ New files: `src/Encina/Results/Result.cs`, `tests/Encina.UnitTests/Results/Resul
 
 ```text
 PROJECT CONTEXT:
-Encina is a .NET 11 / C# 15 library, pre-1.0, Railway Oriented Programming. It replaces LanguageExt Either<EncinaError, T> with its own union Result<T> (ADR-064). Issue #6131 is piece R02a of EPIC #3667. Base branch: feat/rop-union-migration, after main has been synced into it. Do not start before Design Choice 1 is answered in "## Maintainer Decisions" of docs/plans/result-carrier-core-implementation-plan-6131.md.
+Encina is a .NET 11 / C# 15 library, pre-1.0, Railway Oriented Programming. It replaces LanguageExt Either<EncinaError, T> with its own union Result<T> (ADR-064). Issue #6131 is piece R02a of EPIC #3667. Base branch: feat/rop-union-migration, after main has been synced into it. Do not start before Design Choices 1 and 2 are answered in "## Maintainer Decisions" of docs/plans/result-carrier-core-implementation-plan-6131.md.
+HasValue and TryGetValue(out T), with its [NotNullWhen(true)] out T? signature, depend on D1 (shown: recommended B). If D1 is answered A or C, or D2 is not A, the plan is revised before any code.
 
 IMPLEMENTATION OVERVIEW:
-Phase 1: probe tests first (null success with a reference T and int?; T = object with string/Exception sources; return null;; every default row), with the minimal type.
+Phase 1: EncinaErrors.Uninitialized and code encina.result.uninitialized; the type; then the probe tests (null success with a reference T and int?; T = object with string/Exception sources; return null;; every default row).
 Phase 2: complete src/Encina/Results/Result.cs.
-Phase 3: EncinaErrors.Uninitialized, code encina.result.uninitialized, PublicAPI lines, coverage manifest.
+Phase 3: PublicAPI lines and coverage manifest.
 Phase 4: unit, guard, contract and property tests; acceptance commands.
 Phase 5: no cross-cutting or observability code; text-form test.
 Phase 6: XML docs, changelog fragment, knowledge record.
@@ -600,18 +603,19 @@ src/Encina/Errors/EncinaError.cs, src/Encina/Results/EncinaErrors.cs, src/Encina
 |---|---|---|
 | Recipe, [#4228](https://github.com/dlrivada/Encina/issues/4228) | closed | Contract of the type |
 | `EncinaError` sealed record, [#4567](https://github.com/dlrivada/Encina/issues/4567) | merged on `main`, not on the branch | Arrives with the sync |
-| Sync `main` into `feat/rop-union-migration` | **missing** (done by the lane) | Blocks the code. A pull request from `sync/<date>` into the branch gets CI; the textual merge has no conflict and no carrier hunk to convert |
-| Design Choice 1 (D1) | **open** | Blocks the code |
+| Sync `main` into `feat/rop-union-migration` | **missing** (done by the lane) | Blocks the code. The textual merge has no conflict and no carrier hunk to convert. A pull request from `sync/<date>` into the branch is only for CI; the branch advances by a fast-forward, normal push once build and tests are green ([branch rules](../engineering/rop-migration-branch-rules.md), section 2) |
+| Design Choices 1 and 2 (D1, D2) | **open** | Block the code |
+| Mutation shard 7 | it already holds `**/Results/*.cs` and is annotated with 38 mutants (`.github/workflows/mutation-tests.yml`, line 142) | Risk: `Result.cs` grows it past its size. The orchestrator gives the file its own shard when the migration reaches `main` |
 | [#6004](https://github.com/dlrivada/Encina/issues/6004) (I03), #4604 and #4605 | open | Do not block R02a; they block `S-Core-01` and R03 |
 
-Blocked by: the sync and D1. Blocks: R02b (combinators), which opens with this issue as its blocker.
+Blocked by: the sync, D1 and D2. Blocks: R02b (combinators), which opens with this issue as its blocker.
 
 ---
 
 ## Next Steps
 
-1. The maintainer answers D1 (and D3, which does not block the code).
-2. The lane syncs `main` into `feat/rop-union-migration`.
+1. The maintainer answers D1 and D2 (and D3, which does not block the code).
+2. The lane syncs `main` into `feat/rop-union-migration`: a `sync/<date>` branch, a pull request for CI, then a fast-forward of the branch.
 3. The recipe docs pull request corrects line 11 and sections 2.1, 2.4 and 3.
 4. The worker implements this plan in one pull request into `feat/rop-union-migration`, starting with the probe tests.
 5. R03 ([#6005](https://github.com/dlrivada/Encina/issues/6005)) extends the test files created here.
