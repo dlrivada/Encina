@@ -32,6 +32,11 @@ public class ResultMapperTests
         public Either<MappingError, int> Map(string domain) => domain.Length;
     }
 
+    private sealed class NegatedLengthMapper : IResultMapper<string, int>
+    {
+        public Either<MappingError, int> Map(string domain) => -domain.Length;
+    }
+
     private abstract class AbstractMapper : IResultMapper<long, long>
     {
         public Either<MappingError, long> Map(long domain) => domain;
@@ -95,6 +100,11 @@ public class ResultMapperTests
             .Message.ShouldBe("Mapping validation failed: negative -1");
 
     [Fact]
+    public void Compose_SecondFails_ReturnsTheSecondError()
+        => new NegatedLengthMapper().Compose(new TextMapper()).Map("ab").ShouldBeLeft()
+            .Message.ShouldBe("Mapping validation failed: negative -2");
+
+    [Fact]
     public void MappingErrorFactories_DescribeEachFailure()
     {
         var cause = new FormatException("boom");
@@ -136,6 +146,7 @@ public class ResultMapperTests
 
         var descriptor = services.ShouldHaveSingleItem();
         descriptor.ServiceType.ShouldBe(typeof(IAsyncResultMapper<int, string>));
+        descriptor.ImplementationType.ShouldBe(typeof(TextMapper));
         descriptor.Lifetime.ShouldBe(ServiceLifetime.Singleton);
     }
 

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Linq.Expressions;
 using Encina.DomainModeling;
 using Encina.Testing.Shouldly;
@@ -58,6 +59,21 @@ public class DomainDslTests
     private sealed class LongerThanTwo : Specification<string>
     {
         public override Expression<Func<string, bool>> ToExpression() => value => value.Length > 2;
+    }
+
+    // The range types format with the current culture, so the text assertions pin it.
+    private static string InvariantText(object value)
+    {
+        var previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        try
+        {
+            return value.ToString()!;
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
     }
 
     [Fact]
@@ -156,7 +172,7 @@ public class DomainDslTests
     }
 
     [Fact]
-    public void EnsureNotNull_NullValue_ReturnsMissingValue()
+    public void EnsureNotNull_ReturnsTheValueOrMissingValue()
     {
         "x".EnsureNotNull("Name").ShouldBeRight().ShouldBe("x");
         ((string?)null).EnsureNotNull("Name").ShouldBeLeft().ErrorCode.ShouldBe("BUILDER_MISSING_VALUE");
@@ -189,6 +205,7 @@ public class DomainDslTests
     public void Quantity_Create_RejectsNegativeValues()
     {
         Quantity.Create(3).ShouldBeRight().Value.ShouldBe(3);
+        Quantity.Create(0).ShouldBeRight().ShouldBe(Quantity.Zero);
         Quantity.Create(-1).ShouldBeLeft().ShouldBe("Quantity cannot be negative");
         Should.Throw<ArgumentOutOfRangeException>(() => Quantity.From(-1));
     }
@@ -216,9 +233,16 @@ public class DomainDslTests
         (two > one).ShouldBeTrue();
         (one <= Quantity.From(1)).ShouldBeTrue();
         (two >= one).ShouldBeTrue();
+        (one >= Quantity.From(1)).ShouldBeTrue();
         (one == Quantity.From(1)).ShouldBeTrue();
         (one != two).ShouldBeTrue();
+        (two < one).ShouldBeFalse();
+        (one > two).ShouldBeFalse();
+        (one == two).ShouldBeFalse();
+        (one != Quantity.From(1)).ShouldBeFalse();
         two.IsGreaterThan(one).ShouldBeTrue();
+        one.IsGreaterThan(Quantity.From(1)).ShouldBeFalse();
+        one.IsZero.ShouldBeFalse();
         one.Equals((object)Quantity.From(1)).ShouldBeTrue();
         one.Equals((object)"1").ShouldBeFalse();
         one.GetHashCode().ShouldBe(Quantity.From(1).GetHashCode());
@@ -242,6 +266,9 @@ public class DomainDslTests
     {
         var quarter = Percentage.Create(25).ShouldBeRight();
 
+        Percentage.Create(0).ShouldBeRight().ShouldBe(Percentage.Zero);
+        Percentage.Create(100).ShouldBeRight().ShouldBe(Percentage.Full);
+        Percentage.From(100).ShouldBe(Percentage.Full);
         quarter.ApplyTo(200m).ShouldBe(50m);
         quarter.AsFraction.ShouldBe(0.25m);
         quarter.Complement.ShouldBe(Percentage.From(75));
@@ -258,8 +285,13 @@ public class DomainDslTests
         (full > half).ShouldBeTrue();
         (half <= Percentage.From(50)).ShouldBeTrue();
         (full >= half).ShouldBeTrue();
+        (half >= Percentage.From(50)).ShouldBeTrue();
         (half == Percentage.From(50)).ShouldBeTrue();
         (half != Percentage.Zero).ShouldBeTrue();
+        (full < half).ShouldBeFalse();
+        (half > full).ShouldBeFalse();
+        (half == full).ShouldBeFalse();
+        (half != Percentage.From(50)).ShouldBeFalse();
         half.Equals((object)Percentage.From(50)).ShouldBeTrue();
         half.Equals((object)50m).ShouldBeFalse();
         half.GetHashCode().ShouldBe(Percentage.From(50).GetHashCode());
@@ -290,6 +322,9 @@ public class DomainDslTests
         range.Contains(Day).ShouldBeTrue();
         range.Contains(Day.AddDays(4)).ShouldBeTrue();
         range.Contains(Day.AddDays(5)).ShouldBeFalse();
+        range.Contains(Day.AddDays(-1)).ShouldBeFalse();
+        range.Overlaps(DateRange.SingleDay(Day.AddDays(-1))).ShouldBeFalse();
+        range.FullyContains(DateRange.Days(Day.AddDays(-1), 3)).ShouldBeFalse();
         range.FullyContains(DateRange.Days(Day.AddDays(1), 2)).ShouldBeTrue();
         range.FullyContains(DateRange.Days(Day.AddDays(1), 9)).ShouldBeFalse();
         range.Overlaps(DateRange.SingleDay(Day.AddDays(4))).ShouldBeTrue();
@@ -317,7 +352,7 @@ public class DomainDslTests
         range.Equals((object)DateRange.Days(Day, 2)).ShouldBeTrue();
         range.Equals((object)Day).ShouldBeFalse();
         range.GetHashCode().ShouldBe(DateRange.Days(Day, 2).GetHashCode());
-        range.ToString().ShouldBe("2026-01-10 to 2026-01-11");
+        InvariantText(range).ShouldBe("2026-01-10 to 2026-01-11");
     }
 
     [Fact]
@@ -336,6 +371,8 @@ public class DomainDslTests
         range.Contains(Noon).ShouldBeTrue();
         range.Contains(Noon.AddHours(2)).ShouldBeTrue();
         range.Contains(Noon.AddHours(3)).ShouldBeFalse();
+        range.Contains(Noon.AddHours(-1)).ShouldBeFalse();
+        range.Overlaps(TimeRange.From(Noon.AddHours(-2), Noon)).ShouldBeFalse();
         range.Overlaps(TimeRange.From(Noon.AddHours(1), Noon.AddHours(3))).ShouldBeTrue();
         range.Overlaps(TimeRange.From(Noon.AddHours(2), Noon.AddHours(3))).ShouldBeFalse();
     }
@@ -350,6 +387,6 @@ public class DomainDslTests
         range.Equals((object)TimeRange.From(Noon, Noon.AddHours(1))).ShouldBeTrue();
         range.Equals((object)Noon).ShouldBeFalse();
         range.GetHashCode().ShouldBe(TimeRange.From(Noon, Noon.AddHours(1)).GetHashCode());
-        range.ToString().ShouldBe("12:00 - 13:00");
+        InvariantText(range).ShouldBe("12:00 - 13:00");
     }
 }
