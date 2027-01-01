@@ -70,10 +70,18 @@ public sealed class ValidationResult
     }
 
     /// <summary>
-    /// Creates a formatted error message containing all validation errors.
+    /// Creates a generic error message that names the request type and counts the validation errors.
     /// </summary>
+    /// <remarks>
+    /// The message carries no validator text, because those texts may quote submitted values. The field
+    /// errors travel in the error details; read them with
+    /// <see cref="ValidationErrorExtensions.GetValidationErrors(EncinaError)"/>.
+    /// </remarks>
     /// <param name="requestTypeName">The name of the request type being validated.</param>
-    /// <returns>A formatted error message string.</returns>
+    /// <returns>
+    /// <c>Validation failed for {requestTypeName} with {n} error(s)</c>, or an empty string when the
+    /// result is valid.
+    /// </returns>
     public string ToErrorMessage(string requestTypeName)
     {
         if (IsValid)
@@ -81,11 +89,7 @@ public sealed class ValidationResult
             return string.Empty;
         }
 
-        var errorMessages = Errors.Select(e => e.PropertyName is not null
-            ? $"{e.PropertyName}: {e.ErrorMessage}"
-            : e.ErrorMessage);
-
-        return $"{ValidationFailedPrefix} for {requestTypeName} with {Errors.Length} error(s): {string.Join(", ", errorMessages)}";
+        return $"{ValidationFailedPrefix} for {requestTypeName} with {Errors.Length} error(s)";
     }
 }
 

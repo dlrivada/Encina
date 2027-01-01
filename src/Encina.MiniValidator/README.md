@@ -93,6 +93,9 @@ public sealed class CreateUserHandler : ICommandHandler<CreateUser, UserId>
 Perfect integration with Minimal APIs:
 
 ```csharp
+using Encina;
+using Encina.Validation;
+
 app.MapPost("/users", async (CreateUser request, IEncina Encina) =>
 {
     var result = await Encina.Send(request);
@@ -102,7 +105,8 @@ app.MapPost("/users", async (CreateUser request, IEncina Encina) =>
         Left: error => Results.BadRequest(new
         {
             error.Message,
-            errors = error.Message.Split(", ").Skip(1) // Extract validation errors
+            // Field names only: the validator texts may quote submitted values
+            invalidFields = error.GetValidationErrors().Select(e => e.PropertyName).Distinct()
         })
     );
 });
@@ -212,9 +216,14 @@ public record CreateProject : ICommand<ProjectId>
 
 ### Validation Error Structure
 
-When validation fails:
+When validation fails, `error.Message` is generic and holds no field text. The field errors travel in the error details under `encina.validation_errors`; read them with `error.GetValidationErrors()`. Their texts may quote submitted values, so do not log them or return them to clients as they are.
+
+A failure replayed from the inbox or the distributed idempotency cache keeps the `Validation` category (HTTP 400) but not the field errors, so `GetValidationErrors()` returns an empty list. Distributed idempotency also keeps the error code; the inbox reports `inbox.cached_error`.
 
 ```csharp
+using Encina;
+using Encina.Validation;
+
 var result = await Encina.Send(new CreateUser
 {
     Email = "invalid",
@@ -226,18 +235,25 @@ result.Match(
     Right: userId => Console.WriteLine($"Created: {userId}"),
     Left: error =>
     {
-        // error.Message contains all validation errors
-        // Example: "Validation failed for CreateUser with 3 error(s): Name: Name is required, Email: Invalid email format, Age: Age must be between 18 and 120"
+        // "Validation failed for CreateUser with 3 error(s)"
         Console.WriteLine(error.Message);
+
+        foreach (var fieldError in error.GetValidationErrors())
+        {
+            Console.WriteLine($"  - {fieldError.PropertyName}");
+        }
     }
 );
 ```
 
 ### Minimal API Error Handling
 
-Extract validation errors for API responses:
+Build an API response from the field errors:
 
 ```csharp
+using Encina;
+using Encina.Validation;
+
 app.MapPost("/users", async (CreateUser request, IEncina Encina) =>
 {
     var result = await Encina.Send(request);
@@ -246,15 +262,19 @@ app.MapPost("/users", async (CreateUser request, IEncina Encina) =>
         Right: userId => Results.Created($"/users/{userId}", userId),
         Left: error =>
         {
-            // Parse validation errors from message
-            var errorParts = error.Message
-                .Split(": ", 2)[1]  // Skip "Validation failed for..."
-                .Split(", ")
-                .Select(e => e.Split(": "))
-                .Where(parts => parts.Length == 2)
-                .ToDictionary(parts => parts[0], parts => new[] { parts[1] });
+            var fieldErrors = error.GetValidationErrors();
 
-            return Results.ValidationProblem(errorParts);
+            // Replayed failures and other errors carry no field errors
+            if (fieldErrors.Count == 0)
+            {
+                return Results.Problem(statusCode: error.GetStatusCode());
+            }
+
+            // A generic text per field: ErrorMessage may quote what the user submitted
+            return Results.ValidationProblem(fieldErrors
+                .Select(e => e.PropertyName ?? string.Empty)
+                .Distinct()
+                .ToDictionary(field => field, _ => new[] { "The value is not valid." }));
         }
     );
 });
@@ -278,7 +298,7 @@ The centralized `Encina.Validation.ValidationPipelineBehavior<TRequest, TRespons
 
 1. **Validate**: Calls `MiniValidator.TryValidate` on the request via `MiniValidationProvider`
 2. **Collect Errors**: Aggregates all validation failures
-3. **Short-Circuit**: If validation fails, returns `Left<EncinaError>` with error message
+3. **Short-Circuit**: If validation fails, returns `Left<EncinaError>` with a generic message and the field errors in its details
 4. **Continue**: If validation passes, calls the next pipeline step (handler)
 
 > **Note**: MiniValidator uses the shared `ValidationPipelineBehavior` from `Encina.Validation` through the Orchestrator pattern. The `MiniValidationProvider` implements `IValidationProvider` to integrate MiniValidation with the centralized behavior.
@@ -307,7 +327,7 @@ app.MapPost("/users", async (CreateUser cmd, IEncina Encina) =>
     var result = await Encina.Send(cmd);
     return result.Match(
         Right: id => Results.Created($"/users/{id}", id),
-        Left: err => Results.BadRequest(err.Message)
+        Left: err => ToProblem(err)
     );
 });
 
@@ -317,11 +337,29 @@ app.MapPut("/users/{id}", async (int id, UpdateUser cmd, IEncina Encina) =>
     var result = await Encina.Send(cmd with { Id = id });
     return result.Match(
         Right: _ => Results.NoContent(),
-        Left: err => Results.BadRequest(err.Message)
+        Left: err => ToProblem(err)
     );
 });
 
 app.Run();
+
+// err.Message holds no field text, so build the response from the field errors
+static IResult ToProblem(EncinaError err)
+{
+    var fieldErrors = err.GetValidationErrors();
+
+    // Replayed failures and other errors carry no field errors
+    if (fieldErrors.Count == 0)
+    {
+        return Results.Problem(statusCode: err.GetStatusCode());
+    }
+
+    // A generic text per field: ErrorMessage may quote what the user submitted
+    return Results.ValidationProblem(fieldErrors
+        .Select(e => e.PropertyName ?? string.Empty)
+        .Distinct()
+        .ToDictionary(field => field, _ => new[] { "The value is not valid." }));
+}
 
 // Commands with validation
 public record CreateUser : ICommand<int>

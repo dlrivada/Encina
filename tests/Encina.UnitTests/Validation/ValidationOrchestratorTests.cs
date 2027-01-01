@@ -50,7 +50,8 @@ public sealed class ValidationOrchestratorTests
         var error = result.ShouldBeValidationError();
         error.GetCode().IfNone(string.Empty).ShouldBe(EncinaErrorCodes.ValidationFailed);
         error.GetCategory().ShouldBe(ErrorCategory.Validation);
-        error.Message.ShouldContain("Name is required");
+        error.Message.ShouldBe($"Validation failed for {nameof(TestRequest)} with 1 error(s)");
+        error.GetValidationErrors().ShouldHaveSingleItem().ErrorMessage.ShouldBe("Name is required");
     }
 
     [Fact]

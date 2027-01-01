@@ -65,28 +65,28 @@ public sealed class ValidationResultTests
     }
 
     [Fact]
-    public void ToErrorMessage_WhenInvalid_ContainsRequestTypeAndErrors()
+    public void ToErrorMessage_WhenInvalid_ReturnsRequestTypeAndErrorCount()
     {
         var result = ValidationResult.Failure("Name", "Name is required");
 
         var message = result.ToErrorMessage("CreateUserCommand");
 
-        message.ShouldContain("Validation failed");
-        message.ShouldContain("CreateUserCommand");
-        message.ShouldContain("1 error(s)");
-        message.ShouldContain("Name: Name is required");
+        message.ShouldBe("Validation failed for CreateUserCommand with 1 error(s)");
     }
 
     [Fact]
-    public void ToErrorMessage_WithNullPropertyName_FormatsCorrectly()
+    public void ToErrorMessage_WithSeveralErrors_CarriesNoErrorText()
     {
-        var errors = new[] { new ValidationError(null, "Object-level error") };
+        var errors = new[]
+        {
+            new ValidationError(null, "Object-level error"),
+            new ValidationError("Name", "Value 'secret' is not valid")
+        };
         var result = ValidationResult.Failure(errors);
 
         var message = result.ToErrorMessage("TestRequest");
 
-        message.ShouldContain("Object-level error");
-        message.ShouldNotContain("null:");
+        message.ShouldBe("Validation failed for TestRequest with 2 error(s)");
     }
 
     [Fact]

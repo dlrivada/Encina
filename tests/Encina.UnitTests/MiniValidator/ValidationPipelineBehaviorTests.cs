@@ -244,7 +244,7 @@ public sealed class ValidationPipelineBehaviorTests : IDisposable
 
         // Assert
         var error = context.Result.ShouldBeError();
-        error.Message.ShouldContain("Name");
+        error.GetValidationErrors().ShouldContain(e => e.PropertyName == "Name");
     }
 
     [Fact]
@@ -263,7 +263,7 @@ public sealed class ValidationPipelineBehaviorTests : IDisposable
 
         // Assert
         var error = context.Result.ShouldBeError();
-        error.Message.ShouldContain("SKU");
+        error.GetValidationErrors().ShouldContain(e => e.PropertyName == "Sku");
     }
 
     [Fact]
@@ -282,7 +282,7 @@ public sealed class ValidationPipelineBehaviorTests : IDisposable
 
         // Assert
         var error = context.Result.ShouldBeError();
-        error.Message.ShouldContain("Price");
+        error.GetValidationErrors().ShouldContain(e => e.PropertyName == "Price");
     }
 
     #endregion
@@ -303,7 +303,7 @@ public sealed class ValidationPipelineBehaviorTests : IDisposable
 
         // Assert - MiniValidator should convert all errors through pipeline to Either types
         var error = context.Result.ShouldBeError();
-        error.Message.ShouldContain("Password");
+        error.GetValidationErrors().ShouldContain(e => e.PropertyName == "Password");
     }
 
     [Fact]
