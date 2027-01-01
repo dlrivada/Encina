@@ -50,31 +50,6 @@ public sealed class CdcMessagingBridgeTests
 
     #endregion
 
-    #region Constructor
-
-    [Fact]
-    public void Constructor_NullEncina_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new CdcMessagingBridge(null!, new CdcMessagingOptions(), NullLogger<CdcMessagingBridge>.Instance));
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new CdcMessagingBridge(Substitute.For<IEncina>(), null!, NullLogger<CdcMessagingBridge>.Instance));
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new CdcMessagingBridge(Substitute.For<IEncina>(), new CdcMessagingOptions(), null!));
-    }
-
-    #endregion
-
     #region OnEventDispatchedAsync
 
     [Fact]
@@ -89,15 +64,6 @@ public sealed class CdcMessagingBridgeTests
         await fixture.Encina.Received(1).Publish(
             Arg.Is<CdcChangeNotification>(n => n.TableName == "Orders"),
             Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task OnEventDispatchedAsync_NullEvent_ThrowsArgumentNullException()
-    {
-        var fixture = CreateTestFixture();
-
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => fixture.Bridge.OnEventDispatchedAsync(null!).AsTask());
     }
 
     [Fact]

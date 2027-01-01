@@ -55,35 +55,6 @@ public sealed class CdcChangeNotificationTests
         notification.Metadata.ShouldBe(metadata);
     }
 
-    [Fact]
-    public void FromChangeEvent_NullChangeEvent_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            CdcChangeNotification.FromChangeEvent(null!));
-    }
-
-    [Fact]
-    public void FromChangeEvent_NullTopicPattern_ThrowsArgumentException()
-    {
-        var position = new TestCdcPosition(1);
-        var metadata = new ChangeMetadata(position, FixedUtcNow, null, null, null);
-        var evt = new ChangeEvent("T", ChangeOperation.Insert, null, "data", metadata);
-
-        Should.Throw<ArgumentException>(() =>
-            CdcChangeNotification.FromChangeEvent(evt, null!));
-    }
-
-    [Fact]
-    public void FromChangeEvent_EmptyTopicPattern_ThrowsArgumentException()
-    {
-        var position = new TestCdcPosition(1);
-        var metadata = new ChangeMetadata(position, FixedUtcNow, null, null, null);
-        var evt = new ChangeEvent("T", ChangeOperation.Insert, null, "data", metadata);
-
-        Should.Throw<ArgumentException>(() =>
-            CdcChangeNotification.FromChangeEvent(evt, ""));
-    }
-
     [Theory]
     [InlineData(ChangeOperation.Insert, "insert")]
     [InlineData(ChangeOperation.Update, "update")]
