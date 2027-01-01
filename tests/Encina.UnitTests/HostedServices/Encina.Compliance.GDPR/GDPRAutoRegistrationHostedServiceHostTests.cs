@@ -64,7 +64,7 @@ public sealed class GDPRAutoRegistrationHostedServiceHostTests
 
         await host.StartAsync();
 
-        _logger.Entries.Count(e => e.EventId.Id == SkippedEvent).ShouldBe(1);
+        _logger.Entries.Single(e => e.EventId.Id == SkippedEvent).Level.ShouldBe(LogLevel.Warning);
         _logger.Entries.ShouldNotContain(e => e.EventId.Id == CompletedEvent);
         await ((IAsyncDisposable)registry).Received(1).DisposeAsync();
         await host.StopAsync();
