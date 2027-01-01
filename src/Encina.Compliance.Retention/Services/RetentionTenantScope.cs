@@ -160,7 +160,8 @@ internal sealed class RetentionTenantScope
 
     private string? AmbientTenantId => Normalize(_requestContextAccessor.RequestContext?.TenantId);
 
-    private static string? Normalize(string? tenantId) =>
+    /// <summary>The tenant id to store or compare: <c>null</c>, empty and whitespace are <c>null</c>.</summary>
+    internal static string? Normalize(string? tenantId) =>
         string.IsNullOrWhiteSpace(tenantId) ? null : tenantId;
 
     private static bool IsTenantContextRequired(RetentionOptions options, bool isMultiTenantApplication) =>

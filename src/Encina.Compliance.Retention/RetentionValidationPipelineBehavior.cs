@@ -344,7 +344,7 @@ public sealed class RetentionValidationPipelineBehavior<TRequest, TResponse> : I
                 dataCategory,
                 Guid.Empty,
                 retentionPeriod,
-                tenantId: context?.TenantId,
+                tenantId: RetentionTenantScope.Normalize(context?.TenantId),
                 moduleId: context?.GetModuleName(),
                 cancellationToken: cancellationToken)
             .ConfigureAwait(false);
