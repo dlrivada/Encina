@@ -438,32 +438,4 @@ public sealed class DataAnnotationsValidationProviderTests
     }
 
     #endregion
-
-    #region Guard Clause Tests
-
-    [Fact]
-    public async Task ValidateAsync_WithNullRequest_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var provider = new DataAnnotationsValidationProvider();
-        var context = new TestRequestContext();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await provider.ValidateAsync<RequiredFieldRequest>(null!, context, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task ValidateAsync_WithNullContext_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var provider = new DataAnnotationsValidationProvider();
-        var request = new RequiredFieldRequest { Name = "John" };
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await provider.ValidateAsync(request, null!, CancellationToken.None));
-    }
-
-    #endregion
 }

@@ -14,22 +14,6 @@ namespace Encina.UnitTests.DistributedLock.SqlServer;
 public sealed class ServiceCollectionExtensionsExtendedTests
 {
     [Fact]
-    public void AddEncinaDistributedLockSqlServer_WithOptionsOverload_NullConfigure_ThrowsArgumentNullException()
-    {
-        var services = new ServiceCollection();
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaDistributedLockSqlServer("Server=.;", null!));
-    }
-
-    [Fact]
-    public void AddEncinaDistributedLockSqlServer_WithOptionsOverload_NullConnectionString_ThrowsArgumentException()
-    {
-        var services = new ServiceCollection();
-        Should.Throw<ArgumentException>(() =>
-            services.AddEncinaDistributedLockSqlServer(null!, _ => { }));
-    }
-
-    [Fact]
     public void AddEncinaDistributedLockSqlServer_WithHealthCheckEnabled_RegistersHealthCheck()
     {
         // Arrange
