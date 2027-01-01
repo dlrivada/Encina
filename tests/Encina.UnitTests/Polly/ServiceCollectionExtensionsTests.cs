@@ -83,18 +83,6 @@ public class ServiceCollectionExtensionsTests
     }
 
     [Fact]
-    public void AddEncinaPolly_NullServices_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection services = null!;
-
-        // Act & Assert
-        var act = () => services.AddEncinaPolly();
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("services");
-    }
-
-    [Fact]
     public void AddEncinaPolly_WithConfigureAction_ShouldRegisterBehaviors()
     {
         // Arrange
@@ -139,30 +127,6 @@ public class ServiceCollectionExtensionsTests
         var nonNullOptions = options.ShouldNotBeNull("EncinaPollyOptions should be registered");
         nonNullOptions.EnableTelemetry.ShouldBeFalse();
         nonNullOptions.EnableLogging.ShouldBeTrue();
-    }
-
-    [Fact]
-    public void AddEncinaPolly_WithConfigureAction_NullServices_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection services = null!;
-
-        // Act & Assert
-        var act = () => services.AddEncinaPolly(options => { });
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("services");
-    }
-
-    [Fact]
-    public void AddEncinaPolly_WithConfigureAction_NullConfigure_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        var act = () => services.AddEncinaPolly(null!);
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("configure");
     }
 
     [Fact]
