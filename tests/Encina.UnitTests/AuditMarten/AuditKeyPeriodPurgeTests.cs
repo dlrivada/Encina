@@ -2,6 +2,7 @@ using Encina.Audit.Marten;
 using Encina.Audit.Marten.Crypto;
 using Encina.Audit.Marten.Projections;
 using Encina.Security.Audit;
+using Encina.TestInfrastructure.AuditMarten;
 
 using LanguageExt;
 
@@ -226,7 +227,7 @@ public sealed class AuditKeyPeriodPurgeTests
             .ThrowsAsync(new OperationCanceledException());
         ReturnAsOwnSession(session, session);
         var logger = new FakeLogger<MartenTemporalKeyProvider>();
-        var sut = new MartenTemporalKeyProvider(session, TimeProvider.System, logger);
+        var sut = AuditMartenTestFactory.CreateTemporalKeyProvider(session, logger: logger);
 
         await ShouldCancel(token => sut.DestroyKeysBeforeAsync(Cutoff("2020-01-01T00:00:00"), TemporalKeyGranularity.Monthly, null, token));
         await ShouldCancel(token => sut.GetOrCreateKeyAsync("2020-01", token));
@@ -243,7 +244,7 @@ public sealed class AuditKeyPeriodPurgeTests
         var session = Substitute.For<IDocumentSession>();
         session.Query<TemporalKeyDocument>().Throws(new OperationCanceledException());
         ReturnAsOwnSession(session, session);
-        var sut = new MartenTemporalKeyProvider(session, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+        var sut = AuditMartenTestFactory.CreateTemporalKeyProvider(session);
 
         var result = await sut.DestroyKeysBeforeAsync(Cutoff("2020-01-01T00:00:00"), TemporalKeyGranularity.Monthly);
 
@@ -262,7 +263,7 @@ public sealed class AuditKeyPeriodPurgeTests
             .Returns(marked ? new TemporalKeyDestroyedMarker { Period = "2020-01" } : null);
         session.LoadAsync<TemporalKeyDocument>(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(stored ? new TemporalKeyDocument { Id = "temporal:2020-01:v1", Period = "2020-01", Version = 1 } : null);
-        var sut = new MartenTemporalKeyProvider(session, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+        var sut = AuditMartenTestFactory.CreateTemporalKeyProvider(session);
 
         var result = await sut.GetKeyAsync("2020-01", 1);
 

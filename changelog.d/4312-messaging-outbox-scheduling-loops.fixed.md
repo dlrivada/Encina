@@ -1,0 +1,3 @@
+- The outbox processor no longer stops, and takes the host down with it, when a cycle throws a cancellation that does not come from the host stopping (for example a store timeout); the cycle is logged as failed and the next one runs.
+- The outbox processor disposes its per-cycle scope asynchronously, so a scoped service that only implements `IAsyncDisposable` no longer logs an error on every cycle.
+- The outbox and scheduled message processors wait between cycles on the registered `TimeProvider` instead of always on the system clock.

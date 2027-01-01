@@ -16,9 +16,13 @@ public sealed class BulkOperationsMetricsInitializerHostTests
     public async Task HostStart_PublishesTheBulkInstrumentsAndStopsWithoutWarningOrError()
     {
         using var host = BuildHost<BulkOperationsMetricsInitializer>();
+        var initializer = OpenTelemetryBHostHarness.Initializer<BulkOperationsMetricsInitializer>(host);
+        OpenTelemetryBHostHarness.HoldsMetrics(initializer).ShouldBeFalse();
 
         await host.StartAsync();
-        var published = PublishedInstruments("encina.bulk.");
+        // The instruments below may come from an earlier host; the field is what this start created.
+        OpenTelemetryBHostHarness.HoldsMetrics(initializer).ShouldBeTrue();
+        var published = PublishedInstruments("encina.bulk.").Select(instrument => instrument.Name).ToList();
         ShouldNotBeStopping(host);
         await host.StopAsync();
 

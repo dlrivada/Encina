@@ -2,6 +2,7 @@ using Encina.Audit.Marten;
 using Encina.Audit.Marten.Crypto;
 using Encina.IntegrationTests.Infrastructure.Marten.Fixtures;
 using Encina.Security.Audit;
+using Encina.TestInfrastructure.AuditMarten;
 
 using Marten;
 
@@ -124,7 +125,7 @@ public sealed class MartenAuditStorePurgeIntegrationTests(MartenFixture fixture)
     private (MartenOperationAuditStore Operation, MartenReadAuditStore Read) CreateStores()
     {
         var session = _store!.LightweightSession();
-        var keys = new MartenTemporalKeyProvider(session, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+        var keys = AuditMartenTestFactory.CreateTemporalKeyProvider(session);
         var encryptor = new AuditEventEncryptor(keys, _options, NullLogger<AuditEventEncryptor>.Instance);
 
         return (

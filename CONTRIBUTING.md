@@ -79,7 +79,7 @@ Look for issues labeled [`good first issue`](https://github.com/dlrivada/Encina/
 Before opening a PR, make sure:
 
 - [ ] Code formatting passes: `dotnet format Encina.slnx --verify-no-changes`
-- [ ] All tests pass: `dotnet test Encina.slnx --configuration Release`
+- [ ] All tests pass: `dotnet test Encina.slnx --configuration Release -maxcpucount:4`
 - [ ] Zero build warnings (`TreatWarningsAsErrors` is active)
 - [ ] New/changed behavior has tests
 

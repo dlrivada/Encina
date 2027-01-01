@@ -73,20 +73,6 @@ public class AggregateTestBaseTests
         aggregate.Version.ShouldBe(3);
     }
 
-    [Fact]
-    public void Given_WithNullEvents_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var test = new TestOrderAggregateTest();
-
-        // Act
-        var act = () => test.TestGiven(null!);
-
-        // Assert
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("events");
-    }
-
     #endregion
 
     #region GivenEmpty Tests
@@ -137,21 +123,6 @@ public class AggregateTestBaseTests
         // Assert
         var ex = Should.Throw<InvalidOperationException>(act);
         ex.Message.ShouldContain(ErrorMessages.Given);
-    }
-
-    [Fact]
-    public void When_WithNullAction_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var test = new TestOrderAggregateTest();
-        test.TestGivenEmpty();
-
-        // Act
-        var act = () => test.TestWhen(null!);
-
-        // Assert
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("action");
     }
 
     [Fact]
@@ -417,22 +388,6 @@ public class AggregateTestBaseTests
             order.Items.ShouldContainKey("Product1");
             order.Items["Product1"].ShouldBe(5);
         });
-    }
-
-    [Fact]
-    public void ThenState_WithNullValidator_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var test = new TestOrderAggregateTest();
-        test.TestGivenEmpty();
-        test.TestWhen(order => order.Create(Guid.NewGuid(), "Customer1"));
-
-        // Act
-        var act = () => test.TestThenState(null!);
-
-        // Assert
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("stateValidator");
     }
 
     #endregion

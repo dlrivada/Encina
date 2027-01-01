@@ -16,9 +16,13 @@ public sealed class AuditMetricsInitializerHostTests
     public async Task HostStart_PublishesTheAuditInstrumentsAndStopsWithoutWarningOrError()
     {
         using var host = BuildHost<AuditMetricsInitializer>();
+        var initializer = OpenTelemetryBHostHarness.Initializer<AuditMetricsInitializer>(host);
+        OpenTelemetryBHostHarness.HoldsMetrics(initializer).ShouldBeFalse();
 
         await host.StartAsync();
-        var published = PublishedInstruments("encina.audit.");
+        // The instruments below may come from an earlier host; the field is what this start created.
+        OpenTelemetryBHostHarness.HoldsMetrics(initializer).ShouldBeTrue();
+        var published = PublishedInstruments("encina.audit.").Select(instrument => instrument.Name).ToList();
         ShouldNotBeStopping(host);
         await host.StopAsync();
 

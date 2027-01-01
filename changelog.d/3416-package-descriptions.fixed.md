@@ -1,0 +1,1 @@
+- The NuGet packages of the ADO.NET and Dapper providers, `Encina.Extensions.Resilience`, `Encina.Hangfire`, `Encina.Polly`, `Encina.Quartz` and `Encina.Refit` now have a description (#3416).

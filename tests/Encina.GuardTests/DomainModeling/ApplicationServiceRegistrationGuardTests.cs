@@ -12,6 +12,12 @@ public class ApplicationServiceRegistrationGuardTests
     }
 
     [Fact]
+    public void InfrastructureFailure_NullException_Throws()
+        => Should.Throw<ArgumentNullException>(
+                () => ApplicationServiceError.InfrastructureFailure<TestApplicationService>("op", null!))
+            .ParamName.ShouldBe("exception");
+
+    [Fact]
     public void AddApplicationService_NullServices_Throws()
         => Should.Throw<ArgumentNullException>(
                 () => ApplicationServiceRegistrationExtensions.AddApplicationService<TestApplicationService>(null!))

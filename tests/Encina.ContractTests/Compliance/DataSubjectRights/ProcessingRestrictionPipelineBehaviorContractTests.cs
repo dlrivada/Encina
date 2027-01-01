@@ -191,6 +191,106 @@ public class ProcessingRestrictionPipelineBehaviorContractTests
         nextCalled.ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task Contract_StoreFailureLookup_BlockMode_ShouldFailClosedWithStoreErrorCode()
+    {
+        // Arrange — the restriction store fails for a reason other than the tenant (#2387).
+        var dsrService = Substitute.For<IDSRService>();
+        dsrService.HasActiveRestrictionAsync("subject-1", Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<Either<EncinaError, bool>>(
+                Left<EncinaError, bool>(DSRErrors.ServiceError("HasActiveRestriction", new InvalidOperationException("db down")))));
+        var options = Options.Create(new DataSubjectRightsOptions
+        {
+            RestrictionEnforcementMode = DSREnforcementMode.Block
+        });
+        var behavior = new ProcessingRestrictionPipelineBehavior<RestrictedCommand, Unit>(
+            dsrService,
+            Substitute.For<IDataSubjectIdExtractor>(),
+            options,
+            NullLoggerFactory.Instance.CreateLogger<ProcessingRestrictionPipelineBehavior<RestrictedCommand, Unit>>());
+        var nextCalled = false;
+
+        // Act
+        var result = await behavior.Handle(
+            new RestrictedCommand("subject-1"),
+            Substitute.For<IRequestContext>(),
+            () =>
+            {
+                nextCalled = true;
+                return new ValueTask<Either<EncinaError, Unit>>(Right<EncinaError, Unit>(unit));
+            },
+            CancellationToken.None);
+
+        // Assert — an unknown restriction status denies the request with a stable code.
+        result.IsLeft.ShouldBeTrue("a failed restriction lookup must block, not allow, in Block mode");
+        result.LeftAsEnumerable().Single().GetCode().IfNone(string.Empty).ShouldBe(DSRErrors.StoreErrorCode);
+        nextCalled.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Contract_StoreFailureLookup_WarnMode_ShouldProceed()
+    {
+        // Arrange — Warn mode keeps the documented behavior: the failure is logged, the request proceeds.
+        var dsrService = Substitute.For<IDSRService>();
+        dsrService.HasActiveRestrictionAsync("subject-1", Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<Either<EncinaError, bool>>(
+                Left<EncinaError, bool>(DSRErrors.ServiceError("HasActiveRestriction", new InvalidOperationException("db down")))));
+        var options = Options.Create(new DataSubjectRightsOptions
+        {
+            RestrictionEnforcementMode = DSREnforcementMode.Warn
+        });
+        var behavior = new ProcessingRestrictionPipelineBehavior<RestrictedCommand, Unit>(
+            dsrService,
+            Substitute.For<IDataSubjectIdExtractor>(),
+            options,
+            NullLoggerFactory.Instance.CreateLogger<ProcessingRestrictionPipelineBehavior<RestrictedCommand, Unit>>());
+        var nextCalled = false;
+
+        // Act
+        var result = await behavior.Handle(
+            new RestrictedCommand("subject-1"),
+            Substitute.For<IRequestContext>(),
+            () =>
+            {
+                nextCalled = true;
+                return new ValueTask<Either<EncinaError, Unit>>(Right<EncinaError, Unit>(unit));
+            },
+            CancellationToken.None);
+
+        // Assert
+        result.IsRight.ShouldBeTrue();
+        nextCalled.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Contract_StoreExceptionLookup_BlockMode_ShouldFailClosedWithStoreErrorCode()
+    {
+        // Arrange — the restriction store throws instead of returning a Left.
+        var dsrService = Substitute.For<IDSRService>();
+        dsrService.HasActiveRestrictionAsync("subject-1", Arg.Any<CancellationToken>())
+            .Returns<ValueTask<Either<EncinaError, bool>>>(_ => throw new InvalidOperationException("db down"));
+        var options = Options.Create(new DataSubjectRightsOptions
+        {
+            RestrictionEnforcementMode = DSREnforcementMode.Block
+        });
+        var behavior = new ProcessingRestrictionPipelineBehavior<RestrictedCommand, Unit>(
+            dsrService,
+            Substitute.For<IDataSubjectIdExtractor>(),
+            options,
+            NullLoggerFactory.Instance.CreateLogger<ProcessingRestrictionPipelineBehavior<RestrictedCommand, Unit>>());
+
+        // Act
+        var result = await behavior.Handle(
+            new RestrictedCommand("subject-1"),
+            Substitute.For<IRequestContext>(),
+            () => new ValueTask<Either<EncinaError, Unit>>(Right<EncinaError, Unit>(unit)),
+            CancellationToken.None);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        result.LeftAsEnumerable().Single().GetCode().IfNone(string.Empty).ShouldBe(DSRErrors.StoreErrorCode);
+    }
+
     #endregion
 
     #region Contract: Unrestricted subject passes through

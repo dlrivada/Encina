@@ -27,22 +27,6 @@ public sealed class RedisPubSubProviderTests
     #region Constructor Tests
 
     [Fact]
-    public void Constructor_WithNullConnection_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new RedisPubSubProvider(null!, _logger));
-    }
-
-    [Fact]
-    public void Constructor_WithNullLogger_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new RedisPubSubProvider(_connectionMultiplexer, null!));
-    }
-
-    [Fact]
     public void Constructor_WithValidParameters_CreatesInstance()
     {
         // Act
@@ -55,28 +39,6 @@ public sealed class RedisPubSubProviderTests
     #endregion
 
     #region PublishAsync (string) Tests
-
-    [Fact]
-    public async Task PublishAsync_String_WithNullChannel_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var provider = CreateProvider();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            provider.PublishAsync(null!, "message", CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task PublishAsync_String_WithNullMessage_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var provider = CreateProvider();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            provider.PublishAsync("channel", null!, CancellationToken.None));
-    }
 
     [Fact]
     public async Task PublishAsync_String_WithCancellationRequested_ThrowsOperationCanceledException()
@@ -115,17 +77,6 @@ public sealed class RedisPubSubProviderTests
     #region PublishAsync<T> Tests
 
     [Fact]
-    public async Task PublishAsync_Generic_WithNullChannel_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var provider = CreateProvider();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            provider.PublishAsync(null!, new TestMessage("data"), CancellationToken.None));
-    }
-
-    [Fact]
     public async Task PublishAsync_Generic_WithCancellationRequested_ThrowsOperationCanceledException()
     {
         // Arrange
@@ -162,28 +113,6 @@ public sealed class RedisPubSubProviderTests
     #region SubscribeAsync (string handler) Tests
 
     [Fact]
-    public async Task SubscribeAsync_String_WithNullChannel_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var provider = CreateProvider();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            provider.SubscribeAsync(null!, _ => Task.CompletedTask, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task SubscribeAsync_String_WithNullHandler_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var provider = CreateProvider();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            provider.SubscribeAsync("channel", (Func<string, Task>)null!, CancellationToken.None));
-    }
-
-    [Fact]
     public async Task SubscribeAsync_String_WithCancellationRequested_ThrowsOperationCanceledException()
     {
         // Arrange
@@ -213,28 +142,6 @@ public sealed class RedisPubSubProviderTests
     #endregion
 
     #region SubscribeAsync<T> Tests
-
-    [Fact]
-    public async Task SubscribeAsync_Generic_WithNullChannel_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var provider = CreateProvider();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            provider.SubscribeAsync<TestMessage>(null!, _ => Task.CompletedTask, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task SubscribeAsync_Generic_WithNullHandler_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var provider = CreateProvider();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            provider.SubscribeAsync("channel", (Func<TestMessage, Task>)null!, CancellationToken.None));
-    }
 
     [Fact]
     public async Task SubscribeAsync_Generic_WithCancellationRequested_ThrowsOperationCanceledException()
@@ -271,28 +178,6 @@ public sealed class RedisPubSubProviderTests
     #region SubscribePatternAsync Tests
 
     [Fact]
-    public async Task SubscribePatternAsync_WithNullPattern_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var provider = CreateProvider();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            provider.SubscribePatternAsync(null!, (_, _) => Task.CompletedTask, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task SubscribePatternAsync_WithNullHandler_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var provider = CreateProvider();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            provider.SubscribePatternAsync("pattern:*", null!, CancellationToken.None));
-    }
-
-    [Fact]
     public async Task SubscribePatternAsync_WithCancellationRequested_ThrowsOperationCanceledException()
     {
         // Arrange
@@ -327,17 +212,6 @@ public sealed class RedisPubSubProviderTests
     #region UnsubscribeAsync Tests
 
     [Fact]
-    public async Task UnsubscribeAsync_WithNullChannel_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var provider = CreateProvider();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            provider.UnsubscribeAsync(null!, CancellationToken.None));
-    }
-
-    [Fact]
     public async Task UnsubscribeAsync_WithCancellationRequested_ThrowsOperationCanceledException()
     {
         // Arrange
@@ -370,17 +244,6 @@ public sealed class RedisPubSubProviderTests
     #region UnsubscribePatternAsync Tests
 
     [Fact]
-    public async Task UnsubscribePatternAsync_WithNullPattern_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var provider = CreateProvider();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            provider.UnsubscribePatternAsync(null!, CancellationToken.None));
-    }
-
-    [Fact]
     public async Task UnsubscribePatternAsync_WithCancellationRequested_ThrowsOperationCanceledException()
     {
         // Arrange
@@ -411,17 +274,6 @@ public sealed class RedisPubSubProviderTests
     #endregion
 
     #region GetSubscriberCountAsync Tests
-
-    [Fact]
-    public async Task GetSubscriberCountAsync_WithNullChannel_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var provider = CreateProvider();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            provider.GetSubscriberCountAsync(null!, CancellationToken.None));
-    }
 
     [Fact]
     public async Task GetSubscriberCountAsync_WithCancellationRequested_ThrowsOperationCanceledException()

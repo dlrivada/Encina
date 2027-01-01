@@ -6,6 +6,7 @@ using Encina.Audit.Marten.Crypto;
 using Encina.Audit.Marten.Events;
 using Encina.Audit.Marten.Projections;
 using Encina.IntegrationTests.Infrastructure.Marten.Fixtures;
+using Encina.TestInfrastructure.AuditMarten;
 
 using JasperFx;
 using JasperFx.Events.Daemon;
@@ -414,8 +415,8 @@ public sealed class AuditProjectionUnreadableEventIntegrationTests(MartenFixture
     private async Task DestroyAsync(KeyDestructionReference? erasureReference)
     {
         await using var session = _store!.LightweightSession();
-        var keys = new MartenTemporalKeyProvider(
-            session, TimeProvider.System, _loggerFactory!.CreateLogger<MartenTemporalKeyProvider>());
+        var keys = AuditMartenTestFactory.CreateTemporalKeyProvider(
+            session, logger: _loggerFactory!.CreateLogger<MartenTemporalKeyProvider>());
 
         var destroyed = await keys.DestroyKeysBeforeAsync(
             new DateTime(2020, 2, 1, 0, 0, 0, DateTimeKind.Utc), TemporalKeyGranularity.Monthly, erasureReference);

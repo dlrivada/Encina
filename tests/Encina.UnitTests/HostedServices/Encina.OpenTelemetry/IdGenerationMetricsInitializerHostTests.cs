@@ -16,9 +16,13 @@ public sealed class IdGenerationMetricsInitializerHostTests
     public async Task HostStart_PublishesTheIdGenerationInstrumentsAndStopsWithoutWarningOrError()
     {
         using var host = BuildHost<IdGenerationMetricsInitializer>();
+        var initializer = OpenTelemetryBHostHarness.Initializer<IdGenerationMetricsInitializer>(host);
+        OpenTelemetryBHostHarness.HoldsMetrics(initializer).ShouldBeFalse();
 
         await host.StartAsync();
-        var published = PublishedInstruments("encina.id_generation.");
+        // The instruments below may come from an earlier host; the field is what this start created.
+        OpenTelemetryBHostHarness.HoldsMetrics(initializer).ShouldBeTrue();
+        var published = PublishedInstruments("encina.id_generation.").Select(instrument => instrument.Name).ToList();
         ShouldNotBeStopping(host);
         await host.StopAsync();
 

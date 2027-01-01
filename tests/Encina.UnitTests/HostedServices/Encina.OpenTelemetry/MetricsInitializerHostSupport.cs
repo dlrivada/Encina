@@ -19,10 +19,15 @@ internal static class MetricsInitializerHostSupport
     /// </summary>
     public const string CollectionName = "OpenTelemetry-MetricsInitializerHosts";
 
-    /// <summary>Gets the names of the published <c>Encina</c> instruments that start with a prefix.</summary>
-    public static IReadOnlyList<string> PublishedInstruments(string namePrefix)
+    /// <summary>
+    /// Gets the published <c>Encina</c> instruments that start with a prefix. The meter is static, so the
+    /// result includes the instruments of earlier hosts: it is no proof that the current host created
+    /// one. An observable instrument is never reused, so the difference between two results is what the
+    /// code in between registered.
+    /// </summary>
+    public static IReadOnlyList<Instrument> PublishedInstruments(string namePrefix)
     {
-        var names = new List<string>();
+        var instruments = new List<Instrument>();
         using var listener = new MeterListener
         {
             InstrumentPublished = (instrument, _) =>
@@ -30,13 +35,17 @@ internal static class MetricsInitializerHostSupport
                 if (instrument.Meter.Name == "Encina"
                     && instrument.Name.StartsWith(namePrefix, StringComparison.Ordinal))
                 {
-                    names.Add(instrument.Name);
+                    instruments.Add(instrument);
                 }
             }
         };
         listener.Start();
-        return names;
+        return instruments;
     }
+
+    /// <summary>Gets the observable instruments among <see cref="PublishedInstruments"/>.</summary>
+    public static IReadOnlyList<Instrument> ObservableInstruments(string namePrefix) =>
+        [.. PublishedInstruments(namePrefix).Where(instrument => instrument.IsObservable)];
 
     /// <summary>
     /// Builds a host with the public registration and fake logging, and fails if it does not

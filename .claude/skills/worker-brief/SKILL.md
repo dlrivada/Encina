@@ -57,7 +57,7 @@ Rules:
 - Verify: <commands from §3 for this kind of change, with <wt> filled in>. Paste the actual output in the report.
 - CRAP (mandatory when the diff touches src/): "CRAP <= 10" as a sentence is not enough (PR #1420 failed 16
   touched methods, untested ones that a mechanical sync-to-async change re-touched). Run the tests that cover
-  the changed files, one project per flag: dotnet test <wt>\tests\Encina.<Flag>Tests --collect "XPlat Code Coverage"
+  the changed files, one project per flag: dotnet test <wt>\tests\Encina.<Flag>Tests -maxcpucount:2 --collect "XPlat Code Coverage"
   --results-directory <wt>\artifacts\coverage\<Flag>Tests (naming the project matters: without it every test
   project writes to one folder and is counted as one flag; every flag that exercises them, one folder per flag: UnitTests, GuardTests, ContractTests, PropertyTests,
   IntegrationTests; coverage-report.cs classifies its inputs by these names, so one set of runs feeds both
@@ -134,9 +134,9 @@ Fill `<wt>` in every command. Each one either starts with `Set-Location <wt>;` o
 
 | Change | Commands |
 |---|---|
-| C# in `src/` | `Set-Location <wt>; dotnet build <wt>\Encina.slnx -c Release` (0 warnings); the affected test projects with `dotnet test <wt>\tests\<Project>\<Project>.csproj --filter <...> --results-directory <wt>\artifacts\test-results`; `Set-Location <wt>; dotnet format <wt>\Encina.slnx --verify-no-changes --include <files>` |
+| C# in `src/` | `Set-Location <wt>; dotnet build <wt>\Encina.slnx -c Release -maxcpucount:2` (0 warnings); the affected test projects with `dotnet test <wt>\tests\<Project>\<Project>.csproj -maxcpucount:2 --filter <...> --results-directory <wt>\artifacts\test-results`; `Set-Location <wt>; dotnet format <wt>\Encina.slnx --verify-no-changes --include <files>` |
 | Public API | the above, plus `PublicAPI.Unshipped.txt` updated by `mechanical-fixer` (RS0016/RS0017 clean) |
-| Tests only | `dotnet test <wt>\tests\<Project>\<Project>.csproj --filter <new classes> --results-directory <wt>\artifacts\test-results`, run twice for determinism |
+| Tests only | `dotnet test <wt>\tests\<Project>\<Project>.csproj -maxcpucount:2 --filter <new classes> --results-directory <wt>\artifacts\test-results`, run twice for determinism |
 | `.github/scripts/*.cs` | `Set-Location <wt>; dotnet run --file <wt>\.github\scripts\<script>.cs -- <the mode the change touches>` against a real input |
 | Hooks in `.claude/hooks` | `Set-Location <wt>` as its own tool call first, not chained in the same statement (hooks load from the main checkout, so the live copies govern the worker; see `.claude/agents/README.md`, "Where hooks load from"), then `pwsh -NoProfile -File <wt>\.claude\hooks\tests\Test-Hooks.ps1`, plus an AST parse of each changed hook: `[System.Management.Automation.Language.Parser]::ParseFile('<wt>\.claude\hooks\<hook>.ps1', [ref]$null, [ref]$errors)` with `$errors` empty |
 | Changelog fragment | `Set-Location <wt>; dotnet run --file <wt>\.github\scripts\changelog-fragments.cs -- --check` |

@@ -66,8 +66,12 @@ public sealed class MessagingStoreMetricsInitializerHostTests
     public async Task HostStartWithoutCallbacks_StartsAndStopsWithoutGauges()
     {
         using var host = BuildHost<MessagingStoreMetricsInitializer>();
+        var outboxBefore = ObservableInstruments("encina.outbox.");
+        var sagaBefore = ObservableInstruments("encina.saga.");
 
         await host.StartAsync();
+        ObservableInstruments("encina.outbox.").Except(outboxBefore).ShouldBeEmpty();
+        ObservableInstruments("encina.saga.").Except(sagaBefore).ShouldBeEmpty();
         ShouldNotBeStopping(host);
         await host.StopAsync();
 

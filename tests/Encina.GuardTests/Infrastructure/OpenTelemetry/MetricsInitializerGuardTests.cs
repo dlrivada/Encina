@@ -36,12 +36,6 @@ public sealed class MetricsInitializerGuardTests
         return created;
     }
 
-    private static async Task StartAndStop(IHostedService initializer)
-    {
-        await Should.NotThrowAsync(() => initializer.StartAsync(CancellationToken.None));
-        await Should.NotThrowAsync(() => initializer.StopAsync(CancellationToken.None));
-    }
-
     private static ServiceProvider Provider(Action<IServiceCollection>? configure = null)
     {
         var services = new ServiceCollection();
@@ -107,14 +101,26 @@ public sealed class MetricsInitializerGuardTests
     }
 
     [Fact]
-    public async Task DatabasePoolMetricsInitializer_WithoutAHealthMonitor_StartsAndStops() =>
-        await StartAndStop(new DatabasePoolMetricsInitializer(Provider()));
+    public async Task DatabasePoolMetricsInitializer_WithoutAHealthMonitor_CreatesNothing()
+    {
+        await using var provider = Provider();
+
+        (await StartThenStopAsync(new DatabasePoolMetricsInitializer(provider))).ShouldBeFalse();
+    }
 
     [Fact]
-    public async Task ShardedCdcMetricsInitializer_WithoutCallbacks_StartsAndStops() =>
-        await StartAndStop(new ShardedCdcMetricsInitializer(Provider()));
+    public async Task ShardedCdcMetricsInitializer_WithoutCallbacks_CreatesNothing()
+    {
+        await using var provider = Provider();
+
+        (await StartThenStopAsync(new ShardedCdcMetricsInitializer(provider))).ShouldBeFalse();
+    }
 
     [Fact]
-    public async Task MessagingStoreMetricsInitializer_WithoutCallbacks_StartsAndStops() =>
-        await StartAndStop(new MessagingStoreMetricsInitializer(Provider()));
+    public async Task MessagingStoreMetricsInitializer_WithoutCallbacks_CreatesMetrics()
+    {
+        await using var provider = Provider();
+
+        (await StartThenStopAsync(new MessagingStoreMetricsInitializer(provider))).ShouldBeTrue();
+    }
 }

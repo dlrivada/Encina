@@ -36,30 +36,6 @@ public class DistributedIdempotencyPipelineBehaviorTests
     #region Constructor Tests
 
     [Fact]
-    public void Constructor_WithNullCacheProvider_ThrowsArgumentNullException()
-    {
-        // Arrange & Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new DistributedIdempotencyPipelineBehavior<IdempotentTestCommand, string>(null!, _options, _logger));
-    }
-
-    [Fact]
-    public void Constructor_WithNullOptions_ThrowsArgumentNullException()
-    {
-        // Arrange & Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new DistributedIdempotencyPipelineBehavior<IdempotentTestCommand, string>(_cacheProvider, null!, _logger));
-    }
-
-    [Fact]
-    public void Constructor_WithNullLogger_ThrowsArgumentNullException()
-    {
-        // Arrange & Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new DistributedIdempotencyPipelineBehavior<IdempotentTestCommand, string>(_cacheProvider, _options, null!));
-    }
-
-    [Fact]
     public void Constructor_WithValidParameters_CreatesInstance()
     {
         // Arrange & Act
@@ -254,57 +230,35 @@ public class DistributedIdempotencyPipelineBehaviorTests
         });
     }
 
-    #endregion
-
-    #region Handle Tests - Argument Validation
-
     [Fact]
-    public async Task Handle_WithNullRequest_ThrowsArgumentNullException()
+    public async Task Handle_WhenHandlerReturnsValidationFailure_StoredEntryDoesNotKeepTheDetails()
     {
         // Arrange
+        const string marker = "submitted-value-marker-3415";
         var behavior = CreateBehavior();
-        var context = CreateRequestContext(idempotencyKey: "key");
+        var context = CreateRequestContext(idempotencyKey: "validation-key", tenantId: "tenant-1");
+        var handlerError = EncinaErrors.Validation(
+            "Validation failed",
+            new Dictionary<string, object?>
+            {
+                [EncinaErrorMetadataKeys.ValidationErrors] =
+                    new[] { new global::Encina.Validation.ValidationError("Data", marker) }
+            });
 
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            behavior.Handle(
-                null!,
-                context,
-                () => ValueTask.FromResult(Right<EncinaError, string>("result")),
-                CancellationToken.None).AsTask());
-    }
+        // Act
+        await behavior.Handle(
+            new IdempotentTestCommand("test"),
+            context,
+            () => ValueTask.FromResult(Left<EncinaError, string>(handlerError)),
+            CancellationToken.None);
 
-    [Fact]
-    public async Task Handle_WithNullContext_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var behavior = CreateBehavior();
-        var command = new IdempotentTestCommand("test");
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            behavior.Handle(
-                command,
-                null!,
-                () => ValueTask.FromResult(Right<EncinaError, string>("result")),
-                CancellationToken.None).AsTask());
-    }
-
-    [Fact]
-    public async Task Handle_WithNullNextStep_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var behavior = CreateBehavior();
-        var command = new IdempotentTestCommand("test");
-        var context = CreateRequestContext(idempotencyKey: "key");
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            behavior.Handle(
-                command,
-                context,
-                null!,
-                CancellationToken.None).AsTask());
+        // Assert: the last write is the entry with the outcome
+        var stored = _cacheProvider.ReceivedCalls()
+            .Last(call => call.GetMethodInfo().Name == nameof(ICacheProvider.SetAsync))
+            .GetArguments()[1]!;
+        var json = System.Text.Json.JsonSerializer.Serialize(stored, stored.GetType());
+        json.ShouldContain(EncinaErrorCodes.ValidationFailed);
+        json.ShouldNotContain(marker);
     }
 
     #endregion

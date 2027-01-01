@@ -79,11 +79,13 @@ public sealed class DatabasePoolMetricsInitializerHostTests
     }
 
     [Fact]
-    public async Task HostStartWithoutAMonitor_StartsAndStopsCleanly()
+    public async Task HostStartWithoutAMonitor_RegistersNoGaugeAndStopsCleanly()
     {
         using var host = BuildHost<DatabasePoolMetricsInitializer>();
+        var before = ObservableInstruments("Encina.db.");
 
         await host.StartAsync();
+        ObservableInstruments("Encina.db.").Except(before).ShouldBeEmpty();
         ShouldNotBeStopping(host);
         await host.StopAsync();
 

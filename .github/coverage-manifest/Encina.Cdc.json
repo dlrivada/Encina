@@ -130,14 +130,23 @@
         "guard"
       ],
       "defaultRule": "*Configuration.cs",
-      "reason": "Fluent builder with argument guards on public methods"
+      "reason": "Fluent builder with argument guards on public methods",
+      "targets": { "unit": 70, "guard": 20 },
+      "justifications": {
+        "unit": "Unit tests drive the fluent builder methods they register through (measured 70% on 2026-12-30).",
+        "guard": "Guard tests run the argument checks of the builder methods (measured 20% on 2026-12-30)."
+      }
     },
     "CdcLog.cs": {
       "defaultTests": [
         "unit"
       ],
       "defaultRule": "*Log.cs",
-      "reason": "LoggerMessage source-generated file — no guards, no invariants"
+      "reason": "LoggerMessage source-generated file — no guards, no invariants",
+      "targets": { "unit": 0 },
+      "justifications": {
+        "unit": "Source-generated LoggerMessage methods in a class marked ExcludeFromCodeCoverage, so the file has no coverable lines."
+      }
     },
     "CdcOptions.cs": {
       "defaultTests": [
@@ -145,7 +154,12 @@
         "property"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO with defaults, ranges, and invariants (batch size, retries, intervals, filter behavior)"
+      "reason": "Configuration POCO with defaults, ranges, and invariants (batch size, retries, intervals, filter behavior)",
+      "targets": { "unit": 100, "property": 75 },
+      "justifications": {
+        "unit": "Unit tests read every option property and default (measured 100% on 2026-12-30).",
+        "property": "Property tests exercise the retry, batch and interval invariants of the options (measured 75% on 2026-12-30)."
+      }
     },
     "ChangeContext.cs": {
       "defaultTests": [
@@ -342,7 +356,12 @@
         "guard"
       ],
       "defaultRule": "*Processor.cs",
-      "reason": "Background processor with constructor null guards and mockeable dependencies"
+      "reason": "Background processor with constructor null guards and mockeable dependencies",
+      "targets": { "unit": 95, "guard": 35 },
+      "justifications": {
+        "unit": "CdcProcessorRetryTests and CdcProcessorDeadLetterTests drive the real processor through retry, dead letter, position and cancellation paths (measured 96.41% on 2026-12-30, #2343).",
+        "guard": "Guard tests run the constructor checks and the missing-service failure path up to the placeholder dead letter entry; event retry paths stay with the unit flag (measured 37.44% on 2026-12-30)."
+      }
     },
     "Processing/InMemoryCdcPositionStore.cs": {
       "defaultTests": [

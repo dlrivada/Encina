@@ -35,17 +35,29 @@ public class GDPRErrorsTests
     }
 
     [Fact]
-    public void RegistryLookupFailed_ShouldContainInnerError()
+    public void RegistryLookupFailed_ShouldNameRequestTypeAndCarryOnlyTheInnerErrorCode()
     {
         // Arrange
-        var inner = EncinaError.New("Database connection failed");
+        var inner = EncinaErrors.Create("inner.code", ErrorCategory.Internal, "SECRET-42");
 
         // Act
         var error = GDPRErrors.RegistryLookupFailed(typeof(string), inner);
 
         // Assert
-        error.Message.ShouldContain("String");
-        error.Message.ShouldContain("Database connection failed");
+        error.Message.ShouldBe("Failed to look up processing activity for 'String'.");
+        var details = error.GetDetails();
+        details["innerErrorCode"].ShouldBe("inner.code");
+        details.ContainsKey("innerError").ShouldBeFalse();
+        details.Values.ShouldNotContain(value => value != null && value.ToString()!.Contains("SECRET-42"));
+    }
+
+    [Fact]
+    public void RegistryLookupFailed_InnerErrorWithoutCode_ShouldRecordUnknownCode()
+    {
+        var error = GDPRErrors.RegistryLookupFailed(typeof(string), EncinaError.New("SECRET-42"));
+
+        error.Message.ShouldNotContain("SECRET-42");
+        error.GetDetails()["innerErrorCode"].ShouldBe("encina.unknown");
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using LanguageExt;
 using static LanguageExt.Prelude;
 
@@ -68,8 +69,10 @@ public sealed class ValidationOrchestrator
             if (result.IsInvalid)
             {
                 var errorMessage = result.ToErrorMessage(typeof(TRequest).Name);
+                var details = ImmutableDictionary<string, object?>.Empty
+                    .Add(EncinaErrorMetadataKeys.ValidationErrors, result.Errors);
                 return Left<EncinaError, Unit>(
-                    EncinaErrors.Create(EncinaErrorCodes.ValidationFailed, ErrorCategory.Validation, errorMessage));
+                    EncinaErrors.Validation(errorMessage, details));
             }
 
             return Right<EncinaError, Unit>(Unit.Default); // NOSONAR S6966: LanguageExt Right is a pure function

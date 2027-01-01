@@ -1,8 +1,8 @@
 namespace Encina;
 
 /// <summary>
-/// Well-known keys of the details dictionary of an <see cref="EncinaError"/> that protocol hosts read to write
-/// response headers (ADR-062).
+/// Well-known keys of the details dictionary of an <see cref="EncinaError"/>: structured data that travels with
+/// the error, such as the values protocol hosts write as response headers (ADR-062).
 /// </summary>
 /// <example>
 /// <code>
@@ -26,4 +26,11 @@ public static class EncinaErrorMetadataKeys
     /// scheme name). Every 401 carries <c>WWW-Authenticate</c>: this value when present, otherwise <c>Bearer</c>.
     /// </summary>
     public const string AuthenticateChallenge = "encina.authenticate_challenge";
+
+    /// <summary>
+    /// The field errors of a failed validation, as an <see cref="IReadOnlyList{T}"/> of
+    /// <see cref="Validation.ValidationError"/>. Read it with
+    /// <see cref="Validation.ValidationErrorExtensions.GetValidationErrors(EncinaError)"/>.
+    /// </summary>
+    public const string ValidationErrors = "encina.validation_errors";
 }

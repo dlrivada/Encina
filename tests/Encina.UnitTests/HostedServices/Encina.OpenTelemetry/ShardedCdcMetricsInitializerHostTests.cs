@@ -77,11 +77,13 @@ public sealed class ShardedCdcMetricsInitializerHostTests
     }
 
     [Fact]
-    public async Task HostStartWithoutCallbacks_StartsAndStopsCleanly()
+    public async Task HostStartWithoutCallbacks_RegistersNoGaugeAndStopsCleanly()
     {
         using var host = BuildHost<ShardedCdcMetricsInitializer>();
+        var before = ObservableInstruments("encina.cdc.sharded.");
 
         await host.StartAsync();
+        ObservableInstruments("encina.cdc.sharded.").Except(before).ShouldBeEmpty();
         ShouldNotBeStopping(host);
         await host.StopAsync();
 
