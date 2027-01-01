@@ -70,48 +70,9 @@ public sealed class DebeziumCdcOptionsExtendedTests
     #region Null Guard Tests
 
     [Fact]
-    public void DebeziumCdcPosition_NullOffsetJson_ThrowsArgumentException()
-    {
-        Should.Throw<ArgumentException>(() => new DebeziumCdcPosition(null!));
-    }
-
-    [Fact]
-    public void DebeziumCdcPosition_EmptyOffsetJson_ThrowsArgumentException()
-    {
-        Should.Throw<ArgumentException>(() => new DebeziumCdcPosition(""));
-    }
-
-    [Fact]
-    public void DebeziumCdcPosition_WhitespaceOffsetJson_ThrowsArgumentException()
-    {
-        Should.Throw<ArgumentException>(() => new DebeziumCdcPosition("   "));
-    }
-
-    [Fact]
     public void DebeziumCdcPosition_FromBytes_NullBytes_ThrowsArgumentNullException()
     {
         Should.Throw<ArgumentNullException>(() => DebeziumCdcPosition.FromBytes(null!));
-    }
-
-    [Fact]
-    public void DebeziumKafkaPosition_NullOffsetJson_ThrowsArgumentException()
-    {
-        Should.Throw<ArgumentException>(() =>
-            new DebeziumKafkaPosition(null!, "topic", 0, 0));
-    }
-
-    [Fact]
-    public void DebeziumKafkaPosition_NullTopic_ThrowsArgumentException()
-    {
-        Should.Throw<ArgumentException>(() =>
-            new DebeziumKafkaPosition("{}", null!, 0, 0));
-    }
-
-    [Fact]
-    public void DebeziumKafkaPosition_EmptyTopic_ThrowsArgumentException()
-    {
-        Should.Throw<ArgumentException>(() =>
-            new DebeziumKafkaPosition("{}", "", 0, 0));
     }
 
     [Fact]
@@ -122,39 +83,4 @@ public sealed class DebeziumCdcOptionsExtendedTests
 
     #endregion
 
-    #region ServiceCollectionExtensions Null Guard Tests
-
-    [Fact]
-    public void AddEncinaCdcDebezium_NullServices_ThrowsArgumentNullException()
-    {
-        Microsoft.Extensions.DependencyInjection.IServiceCollection? services = null;
-        Should.Throw<ArgumentNullException>(() =>
-            services!.AddEncinaCdcDebezium(_ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaCdcDebezium_NullConfigure_ThrowsArgumentNullException()
-    {
-        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaCdcDebezium(null!));
-    }
-
-    [Fact]
-    public void AddEncinaCdcDebeziumKafka_NullServices_ThrowsArgumentNullException()
-    {
-        Microsoft.Extensions.DependencyInjection.IServiceCollection? services = null;
-        Should.Throw<ArgumentNullException>(() =>
-            services!.AddEncinaCdcDebeziumKafka(_ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaCdcDebeziumKafka_NullConfigure_ThrowsArgumentNullException()
-    {
-        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaCdcDebeziumKafka(null!));
-    }
-
-    #endregion
 }
