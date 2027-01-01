@@ -1,7 +1,7 @@
 {
   "package": "Encina.AspNetCore",
   "generated": "2026-04-13T00:00:00Z",
-  "totalFiles": 28,
+  "totalFiles": 29,
   "targets": {
     "unit": 60,
     "guard": 15,
@@ -231,10 +231,10 @@
       ],
       "defaultRule": "*Extensions.cs",
       "reason": "Error mapper converting EncinaError to ProblemDetails; unit tests cover all code paths, guard tests cover null-parameter checks",
-      "targets": { "unit": 100, "guard": 60 },
+      "targets": { "unit": 100, "guard": 70 },
       "justifications": {
         "unit": "Status, title, Retry-After and WWW-Authenticate headers and the ToActionResult wrapper all come from the category table, and every branch is executed through the real ToProblemDetails in unit tests.",
-        "guard": "Guard tests run the null httpContext and null error checks of ToProblemDetails and ToActionResult and one valid-context conversion that executes the mapping body once, while the full category table stays with the unit flag (measured 62.69% on 2026-12-08, #4567)."
+        "guard": "Guard tests run the null httpContext and null error checks of ToProblemDetails and ToActionResult, valid-context conversions including a validation failure with null entries and a malformed entry, and one executed ToActionResult that writes the response, while the full category table stays with the unit flag (measured 73.63% on 2027-01-01, #3415)."
       }
     },
     "ProblemDetailsStartupLog.cs": {
@@ -259,6 +259,19 @@
       "defaultTests": [],
       "defaultRule": "AssemblyInfo.cs",
       "reason": "Assembly metadata — no executable code"
+    },
+    "ValidationProblemErrors.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Internal builder of the errors member of a validation 400 (#3415): caps, truncation marker, generic text and fail-closed handling of malformed field errors",
+      "targets": { "unit": 100, "guard": 75 },
+      "justifications": {
+        "unit": "Every branch (options off, non-validation category, missing, malformed, empty and null entries, each cap at and over its limit, surrogate-safe truncation, messages on and off) has a unit test through the real ToProblemDetails.",
+        "guard": "The guard tests drive ToProblemDetails and ToActionResult with null entries, a null property and message, a malformed entry and a valid field error, which runs the grouping and fail-closed paths; the cap branches stay with the unit flag."
+      }
     },
     "ServiceCollectionExtensions.cs": {
       "defaultTests": [
