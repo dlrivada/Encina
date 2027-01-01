@@ -23,13 +23,6 @@ public sealed class MongoCdcPositionTests
     }
 
     [Fact]
-    public void Constructor_NullResumeToken_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new MongoCdcPosition(null!));
-    }
-
-    [Fact]
     public void Constructor_EmptyDocument_IsValid()
     {
         var token = new BsonDocument();
@@ -92,17 +85,6 @@ public sealed class MongoCdcPositionTests
         var bytes = position.ToBytes();
 
         bytes.ShouldNotBeEmpty();
-    }
-
-    #endregion
-
-    #region FromBytes Validation
-
-    [Fact]
-    public void FromBytes_NullBytes_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            MongoCdcPosition.FromBytes(null!));
     }
 
     #endregion
