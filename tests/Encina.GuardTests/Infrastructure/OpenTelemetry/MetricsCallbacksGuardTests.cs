@@ -101,4 +101,17 @@ public sealed class MetricsCallbacksGuardTests
     }
 
     #endregion
+
+    #region ColocationMetrics
+
+    [Fact]
+    public void ColocationMetrics_NullRegistry_ThrowsArgumentNullException()
+    {
+        var act = () => new ColocationMetrics(null!);
+
+        var ex = Should.Throw<ArgumentNullException>(act);
+        ex.ParamName.ShouldBe("registry");
+    }
+
+    #endregion
 }

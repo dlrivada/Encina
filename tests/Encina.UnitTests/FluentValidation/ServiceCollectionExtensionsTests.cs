@@ -114,17 +114,8 @@ public sealed class ServiceCollectionExtensionsTests
         descriptor.Lifetime.ShouldBe(ServiceLifetime.Transient);
     }
 
-    [Fact]
-    public void AddEncinaFluentValidation_WithNullServices_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection services = null!;
-        var assembly = typeof(ServiceCollectionExtensionsTests).Assembly;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => services.AddEncinaFluentValidation(assembly));
-    }
-
+    // Kept on purpose (#5975): the guard twin covers the argument check, but this is the only unit test that
+    // reaches the explicit `throw` line of the default overload; deleting it would lower the unit line coverage.
     [Fact]
     public void AddEncinaFluentValidation_WithNullAssemblies_ShouldThrowArgumentNullException()
     {
@@ -133,16 +124,6 @@ public sealed class ServiceCollectionExtensionsTests
 
         // Act & Assert
         Should.Throw<ArgumentNullException>(() => services.AddEncinaFluentValidation(null!));
-    }
-
-    [Fact]
-    public void AddEncinaFluentValidation_WithEmptyAssemblies_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => services.AddEncinaFluentValidation(Array.Empty<System.Reflection.Assembly>()));
     }
 
     [Fact]

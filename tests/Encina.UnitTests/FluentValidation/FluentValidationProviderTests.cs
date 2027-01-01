@@ -379,41 +379,6 @@ public sealed class FluentValidationProviderTests
 
     #endregion
 
-    #region Guard Clause Tests
-
-    [Fact]
-    public async Task ValidateAsync_WithNullRequest_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        using var scope = CreateProvider<RequiredFieldRequest, RequiredFieldValidator>();
-        var context = new TestRequestContext();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await scope.Provider.ValidateAsync<RequiredFieldRequest>(null!, context, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task ValidateAsync_WithNullContext_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        using var scope = CreateProvider<RequiredFieldRequest, RequiredFieldValidator>();
-        var request = new RequiredFieldRequest("John");
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await scope.Provider.ValidateAsync(request, null!, CancellationToken.None));
-    }
-
-    [Fact]
-    public void Constructor_WithNullServiceProvider_ShouldThrowArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => new FluentValidationProvider(null!));
-    }
-
-    #endregion
-
     #region Helper Methods
 
     /// <summary>
