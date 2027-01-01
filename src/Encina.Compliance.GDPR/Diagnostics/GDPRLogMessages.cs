@@ -109,7 +109,7 @@ internal static class GDPRLogMessages
 
     private static readonly Action<ILogger, string, Exception?> AutoRegistrationSkippedDef =
         LoggerMessage.Define<string>(
-            LogLevel.Debug,
+            LogLevel.Warning,
             new EventId(8108, nameof(AutoRegistrationSkipped)),
             "GDPR auto-registration skipped. Registry type '{RegistryType}' does not support attribute scanning.");
 

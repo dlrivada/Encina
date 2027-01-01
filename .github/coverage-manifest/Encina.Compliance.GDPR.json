@@ -84,7 +84,15 @@
     "Diagnostics/GDPRLogMessages.cs": {
       "defaultTests": [],
       "defaultRule": "*LogMessages.cs",
-      "reason": "Source-generated [LoggerMessage] delegates"
+      "reason": "Source-generated [LoggerMessage] delegates",
+      "targets": {
+        "unit": 94,
+        "guard": 94
+      },
+      "justifications": {
+        "unit": "The GDPR unit tests write nearly every log entry (measured 94.1%); the remaining lines are the RoPA export delegates 8109-8111, which no code calls.",
+        "guard": "The GDPR guard tests write nearly every log entry (measured 94.1%); the remaining lines are the RoPA export delegates 8109-8111, which no code calls."
+      }
     },
     "Diagnostics/LawfulBasisDiagnostics.cs": {
       "defaultTests": [
@@ -174,7 +182,15 @@
         "guard"
       ],
       "defaultRule": "*HostedService.cs",
-      "reason": "Hosted service — StartAsync/StopAsync testable with mocks"
+      "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 100
+      },
+      "justifications": {
+        "unit": "Host tests build a real host through AddEncinaGDPR with a scoped, an in-memory singleton and a custom registry and run StartAsync and StopAsync (measured 100%).",
+        "guard": "Guard tests reject each null constructor argument and run StartAsync with an in-memory and a custom registry (measured 100%)."
+      }
     },
     "GDPRCompliancePipelineBehavior.cs": {
       "defaultTests": [

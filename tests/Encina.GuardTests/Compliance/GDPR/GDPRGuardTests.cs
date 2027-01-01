@@ -157,6 +157,28 @@ public class GDPRGuardTests
         ex.ParamName.ShouldBe("entity");
     }
 
+    // -- GDPRAutoRegistrationHostedService --
+
+    [Theory]
+    [InlineData("scopeFactory")]
+    [InlineData("descriptor")]
+    [InlineData("timeProvider")]
+    [InlineData("logger")]
+    public void HostedService_Constructor_NullArgument_Throws(string parameter)
+    {
+        var scopeFactory = Substitute.For<IServiceScopeFactory>();
+        var descriptor = new GDPRAutoRegistrationDescriptor([]);
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<GDPRAutoRegistrationHostedService>.Instance;
+
+        var exception = Should.Throw<ArgumentNullException>(() => new GDPRAutoRegistrationHostedService(
+            parameter == "scopeFactory" ? null! : scopeFactory,
+            parameter == "descriptor" ? null! : descriptor,
+            parameter == "timeProvider" ? null! : TimeProvider.System,
+            parameter == "logger" ? null! : logger));
+
+        exception.ParamName.ShouldBe(parameter);
+    }
+
     // Test stub
     private sealed record TestCommand : ICommand<LanguageExt.Unit>;
 }
