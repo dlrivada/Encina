@@ -167,7 +167,13 @@ Use the profile of your branch in the first command (`minor`, `rc` or `final`). 
 dotnet run --file .github/scripts/release-readiness.cs -- --evaluate --facts docs/releases/v0.14.0/facts.json --from-branch release/v0.14.0 --signoff docs/releases/v0.14.0/checklist.md
 ```
 
-How to check it worked: no blocking item is `FAIL` or `PENDING`, apart from manual items you have not answered and `ci-full-on-sha` with the items that alias it, which may fail because they read the checkout's `HEAD`, not yet the release commit (the pull request gate checks them again below). On the `rc` and `final` profiles, also expect on this first pass `facts-committed` and `evidence-report-committed` to fail, because `--collect` looked for their files before they were written (run the second and third commands again to clear them), and, without `RELEASE_GATE_APP_TOKEN` in your shell, `branch-protection-exact`, `secret-scanning-no-alerts` and `dependabot-no-alerts` to fail and `attest-secret-scanning` and `attest-dependabot` to be `PENDING` (ticking an [attestation](#set-up-the-github-app-for-alert-facts) clears it and its alert item). While any blocking item is `FAIL` or `PENDING`, the `SUMMARY` line ends in `result=FAIL`; otherwise it ends in `result=PASS` and the exit code is 0. The evaluation rejects facts older than 24 hours, so run it soon after the collection.
+How to check it worked: no blocking item is `FAIL` or `PENDING`, apart from the ones below. While any blocking item is, the `SUMMARY` line ends in `result=FAIL`; otherwise it ends in `result=PASS` and the exit code is 0.
+
+- Every profile: manual items you have not answered yet, and `ci-full-on-sha` with the items that alias it. These read the checkout's `HEAD`, which is not yet the release commit; the pull request gate checks them again below.
+- `rc` and `final`, first pass only: `facts-committed` and `evidence-report-committed`, because `--collect` looked for their files before they were written. Run the second and third commands again to clear them.
+- `rc` and `final`, without `RELEASE_GATE_APP_TOKEN` in your shell: `branch-protection-exact`, `secret-scanning-no-alerts` and `dependabot-no-alerts` fail, and `attest-secret-scanning` and `attest-dependabot` are `PENDING`. Ticking an [attestation](#set-up-the-github-app-for-alert-facts) clears it and its alert item.
+
+The evaluation rejects facts older than 24 hours, so run it soon after the collection.
 
 ### Open the pull request and merge it
 
