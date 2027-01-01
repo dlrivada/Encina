@@ -83,16 +83,6 @@ public class IntegrationEventMappingGuardTests
             .ParamName.ShouldBe("mapper");
 
     [Fact]
-    public void TryMapTo_NullDomainEvent_ReturnsNone()
-        => IntegrationEventMappingExtensions.TryMapTo<IDomainEvent, IIntegrationEvent>(null!, Mapper())
-            .IsNone.ShouldBeTrue();
-
-    [Fact]
-    public void TryMapTo_NullMapper_ReturnsNone()
-        => Substitute.For<IDomainEvent>().TryMapTo<IDomainEvent, IIntegrationEvent>(null!)
-            .IsNone.ShouldBeTrue();
-
-    [Fact]
     public void Compose_NullFirstMapper_Throws()
         => Should.Throw<ArgumentNullException>(
                 () => IntegrationEventMappingExtensions.Compose<IDomainEvent, IBothEvent, IIntegrationEvent>(

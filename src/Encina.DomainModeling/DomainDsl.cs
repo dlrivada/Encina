@@ -78,17 +78,6 @@ public abstract class DomainBuilder<T, TBuilder>
             Right: value => value,
             Left: error => throw new InvalidOperationException(error.Message));
     }
-
-    /// <summary>
-    /// Builds and returns None if validation fails.
-    /// </summary>
-    /// <returns>Some(T) on success, None on failure.</returns>
-    public Option<T> TryBuild()
-    {
-        return Build().Match(
-            Right: value => Option<T>.Some(value),
-            Left: _ => Option<T>.None);
-    }
 }
 
 /// <summary>

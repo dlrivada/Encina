@@ -74,20 +74,6 @@ public class ResultMapperGuardTests
             .ParamName.ShouldBe("second");
 
     [Fact]
-    public void TryMap_NullMapper_ReturnsNone()
-        => ((IResultMapper<int, int>)null!).TryMap(1).IsNone.ShouldBeTrue();
-
-    [Fact]
-    public void TryMap_NullDomain_ReturnsNone()
-    {
-        var mapper = Substitute.For<IResultMapper<string, int>>();
-
-        mapper.TryMap(null!).IsNone.ShouldBeTrue();
-
-        mapper.DidNotReceive().Map(Arg.Any<string>());
-    }
-
-    [Fact]
     public void AddResultMapper_NullServices_Throws()
         => Should.Throw<ArgumentNullException>(
                 () => ((IServiceCollection)null!).AddResultMapper<int, int, IdentityMapper>())

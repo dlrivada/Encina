@@ -1,0 +1,1 @@
+- **Unused `Try*` helpers of `Encina.DomainModeling` removed** (#6049). `DomainBuilder<T, TBuilder>.TryBuild`, `ResultMapperExtensions.TryMap` and `IntegrationEventMappingExtensions.TryMapTo` are gone; `Build()`, `Map` and `MapTo` remain.
