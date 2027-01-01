@@ -289,10 +289,10 @@
       "defaultRule": "*ActivitySource.cs",
       "reason": "Activity/span wrapper — verify creation and tags",
       "targets": {
-        "unit": 50
+        "unit": 100
       },
       "justifications": {
-        "unit": "Target 50% set for #2134; unit tests cover span creation and tags, and the rest is the no-listener fast path."
+        "unit": "Unit tests run every span starter with and without a listener, their tags, and both outcome recorders including a blank error code (measured 100% on 2027-01-01)."
       }
     },
     "Diagnostics/ReadAuditLog.cs": {
@@ -525,7 +525,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 75
+      },
+      "justifications": {
+        "unit": "Unit tests run every naming pattern, the fallbacks and the entity id priority order, including write-only and differently cased properties (measured 100% on 2027-01-01).",
+        "guard": "Guard tests cover the null argument of both public methods and one extraction, and the guard flag runs the extractor through the entry factory tests (measured 75.6% on 2027-01-01)."
+      }
     },
     "ServiceCollectionExtensions.cs": {
       "defaultTests": [
