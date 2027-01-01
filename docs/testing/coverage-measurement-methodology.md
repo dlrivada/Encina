@@ -375,7 +375,7 @@ The honesty audit looks for places where the coverage numbers could look better 
 | Check | What it counts | Effect on the run |
 | --- | --- | --- |
 | H1 zero targets | Per-file flag targets equal to `0` in `.github/coverage-manifest/*.json`. | Informational only: the total is reported and never fails the run. A gating rule for zeros in files that have executable lines waits for the classifier of #2890. |
-| H2 justification files | `.md` files under `tests/` with a `Status: Not Implemented` line, per test project. The match is case-insensitive and the line is a heading, a plain line or a bold `**Status**:` line, always at the start of the line (a mention in the middle of a sentence does not count). "Forbidden" are those in `Encina.UnitTests`, `Encina.GuardTests` or `Encina.ContractTests`, where [AGENTS.md section 9](../../AGENTS.md) never allows a justification. "Stale candidates" are benchmark or load-test files whose every named package already has that test type (a proxy: the package name appears in the project's `.cs` files). | Only the forbidden count gates. The total and the stale candidates are reported. |
+| H2 justification files | `.md` files under `tests/` with a `Status: Not Implemented` line, per test project. The match is case-insensitive and the line is a heading, a plain line or a bold `**Status**:` line, always at the start of the line (a mention in the middle of a sentence does not count). "Forbidden" are those in `Encina.UnitTests`, `Encina.GuardTests` or `Encina.ContractTests`, where [AGENTS.md section 9](../../AGENTS.md) never allows a justification. Also forbidden ([#3485](https://github.com/dlrivada/Encina/issues/3485)) are database-feature files under `tests/Encina.IntegrationTests` with a `Status: Not Implemented` or `Status: Deferred` line: those below a folder named, at any depth and in any case, `Cdc`, `Sharding`, `ReferenceTables`, `MongoDB`, `ADO`, `Dapper`, `EFCore`, `EntityFrameworkCore`, `SqlServer`, `PostgreSQL` or `MySQL`. "Stale candidates" are benchmark or load-test files whose every named package already has that test type (a proxy: the package name appears in the project's `.cs` files). | Only the forbidden count gates. The total and the stale candidates are reported. |
 | H3 contract tests without product code | Files of `tests/Encina.ContractTests` that contain `[Fact]` or `[Theory]` and none of the tokens that mean product code runs: `new`, `Create...(`, `await`, `Substitute.For`, `BuildServiceProvider`, `GetRequiredService`, `.Invoke(`, `.Compute(`, `.Validate...(`. Comments and quoted text are removed first; the code inside interpolation holes stays code. This is the heuristic of issue #1749. | Both the number of files and the number of attributes gate. |
 | H4 justification strings | Total, distinct and most repeated justification strings in the manifests. | Reported only. Format validation belongs to #2844. |
 
@@ -411,13 +411,13 @@ Add `--summary <file>` to also write the Markdown summary. `--baseline <file>` i
 - 1: a gating count is above or below its ceiling, or an item is new or gone (see the strict ratchet above).
 - 2: invalid arguments, a missing `--baseline` or a repository root that cannot be found; a baseline that is unreadable, invalid, lacks the ceiling of a gating check, or has a null section or a null items list; a missing `src/`, `tests/` or `tests/Encina.ContractTests` directory (missing evidence is an error, never an improvement); an unreadable or malformed manifest; an output file that cannot be written.
 
-The weekly workflow `honesty-audit.yml` (Monday 06:47 UTC and manual dispatch) is not wired yet: it is added by the maintainer's follow-up, and until then you run the script by hand. Once added, it will publish `report.json` and a run history to the `dashboard-data` branch under `honesty-audit/`.
+The weekly workflow [`honesty-audit.yml`](../../.github/workflows/honesty-audit.yml) (Monday 06:47 UTC and manual dispatch) runs the audit on `main` and uploads `report.json` as an artifact. It also publishes the report (`latest.json`) and a run history (`history.json`) to the `dashboard-data` branch under `honesty-audit/data/`.
 
 #### Read a drift and fix it
 
 Open the job summary or `report.json` and find the check that is above its ceiling.
 
-- **H2 forbidden:** move the content to the right place, or delete the file when the test type is now implemented. Never justify a unit, guard or contract gap.
+- **H2 forbidden:** move the content to the right place, or delete the file when the test type is now implemented. Never justify a unit, guard or contract gap, or an integration gap of a database feature.
 - **H3:** change the flagged contract test so that it instantiates and calls a real implementation, then regenerate the baseline with `--print-baseline` in the same pull request.
 
 ### Inventory gate
