@@ -27,6 +27,68 @@ public sealed class CachingRegistrationAndShardCacheGuardTests
     private sealed record ConfiguredRequest;
 
     [Fact]
+    public void AddEncinaShardingCaching_NullServices_ThrowsArgumentNullException()
+    {
+        var act = () => ((IServiceCollection)null!).AddEncinaShardingCaching();
+
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("services");
+    }
+
+    [Fact]
+    public void AddEncinaShardingCaching_NullConfigure_LeavesEveryComponentDisabled()
+    {
+        var services = new ServiceCollection();
+
+        services.AddEncinaShardingCaching(configure: null);
+
+        using var provider = services.BuildServiceProvider();
+        var options = provider.GetRequiredService<IOptions<ShardingCacheOptions>>().Value;
+        options.EnableDirectoryCaching.ShouldBeFalse();
+        options.EnableBackgroundRefresh.ShouldBeFalse();
+        options.EnableScatterGatherCaching.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void AddEncinaShardingCaching_AllEnabled_DecoratesTheExistingRegistrations()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(_cache);
+        services.AddSingleton(_topology);
+        services.AddLogging();
+        services.AddSingleton<Encina.Sharding.Routing.IShardDirectoryStore>(_inner);
+        services.AddSingleton(Substitute.For<Encina.Sharding.Execution.IShardedQueryExecutor>());
+
+        services.AddEncinaShardingCaching(o =>
+        {
+            o.EnableDirectoryCaching = true;
+            o.EnableBackgroundRefresh = true;
+            o.EnableScatterGatherCaching = true;
+        });
+
+        using var provider = services.BuildServiceProvider(validateScopes: true);
+        provider.GetRequiredService<IShardDirectoryStore>().ShouldBeOfType<CachedShardDirectoryStore>();
+        provider.GetRequiredService<Encina.Sharding.Execution.IShardedQueryExecutor>()
+            .ShouldBeOfType<CachedShardedQueryExecutor>();
+        provider.GetRequiredService<IShardTopologyProvider>().ShouldBeOfType<CachedShardTopologyProvider>();
+    }
+
+    [Fact]
+    public void DirectoryStore_ReadWriteRemove_WithoutPubSub_ReachTheInnerStore()
+    {
+        _inner.GetMapping("key-1").Returns("shard-1");
+        _inner.RemoveMapping("key-1").Returns(true);
+        var store = CreateDirectoryStore(CacheInvalidationStrategy.WriteThrough);
+
+        store.AddMapping("key-1", "shard-1");
+        store.GetMapping("key-1").ShouldBe("shard-1");
+        store.RemoveMapping("key-1").ShouldBeTrue();
+        store.GetAllMappings();
+
+        _inner.Received(1).AddMapping("key-1", "shard-1");
+        _inner.Received(1).GetAllMappings();
+    }
+
+    [Fact]
     public void AddCacheKeyGenerator_NullServices_ThrowsArgumentNullException()
     {
         var act = () => ((IServiceCollection)null!).AddCacheKeyGenerator<DefaultCacheKeyGenerator>();
