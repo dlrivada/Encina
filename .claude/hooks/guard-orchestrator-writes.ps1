@@ -32,11 +32,10 @@
 #     (`-Sp 'D:\x'`, #3896; a quoted '-Sp' name, or a positional literal when every argument can be placed and the
 #     param() block declares no positions or parameter sets, #3240), or, when the command does not pass it, the
 #     parameter's string-literal default (only with `pwsh -NoProfile -File` and every argument placed, #3240), and
-#     is judged by it. Under the same conditions a default that is an expression, or one the script assigns with
-#     `if (-not $P) { $P = ... }`, is evaluated, also through (Resolve-Path X).Path (#5996), and a target unresolved
-#     only in its last segment ("$out\$($i.Id).md") is judged by its fixed prefix when the values of that segment are
-#     data written in the script without a path separator (#5584); both
-#     allow nothing but a target under artifacts/ of a checkout, and deny one under src/ or tests/. One it cannot read is also denied when the launching command (script path removed)
+#     is judged by it. Under the same conditions a script that fits a small allowlist of PowerShell (Test-ClosedScript in
+#     _write-targets.ps1) has every path it can write computed, through literal records ("$out\$($i.Id).md", #5584),
+#     default expressions and `if (-not $P) { $P = ... }` (#5996): it is allowed when all of them are under artifacts/ of
+#     a checkout and denied when one is under src/ or tests/. One the hook cannot read is also denied when the launching command (script path removed)
 #     names src/ or tests/, or the launching cwd is under them. An unresolved target with NO such mention in the
 #     script, the command or the cwd is ALLOWED, and so is any other construct the analysis cannot finish when
 #     the text has no src/tests word: the gate does not fail closed for them. Open evasions (follow-up B1, B3,
