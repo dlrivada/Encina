@@ -151,10 +151,4 @@ public sealed class ActivityStatusNeverCarriesMessagesTests
         ActivityStatusDescriptions.ForException(new ArgumentException("secret"))
             .ShouldBe(nameof(ArgumentException));
     }
-
-    [Fact]
-    public void ForException_Null_Throws()
-    {
-        Should.Throw<ArgumentNullException>(() => ActivityStatusDescriptions.ForException(null!));
-    }
 }

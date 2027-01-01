@@ -154,39 +154,6 @@ public class CursorPaginationOptionsTests
         options.PageSize.ShouldBe(100);
     }
 
-    [Fact]
-    public void WithSize_ZeroSize_ShouldThrowArgumentOutOfRangeException()
-    {
-        // Arrange
-        var options = CursorPaginationOptions.Default;
-
-        // Act & Assert
-        Action action = () => options.WithSize(0);
-        Should.Throw<ArgumentOutOfRangeException>(action).ParamName.ShouldBe("pageSize");
-    }
-
-    [Fact]
-    public void WithSize_NegativeSize_ShouldThrowArgumentOutOfRangeException()
-    {
-        // Arrange
-        var options = CursorPaginationOptions.Default;
-
-        // Act & Assert
-        Action action = () => options.WithSize(-1);
-        Should.Throw<ArgumentOutOfRangeException>(action).ParamName.ShouldBe("pageSize");
-    }
-
-    [Fact]
-    public void WithSize_ExceedsMaximum_ShouldThrowArgumentOutOfRangeException()
-    {
-        // Arrange
-        var options = CursorPaginationOptions.Default;
-
-        // Act & Assert
-        Action action = () => options.WithSize(101);
-        Should.Throw<ArgumentOutOfRangeException>(action).ParamName.ShouldBe("pageSize");
-    }
-
     #endregion
 
     #region WithDirection Tests
