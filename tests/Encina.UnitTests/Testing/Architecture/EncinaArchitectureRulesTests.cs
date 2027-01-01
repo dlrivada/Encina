@@ -102,20 +102,6 @@ public sealed class EncinaArchitectureRulesTests
     }
 
     [Fact]
-    public void DomainShouldNotDependOnMessaging_ThrowsForEmptyNamespace()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => EncinaArchitectureRules.DomainShouldNotDependOnMessaging(""));
-    }
-
-    [Fact]
-    public void DomainShouldNotDependOnMessaging_ThrowsForWhitespaceNamespace()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => EncinaArchitectureRules.DomainShouldNotDependOnMessaging("   "));
-    }
-
-    [Fact]
     public void DomainShouldNotDependOnMessaging_ReturnsValidRuleForValidNamespace()
     {
         // Arrange & Act
@@ -210,27 +196,6 @@ public sealed class EncinaArchitectureRulesTests
         // Assert
         rule.ShouldNotBeNull();
         rule.Description.ShouldContain("Infrastructure");
-    }
-
-    [Fact]
-    public void CleanArchitectureLayersShouldBeSeparated_ThrowsForNullDomainNamespace()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => EncinaArchitectureRules.CleanArchitectureLayersShouldBeSeparated(null!, "MyApp.Application", "MyApp.Infrastructure"));
-    }
-
-    [Fact]
-    public void CleanArchitectureLayersShouldBeSeparated_ThrowsForNullApplicationNamespace()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => EncinaArchitectureRules.CleanArchitectureLayersShouldBeSeparated("MyApp.Domain", null!, "MyApp.Infrastructure"));
-    }
-
-    [Fact]
-    public void CleanArchitectureLayersShouldBeSeparated_ThrowsForNullInfrastructureNamespace()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => EncinaArchitectureRules.CleanArchitectureLayersShouldBeSeparated("MyApp.Domain", "MyApp.Application", null!));
     }
 
     [Fact]

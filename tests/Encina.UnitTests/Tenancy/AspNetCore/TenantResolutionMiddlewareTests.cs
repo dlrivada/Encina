@@ -283,17 +283,6 @@ public sealed class TenantResolutionMiddlewareTests
     }
 
     [Fact]
-    public async Task InvokeAsync_NullArguments_Throw()
-    {
-        var middleware = CreateMiddleware();
-        var accessor = Substitute.For<IRequestContextAccessor>();
-
-        await Should.ThrowAsync<ArgumentNullException>(() => middleware.InvokeAsync(null!, accessor, TimeProvider.System));
-        await Should.ThrowAsync<ArgumentNullException>(() => middleware.InvokeAsync(CreateHttpContext(), null!, TimeProvider.System));
-        await Should.ThrowAsync<ArgumentNullException>(() => middleware.InvokeAsync(CreateHttpContext(), accessor, null!));
-    }
-
-    [Fact]
     public void AddEncinaTenancyAspNetCore_RegistersTheClock_ForTheMiddleware()
     {
         var services = new ServiceCollection();

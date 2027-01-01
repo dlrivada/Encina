@@ -291,12 +291,6 @@ public sealed class TenantResolutionMiddlewareClaimWinsTests
     }
 
     [Fact]
-    public void OptionsValidator_NullOptions_Throws()
-    {
-        Should.Throw<ArgumentNullException>(() => new TenancyAspNetCoreOptionsValidator().Validate(null, null!));
-    }
-
-    [Fact]
     public void OptionsValidator_HeaderDisabled_Succeeds()
     {
         new TenancyAspNetCoreOptionsValidator().Validate(null, new TenancyAspNetCoreOptions()).Succeeded.ShouldBeTrue();

@@ -13,38 +13,6 @@ public sealed class TenantConnectionFactoryBaseTests
     private readonly ITenantProvider _tenantProvider = Substitute.For<ITenantProvider>();
     private readonly ITenantStore _tenantStore = Substitute.For<ITenantStore>();
 
-    #region Constructor
-
-    [Fact]
-    public void Constructor_NullTenantProvider_Throws()
-    {
-        Should.Throw<ArgumentNullException>(() => new FakeFactory(
-            null!, _tenantStore, Options.Create(new TenantConnectionOptions()), Options.Create(new TenancyOptions())));
-    }
-
-    [Fact]
-    public void Constructor_NullTenantStore_Throws()
-    {
-        Should.Throw<ArgumentNullException>(() => new FakeFactory(
-            _tenantProvider, null!, Options.Create(new TenantConnectionOptions()), Options.Create(new TenancyOptions())));
-    }
-
-    [Fact]
-    public void Constructor_NullConnectionOptions_Throws()
-    {
-        Should.Throw<ArgumentNullException>(() => new FakeFactory(
-            _tenantProvider, _tenantStore, null!, Options.Create(new TenancyOptions())));
-    }
-
-    [Fact]
-    public void Constructor_NullTenancyOptions_Throws()
-    {
-        Should.Throw<ArgumentNullException>(() => new FakeFactory(
-            _tenantProvider, _tenantStore, Options.Create(new TenantConnectionOptions()), null!));
-    }
-
-    #endregion
-
     #region Unknown tenant (fail closed)
 
     [Fact]

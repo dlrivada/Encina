@@ -302,7 +302,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 90, "guard": 90 },
+      "justifications": {
+        "unit": "Host tests start the initializer through AddEncinaOpenTelemetry with callbacks, with a registered coordinator and with neither, which reaches both lookups and the metrics creation.",
+        "guard": "Guard tests start the initializer with every registration combination, including a container without IServiceProviderIsService."
+      }
     },
     "Migrations/SchemaDriftHealthCheck.cs": {
       "defaultTests": [
@@ -460,7 +465,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 90, "guard": 85 },
+      "justifications": {
+        "unit": "Host tests start the initializer through AddEncinaOpenTelemetry with callbacks, with a registered orchestrator and with neither, which reaches both lookups and the metrics creation.",
+        "guard": "Guard tests start the initializer with every registration combination (measured 88.24%); the uncovered line is a no-op gauge callback that only a meter listener invokes."
+      }
     },
     "ServiceCollectionExtensions.cs": {
       "defaultTests": [

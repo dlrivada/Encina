@@ -262,6 +262,49 @@ public sealed class CdcHappyPathAndConstructorGuardTests
         sut.ShouldNotBeNull();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CdcProcessor_OptionalTimeProvider_Constructs(bool useNull)
+    {
+        var sp = Substitute.For<IServiceProvider>();
+        var sut = new CdcProcessor(
+            sp,
+            NullLogger<CdcProcessor>.Instance,
+            new CdcOptions(),
+            deadLetterStore: null,
+            timeProvider: useNull ? null : TimeProvider.System);
+        sut.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task CdcProcessor_MissingRequiredServices_DeadLettersAPlaceholderWithoutFaulting()
+    {
+        using var provider = new ServiceCollection().BuildServiceProvider();
+        var deadLetters = new InMemoryCdcDeadLetterStore();
+        using var sut = new CdcProcessor(
+            provider,
+            NullLogger<CdcProcessor>.Instance,
+            new CdcOptions { Enabled = true, MaxRetries = 0, PollingInterval = TimeSpan.FromMilliseconds(5) },
+            deadLetters);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+
+        await sut.StartAsync(timeout.Token);
+        var pending = (await deadLetters.GetPendingAsync(1, timeout.Token)).IfLeft(_ => []);
+        while (pending.Count == 0)
+        {
+            await Task.Delay(1, timeout.Token);
+            pending = (await deadLetters.GetPendingAsync(1, timeout.Token)).IfLeft(_ => []);
+        }
+
+        var faulted = sut.ExecuteTask!.IsFaulted;
+        await sut.StopAsync(timeout.Token);
+
+        faulted.ShouldBeFalse();
+        pending[0].OriginalEvent.TableName.ShouldBe("unknown");
+        pending[0].ErrorMessage.ShouldBe(nameof(InvalidOperationException));
+    }
+
     // ─── ShardedCdcProcessor ───
 
     [Fact]
