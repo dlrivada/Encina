@@ -523,7 +523,7 @@ Each provider includes a health check that verifies connector connectivity:
 | `encina.cdc.connection_failed` | Failed to connect to the CDC source |
 | `encina.cdc.position_invalid` | Stored position is invalid or corrupted |
 | `encina.cdc.stream_interrupted` | Change stream was interrupted unexpectedly |
-| `encina.cdc.handler_failed` | Handler threw an exception |
+| `encina.cdc.handler_failed` | The handler or an interceptor threw, or the handler could not be resolved or its scope could not be disposed |
 | `encina.cdc.deserialization_failed` | Failed to deserialize change event payload |
 | `encina.cdc.position_store_failed` | Failed to read/write position store |
 | `encina.cdc.dead_letter_not_found` | Dead letter entry ID does not exist |
