@@ -244,6 +244,7 @@ public sealed class TenancyAspNetCoreGuardTests
 
     // ─── ServiceCollectionExtensions guards ───
 
+    // Equivalent mutant: without the check, services.Configure throws the same type and ParamName.
     [Fact]
     public void AddEncinaTenancyAspNetCore_NullServices_Throws()
     {
@@ -252,6 +253,7 @@ public sealed class TenancyAspNetCoreGuardTests
             .ParamName.ShouldBe("services");
     }
 
+    // Equivalent mutant: the overload delegates to the checked one, whose framework call throws the same type and ParamName.
     [Fact]
     public void AddEncinaTenancyAspNetCore_OneArgument_NullServices_Throws()
     {
@@ -280,6 +282,7 @@ public sealed class TenancyAspNetCoreGuardTests
         result.ShouldNotBeNull();
     }
 
+    // Equivalent mutant: without the check, TryAddEnumerable throws the same type and ParamName.
     [Fact]
     public void AddTenantResolver_NullServices_Throws()
     {
@@ -288,6 +291,7 @@ public sealed class TenancyAspNetCoreGuardTests
             .ParamName.ShouldBe("services");
     }
 
+    // Equivalent mutant: without the check, AddSingleton throws the same type and ParamName.
     [Fact]
     public void AddTenantResolverInstance_NullServices_Throws()
     {
@@ -306,6 +310,7 @@ public sealed class TenancyAspNetCoreGuardTests
             .ParamName.ShouldBe("resolver");
     }
 
+    // Equivalent mutant: without the check, AddSingleton throws the same type and ParamName.
     [Fact]
     public void AddTenantResolverFactory_NullServices_Throws()
     {

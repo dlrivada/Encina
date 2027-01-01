@@ -12,6 +12,7 @@ namespace Encina.GuardTests.Tenancy;
 /// </summary>
 public sealed class TenancyServiceCollectionExtensionsGuardTests
 {
+    // Equivalent mutant: without the check, the framework's Configure call throws the same type and ParamName.
     [Fact]
     public void AddEncinaTenancy_NullServices_Throws() =>
         Should.Throw<ArgumentNullException>(() => ((IServiceCollection)null!).AddEncinaTenancy())
