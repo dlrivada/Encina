@@ -60,10 +60,14 @@ public sealed class TimeBasedShardingMetricsInitializerHostTests
     {
         var now = new DateTimeOffset(2060, 1, 1, 0, 0, 0, TimeSpan.Zero);
         var hotPeriodEnd = DateOnly.FromDateTime(now.UtcDateTime).AddDays(-HotShardAgeDays);
+        // 37 Warm shards: a per-tier count no other test produces.
         var store = TierStore(
+        [
             Shard("hot-old", ShardTier.Hot, hotPeriodEnd),
             Shard("hot-new", ShardTier.Hot, hotPeriodEnd.AddDays(1)),
-            Shard("cold", ShardTier.Cold, hotPeriodEnd.AddDays(-1)));
+            Shard("cold", ShardTier.Cold, hotPeriodEnd.AddDays(-1)),
+            .. Enumerable.Range(0, 37).Select(i => Shard($"warm-{i}", ShardTier.Warm, hotPeriodEnd))
+        ]);
         using var host = Build(services =>
         {
             services.AddSingleton<TimeProvider>(new FakeTimeProvider(now));
@@ -71,9 +75,10 @@ public sealed class TimeBasedShardingMetricsInitializerHostTests
         });
         await host.StartAsync();
 
-        var ages = ObserveOldestHotShardAges();
+        var measurements = ObserveTieredGauges();
 
-        ages.ShouldContain(HotShardAgeDays);
+        measurements.ShouldContain(("oldest_hot_shard_age_days", HotShardAgeDays, null));
+        measurements.ShouldContain(("shards_per_tier", 37, "Warm"));
         await store.Received().GetAllTierInfoAsync(Arg.Any<CancellationToken>());
         await host.StopAsync();
         ShouldHaveLoggedNoWarningOrError(host);
@@ -88,8 +93,10 @@ public sealed class TimeBasedShardingMetricsInitializerHostTests
         using var host = Build(services => services.AddSingleton(store));
         await host.StartAsync();
 
-        ObserveEncinaGauges();
+        var measurements = ObserveTieredGauges();
 
+        // A Hot shard whose period has not ended has age zero, never a negative age.
+        measurements.Where(m => m.Gauge == "oldest_hot_shard_age_days").ShouldAllBe(m => m.Value >= 0);
         await store.Received().GetAllTierInfoAsync(Arg.Any<CancellationToken>());
         await host.StopAsync();
         ShouldHaveLoggedNoWarningOrError(host);
@@ -142,23 +149,26 @@ public sealed class TimeBasedShardingMetricsInitializerHostTests
         return store;
     }
 
-    private static List<double> ObserveOldestHotShardAges()
+    private static List<(string Gauge, double Value, string? Tier)> ObserveTieredGauges()
     {
-        var ages = new List<double>();
+        const string prefix = "encina.sharding.tiered.";
+        var measurements = new List<(string Gauge, double Value, string? Tier)>();
         using var listener = new MeterListener
         {
             InstrumentPublished = (instrument, meterListener) =>
             {
-                if (instrument.Meter.Name == "Encina"
-                    && instrument.Name == "encina.sharding.tiered.oldest_hot_shard_age_days")
+                if (instrument.IsObservable && instrument.Name.StartsWith(prefix, StringComparison.Ordinal))
                 {
                     meterListener.EnableMeasurementEvents(instrument);
                 }
             }
         };
-        listener.SetMeasurementEventCallback<double>((_, measurement, _, _) => ages.Add(measurement));
+        listener.SetMeasurementEventCallback<double>((instrument, value, _, _) =>
+            measurements.Add((instrument.Name[prefix.Length..], value, null)));
+        listener.SetMeasurementEventCallback<int>((instrument, value, tags, _) =>
+            measurements.Add((instrument.Name[prefix.Length..], value, tags[0].Value as string)));
         listener.Start();
         listener.RecordObservableInstruments();
-        return ages;
+        return measurements;
     }
 }
