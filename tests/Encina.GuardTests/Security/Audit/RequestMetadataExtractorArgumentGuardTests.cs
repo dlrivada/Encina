@@ -12,7 +12,7 @@ public sealed class RequestMetadataExtractorArgumentGuardTests
     [Fact]
     public void ExtractFromTypeName_NullRequestType_ThrowsArgumentNullException()
     {
-        var act = () => RequestMetadataExtractor.ExtractFromTypeName(null!);
+        Action act = () => RequestMetadataExtractor.ExtractFromTypeName(null!);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("requestType");
     }
