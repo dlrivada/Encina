@@ -76,7 +76,7 @@ public sealed class SignalRAllowListStartupCheckHostTests
     public async Task UnsupportedRequestType_HostStartFailsBeforeAnyHostedServiceStarts()
     {
         var probe = new ProbeHostedService();
-        await using var app = BuildApp(options => options.AllowRequest(typeof(string)), probe);
+        await using var app = BuildApp(options => options.AllowRequest<string>(), probe);
 
         var exception = await Should.ThrowAsync<ArgumentException>(() => app.StartAsync());
 
