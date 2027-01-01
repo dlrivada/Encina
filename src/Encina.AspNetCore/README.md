@@ -449,7 +449,7 @@ With the default options in Production (abridged):
 }
 ```
 
-- The field name is the property path exactly as the validation provider reports it, with no renaming or camel-casing. An error with no property goes under the `""` key.
+- The field name is the property path exactly as the validation provider reports it, with no renaming or camel-casing. An error with no property goes under the `""` key. Field names are always sent, in every environment, so never build a property name from data the user submitted.
 - Each field error is one entry, in the order reported.
 - At most 100 fields and 10 entries per field are listed. Field names are cut to 256 characters and validator messages to 512. When any cap applies the body carries `errorsTruncated: true`; otherwise that member is absent.
 - An error of another category, or a validation failure whose field error list is missing or malformed, keeps its category's status and has no `errors` member. Building the member never throws.

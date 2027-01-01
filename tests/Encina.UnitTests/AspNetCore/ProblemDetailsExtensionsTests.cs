@@ -99,6 +99,7 @@ public sealed class ProblemDetailsExtensionsTests
 
         result.StatusCode.ShouldBe(500);
         result.Inner.ProblemDetails.Title.ShouldBe("Internal Server Error");
+        result.Inner.ProblemDetails.Extensions.ShouldNotContainKey("errorCode");
     }
 
     [Fact]

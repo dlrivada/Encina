@@ -77,7 +77,8 @@ public sealed class EncinaAspNetCoreOptions
     /// field names and whose values are arrays of texts, one per field error. The field name is the property path
     /// exactly as the validation provider reports it (no renaming or camel-casing); an error with no property is
     /// listed under the <c>""</c> key. Each text is a generic one (<c>The value is not valid.</c>) unless
-    /// <see cref="IncludeValidationMessagesInProblemDetails"/> is true.
+    /// <see cref="IncludeValidationMessagesInProblemDetails"/> is true. Field names are always sent, in every
+    /// environment, so never build a property name from data the user submitted.
     /// </para>
     /// <para>
     /// The field errors come only from the validation orchestrator, through
