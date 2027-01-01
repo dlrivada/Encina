@@ -413,45 +413,57 @@ public static class OptionReaderRule
             _ => 4
         };
 
-        private static MethodBase? ResolveMethod(MethodBase context, Instruction instruction)
-        {
-            if (instruction.Code.OperandType is not (OperandType.InlineMethod or OperandType.InlineTok))
-            {
-                return null;
-            }
+        private static MethodBase? ResolveMethod(MethodBase context, Instruction instruction) =>
+            instruction.Code.OperandType is OperandType.InlineMethod or OperandType.InlineTok
+                ? ResolveToken(context, instruction.Token)
+                : null;
 
+        private static MethodBase? ResolveToken(MethodBase context, int token)
+        {
             try
             {
-                var typeArguments = context.DeclaringType is { IsGenericType: true } type ? type.GetGenericArguments() : null;
-                var methodArguments = context is MethodInfo { IsGenericMethod: true } ? context.GetGenericArguments() : null;
-                return context.Module.ResolveMember(instruction.Token, typeArguments, methodArguments) as MethodBase;
+                return context.Module.ResolveMember(token, TypeArgumentsOf(context), MethodArgumentsOf(context)) as MethodBase;
             }
-            catch (Exception ex) when (ex is ArgumentException or TypeLoadException or FileNotFoundException or MissingMemberException or BadImageFormatException)
+            catch (Exception ex) when (IsResolutionFailure(ex))
             {
+                // A reference into an assembly the test host cannot load: it cannot be an option getter of the scope.
                 return null;
             }
         }
 
+        private static Type[]? TypeArgumentsOf(MethodBase method) =>
+            method.DeclaringType is { IsGenericType: true } type ? type.GetGenericArguments() : null;
+
+        private static Type[]? MethodArgumentsOf(MethodBase method) =>
+            method is MethodInfo { IsGenericMethod: true } ? method.GetGenericArguments() : null;
+
+        private static bool IsResolutionFailure(Exception ex) =>
+            ex is ArgumentException or TypeLoadException or FileNotFoundException or MissingMemberException or BadImageFormatException;
+
+        private static bool IsAnalyzed(PropertyInfo property) =>
+            property.GetMethod is { IsPublic: true } && property.GetIndexParameters().Length == 0 && !IsComputed(property);
+
         private void Register(Type type)
         {
-            foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+            foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).Where(IsAnalyzed))
             {
-                if (property.GetMethod is not { IsPublic: true } getter || property.GetIndexParameters().Length > 0 || IsComputed(property))
-                {
-                    continue;
-                }
-
-                var candidate = new Candidate(property);
-                _candidates.Add(candidate);
-                AddGetter(KeyOf(getter), candidate);
-                AddGetter(KeyOf(getter.GetBaseDefinition()), candidate);
-                if (property.SetMethod is { } setter)
-                {
-                    _setters[KeyOf(setter)] = candidate;
-                }
+                AddCandidate(property);
             }
 
             AddInterfaceGetters(type);
+        }
+
+        private void AddCandidate(PropertyInfo property)
+        {
+            var getter = property.GetMethod!;
+            var candidate = new Candidate(property);
+            _candidates.Add(candidate);
+            AddGetter(KeyOf(getter), candidate);
+            AddGetter(KeyOf(getter.GetBaseDefinition()), candidate);
+            if (property.SetMethod is { } setter)
+            {
+                _setters[KeyOf(setter)] = candidate;
+            }
         }
 
         private void AddInterfaceGetters(Type type)
@@ -460,17 +472,22 @@ public static class OptionReaderRule
                 .ToDictionary(candidate => KeyOf(candidate.Property.GetMethod!));
             foreach (var contract in type.GetInterfaces())
             {
-                if (InterfaceMapOf(type, contract) is not { } map)
-                {
-                    continue;
-                }
+                AddInterfaceMap(InterfaceMapOf(type, contract), byGetter);
+            }
+        }
 
-                for (var index = 0; index < map.TargetMethods.Length; index++)
+        private void AddInterfaceMap(InterfaceMapping? mapping, Dictionary<MethodKey, Candidate> byGetter)
+        {
+            if (mapping is not { } map)
+            {
+                return;
+            }
+
+            for (var index = 0; index < map.TargetMethods.Length; index++)
+            {
+                if (byGetter.TryGetValue(KeyOf(map.TargetMethods[index]), out var candidate))
                 {
-                    if (byGetter.TryGetValue(KeyOf(map.TargetMethods[index]), out var candidate))
-                    {
-                        AddGetter(KeyOf(map.InterfaceMethods[index]), candidate);
-                    }
+                    AddGetter(KeyOf(map.InterfaceMethods[index]), candidate);
                 }
             }
         }
