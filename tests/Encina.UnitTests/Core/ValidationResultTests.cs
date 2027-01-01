@@ -65,7 +65,7 @@ public sealed class ValidationResultTests
     }
 
     [Fact]
-    public void ToErrorMessage_WhenInvalid_ContainsRequestTypeAndErrors()
+    public void ToErrorMessage_WhenInvalid_ReturnsRequestTypeAndErrorCount()
     {
         var result = ValidationResult.Failure("Name", "Name is required");
 
@@ -75,7 +75,7 @@ public sealed class ValidationResultTests
     }
 
     [Fact]
-    public void ToErrorMessage_WithNullPropertyName_FormatsCorrectly()
+    public void ToErrorMessage_WithSeveralErrors_CarriesNoErrorText()
     {
         var errors = new[]
         {
