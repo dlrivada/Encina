@@ -720,7 +720,7 @@ internal sealed class DefaultDSRService : IDSRService
                             now),
                         cancellationToken).ConfigureAwait(false);
 
-                    _logger.RestrictionApplied(request.Reason);
+                    _logger.RestrictionApplied();
                     _logger.DSRRequestCompleted(rightType.ToString());
                     RecordSuccess(activity, stopwatch, rightType);
                     InvalidateRestrictionCache(request.SubjectId);
@@ -821,7 +821,7 @@ internal sealed class DefaultDSRService : IDSRService
             return createResult.Match<Either<EncinaError, Unit>>(
                 Right: _ =>
                 {
-                    _logger.ObjectionRecorded(request.ProcessingPurpose);
+                    _logger.ObjectionRecorded();
                     RecordSubmitted(activity, stopwatch, rightType);
 
                     return unit;
