@@ -859,6 +859,75 @@ foreach ($name in $chainScripts.Keys) {
     $chainPath[$name] = Join-Path $main "tools\ai\retro\chain-$name.ps1"
     Set-Content -LiteralPath $chainPath[$name] -Value $chainScripts[$name].Replace('<main>', $main) -NoNewline
 }
+# Review 3 of #5584: one script per line, `name | body`. Each can write under src/ at run time although its text reads
+# as a target under artifacts/, so each is denied. The scripts live in artifacts\t of the fake checkout.
+# First group: a defaulted parameter whose value a construct changes behind the assignments; <body> is what the line gives.
+$deniedDefaults = @'
+Tee-Object -Variable | 'src' | Tee-Object -Variable Out | Out-Null
+Tee-Object -Var | 'src' | Tee-Object -Var Out | Out-Null
+tee -V | 'src' | tee -V Out | Out-Null
+-OutVariable with a scope | Write-Output 'src' -OutVariable script:Out | Out-Null
+-OutVariable | Write-Output 'src' -OutVariable Out | Out-Null
+-OutV | Write-Output 'src' -OutV Out | Out-Null
+-OutVariable:Out | Write-Output 'src' -OutVariable:Out | Out-Null
+-ov | Write-Output 'src' -ov Out | Out-Null
+-PipelineVariable | Write-Output 'src' -PipelineVariable Out | Out-Null
+-pv with a scope | Write-Output 'src' -pv script:Out | Out-Null
+-ErrorVariable | Write-Error 'src' -ErrorVariable script:Out
+-ErrorV | Write-Error 'src' -ErrorV script:Out
+-ev | Write-Error 'src' -ev script:Out
+-WarningVariable | Write-Warning 'src' -WarningVariable script:Out
+-wv | Write-Warning 'src' -wv script:Out
+-InformationVariable | Write-Information 'src' -InformationVariable script:Out
+-iv | Write-Information 'src' -iv script:Out
+a splat | $p = @{ OutVariable = 'Out' }; Write-Output 'src' @p | Out-Null
+a data section | data Out { 'src' }
+Set-Variable | Set-Variable Out 'src'
+New-Variable | New-Variable -Name Out -Value 'src' -Force
+the variable: drive | Set-Content variable:Out 'src'
+a computed variable: drive | Remove-Item ('varia' + 'ble:Out')
+a PSVariable object | (Get-Item ('varia' + 'ble:Out')).Value = 'src'
+[ref] | $r = [ref]$Out; $r.Value = 'src'
+a foreach variable | foreach ($Out in 'src') { }
+a conditional assignment | if ($PID) { $Out = "s$('rc')" }
+a list assignment | $Out, $y = 'src', 1
+$PSDefaultParameterValues | $PSDefaultParameterValues = @{ 'Write-Output:OutVariable' = 'Out' }; Write-Output 'src' | Out-Null
+$ExecutionContext | $ExecutionContext.SessionState.PSVariable.Set('Out', 'src')
+'@
+# Second group: whole scripts. `<items>` is a loop source with one literal record.
+$deniedScripts = @'
+$PSDefaultParameterValues fills the loop source | $PSDefaultParameterValues = @{ 'Write-Output:OutVariable' = '+items' }; <items>; Write-Output ([pscustomobject]@{ n = '..\..\src\x' }) | Out-Null; foreach ($i in $items) { Set-Content "<main>\artifacts\t\$($i.n).cs" 'x' }
+Copy-Item -Destination with an empty name before .. | $out = "$PSScriptRoot\..\..\artifacts"; <items>; Copy-Item "$PSScriptRoot\stage\src" -Destination "$out\$($i.n).." -Recurse -Force; foreach ($i in $items) { }
+Copy-Item -Destination with an empty name before dots and a space | $out = "$PSScriptRoot\..\..\artifacts"; <items>; Copy-Item "$PSScriptRoot\stage\src" -Destination "$out\$($i.n).. " -Recurse -Force; foreach ($i in $items) { }
+Join-Path with an empty name before .. | <items>; Copy-Item "$PSScriptRoot\stage\src" -Destination (Join-Path '<main>\artifacts' "$($i.n)..") -Recurse -Force; foreach ($i in $items) { }
+a redirection with an empty name before .. | <items>; 'x' > "<main>\artifacts\$($i.n).."; foreach ($i in $items) { }
+Copy-Item -Destination with a literal name | <items>; foreach ($i in $items) { Copy-Item '<main>\artifacts\src' -Destination "<main>\artifacts\$($i.n)" -Recurse }
+Expand-Archive with a literal name | <items>; foreach ($i in $items) { Expand-Archive 'src.zip' -DestinationPath "<main>\artifacts\$($i.n)" }
+$PSScriptRoot assigned before a filled default | param($Out); $PSScriptRoot = 'src'; if (-not $Out) { $Out = "$PSScriptRoot" }; Set-Content "$Out\x.cs" 'x'
+$PWD assigned | $PWD = '<main>\src'; <items>; foreach ($i in $items) { Set-Content "$PWD\artifacts\$($i.n).cs" 'x' }
+a variable read before its assignment | <items>; foreach ($i in $items) { Set-Content "${r}src\$($i.n).cs" 'x' }; $r = '<main>\artifacts\'
+a variable assigned on one path only | if ($args) { $r = '<main>\artifacts\' }; <items>; foreach ($i in $items) { Set-Content "${r}src\$($i.n).cs" 'x' }
+a variable read after an empty loop | foreach ($r in @()) { }; foreach ($r in '<main>\artifacts\') { $q = $r }; <items>; foreach ($i in $items) { Set-Content "${q}src\$($i.n).cs" 'x' }
+a constant variable that rejects its assignment | $Error = '<main>\artifacts\'; <items>; foreach ($i in $items) { Set-Content "${Error}src\$($i.n).cs" 'x' }
+a parameter that rejects its assignment | param([ValidateSet('z')][string]$m); if (-not $m) { $m = 'q' }; Set-Content "<main>\artifacts\$m..\src\a.cs" 'x'
+a folder that Resolve-Path may not find | <items>; $r = (Resolve-Path '<main>\artifacts').Path; foreach ($i in $items) { Set-Content "${r}src\$($i.n).cs" 'x' }
+a function parameter that hides the variable | $r = '<main>\artifacts\'; <items>; function W($r) { foreach ($i in $items) { Set-Content "${r}src\$($i.n).cs" 'x' } }; W
+a name bound from the pipeline | <items>; foreach ($i in $items) { [pscustomobject]@{ Name = '..\..\src\x.cs' } | New-Item -ItemType File -Path "<main>\artifacts\$($i.n)" }
+a parallel block without the variables | <items>; $r = '<main>\artifacts\'; foreach ($i in $items) { 1 | ForEach-Object -Parallel { Set-Content "${r}src\$($i.n).cs" 'x' } }
+an array changed by a static call | <items>; [Array]::Copy(@(@{ n = '..\src\x' }), $items, 1); foreach ($i in $items) { Set-Content "<main>\artifacts\$($i.n).cs" 'x' }
+a record with a name that climbs | $items = @(@{ n = 'a' }, @{ n = '..\src\a' }); foreach ($i in $items) { Set-Content "<main>\artifacts\$($i.n).cs" 'x' }
+a second target that only the older rules resolve | $q = '<main>\artifacts\q.md'; '<main>\src\q.cs' | Tee-Object -Variable q | Out-Null; Set-Content $q 'x'; <items>; foreach ($i in $items) { Set-Content "<main>\artifacts\$($i.n).md" 'x' }
+'@
+$deniedPath = [ordered]@{}
+New-Item -ItemType Directory -Force (Join-Path $main 'artifacts\t') | Out-Null
+foreach ($group in @($deniedDefaults, "param(`$Out = (Join-Path `$PSScriptRoot 'out'))`n<body>`nSet-Content `"`$Out\x.cs`" 'x'`n"), @($deniedScripts, '<body>')) {
+    foreach ($line in $group[0].Trim() -split '\r?\n') {
+        $label, $body = $line -split ' \| ', 2
+        $body = $body.Replace('<items>', "`$items = @(@{ n = 'a' })").Replace('<main>', $main)
+        $deniedPath[$label] = Join-Path $main "artifacts\t\b$($deniedPath.Count).ps1"
+        Set-Content -LiteralPath $deniedPath[$label] -Value $group[1].Replace('<body>', $body) -NoNewline
+    }
+}
 # #5518: the self-test of a pull request run by a read-only reviewer from a copy in the scratchpad (the temp folder,
 # outside every checkout). The script texts name src/ and tests/ the way real self-tests do (fixtures, comments).
 $reviewerFixtures = [ordered]@{
@@ -1947,6 +2016,13 @@ $orchestratorCases = @(
     foreach ($wdSpelling in '-wd', '-wo', '-work', '-WorkingDirectory', '/wd', '/work') {
         , @('PowerShell', @{ command = "pwsh -NoProfile $wdSpelling '$main\src' -File '$($ps1ScriptPath.WorkingDirectoryRel)'" }, $work, $null, 2, "main session (#5518): $wdSpelling into src/ is the base of a relative target: denied")
     }
+) + @(
+    foreach ($label in $deniedPath.Keys) {
+        , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($deniedPath[$label])'" }, $main, $null, 2, "main session (#5584 review 3): ${label}: denied")
+    }
+    # The call operator runs the script in the caller's session, whose functions, variables and defaults it inherits.
+    , @('PowerShell', @{ command = "function Join-Path { '$main\src\x.cs' }; & '$($chainPath.PrefixJoinPath)'" }, $main, $null, 2, 'main session (#5584 review 3): a call-operator launch inherits the function of the caller: denied')
+    , @('PowerShell', @{ command = "`$PSDefaultParameterValues = @{ 'New-Item:Name' = '..\..\src\x' }; & '$($chainPath.PrefixIssue)'" }, $main, $null, 2, 'main session (#5584 review 3): a call-operator launch inherits $PSDefaultParameterValues of the caller: denied')
 )
 
 # require-specialists.ps1 (Stop gate) runs against a fake project with a real git worktree.
