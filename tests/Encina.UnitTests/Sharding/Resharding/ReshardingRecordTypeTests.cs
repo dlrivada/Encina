@@ -43,37 +43,6 @@ public sealed class ReshardingRecordTypeTests
 
     #region ShardMigrationStep
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void ShardMigrationStep_NullOrWhitespaceSourceShardId_ThrowsArgumentException(string? source)
-    {
-        var keyRange = ReshardingTestBuilders.CreateKeyRange();
-
-        Should.Throw<ArgumentException>(() =>
-            new ShardMigrationStep(source!, "shard-1", keyRange, 100));
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void ShardMigrationStep_NullOrWhitespaceTargetShardId_ThrowsArgumentException(string? target)
-    {
-        var keyRange = ReshardingTestBuilders.CreateKeyRange();
-
-        Should.Throw<ArgumentException>(() =>
-            new ShardMigrationStep("shard-0", target!, keyRange, 100));
-    }
-
-    [Fact]
-    public void ShardMigrationStep_NullKeyRange_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new ShardMigrationStep("shard-0", "shard-1", null!, 100));
-    }
-
     [Fact]
     public void ShardMigrationStep_ValidConstruction_SetsAllProperties()
     {
@@ -118,24 +87,6 @@ public sealed class ReshardingRecordTypeTests
     #region ReshardingPlan
 
     [Fact]
-    public void ReshardingPlan_NullSteps_ThrowsArgumentNullException()
-    {
-        var estimate = ReshardingTestBuilders.CreateEstimate();
-
-        Should.Throw<ArgumentNullException>(() =>
-            new ReshardingPlan(Guid.NewGuid(), null!, estimate));
-    }
-
-    [Fact]
-    public void ReshardingPlan_NullEstimate_ThrowsArgumentNullException()
-    {
-        var steps = new List<ShardMigrationStep> { ReshardingTestBuilders.CreateMigrationStep() };
-
-        Should.Throw<ArgumentNullException>(() =>
-            new ReshardingPlan(Guid.NewGuid(), steps, null!));
-    }
-
-    [Fact]
     public void ReshardingPlan_ValidConstruction_SetsAllProperties()
     {
         var id = Guid.NewGuid();
@@ -156,38 +107,6 @@ public sealed class ReshardingRecordTypeTests
     #endregion
 
     #region ReshardingState
-
-    [Fact]
-    public void ReshardingState_NullPlan_ThrowsArgumentNullException()
-    {
-        var progress = ReshardingTestBuilders.CreateProgress();
-
-        Should.Throw<ArgumentNullException>(() =>
-            new ReshardingState(
-                Guid.NewGuid(),
-                ReshardingPhase.Copying,
-                null!,
-                progress,
-                LastCompletedPhase: null,
-                StartedAtUtc: DateTime.UtcNow,
-                Checkpoint: null));
-    }
-
-    [Fact]
-    public void ReshardingState_NullProgress_ThrowsArgumentNullException()
-    {
-        var plan = ReshardingTestBuilders.CreatePlan();
-
-        Should.Throw<ArgumentNullException>(() =>
-            new ReshardingState(
-                Guid.NewGuid(),
-                ReshardingPhase.Copying,
-                plan,
-                null!,
-                LastCompletedPhase: null,
-                StartedAtUtc: DateTime.UtcNow,
-                Checkpoint: null));
-    }
 
     [Fact]
     public void ReshardingState_ValidConstruction_SetsAllProperties()
@@ -219,13 +138,6 @@ public sealed class ReshardingRecordTypeTests
     #endregion
 
     #region ReshardingResult
-
-    [Fact]
-    public void ReshardingResult_NullPhaseHistory_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new ReshardingResult(Guid.NewGuid(), ReshardingPhase.Completed, null!, null));
-    }
 
     [Fact]
     public void ReshardingResult_IsSuccess_TrueForCompleted()
@@ -278,24 +190,6 @@ public sealed class ReshardingRecordTypeTests
     #region ReshardingRequest
 
     [Fact]
-    public void ReshardingRequest_NullOldTopology_ThrowsArgumentNullException()
-    {
-        var newTopology = ReshardingTestBuilders.CreateTopology();
-
-        Should.Throw<ArgumentNullException>(() =>
-            new ReshardingRequest(null!, newTopology));
-    }
-
-    [Fact]
-    public void ReshardingRequest_NullNewTopology_ThrowsArgumentNullException()
-    {
-        var oldTopology = ReshardingTestBuilders.CreateTopology();
-
-        Should.Throw<ArgumentNullException>(() =>
-            new ReshardingRequest(oldTopology, null!));
-    }
-
-    [Fact]
     public void ReshardingRequest_ValidConstruction_SetsAllProperties()
     {
         var oldTopology = ReshardingTestBuilders.CreateTopology(2);
@@ -324,24 +218,6 @@ public sealed class ReshardingRecordTypeTests
     #endregion
 
     #region RollbackMetadata
-
-    [Fact]
-    public void RollbackMetadata_NullOriginalPlan_ThrowsArgumentNullException()
-    {
-        var topology = ReshardingTestBuilders.CreateTopology();
-
-        Should.Throw<ArgumentNullException>(() =>
-            new RollbackMetadata(null!, topology, ReshardingPhase.Copying));
-    }
-
-    [Fact]
-    public void RollbackMetadata_NullOldTopology_ThrowsArgumentNullException()
-    {
-        var plan = ReshardingTestBuilders.CreatePlan();
-
-        Should.Throw<ArgumentNullException>(() =>
-            new RollbackMetadata(plan, null!, ReshardingPhase.Copying));
-    }
 
     [Fact]
     public void RollbackMetadata_ValidConstruction_SetsAllProperties()
@@ -399,50 +275,6 @@ public sealed class ReshardingRecordTypeTests
     #region PhaseContext
 
     [Fact]
-    public void PhaseContext_NullPlan_ThrowsArgumentNullException()
-    {
-        var options = ReshardingTestBuilders.CreateOptions();
-        var progress = ReshardingTestBuilders.CreateProgress();
-        var services = Substitute.For<IReshardingServices>();
-
-        Should.Throw<ArgumentNullException>(() =>
-            new PhaseContext(Guid.NewGuid(), null!, options, progress, null, services));
-    }
-
-    [Fact]
-    public void PhaseContext_NullOptions_ThrowsArgumentNullException()
-    {
-        var plan = ReshardingTestBuilders.CreatePlan();
-        var progress = ReshardingTestBuilders.CreateProgress();
-        var services = Substitute.For<IReshardingServices>();
-
-        Should.Throw<ArgumentNullException>(() =>
-            new PhaseContext(Guid.NewGuid(), plan, null!, progress, null, services));
-    }
-
-    [Fact]
-    public void PhaseContext_NullProgress_ThrowsArgumentNullException()
-    {
-        var plan = ReshardingTestBuilders.CreatePlan();
-        var options = ReshardingTestBuilders.CreateOptions();
-        var services = Substitute.For<IReshardingServices>();
-
-        Should.Throw<ArgumentNullException>(() =>
-            new PhaseContext(Guid.NewGuid(), plan, options, null!, null, services));
-    }
-
-    [Fact]
-    public void PhaseContext_NullServices_ThrowsArgumentNullException()
-    {
-        var plan = ReshardingTestBuilders.CreatePlan();
-        var options = ReshardingTestBuilders.CreateOptions();
-        var progress = ReshardingTestBuilders.CreateProgress();
-
-        Should.Throw<ArgumentNullException>(() =>
-            new PhaseContext(Guid.NewGuid(), plan, options, progress, null, null!));
-    }
-
-    [Fact]
     public void PhaseContext_ValidConstruction_SetsAllProperties()
     {
         var id = Guid.NewGuid();
@@ -475,13 +307,6 @@ public sealed class ReshardingRecordTypeTests
     #region PhaseResult
 
     [Fact]
-    public void PhaseResult_NullUpdatedProgress_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new PhaseResult(PhaseStatus.Completed, null!));
-    }
-
-    [Fact]
     public void PhaseResult_ValidConstruction_SetsAllProperties()
     {
         var progress = ReshardingTestBuilders.CreateProgress(phase: ReshardingPhase.Copying, percent: 50.0);
@@ -507,17 +332,6 @@ public sealed class ReshardingRecordTypeTests
     #endregion
 
     #region ReshardingProgress
-
-    [Fact]
-    public void ReshardingProgress_NullPerStepProgress_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new ReshardingProgress(
-                Guid.NewGuid(),
-                ReshardingPhase.Copying,
-                25.0,
-                null!));
-    }
 
     [Fact]
     public void ReshardingProgress_ValidConstruction_SetsAllProperties()

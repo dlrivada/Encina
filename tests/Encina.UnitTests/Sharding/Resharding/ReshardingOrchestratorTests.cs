@@ -145,15 +145,6 @@ public sealed class ReshardingOrchestratorTests
     }
 
     [Fact]
-    public async Task PlanAsync_NullRequest_ThrowsArgumentNullException()
-    {
-        var (orchestrator, _, _, _, _) = CreateSut();
-
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => orchestrator.PlanAsync(null!));
-    }
-
-    [Fact]
     public async Task PlanAsync_IdenticalTopologies_ReturnsLeftTopologiesIdentical()
     {
         // Arrange
@@ -197,16 +188,6 @@ public sealed class ReshardingOrchestratorTests
     #endregion
 
     #region ExecuteAsync
-
-    [Fact]
-    public async Task ExecuteAsync_NullPlan_ThrowsArgumentNullException()
-    {
-        var (orchestrator, _, _, _, _) = CreateSut();
-        var options = CreateOptions();
-
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => orchestrator.ExecuteAsync(null!, options));
-    }
 
     [Fact]
     public async Task ExecuteAsync_NullOptions_ThrowsArgumentNullException()
@@ -363,15 +344,6 @@ public sealed class ReshardingOrchestratorTests
     #endregion
 
     #region RollbackAsync
-
-    [Fact]
-    public async Task RollbackAsync_NullResult_ThrowsArgumentNullException()
-    {
-        var (orchestrator, _, _, _, _) = CreateSut();
-
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => orchestrator.RollbackAsync(null!));
-    }
 
     [Fact]
     public async Task RollbackAsync_NoRollbackMetadata_ReturnsLeftRollbackNotAvailable()

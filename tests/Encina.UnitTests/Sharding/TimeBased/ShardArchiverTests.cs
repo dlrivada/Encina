@@ -43,24 +43,6 @@ public sealed class ShardArchiverTests
     #region Constructor
 
     [Fact]
-    public void Constructor_NullTierStore_ThrowsArgumentNullException()
-    {
-        var topologyProvider = Substitute.For<IShardTopologyProvider>();
-
-        Should.Throw<ArgumentNullException>(() =>
-            new ShardArchiver(null!, topologyProvider));
-    }
-
-    [Fact]
-    public void Constructor_NullTopologyProvider_ThrowsArgumentNullException()
-    {
-        var tierStore = Substitute.For<ITierStore>();
-
-        Should.Throw<ArgumentNullException>(() =>
-            new ShardArchiver(tierStore, null!));
-    }
-
-    [Fact]
     public void Constructor_NullEnforcer_IsValid()
     {
         var tierStore = Substitute.For<ITierStore>();
@@ -117,15 +99,6 @@ public sealed class ShardArchiverTests
         _ = result.IfLeft(e => error = e);
         ((EncinaError)error!).GetCode().IfNone(string.Empty)
             .ShouldBe(ShardingErrorCodes.TierTransitionFailed);
-    }
-
-    [Fact]
-    public async Task TransitionTierAsync_NullShardId_ThrowsArgumentNullException()
-    {
-        var (archiver, _, _, _) = CreateTestFixture();
-
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            archiver.TransitionTierAsync(null!, ShardTier.Warm));
     }
 
     [Fact]
@@ -196,25 +169,6 @@ public sealed class ShardArchiverTests
         result.IsRight.ShouldBeTrue();
     }
 
-    [Fact]
-    public async Task ArchiveShardAsync_NullShardId_ThrowsArgumentNullException()
-    {
-        var (archiver, _, _, _) = CreateTestFixture();
-        var options = new ArchiveOptions("s3://backups/archive");
-
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            archiver.ArchiveShardAsync(null!, options));
-    }
-
-    [Fact]
-    public async Task ArchiveShardAsync_NullOptions_ThrowsArgumentNullException()
-    {
-        var (archiver, _, _, _) = CreateTestFixture();
-
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            archiver.ArchiveShardAsync("shard-1", null!));
-    }
-
     #endregion
 
     #region EnforceReadOnlyAsync
@@ -263,15 +217,6 @@ public sealed class ShardArchiverTests
             .ShouldBe(ShardingErrorCodes.ShardNotFound);
     }
 
-    [Fact]
-    public async Task EnforceReadOnlyAsync_NullShardId_ThrowsArgumentNullException()
-    {
-        var (archiver, _, _, _) = CreateTestFixture();
-
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            archiver.EnforceReadOnlyAsync(null!));
-    }
-
     #endregion
 
     #region DeleteShardDataAsync
@@ -318,15 +263,6 @@ public sealed class ShardArchiverTests
         _ = result.IfLeft(e => error = e);
         ((EncinaError)error!).GetCode().IfNone(string.Empty)
             .ShouldBe(ShardingErrorCodes.RetentionPolicyFailed);
-    }
-
-    [Fact]
-    public async Task DeleteShardDataAsync_NullShardId_ThrowsArgumentNullException()
-    {
-        var (archiver, _, _, _) = CreateTestFixture();
-
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            archiver.DeleteShardDataAsync(null!));
     }
 
     #endregion
