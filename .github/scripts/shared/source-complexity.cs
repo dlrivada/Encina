@@ -15,8 +15,21 @@
 //      one switch section (NIST counts one per statement, this rule one per label).
 //    Lambdas, anonymous methods and local functions are their own units (D2 "separate"); a profile
 //    can fold them back into the member that holds them (D2 "folded").
+// 2. Mapper (M1: name and line together). A Cobertura method's recorded line goes to the units of the
+//    same file whose decoded name agrees and that own a token on that line; when none owns one, to the
+//    innermost agreeing unit whose span holds the line. Two or more units on one line (two lambdas on
+//    one line) all receive it. A line that reaches no unit is UNMAPPED and is reported, never dropped.
+//    Facts of coverlet 10.1.1 the mapper follows (pinned by testdata/crap-gate/Mapping.cobertura.xml):
+//    a lambda in an ordinary method has no Cobertura method, its lines are in the method's, so an
+//    ordinary method's record also reaches the units nested in it; a lambda under a state machine keeps
+//    its own method; a query clause compiles to a lambda with no source lambda, so a lambda record's
+//    line that no source lambda holds goes to the member its name designates (counted and reported).
+//
+// Build-generated sources (/obj/) are excluded, as in crap-gate.cs.
 
+using System.Globalization;
 using System.Text.RegularExpressions;
+using System.Xml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -503,10 +516,136 @@ internal enum DecodedKind
     LocalFunction,
 }
 
+/// <summary>One Cobertura &lt;method&gt;, merged across every input file (maximum hits per line).</summary>
+internal sealed class CoberturaMethod
+{
+    public required string Key { get; init; }
+    public required string File { get; init; }
+    public required string ClassName { get; init; }
+    public required string Name { get; init; }
+    public required string Signature { get; init; }
+    public required int Complexity { get; init; }
+    public Dictionary<int, int> Lines { get; } = [];
+
+    public double Coverage => Lines.Count > 0 ? Lines.Values.Count(h => h > 0) / (double)Lines.Count : 1.0;
+    public int MinLine => Lines.Count > 0 ? Lines.Keys.Min() : 0;
+    public int MaxLine => Lines.Count > 0 ? Lines.Keys.Max() : 0;
+}
+
+internal static class Cobertura
+{
+    /// <summary>Streams one Cobertura file into <paramref name="into"/>, keyed <c>file|class|name+signature</c>.
+    /// The first file that holds a key sets its complexity, as in crap-gate.cs; hits take the maximum.</summary>
+    public static void Read(string path, Dictionary<string, CoberturaMethod> into)
+    {
+        using var reader = XmlReader.Create(path, new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, IgnoreWhitespace = true });
+        var sourceEndsSrc = false;
+        string? file = null;
+        string className = "";
+        CoberturaMethod? current = null;
+
+        while (reader.Read())
+        {
+            if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "method")
+            {
+                current = null;
+                continue;
+            }
+
+            if (reader.NodeType != XmlNodeType.Element) continue;
+
+            switch (reader.LocalName)
+            {
+                case "source" when !reader.IsEmptyElement:
+                    if (reader.Read() && reader.NodeType == XmlNodeType.Text)
+                    {
+                        var source = reader.Value.Replace('\\', '/');
+                        sourceEndsSrc |= source.EndsWith("/src/", StringComparison.Ordinal) || source.EndsWith("/src", StringComparison.Ordinal);
+                    }
+
+                    break;
+                case "class":
+                    var raw = reader.GetAttribute("filename");
+                    file = raw is null ? null : NormalizeFilename(raw, sourceEndsSrc);
+                    if (file is not null && file.Contains("/obj/", StringComparison.OrdinalIgnoreCase)) file = null;
+                    className = reader.GetAttribute("name") ?? "";
+                    break;
+                case "method" when file is not null && !reader.IsEmptyElement:
+                    var name = reader.GetAttribute("name") ?? "";
+                    var signature = reader.GetAttribute("signature") ?? "";
+                    var key = $"{file}|{className}|{name}{signature}";
+                    if (!into.TryGetValue(key, out current))
+                    {
+                        current = new CoberturaMethod
+                        {
+                            Key = key,
+                            File = file,
+                            ClassName = className,
+                            Name = name,
+                            Signature = signature,
+                            Complexity = int.Parse(reader.GetAttribute("complexity") ?? "1", CultureInfo.InvariantCulture),
+                        };
+                        into[key] = current;
+                    }
+
+                    break;
+                case "method":
+                    current = null;
+                    break;
+                case "line" when current is not null:
+                    var number = int.Parse(reader.GetAttribute("number") ?? "0", CultureInfo.InvariantCulture);
+                    var hits = int.Parse(reader.GetAttribute("hits") ?? "0", CultureInfo.InvariantCulture);
+                    if (number <= 0) break;
+                    current.Lines[number] = current.Lines.TryGetValue(number, out var existing) ? Math.Max(existing, hits) : hits;
+                    break;
+            }
+        }
+    }
+
+    /// <summary>Same normalisation as crap-gate.cs and coverage-report.cs: "src/Package/Path.cs".</summary>
+    public static string NormalizeFilename(string filename, bool sourceEndsSrc)
+    {
+        filename = filename.Replace('\\', '/');
+        if (sourceEndsSrc && !filename.Contains("/src/", StringComparison.Ordinal) && !filename.StartsWith("src/", StringComparison.Ordinal))
+            filename = "src/" + filename;
+
+        var srcIdx = filename.IndexOf("/src/", StringComparison.Ordinal);
+        return srcIdx < 0 ? filename : filename[(srcIdx + 1)..];
+    }
+}
+
+/// <summary>Result of mapping Cobertura methods onto source units.</summary>
+internal sealed class MappingResult
+{
+    /// <summary>Per unit: recorded line to maximum hits.</summary>
+    public Dictionary<SourceUnit, Dictionary<int, int>> UnitLines { get; } = [];
+
+    /// <summary>Per Cobertura method: the units its lines went to.</summary>
+    public Dictionary<CoberturaMethod, HashSet<SourceUnit>> MethodUnits { get; } = [];
+
+    /// <summary>Cobertura methods with at least one line that reached no unit, with those lines.</summary>
+    public List<(CoberturaMethod Method, DecodedName Decoded, List<int> Lines)> Unmapped { get; } = [];
+
+    /// <summary>Lambda methods with a line that no source lambda holds and that went to the member the
+    /// name designates (query clauses, the closing line of an async lambda's member).</summary>
+    public List<CoberturaMethod> ToContainer { get; } = [];
+
+    /// <summary>Cobertura methods whose source file is missing or UNPARSED.</summary>
+    public List<(CoberturaMethod Method, string Reason)> NoSource { get; } = [];
+
+    public double Coverage(SourceUnit unit) => Coverage(UnitLines.GetValueOrDefault(unit));
+
+    public static double Coverage(Dictionary<int, int>? lines) =>
+        lines is null || lines.Count == 0 ? 1.0 : lines.Values.Count(h => h > 0) / (double)lines.Count;
+}
+
 internal static class CoberturaMapper
 {
     private static readonly Regex Arity = new(@"`\d+", RegexOptions.CultureInvariant);
     private static readonly Regex StateMachineSuffix = new(@"^d(__\d+)?$", RegexOptions.CultureInvariant);
+
+    public static double Crap(int complexity, double coverage) =>
+        (complexity * (double)complexity * Math.Pow(1 - coverage, 3)) + complexity;
 
     /// <summary>Decodes a Cobertura class and method name into the source member it came from.</summary>
     public static DecodedName Decode(string className, string methodName)
@@ -578,4 +717,90 @@ internal static class CoberturaMapper
         return simple.StartsWith("op_", StringComparison.Ordinal) ? "op_" : simple;
     }
 
+    private static bool Agrees(SourceUnit unit, DecodedName decoded) => decoded.Kind switch
+    {
+        DecodedKind.Lambda => unit.Kind == UnitKind.Lambda && unit.TopLevelName == decoded.Member,
+        DecodedKind.LocalFunction => unit.Kind == UnitKind.LocalFunction && unit.Name == decoded.Local && unit.TopLevelName == decoded.Member,
+        DecodedKind.Member => !unit.IsNestedUnit && unit.Name == decoded.Member,
+        _ => false,
+    };
+
+    /// <summary>Maps every Cobertura method with recorded lines onto the units of its file.</summary>
+    public static MappingResult Map(IEnumerable<CoberturaMethod> methods, Func<string, SourceFile?> fileLookup)
+    {
+        var result = new MappingResult();
+        foreach (var method in methods)
+        {
+            if (method.Lines.Count == 0) continue;
+
+            var file = fileLookup(method.File);
+            if (file is null || file.UnparsedReason is not null)
+            {
+                result.NoSource.Add((method, file?.UnparsedReason ?? "source file not found"));
+                continue;
+            }
+
+            var decoded = Decode(method.ClassName, method.Name);
+            // coverlet 10 folds the lines of a lambda (and of a local function inside it) into the ordinary
+            // method or local function that holds it; only lambdas under a state machine keep their own
+            // Cobertura method. So an ordinary method's record also reaches the units nested in the member
+            // its name designates, and a state machine's record (MoveNext) reaches that member alone.
+            IEnumerable<SourceUnit> agreeing = decoded.Kind == DecodedKind.Unknown ? [] : file.AllUnits.Where(u => Agrees(u, decoded));
+            List<SourceUnit> candidates = decoded.StateMachine
+                ? [.. agreeing]
+                : [.. agreeing.SelectMany(u => u.SelfAndDescendants()).Distinct()];
+            // A lambda's record whose line no source lambda holds goes to the member the name designates:
+            // query clauses compile to lambdas with no lambda in the source (their decisions count in the
+            // member), and an async lambda's state machine may record the closing line of its member.
+            List<SourceUnit> containers = decoded.Kind is DecodedKind.Lambda
+                ? [.. file.AllUnits.Where(u => !u.IsNestedUnit && u.Name == decoded.Member)]
+                : [];
+            var reached = new HashSet<SourceUnit>();
+            var missed = new List<int>();
+            var toContainer = false;
+
+            foreach (var (line, hits) in method.Lines)
+            {
+                var owners = Owners(candidates, line);
+                if (owners.Count == 0 && containers.Count > 0)
+                {
+                    owners = Owners(containers, line);
+                    toContainer |= owners.Count > 0;
+                }
+
+                if (owners.Count == 0)
+                {
+                    missed.Add(line);
+                    continue;
+                }
+
+                foreach (var unit in owners)
+                {
+                    reached.Add(unit);
+                    if (!result.UnitLines.TryGetValue(unit, out var lines))
+                        result.UnitLines[unit] = lines = [];
+                    lines[line] = lines.TryGetValue(line, out var existing) ? Math.Max(existing, hits) : hits;
+                }
+            }
+
+            result.MethodUnits[method] = reached;
+            if (toContainer)
+                result.ToContainer.Add(method);
+            if (missed.Count > 0)
+                result.Unmapped.Add((method, decoded, missed.Order().ToList()));
+        }
+
+        return result;
+    }
+
+    /// <summary>The units that own a token on <paramref name="line"/>; when none does (a line of braces
+    /// or a continuation), the innermost units whose span holds it.</summary>
+    public static List<SourceUnit> Owners(IReadOnlyCollection<SourceUnit> units, int line)
+    {
+        var owners = units.Where(u => u.OwnLines.Contains(line)).ToList();
+        if (owners.Count > 0) return owners;
+
+        var holding = units.Where(u => line >= u.StartLine && line <= u.EndLine).ToList();
+        return [.. holding.Where(u => !holding.Any(o => o != u && o.StartLine >= u.StartLine && o.EndLine <= u.EndLine && (o.EndLine - o.StartLine) < (u.EndLine - u.StartLine)))];
+    }
 }
