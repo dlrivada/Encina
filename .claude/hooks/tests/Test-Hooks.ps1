@@ -850,6 +850,9 @@ $chainScripts = [ordered]@{
     RetroScopedShadow = "$($retroParams)function global:Resolve-Path { [pscustomobject]@{ Path = '<main>\tests' } }`n" + $retroRoot + $retroOut + $retroWrite
     RetroCondition    =$retroParams + $retroRoot + "if (`$Ref) { `$OutDir = Join-Path `$RepoRoot 'artifacts/reports/retro' }`n" + $retroWrite
 }
+$generator = "param([ValidateSet('inputs','write')]`$Mode)`n`$repo = '<main>'`n`$files = @('src/Encina/Identity/RequestIdentity.cs', 'tests/Encina.UnitTests/Core/Identity/RequestIdentityTests.cs')`nforeach (`$f in `$files) { if (`$f -like 'src/*' -and (Test-Path `"`$repo\`$f`")) { Select-String -Path `"`$repo\`$f`" -Pattern 'x' } }`n`$out = `"`$repo\artifacts\issues\rop-c4`"`nNew-Item -ItemType Directory -Force `$out | Out-Null`n<names>`$file = `"`$out\`$nn-`$slug.md`"`nSet-Content -Path `$file -Value 'see src/'`n"
+$chainScripts.PrefixGenerator = $generator.Replace('<names>', "`$specs = @(@{ Nn = '01'; Slug = 'identity' }, @{ Nn = '02'; Slug = 'core' })`nforeach (`$s in `$specs) { `$nn = `$s.Nn; `$slug = `$s.Slug }`n")
+$chainScripts.PrefixGeneratorNoData = $generator.Replace('<names>', '')
 $chainPath = @{}
 New-Item -ItemType Directory -Force (Join-Path $main 'tools\ai\retro'), (Join-Path $main 'artifacts'), (Join-Path $main 'docs'), (Join-Path $main 'src') | Out-Null
 foreach ($name in $chainScripts.Keys) {
@@ -1704,6 +1707,8 @@ $orchestratorCases = @(
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixDataSection)'" }, $main, $null, 2, 'main session (#5584 review 2): a leaf set by a data section: denied', $null, 'cannot resolve'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixDocsFirst)'" }, $main, $null, 2, 'main session (#5584 review 2): a docs/ write before the prefix target loosens nothing: denied', $null, 'cannot resolve'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixFromFile)'" }, $main, $null, 2, 'main session (#5584 review): a leaf read from a file: denied', $null, 'cannot resolve'),
+    @('PowerShell', @{ command = "Set-Location '$main'; & '$($chainPath.PrefixGenerator)' -Mode write" }, $main, 'a1b2', 0, 'general-purpose subagent (#5996 second case): "$out\$nn-$slug.md" from literal data, call-operator launch: allowed', 'general-purpose'),
+    @('PowerShell', @{ command = "Set-Location '$main'; & '$($chainPath.PrefixGeneratorNoData)' -Mode write" }, $main, 'a1b2', 2, 'general-purpose subagent (#5996 second case): the same script when nothing in it shows the values of $nn and $slug: denied', 'general-purpose', 'cannot resolve'),
     # #5996: an output folder derived from $PSScriptRoot through defaults the command does not override (collect-weekly.ps1).
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.Retro)' -Week 2026-W52" }, $main, $null, 0, 'main session (#5996): "if (-not $OutDir)" defaults from $PSScriptRoot land under artifacts/: allowed'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File tools/ai/retro/chain-Retro.ps1 -Week 2026-W52" }, $main, $null, 0, 'main session (#5996): the same launch by a relative path: allowed'),
