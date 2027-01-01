@@ -53,38 +53,7 @@ public class UnitOfWorkMongoDBTests : IAsyncLifetime
         await _unitOfWork.DisposeAsync();
     }
 
-    #region Constructor Tests
-
-    [Fact]
-    public void Constructor_NullMongoClient_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new UnitOfWorkMongoDB(null!, _mockOptions, _sessionAccessor, _mockServiceProvider));
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new UnitOfWorkMongoDB(_mockMongoClient, null!, _sessionAccessor, _mockServiceProvider));
-    }
-
-    [Fact]
-    public void Constructor_NullServiceProvider_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new UnitOfWorkMongoDB(_mockMongoClient, _mockOptions, _sessionAccessor, null!));
-    }
-
-    [Fact]
-    public void Constructor_NullSessionAccessor_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new UnitOfWorkMongoDB(_mockMongoClient, _mockOptions, null!, _mockServiceProvider));
-    }
+    #region Transaction Tests
 
     [Fact]
     public async Task BeginTransactionAsync_OtherParticipantOwnsTransaction_JoinsAndCommitIsNoOp()

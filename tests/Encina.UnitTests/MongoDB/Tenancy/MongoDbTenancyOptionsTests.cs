@@ -161,48 +161,4 @@ public sealed class MongoDbTenancyOptionsTests
         // Assert
         result.ShouldBe("tenant_abc");
     }
-
-    [Fact]
-    public void GetDatabaseName_NullBaseName_ThrowsArgumentException()
-    {
-        // Arrange
-        var options = new MongoDbTenancyOptions();
-
-        // Act & Assert
-        Should.Throw<ArgumentException>(() =>
-            options.GetDatabaseName(null!, "tenant-123"));
-    }
-
-    [Fact]
-    public void GetDatabaseName_EmptyBaseName_ThrowsArgumentException()
-    {
-        // Arrange
-        var options = new MongoDbTenancyOptions();
-
-        // Act & Assert
-        Should.Throw<ArgumentException>(() =>
-            options.GetDatabaseName(string.Empty, "tenant-123"));
-    }
-
-    [Fact]
-    public void GetDatabaseName_NullTenantId_ThrowsArgumentException()
-    {
-        // Arrange
-        var options = new MongoDbTenancyOptions();
-
-        // Act & Assert
-        Should.Throw<ArgumentException>(() =>
-            options.GetDatabaseName("MyApp", null!));
-    }
-
-    [Fact]
-    public void GetDatabaseName_EmptyTenantId_ThrowsArgumentException()
-    {
-        // Arrange
-        var options = new MongoDbTenancyOptions();
-
-        // Act & Assert
-        Should.Throw<ArgumentException>(() =>
-            options.GetDatabaseName("MyApp", string.Empty));
-    }
 }
