@@ -234,10 +234,10 @@ public sealed class PIIRedactionVerificationTests : IDisposable
     }
 
     [Fact]
-    public void MaskObject_ConverterTypeWhoseSensitiveValueIsEmpty_DoesNotFail()
+    public void MaskObject_ConverterTypeWhoseSensitiveValueIsEmpty_IsRedactedWithoutFailing()
     {
         var copy = CreateSut().MaskObject(new ConverterHonoringDto { Password = string.Empty });
 
-        copy.Password.ShouldBeEmpty();
+        copy.Password.ShouldBe("[REDACTED]");
     }
 }
