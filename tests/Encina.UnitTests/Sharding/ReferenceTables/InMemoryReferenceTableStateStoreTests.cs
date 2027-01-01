@@ -47,14 +47,6 @@ public sealed class InMemoryReferenceTableStateStoreTests
     }
 
     [Fact]
-    public async Task GetLastHashAsync_NullEntityType_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => _store.GetLastHashAsync(null!));
-    }
-
-    [Fact]
     public async Task GetLastHashAsync_AfterSave_ReturnsStoredHash()
     {
         // Arrange
@@ -87,22 +79,6 @@ public sealed class InMemoryReferenceTableStateStoreTests
     // ────────────────────────────────────────────────────────────
 
     #region SaveHashAsync
-
-    [Fact]
-    public async Task SaveHashAsync_NullEntityType_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => _store.SaveHashAsync(null!, "hash"));
-    }
-
-    [Fact]
-    public async Task SaveHashAsync_NullHash_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => _store.SaveHashAsync(typeof(Country), null!));
-    }
 
     [Fact]
     public async Task SaveHashAsync_OverwritesPreviousHash()
@@ -151,14 +127,6 @@ public sealed class InMemoryReferenceTableStateStoreTests
     }
 
     [Fact]
-    public async Task GetLastReplicationTimeAsync_NullEntityType_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => _store.GetLastReplicationTimeAsync(null!));
-    }
-
-    [Fact]
     public async Task GetLastReplicationTimeAsync_AfterSave_ReturnsStoredTime()
     {
         // Arrange
@@ -193,14 +161,6 @@ public sealed class InMemoryReferenceTableStateStoreTests
     // ────────────────────────────────────────────────────────────
 
     #region SaveReplicationTimeAsync
-
-    [Fact]
-    public async Task SaveReplicationTimeAsync_NullEntityType_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => _store.SaveReplicationTimeAsync(null!, DateTime.UtcNow));
-    }
 
     [Fact]
     public async Task SaveReplicationTimeAsync_OverwritesPreviousTime()

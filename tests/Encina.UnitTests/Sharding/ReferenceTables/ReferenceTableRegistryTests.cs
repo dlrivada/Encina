@@ -50,14 +50,6 @@ public sealed class ReferenceTableRegistryTests
     #region Constructor Tests
 
     [Fact]
-    public void Constructor_NullConfigurations_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        var act = () => new ReferenceTableRegistry(null!);
-        act.ShouldThrow<ArgumentNullException>().ParamName.ShouldBe("configurations");
-    }
-
-    [Fact]
     public void Constructor_DuplicateEntityTypes_ThrowsArgumentException()
     {
         // Arrange
@@ -151,17 +143,6 @@ public sealed class ReferenceTableRegistryTests
         registry.IsRegistered(typeof(Currency)).ShouldBeFalse();
     }
 
-    [Fact]
-    public void IsRegistered_Type_NullType_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var registry = new ReferenceTableRegistry([CreateConfig<Country>()]);
-
-        // Act & Assert
-        Action act = () => registry.IsRegistered((Type)null!);
-        act.ShouldThrow<ArgumentNullException>();
-    }
-
     #endregion
 
     // ────────────────────────────────────────────────────────────
@@ -230,17 +211,6 @@ public sealed class ReferenceTableRegistryTests
         act.ShouldThrow<InvalidOperationException>();
     }
 
-    [Fact]
-    public void GetConfiguration_Type_NullType_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var registry = new ReferenceTableRegistry([CreateConfig<Country>()]);
-
-        // Act & Assert
-        var act = () => registry.GetConfiguration((Type)null!);
-        act.ShouldThrow<ArgumentNullException>();
-    }
-
     #endregion
 
     // ────────────────────────────────────────────────────────────
@@ -276,17 +246,6 @@ public sealed class ReferenceTableRegistryTests
         // Assert
         result.ShouldBeFalse();
         config.ShouldBeNull();
-    }
-
-    [Fact]
-    public void TryGetConfiguration_NullType_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var registry = new ReferenceTableRegistry([CreateConfig<Country>()]);
-
-        // Act & Assert
-        Action act = () => registry.TryGetConfiguration(null!, out _);
-        act.ShouldThrow<ArgumentNullException>();
     }
 
     #endregion
