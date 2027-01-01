@@ -45,6 +45,25 @@ public class TenantAwareCollectionFactoryGuardTests
 
     #endregion
 
+    #region MongoDbTenancyOptions.GetDatabaseName
+
+    [Theory]
+    [InlineData(null, "tenant-123", "baseName")]
+    [InlineData("", "tenant-123", "baseName")]
+    [InlineData("MyApp", null, "tenantId")]
+    [InlineData("MyApp", "", "tenantId")]
+    public void TenancyOptions_GetDatabaseName_InvalidArgument_Throws(
+        string? baseName, string? tenantId, string expectedParamName)
+    {
+        var options = new MongoDbTenancyOptions();
+
+        var exception = Should.Throw<ArgumentException>(() => options.GetDatabaseName(baseName!, tenantId!));
+
+        exception.ParamName.ShouldBe(expectedParamName);
+    }
+
+    #endregion
+
     #region GetCollectionAsync
 
     [Fact]
