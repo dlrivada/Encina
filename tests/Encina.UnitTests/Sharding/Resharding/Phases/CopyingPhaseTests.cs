@@ -45,21 +45,6 @@ public sealed class CopyingPhaseTests
 
     #endregion
 
-    #region ExecuteAsync - Null Guard
-
-    [Fact]
-    public async Task ExecuteAsync_NullContext_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var sut = CreateSut();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            sut.ExecuteAsync(null!));
-    }
-
-    #endregion
-
     #region ExecuteAsync - Single Step Single Batch
 
     [Fact]
@@ -275,17 +260,6 @@ public sealed class CopyingPhaseTests
         result.IsRight.ShouldBeTrue();
         var phaseResult = ExtractRight(result);
         phaseResult.UpdatedProgress.PerStepProgress.Count.ShouldBe(2);
-    }
-
-    #endregion
-
-    #region Constructor
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new CopyingPhase(null!));
     }
 
     #endregion

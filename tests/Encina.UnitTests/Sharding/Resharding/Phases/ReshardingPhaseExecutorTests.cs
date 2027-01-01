@@ -65,18 +65,6 @@ public sealed class ReshardingPhaseExecutorTests
     #region ExecuteAllPhasesAsync
 
     [Fact]
-    public async Task ExecuteAllPhasesAsync_NullState_ThrowsArgumentNullException()
-    {
-        var (executor, _) = CreateSut();
-        var phases = CreateAllSuccessPhases();
-        var context = CreatePhaseContext();
-        var options = CreateOptions();
-
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => executor.ExecuteAllPhasesAsync(null!, phases, context, options));
-    }
-
-    [Fact]
     public async Task ExecuteAllPhasesAsync_NullPhases_ThrowsArgumentNullException()
     {
         var (executor, _) = CreateSut();

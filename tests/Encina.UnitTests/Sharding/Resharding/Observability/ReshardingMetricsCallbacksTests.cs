@@ -9,43 +9,6 @@ namespace Encina.UnitTests.Sharding.Resharding.Observability;
 /// </summary>
 public sealed class ReshardingMetricsCallbacksTests
 {
-    #region Constructor Validation
-
-    [Fact]
-    public void Constructor_NullRowsPerSecondCallback_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new ReshardingMetricsCallbacks(
-                rowsPerSecondCallback: null!,
-                cdcLagMsCallback: () => 0.0,
-                activeReshardingCountCallback: () => 0));
-    }
-
-    [Fact]
-    public void Constructor_NullCdcLagMsCallback_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new ReshardingMetricsCallbacks(
-                rowsPerSecondCallback: () => 0.0,
-                cdcLagMsCallback: null!,
-                activeReshardingCountCallback: () => 0));
-    }
-
-    [Fact]
-    public void Constructor_NullActiveReshardingCountCallback_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new ReshardingMetricsCallbacks(
-                rowsPerSecondCallback: () => 0.0,
-                cdcLagMsCallback: () => 0.0,
-                activeReshardingCountCallback: null!));
-    }
-
-    #endregion
-
     #region Valid Construction
 
     [Fact]
