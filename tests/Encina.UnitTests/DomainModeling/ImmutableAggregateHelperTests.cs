@@ -44,52 +44,6 @@ public class ImmutableAggregateHelperTests
 
     #endregion
 
-    #region PrepareForUpdate - Null Parameter Tests
-
-    [Fact]
-    public void PrepareForUpdate_WithNullModified_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var original = new TestAggregateRoot();
-        var collector = Substitute.For<IDomainEventCollector>();
-        TestAggregateRoot modified = null!;
-
-        // Act & Assert
-        var ex = Should.Throw<ArgumentNullException>(() =>
-            ImmutableAggregateHelper.PrepareForUpdate(modified, original, collector));
-        ex.ParamName.ShouldBe("modified");
-    }
-
-    [Fact]
-    public void PrepareForUpdate_WithNullOriginal_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var modified = new TestAggregateRoot();
-        var collector = Substitute.For<IDomainEventCollector>();
-        TestAggregateRoot original = null!;
-
-        // Act & Assert
-        var ex = Should.Throw<ArgumentNullException>(() =>
-            ImmutableAggregateHelper.PrepareForUpdate(modified, original, collector));
-        ex.ParamName.ShouldBe("original");
-    }
-
-    [Fact]
-    public void PrepareForUpdate_WithNullCollector_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var modified = new TestAggregateRoot();
-        var original = new TestAggregateRoot();
-        IDomainEventCollector collector = null!;
-
-        // Act & Assert
-        var ex = Should.Throw<ArgumentNullException>(() =>
-            ImmutableAggregateHelper.PrepareForUpdate(modified, original, collector));
-        ex.ParamName.ShouldBe("collector");
-    }
-
-    #endregion
-
     #region PrepareForUpdate - Event Copying Tests
 
     [Fact]

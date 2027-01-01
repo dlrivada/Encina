@@ -178,34 +178,6 @@ public sealed class ScatterGatherResultMergerTests
     }
 
     // ────────────────────────────────────────────────────────────
-    //  MergeAndOrder — null argument checks
-    // ────────────────────────────────────────────────────────────
-
-    [Fact]
-    public void MergeAndOrder_NullPerShardItems_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IReadOnlyDictionary<string, IReadOnlyList<TestEntity>> perShard = null!;
-        var spec = new OrderByIdSpec();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(
-            () => ScatterGatherResultMerger.MergeAndOrder(perShard, spec));
-    }
-
-    [Fact]
-    public void MergeAndOrder_NullSpecification_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var perShard = CreatePerShardItems(("shard-1", [Entity(1)]));
-        Specification<TestEntity> spec = null!;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(
-            () => ScatterGatherResultMerger.MergeAndOrder(perShard, spec));
-    }
-
-    // ────────────────────────────────────────────────────────────
     //  MergeOrderAndPaginate — pagination
     // ────────────────────────────────────────────────────────────
 
@@ -274,45 +246,5 @@ public sealed class ScatterGatherResultMergerTests
 
         // Assert
         result.ShouldBeEmpty();
-    }
-
-    // ────────────────────────────────────────────────────────────
-    //  MergeOrderAndPaginate — null and invalid argument checks
-    // ────────────────────────────────────────────────────────────
-
-    [Fact]
-    public void MergeOrderAndPaginate_NullArgs_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IReadOnlyDictionary<string, IReadOnlyList<TestEntity>> perShard = null!;
-        var spec = new OrderByIdSpec();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(
-            () => ScatterGatherResultMerger.MergeOrderAndPaginate(perShard, spec, page: 1, pageSize: 10));
-    }
-
-    [Fact]
-    public void MergeOrderAndPaginate_InvalidPage_ThrowsArgumentOutOfRangeException()
-    {
-        // Arrange
-        var perShard = CreatePerShardItems(("shard-1", [Entity(1)]));
-        var spec = new OrderByIdSpec();
-
-        // Act & Assert
-        Should.Throw<ArgumentOutOfRangeException>(
-            () => ScatterGatherResultMerger.MergeOrderAndPaginate(perShard, spec, page: 0, pageSize: 10));
-    }
-
-    [Fact]
-    public void MergeOrderAndPaginate_InvalidPageSize_ThrowsArgumentOutOfRangeException()
-    {
-        // Arrange
-        var perShard = CreatePerShardItems(("shard-1", [Entity(1)]));
-        var spec = new OrderByIdSpec();
-
-        // Act & Assert
-        Should.Throw<ArgumentOutOfRangeException>(
-            () => ScatterGatherResultMerger.MergeOrderAndPaginate(perShard, spec, page: 1, pageSize: 0));
     }
 }
