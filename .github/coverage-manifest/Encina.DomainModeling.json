@@ -1,7 +1,7 @@
 {
   "package": "Encina.DomainModeling",
   "generated": "2026-11-04T14:27:28Z",
-  "totalFiles": 78,
+  "totalFiles": 81,
   "targets": {
     "contract": 15,
     "guard": 20,
@@ -258,6 +258,44 @@
         "guard": "Public static class of [LoggerMessage] partial methods with no body, so no method or constructor with a body takes a reference-type parameter."
       }
     },
+    "Diagnostics/InstrumentedBulkOperations.cs": {
+      "defaultTests": [
+        "unit",
+        "guard",
+        "integration"
+      ],
+      "defaultRule": "*BulkOperations*.cs",
+      "reason": "Tracing decorator over IBulkOperations: every operation starts one span and forwards",
+      "targets": {
+        "unit": 100,
+        "guard": 30,
+        "integration": 100
+      },
+      "justifications": {
+        "unit": "InstrumentedBulkOperationsTests run the five operations under a listener and assert span name, operation, entity type, provider and rows affected, plus failure and no-listener paths; measured 100% with the unit flag (2027-01-01).",
+        "guard": "RepositoryInstrumentationGuardTests forward one BulkInsertAsync call through the wrapper the helper returns; measured 30% with the guard flag (2027-01-01).",
+        "integration": "BulkOperationsInstrumentationTests and InstrumentedWrappersIntegrationTests call all five operations through the decorator over a substitute inner; measured 100% with the integration flag (2027-01-01)."
+      }
+    },
+    "Diagnostics/InstrumentedFunctionalRepository.cs": {
+      "defaultTests": [
+        "unit",
+        "guard",
+        "contract"
+      ],
+      "defaultRule": "*Repository.cs",
+      "reason": "Tracing decorator over IFunctionalRepository: every operation starts one span and forwards",
+      "targets": {
+        "unit": 100,
+        "guard": 10,
+        "contract": 15
+      },
+      "justifications": {
+        "unit": "InstrumentedFunctionalRepositoryTests run every one of the 19 operations under a listener and assert span name, operation, entity type, provider and result count, plus the no-listener path; measured 100% with the unit flag (2027-01-01).",
+        "guard": "RepositoryInstrumentationGuardTests forward one GetByIdAsync call through the wrapper the helper returns; the other operations are reached by the unit flag; measured 10% with the guard flag (2027-01-01).",
+        "contract": "InstrumentedFunctionalRepositoryContractTests delegate two operations through the decorator; measured 15% with the contract flag (2027-01-01)."
+      }
+    },
     "Diagnostics/RepositoryActivitySource.cs": {
       "defaultTests": [
         "unit",
@@ -272,6 +310,22 @@
       "justifications": {
         "unit": "ActivitySourceLifecycleTests, FailedActivityStatusTests and ActivitySourceNoListenerTests run Start with and without a listener, Complete with and without a result count, and Failed (null, blank and real code); measured 100% with the unit flag (coverlet, 2026-12-01), nothing stays uncovered.",
         "contract": "ActivitySourceFailureContractTests drives every Start, Complete and Failed method of the source."
+      }
+    },
+    "Diagnostics/RepositoryInstrumentation.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*Instrumentation.cs",
+      "reason": "Public helper that wraps a repository or bulk operations with the tracing decorators",
+      "targets": {
+        "unit": 100,
+        "guard": 100
+      },
+      "justifications": {
+        "unit": "Two unit tests wrap a repository and bulk operations through the helper and assert the span provider tag; every line is reachable; measured 100% with the unit flag (2027-01-01).",
+        "guard": "RepositoryInstrumentationGuardTests cover the null inner, null, empty and whitespace provider cases and the valid path of both Wrap overloads; measured 100% with the guard flag (2027-01-01)."
       }
     },
     "Diagnostics/RepositoryLog.cs": {
