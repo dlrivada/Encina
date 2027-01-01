@@ -1,4 +1,6 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json;
+using Encina.AspNetCore;
 using Encina.DataAnnotations;
 using Encina.FluentValidation;
 using Encina.MiniValidator;
@@ -10,10 +12,9 @@ using Microsoft.AspNetCore.Routing;
 namespace Encina.UnitTests.AspNetCore.RestScenarios;
 
 /// <summary>
-/// A command rejected by each validation package answers 400 with the validation error code, through the
-/// real provider, orchestrator and behavior (#5885).
+/// A command rejected by each validation package answers 400 with the validation error code and the field errors,
+/// through the real provider, orchestrator and behavior (#5885, #3415).
 /// </summary>
-/// <remarks>Only the status and the error code are asserted: the message and field errors are #3415's.</remarks>
 public sealed class ValidationRejectionScenarioTests
 {
     public sealed record FluentRegisterCommand(string? Name) : ICommand<string>;
@@ -87,6 +88,53 @@ public sealed class ValidationRejectionScenarioTests
         await AssertRejectsOnlyTheInvalidCommandAsync(app);
     }
 
+    [Fact]
+    public async Task ACommandRejectedWithMessagesOn_ListsTheValidatorMessage()
+    {
+        await using var app = await RestScenarioHost.StartAsync(
+            services =>
+            {
+                services.Configure<EncinaAspNetCoreOptions>(o => o.IncludeValidationMessagesInProblemDetails = true);
+                services.AddEncinaFluentValidation(typeof(FluentRegisterCommandValidator).Assembly);
+                services.AddScoped<IRequestHandler<FluentRegisterCommand, string>, FluentRegisterHandler>();
+            },
+            Map<FluentRegisterCommand>);
+
+        var rejected = await app.PostAsync("/register", new { name = "" });
+
+        rejected.Status.ShouldBe(StatusCodes.Status400BadRequest);
+        ReadErrors(rejected.Body)["Name"].ShouldBe(["'Name' must not be empty."]);
+    }
+
+    [Fact]
+    public async Task ACommandRejectedWithErrorsOff_Answers400WithNoErrorsMember()
+    {
+        await using var app = await RestScenarioHost.StartAsync(
+            services =>
+            {
+                services.Configure<EncinaAspNetCoreOptions>(o => o.IncludeValidationErrorsInProblemDetails = false);
+                services.AddEncinaFluentValidation(typeof(FluentRegisterCommandValidator).Assembly);
+                services.AddScoped<IRequestHandler<FluentRegisterCommand, string>, FluentRegisterHandler>();
+            },
+            Map<FluentRegisterCommand>);
+
+        var rejected = await app.PostAsync("/register", new { name = "" });
+
+        rejected.Status.ShouldBe(StatusCodes.Status400BadRequest);
+        rejected.ErrorCode.ShouldBe(EncinaErrorCodes.ValidationFailed);
+        using var document = JsonDocument.Parse(rejected.Body);
+        document.RootElement.TryGetProperty("errors", out _).ShouldBeFalse();
+    }
+
+    private static Dictionary<string, string[]> ReadErrors(string body)
+    {
+        using var document = JsonDocument.Parse(body);
+        document.RootElement.TryGetProperty("errorsTruncated", out _).ShouldBeFalse();
+        return document.RootElement.GetProperty("errors")
+            .Deserialize<Dictionary<string, string[]>>()
+            .ShouldNotBeNull();
+    }
+
     private static void Map<TCommand>(WebApplication app)
         where TCommand : ICommand<string> =>
         app.MapPost("/register", async (TCommand command, IEncina encina, HttpContext httpContext) =>
@@ -100,6 +148,10 @@ public sealed class ValidationRejectionScenarioTests
 
         rejected.Status.ShouldBe(StatusCodes.Status400BadRequest);
         rejected.ErrorCode.ShouldBe(EncinaErrorCodes.ValidationFailed);
+        // The field errors carry the property path the provider reports and, by default, the generic text (#3415).
+        var errors = ReadErrors(rejected.Body);
+        errors.Keys.ShouldBe(["Name"]);
+        errors["Name"].ShouldBe(["The value is not valid."]);
         accepted.Status.ShouldBe(StatusCodes.Status200OK);
     }
 }

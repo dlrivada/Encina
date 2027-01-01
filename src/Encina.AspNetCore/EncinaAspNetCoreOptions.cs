@@ -68,6 +68,69 @@ public sealed class EncinaAspNetCoreOptions
     public bool IncludeErrorMessageInProblemDetails { get; set; }
 
     /// <summary>
+    /// Whether the 400 Problem Details of a validation failure carry an <c>errors</c> member that lists the field
+    /// errors. Default: true, in every environment.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The member has the shape of ASP.NET Core <c>ValidationProblemDetails.Errors</c>: an object whose keys are the
+    /// field names and whose values are arrays of texts, one per field error. The field name is the property path
+    /// exactly as the validation provider reports it (no renaming or camel-casing); an error with no property is
+    /// listed under the <c>""</c> key. Each text is a generic one (<c>The value is not valid.</c>) unless
+    /// <see cref="IncludeValidationMessagesInProblemDetails"/> is true.
+    /// </para>
+    /// <para>
+    /// The field errors come only from the validation orchestrator, through
+    /// <see cref="Validation.ValidationErrorExtensions.GetValidationErrors(EncinaError)"/>. An error of another
+    /// category, or one whose field error list is missing or malformed, is answered with no <c>errors</c> member.
+    /// </para>
+    /// <para>
+    /// The body is bounded: at most 100 fields, 10 entries per field, field names cut to 256 characters and
+    /// messages cut to 512 characters. When any of these caps applies the body also carries
+    /// <c>errorsTruncated: true</c>; otherwise that member is absent.
+    /// </para>
+    /// <para>
+    /// A request replayed from the inbox or the idempotency store keeps only the error code, so its 400 has no
+    /// <c>errors</c> member.
+    /// </para>
+    /// <para>
+    /// When false, the 400 has no <c>errors</c> member and <see cref="IncludeValidationMessagesInProblemDetails"/>
+    /// has no effect.
+    /// </para>
+    /// </remarks>
+    public bool IncludeValidationErrorsInProblemDetails { get; set; } = true;
+
+    /// <summary>
+    /// Whether each entry of the <c>errors</c> member carries the validator's own message instead of the generic
+    /// text <c>The value is not valid.</c>. Default: false.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Turn it on only when every validator message is safe to show the caller. Encina cannot know what a message
+    /// contains: a message written by the application can quote anything, and several default FluentValidation
+    /// messages quote the submitted value, its length or the value of another field. In FluentValidation 12.1.1
+    /// the default English templates (<c>LanguageManager</c>) of these rules do so:
+    /// </para>
+    /// <list type="bullet">
+    /// <item><description><c>Equal</c>, <c>NotEqual</c>, <c>GreaterThan</c>, <c>GreaterThanOrEqualTo</c>,
+    /// <c>LessThan</c> and <c>LessThanOrEqualTo</c> quote <c>{ComparisonValue}</c>, which is the value of another
+    /// field when the rule compares two properties.</description></item>
+    /// <item><description><c>InclusiveBetween</c>, <c>ExclusiveBetween</c> and <c>IsInEnum</c> quote
+    /// <c>{PropertyValue}</c>, the submitted value.</description></item>
+    /// <item><description><c>Length</c>, <c>MinimumLength</c>, <c>MaximumLength</c> and <c>Length(exact)</c> quote
+    /// <c>{TotalLength}</c>, the length of the submitted value, and <c>PrecisionScale</c> quotes its digit and
+    /// decimal counts.</description></item>
+    /// </list>
+    /// <para>
+    /// A message longer than 512 characters is cut, and the body then carries <c>errorsTruncated: true</c>. The
+    /// option applies in every environment and only when <see cref="IncludeValidationErrorsInProblemDetails"/> is
+    /// true. A request replayed from the inbox or the idempotency store keeps only the error code, so its 400 has no
+    /// <c>errors</c> member and no message.
+    /// </para>
+    /// </remarks>
+    public bool IncludeValidationMessagesInProblemDetails { get; set; }
+
+    /// <summary>
     /// HTTP header name for the data region hint used by the data residency module.
     /// Default: "X-Data-Region"
     /// </summary>
