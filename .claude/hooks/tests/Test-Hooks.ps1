@@ -2027,6 +2027,7 @@ $orchestratorCases = @(
     foreach ($label in $deniedPath.Keys) {
         , @('PowerShell', @{ command = "pwsh -NoProfile -File '$($deniedPath[$label])'" }, $main, $null, 2, "main session (#5584 review 3): ${label}: denied")
     }
+    , @('PowerShell', @{ command = "powershell -NoProfile -File '$($chainPath.PrefixIssue)'" }, $main, $null, 2, 'main session (#5584 review 3): Windows PowerShell may read another text from the same file: denied', $null, 'cannot resolve')
     # The call operator runs the script in the caller's session, whose functions, variables and defaults it inherits.
     , @('PowerShell', @{ command = "function Join-Path { '$main\src\x.cs' }; & '$($chainPath.PrefixJoinPath)'" }, $main, $null, 2, 'main session (#5584 review 3): a call-operator launch inherits the function of the caller: denied')
     , @('PowerShell', @{ command = "`$PSDefaultParameterValues = @{ 'New-Item:Name' = '..\..\src\x' }; & '$($chainPath.PrefixIssue)'" }, $main, $null, 2, 'main session (#5584 review 3): a call-operator launch inherits $PSDefaultParameterValues of the caller: denied')

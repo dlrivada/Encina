@@ -1458,8 +1458,9 @@ function Test-ScriptWritesAreSafe {
         # paths it can write (Test-ClosedScript). Only a fresh host (`pwsh -NoProfile -File`) with every argument bound to a
         # parameter of the script can ($defaultsAllowed): a call-operator launch inherits the functions, variables and
         # parameter defaults of the caller, and -PipelineVariable on the command line writes a variable of the script.
+        # Windows PowerShell reads a file without a BOM in the ANSI code page, so its script is not the text judged here.
         if ($unresolved) {
-            $closed = if ($defaultsAllowed) {
+            $closed = if ($defaultsAllowed -and $LaunchArgs.HostName -eq 'pwsh') {
                 # A parameter's start value: the literal the command passes (string), its default (an AST), DBNull when it
                 # starts empty, or nothing when the hook cannot tell.
                 $launchValues = @{}
@@ -1999,7 +2000,9 @@ function Get-ShellWrites {
                 # A brace ends the statement for this tokenizer, but Bash expands `{a,b}` into several arguments and
                 # PowerShell passes a script block as more arguments (third review of #3240).
                 $untrustedArgs = ([string]$Command -match '(?i)PSNativeCommandArgumentPassing|[{}]') -or [regex]::IsMatch([string]$Command, '[\p{Z}\u0085\u000B\u000C\u001C-\u001F-[ ]]')
-                $scripts.Add([pscustomobject]@{ Full = (Resolve-TargetPath $fileToken $current $Bash); Raw = $fileToken.Value; Kind = 'pwsh -File'; Base = $scriptBase; LaunchArgs = (Get-LaunchArguments $tokens $fileToken $noProfile $untrustedArgs) })
+                $launchArguments = Get-LaunchArguments $tokens $fileToken $noProfile $untrustedArgs
+                $launchArguments | Add-Member -NotePropertyName HostName -NotePropertyValue $name
+                $scripts.Add([pscustomobject]@{ Full = (Resolve-TargetPath $fileToken $current $Bash); Raw = $fileToken.Value; Kind = 'pwsh -File'; Base = $scriptBase; LaunchArgs = $launchArguments })
             }
         }
         elseif ($name -eq 'git') {
