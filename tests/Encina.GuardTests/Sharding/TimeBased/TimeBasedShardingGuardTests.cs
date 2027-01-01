@@ -1,6 +1,8 @@
 using Encina.Sharding;
 using Encina.Sharding.Routing;
 using Encina.Sharding.TimeBased;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace Encina.GuardTests.Sharding.TimeBased;
 
@@ -311,6 +313,59 @@ public sealed class TimeBasedShardingGuardTests
 
         Should.Throw<ArgumentNullException>(() =>
             new ShardArchiver(tierStore, null!));
+    }
+
+    #endregion
+
+    #region TierTransitionScheduler Guards
+
+    /// <summary>
+    /// Verifies that <see cref="TierTransitionScheduler"/> rejects a null service provider.
+    /// </summary>
+    [Fact]
+    public void TierTransitionScheduler_NullServiceProvider_ThrowsArgumentNullException()
+    {
+        var ex = Should.Throw<ArgumentNullException>(() =>
+            new TierTransitionScheduler(
+                null!,
+                Options.Create(new TimeBasedShardingOptions()),
+                NullLogger<TierTransitionScheduler>.Instance));
+
+        ex.ParamName.ShouldBe("serviceProvider");
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="TierTransitionScheduler"/> rejects null options.
+    /// </summary>
+    [Fact]
+    public void TierTransitionScheduler_NullOptions_ThrowsArgumentNullException()
+    {
+        var serviceProvider = Substitute.For<IServiceProvider>();
+
+        var ex = Should.Throw<ArgumentNullException>(() =>
+            new TierTransitionScheduler(
+                serviceProvider,
+                null!,
+                NullLogger<TierTransitionScheduler>.Instance));
+
+        ex.ParamName.ShouldBe("options");
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="TierTransitionScheduler"/> rejects a null logger.
+    /// </summary>
+    [Fact]
+    public void TierTransitionScheduler_NullLogger_ThrowsArgumentNullException()
+    {
+        var serviceProvider = Substitute.For<IServiceProvider>();
+
+        var ex = Should.Throw<ArgumentNullException>(() =>
+            new TierTransitionScheduler(
+                serviceProvider,
+                Options.Create(new TimeBasedShardingOptions()),
+                null!));
+
+        ex.ParamName.ShouldBe("logger");
     }
 
     #endregion
