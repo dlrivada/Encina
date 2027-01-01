@@ -287,6 +287,46 @@ public abstract class SubjectKeyDeletionContract
         ((bool)await sut.IsSubjectForgottenAsync(subjectId)).ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task Contract_ForgottenSubject_InfoReportsNoKeyAndRotationIsRefused()
+    {
+        // Arrange
+        var sut = CreateProvider();
+        var subjectId = NewSubjectId();
+        (await sut.GetOrCreateSubjectKeyAsync(subjectId)).IsRight.ShouldBeTrue();
+        (await sut.DeleteSubjectKeysAsync(subjectId)).IsRight.ShouldBeTrue();
+
+        // Act
+        var info = (SubjectEncryptionInfo)await sut.GetSubjectInfoAsync(subjectId);
+        var rotation = await sut.RotateSubjectKeyAsync(subjectId);
+
+        // Assert
+        info.Status.ShouldBe(SubjectStatus.Forgotten, "Contract: a forgotten subject is reported as forgotten");
+        info.ActiveKeyVersion.ShouldBe(0, "Contract: a forgotten subject has no active key");
+        info.TotalKeyVersions.ShouldBe(0, "Contract: a forgotten subject has no key versions");
+        info.ForgottenAtUtc.ShouldNotBeNull("Contract: the erasure time is reported");
+        rotation.IsLeft.ShouldBeTrue("Contract: the key of a forgotten subject cannot be rotated");
+        rotation.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe("crypto.subject_forgotten"));
+    }
+
+    [Fact]
+    public async Task Contract_UnknownSubject_InfoAndRotationReturnErrors()
+    {
+        // Arrange
+        var sut = CreateProvider();
+        var subjectId = NewSubjectId();
+
+        // Act
+        var info = await sut.GetSubjectInfoAsync(subjectId);
+        var rotation = await sut.RotateSubjectKeyAsync(subjectId);
+
+        // Assert
+        info.IsLeft.ShouldBeTrue("Contract: an unknown subject has no information");
+        info.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe("crypto.invalid_subject_id"));
+        rotation.IsLeft.ShouldBeTrue("Contract: an unknown subject has no key to rotate");
+        rotation.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe("encryption.key_not_found"));
+    }
+
     private static string NewSubjectId() => $"contract-{Guid.NewGuid():N}";
 }
 
