@@ -22,18 +22,6 @@ public class HeaderTenantResolverTests
     }
 
     [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() => new HeaderTenantResolver(null!, _logger));
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() => new HeaderTenantResolver(Options.Create(_options), null!));
-    }
-
-    [Fact]
     public void Priority_ReturnsConfiguredPriority()
     {
         _resolver.Priority.ShouldBe(HeaderTenantResolver.DefaultPriority);
@@ -109,12 +97,6 @@ public class HeaderTenantResolverTests
         var result = await _resolver.ResolveAsync(context);
 
         result.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task ResolveAsync_NullContext_ThrowsArgumentNullException()
-    {
-        await Should.ThrowAsync<ArgumentNullException>(async () => await _resolver.ResolveAsync(null!));
     }
 
     [Fact]

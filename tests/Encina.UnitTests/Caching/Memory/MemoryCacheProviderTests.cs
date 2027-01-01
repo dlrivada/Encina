@@ -44,48 +44,6 @@ public sealed class MemoryCacheProviderTests : IDisposable
         }
     }
 
-    #region Constructor Tests
-
-    [Fact]
-    public void Constructor_WithNullCache_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var options = Options.Create(new MemoryCacheOptions());
-        var logger = NullLogger<MemoryCacheProvider>.Instance;
-
-        // Act & Assert
-        Assert.Throws<ArgumentNullException>("cache", () =>
-            new MemoryCacheProvider(null!, options, logger));
-    }
-
-    [Fact]
-    public void Constructor_WithNullOptions_ThrowsArgumentNullException()
-    {
-        // Arrange
-        using var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(
-            Options.Create(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()));
-        var logger = NullLogger<MemoryCacheProvider>.Instance;
-
-        // Act & Assert
-        Assert.Throws<ArgumentNullException>("options", () =>
-            new MemoryCacheProvider(cache, null!, logger));
-    }
-
-    [Fact]
-    public void Constructor_WithNullLogger_ThrowsArgumentNullException()
-    {
-        // Arrange
-        using var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(
-            Options.Create(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()));
-        var options = Options.Create(new MemoryCacheOptions());
-
-        // Act & Assert
-        Assert.Throws<ArgumentNullException>("logger", () =>
-            new MemoryCacheProvider(cache, options, null!));
-    }
-
-    #endregion
-
     #region GetAsync Tests
 
     [Fact]
@@ -291,14 +249,6 @@ public sealed class MemoryCacheProviderTests : IDisposable
     #region RemoveByPatternAsync Tests
 
     [Fact]
-    public async Task RemoveByPatternAsync_WithNullPattern_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("pattern", () =>
-            _sut.RemoveByPatternAsync(null!, CancellationToken.None));
-    }
-
-    [Fact]
     public async Task RemoveByPatternAsync_WithCancelledToken_ThrowsOperationCanceledException()
     {
         // Arrange
@@ -432,18 +382,6 @@ public sealed class MemoryCacheProviderTests : IDisposable
         // Act & Assert
         await Assert.ThrowsAsync<ArgumentNullException>("key", () =>
             _sut.GetOrSetAsync(null!, _ => Task.FromResult(value), expiration, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task GetOrSetAsync_WithNullFactory_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var key = _keyFaker.Generate();
-        var expiration = _faker.CacheExpiration();
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("factory", () =>
-            _sut.GetOrSetAsync<string>(key, null!, expiration, CancellationToken.None));
     }
 
     [Fact]

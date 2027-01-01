@@ -59,14 +59,45 @@ internal sealed class RetentionTenantScope
         _requestContextAccessor = requestContextAccessor;
         _logger = logger;
         _isActive = isMultiTenantApplication || options.RequireTenantContext == true;
-        _isTenantContextRequired = options.RequireTenantContext ?? isMultiTenantApplication;
+        _isTenantContextRequired = IsTenantContextRequired(options, isMultiTenantApplication);
 
-        // Once per options instance, which is one per application container, not once per scope.
+        LogOptOutOnce(options, isMultiTenantApplication, logger);
+    }
+
+    /// <summary>
+    /// Logs the explicit opt-out of a multi-tenant application, once per options instance: that is one per
+    /// application container, not once per scope. Every component that honors the opt-out calls it, so the
+    /// warning is written even when one of them is replaced by the application.
+    /// </summary>
+    /// <param name="options">The module options.</param>
+    /// <param name="isMultiTenantApplication">Whether multi-tenancy is registered.</param>
+    /// <param name="logger">The logger of the calling component.</param>
+    public static void LogOptOutOnce(RetentionOptions options, bool isMultiTenantApplication, ILogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(logger);
+
         if (options.RequireTenantContext == false && isMultiTenantApplication
             && LoggedOptOuts.TryAdd(options, options))
         {
             logger.RetentionTenantEnforcementOptedOut();
         }
+    }
+
+    /// <summary>
+    /// Whether an operation resolved to <paramref name="tenantId"/> must be refused for lack of a tenant:
+    /// a tenant is required (see the type remarks) and there is none. A required tenant implies that
+    /// tenant scoping applies.
+    /// </summary>
+    /// <param name="options">The module options.</param>
+    /// <param name="isMultiTenantApplication">Whether multi-tenancy is registered.</param>
+    /// <param name="tenantId">The tenant of the request; <c>null</c>, empty and whitespace are "no tenant".</param>
+    /// <returns><c>true</c> when the operation must be refused.</returns>
+    public static bool RefusesMissingTenant(RetentionOptions options, bool isMultiTenantApplication, string? tenantId)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        return IsTenantContextRequired(options, isMultiTenantApplication) && Normalize(tenantId) is null;
     }
 
     /// <summary>Gets whether tenant scoping applies to this application.</summary>
@@ -131,6 +162,9 @@ internal sealed class RetentionTenantScope
 
     private static string? Normalize(string? tenantId) =>
         string.IsNullOrWhiteSpace(tenantId) ? null : tenantId;
+
+    private static bool IsTenantContextRequired(RetentionOptions options, bool isMultiTenantApplication) =>
+        options.RequireTenantContext ?? isMultiTenantApplication;
 
     private static bool Contradicts(string? requestedTenantId, string? ambientTenantId) =>
         requestedTenantId is not null && ambientTenantId is not null

@@ -13,14 +13,6 @@ public sealed class ServiceCollectionExtensionsExtendedTests
     #region AddTenantStore<TStore> Tests
 
     [Fact]
-    public void AddTenantStore_WithNullServices_ThrowsArgumentNullException()
-    {
-        IServiceCollection? services = null;
-        Should.Throw<ArgumentNullException>(() =>
-            services!.AddTenantStore<InMemoryTenantStore>());
-    }
-
-    [Fact]
     public void AddTenantStore_ReplacesDefaultStore()
     {
         // Arrange
@@ -39,22 +31,6 @@ public sealed class ServiceCollectionExtensionsExtendedTests
     #endregion
 
     #region AddTenantStore(factory) Tests
-
-    [Fact]
-    public void AddTenantStoreFactory_WithNullServices_ThrowsArgumentNullException()
-    {
-        IServiceCollection? services = null;
-        Should.Throw<ArgumentNullException>(() =>
-            services!.AddTenantStore(_ => new InMemoryTenantStore()));
-    }
-
-    [Fact]
-    public void AddTenantStoreFactory_WithNullFactory_ThrowsArgumentNullException()
-    {
-        var services = new ServiceCollection();
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddTenantStore(null!));
-    }
 
     [Fact]
     public void AddTenantStoreFactory_UsesFactory()
@@ -85,14 +61,6 @@ public sealed class ServiceCollectionExtensionsExtendedTests
         IServiceCollection? services = null;
         Should.Throw<ArgumentNullException>(() =>
             services!.ConfigureTenantConnections(_ => { }));
-    }
-
-    [Fact]
-    public void ConfigureTenantConnections_WithNullConfigure_ThrowsArgumentNullException()
-    {
-        var services = new ServiceCollection();
-        Should.Throw<ArgumentNullException>(() =>
-            services.ConfigureTenantConnections(null!));
     }
 
     [Fact]

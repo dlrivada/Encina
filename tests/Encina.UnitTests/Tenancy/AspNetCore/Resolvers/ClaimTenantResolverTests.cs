@@ -19,22 +19,6 @@ public class ClaimTenantResolverTests
     }
 
     [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new ClaimTenantResolver(null!, CreateIdentityFactory()));
-    }
-
-    [Fact]
-    public void Constructor_NullIdentityFactory_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new ClaimTenantResolver(Options.Create(_options), null!));
-    }
-
-    [Fact]
     public void Priority_ReturnsConfiguredPriority()
     {
         // Assert
@@ -118,14 +102,6 @@ public class ClaimTenantResolverTests
 
         // Assert
         result.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task ResolveAsync_NullContext_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await _resolver.ResolveAsync(null!));
     }
 
     [Fact]

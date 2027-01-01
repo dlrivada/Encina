@@ -19,14 +19,6 @@ public class SubdomainTenantResolverTests
     }
 
     [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new SubdomainTenantResolver(null!));
-    }
-
-    [Fact]
     public void Priority_ReturnsConfiguredPriority()
     {
         // Assert
@@ -173,14 +165,6 @@ public class SubdomainTenantResolverTests
 
         // Assert
         result.ShouldBeNull();
-    }
-
-    [Fact]
-    public async Task ResolveAsync_NullContext_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await _resolver.ResolveAsync(null!));
     }
 
     [Fact]

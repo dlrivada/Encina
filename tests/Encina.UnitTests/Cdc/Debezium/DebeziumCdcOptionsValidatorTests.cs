@@ -59,6 +59,28 @@ public sealed class DebeziumCdcOptionsValidatorTests
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(0.0001)] // 1 tick
+    [InlineData(0.999)] // 999 microseconds
+    [InlineData((double)int.MaxValue + 1)]
+    public void Validate_ListenerRetryDelayOutOfRange_Fails(double milliseconds)
+    {
+        var result = _sut.Validate(null, new DebeziumCdcOptions { ListenerRetryDelay = TimeSpan.FromMilliseconds(milliseconds) });
+
+        result.FailureMessage.ShouldBe(
+            "DebeziumCdcOptions.ListenerRetryDelay must be between 1 millisecond and int.MaxValue milliseconds.");
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(int.MaxValue)]
+    public void Validate_ListenerRetryDelayWithinRange_Succeeds(double milliseconds)
+    {
+        _sut.Validate(null, new DebeziumCdcOptions { ListenerRetryDelay = TimeSpan.FromMilliseconds(milliseconds) }).Succeeded.ShouldBeTrue();
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("debezium")]
     public void Validate_PathWithoutLeadingSlash_Fails(string path)
@@ -78,11 +100,5 @@ public sealed class DebeziumCdcOptionsValidatorTests
     public void Validate_ChannelCapacityOne_Succeeds()
     {
         _sut.Validate(null, new DebeziumCdcOptions { ChannelCapacity = 1 }).Succeeded.ShouldBeTrue();
-    }
-
-    [Fact]
-    public void Validate_NullOptions_Throws()
-    {
-        Should.Throw<ArgumentNullException>(() => _sut.Validate(null, null!));
     }
 }

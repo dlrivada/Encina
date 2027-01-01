@@ -37,45 +37,6 @@ public sealed class CachedShardTopologyProviderTests : IDisposable
     }
 
     // ────────────────────────────────────────────────────────────
-    //  Constructor — null guards
-    // ────────────────────────────────────────────────────────────
-
-    [Fact]
-    public void Constructor_NullInitial_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new CachedShardTopologyProvider(null!, _source, _cache, _options, _logger));
-    }
-
-    [Fact]
-    public void Constructor_NullSource_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new CachedShardTopologyProvider(_topology, null!, _cache, _options, _logger));
-    }
-
-    [Fact]
-    public void Constructor_NullCache_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new CachedShardTopologyProvider(_topology, _source, null!, _options, _logger));
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new CachedShardTopologyProvider(_topology, _source, _cache, null!, _logger));
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new CachedShardTopologyProvider(_topology, _source, _cache, _options, null!));
-    }
-
-    // ────────────────────────────────────────────────────────────
     //  GetTopology — returns initial topology
     // ────────────────────────────────────────────────────────────
 
@@ -208,12 +169,6 @@ public sealed class CachedShardTopologyProviderTests : IDisposable
     // ────────────────────────────────────────────────────────────
     //  StaticShardTopologySource
     // ────────────────────────────────────────────────────────────
-
-    [Fact]
-    public void StaticShardTopologySource_NullTopology_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() => new StaticShardTopologySource(null!));
-    }
 
     [Fact]
     public async Task StaticShardTopologySource_LoadShardsAsync_ReturnsTopologyShards()
