@@ -100,7 +100,15 @@
         "guard"
       ],
       "defaultRule": "*HostedService.cs",
-      "reason": "Hosted service — StartAsync/StopAsync testable with mocks"
+      "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 68
+      },
+      "justifications": {
+        "unit": "The host and unit tests drive the skip paths, the scan of decorated types, the cancellation check and stop, so every line is executed (measured 47 of 47 lines).",
+        "guard": "Guard tests assert the constructor null checks and the cancelled start token and drive a start and stop over an assembly without decorated types; the logging of discovered fields is behavior, covered by the unit flag (measured 32 of 47 lines)."
+      }
     },
     "AnonymizationEnforcementMode.cs": {
       "defaultTests": [
