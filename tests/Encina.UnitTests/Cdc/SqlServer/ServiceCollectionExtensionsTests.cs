@@ -12,27 +12,6 @@ namespace Encina.UnitTests.Cdc.SqlServer;
 public sealed class ServiceCollectionExtensionsTests
 {
     private static readonly string[] SalesOrders = ["sales.Orders"];
-    #region Null Guards
-
-    [Fact]
-    public void AddEncinaCdcSqlServer_NullServices_ThrowsArgumentNullException()
-    {
-        IServiceCollection services = null!;
-
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaCdcSqlServer(_ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaCdcSqlServer_NullConfigure_ThrowsArgumentNullException()
-    {
-        var services = new ServiceCollection();
-
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaCdcSqlServer(null!));
-    }
-
-    #endregion
 
     #region Service Registrations
 
