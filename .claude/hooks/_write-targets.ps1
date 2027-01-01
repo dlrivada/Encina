@@ -325,15 +325,322 @@ function Test-ScriptHasWriteApi([string]$Text) {
 #            removed, or a launching cwd under src/ or tests/) mentions src/ or tests/; an opaque construct or a
 #            parameter-bound target with no such word is not analysed and is allowed (#2892 follow-ups B1, B3,
 #            B4). A script parameter takes the literal the launching command passes or its literal default
-#            ($LaunchArgs from Get-LaunchArguments, #3896, #3240). Two more rules resolve a target, and only under
-#            artifacts/ of a checkout: a default that is an expression, or `if (-not $P) { $P = ... }`, also through
-#            (Resolve-Path X).Path (#5996), and the fixed prefix of a target unresolved only in its last segment
-#            (#5584, SwPrefix; a prefix under src/ or tests/ is Guarded). Evasions still open under B1: a wildcard in a parent segment, a target longer than 8192 characters built
+#            ($LaunchArgs from Get-LaunchArguments, #3896, #3240). Evasions still open under B1: a wildcard in a parent segment, a target longer than 8192 characters built
 #            without a literal src/tests word (unresolved and allowed; the cap extends to -f, Join-Path, Combine and
 #            .Replace the exposure SwCross already had), 's'+'rc' built in the launching
 #            command, splatting, an environment variable, a cwd that is a junction to src/. Every resolved value
 #            longer than 8192 characters is unresolved (SwEval), so a doubling chain cannot stall the hook.
+# An unresolved target that is the only finding gets one more reading, Test-ClosedScript below (#5584, #5996).
 # A text mention of src/ or tests/ inside a string, comment or here-string is never a target by itself.
+
+# #5584, #5996: the closed form, a small subset of PowerShell in which every path a script can write is a finite list the
+# hook computes. Test-ClosedScript is the only way a target the rules above cannot resolve is allowed, and the argument
+# for it is short:
+#   1. Nothing but what is listed here runs: the AST types, commands, parameter names, types and methods are allowlists. So
+#      there is no function, script block, splat, `data` section, scope prefix or drive, no assignment to a property or an
+#      element, and no parameter that names a variable (-OutVariable, -Variable, ...): a variable changes only through an
+#      assignment, a `foreach` or the param() block, and a literal array or record never changes.
+#   2. A variable is read only after one of its assignments has run (the assignment precedes the read in the same block or an
+#      enclosing one), and its value is then one of ALL the values the script assigns to it.
+#   3. No such assignment can fail and leave the variable empty: Resolve-Path counts only for a folder that holds the script
+#      or the root of a checkout, both of which exist, and Join-Path fails only on a missing drive, whose path fails rule 4.
+#   4. Every combination of those values is a full path, and each must be under artifacts/ of a checkout.
+# Anything outside the form leaves the script unresolved, as before. A value read from a record (`$i.Id`) may appear only in
+# the last segment of a target.
+$script:ClosedNodes = 'ScriptBlockAst', 'NamedBlockAst', 'StatementBlockAst', 'ParamBlockAst', 'ParameterAst', 'AttributeAst', 'NamedAttributeArgumentAst', 'TypeConstraintAst',
+    'PipelineAst', 'CommandAst', 'CommandParameterAst', 'CommandExpressionAst', 'FileRedirectionAst', 'MergingRedirectionAst', 'AssignmentStatementAst', 'IfStatementAst',
+    'ForEachStatementAst', 'ThrowStatementAst', 'ExitStatementAst', 'ReturnStatementAst', 'StringConstantExpressionAst', 'ConstantExpressionAst', 'ExpandableStringExpressionAst',
+    'VariableExpressionAst', 'MemberExpressionAst', 'InvokeMemberExpressionAst', 'IndexExpressionAst', 'ArrayLiteralAst', 'ArrayExpressionAst', 'HashtableAst', 'ParenExpressionAst',
+    'SubExpressionAst', 'ConvertExpressionAst', 'TypeExpressionAst', 'BinaryExpressionAst', 'UnaryExpressionAst'
+$script:ClosedWriters = 'set-content', 'add-content', 'out-file', 'new-item'
+$script:ClosedCommands = $script:ClosedWriters + @('out-null', 'out-string', 'join-path', 'split-path', 'resolve-path', 'test-path', 'get-content', 'get-childitem', 'get-date', 'select-string', 'select-object',
+    'sort-object', 'convertto-json', 'convertfrom-json', 'write-output', 'write-host')
+$script:ClosedSwitches = 'force', 'nonewline', 'append', 'recurse', 'raw', 'quiet', 'simplematch', 'casesensitive', 'compress', 'unique', 'descending', 'file', 'directory', 'noclobber', 'leaf', 'parent', 'ashashtable'
+$script:ClosedValues = 'path', 'literalpath', 'filepath', 'value', 'inputobject', 'encoding', 'itemtype', 'pattern', 'property', 'expandproperty', 'first', 'last', 'skip', 'filter', 'depth', 'pathtype',
+    'childpath', 'separator', 'foregroundcolor', 'erroraction', 'format', 'width'
+$script:ClosedTypes = '^(string|int|bool|switch|object|string\[\]|object\[\]|pscustomobject|ordered|hashtable|datetime|guid|math|regex|io\.(path|file|directory)|text\.utf8encoding)$'
+$script:ClosedStatic = '^(io\.path::(combine|join|getfilename|getdirectoryname|getextension|getfilenamewithoutextension|getfullpath)|io\.file::(exists|readall\w+|writeall\w+|appendall\w+)|io\.directory::(exists|createdirectory)|string::(join|format|isnullorempty|isnullorwhitespace)|math::\w+|guid::newguid|regex::(escape|replace|ismatch)|text\.utf8encoding::new)$'
+$script:ClosedMethods = 'tostring', 'trim', 'trimend', 'trimstart', 'replace', 'substring', 'split', 'tolower', 'tolowerinvariant', 'toupper', 'toupperinvariant', 'padleft', 'padright', 'contains', 'startswith', 'endswith'
+# Names PowerShell sets, keeps constant or reads itself: an assignment to one does not give it the assigned value.
+$script:ClosedAutomatic = '^([_?$^]|args|input|matches|foreach|switch|this|sender|event\w*|error\w*|lastexitcode|stacktrace|myinvocation|host|home|pid|pwd|profile|null|true|false|ofs|shellid|executioncontext|nestedpromptlevel|outputencoding|consolefilename|enabledexperimentalfeatures|is(windows|linux|macos|coreclr)|maximum\w+|\w+preference|log\w+event|ps\w+)$'
+
+# $Launch: the start value of each parameter the hook knows (a string, an AST, or DBNull for an empty one). $IsGuarded tells
+# whether a full path is under src/ or tests/. Returns Safe (every target is under artifacts/) and Guarded (a target that is
+# under src/ or tests/, or $null).
+function Test-ClosedScript($Root, [hashtable]$Launch, [string]$ScriptFull, [string]$Base, $Layout, [scriptblock]$IsGuarded) {
+    $result = [pscustomobject]@{ Safe = $false; Guarded = $null }
+    $mark = [string][char]1
+    $definitions = @{}
+    $targets = [System.Collections.Generic.List[object]]::new()
+    $checked = [System.Collections.Generic.HashSet[string]]::new()
+    $assigned = [System.Collections.Generic.HashSet[string]]::new()
+    $memo = @{}
+    $visiting = @{}
+
+    function Get-Key($Variable) { return ([string]$Variable.VariablePath.UserPath).ToLowerInvariant() }
+    function Test-Block($Ast) { return $null -ne $Ast -and $Ast.GetType().Name -in 'StatementBlockAst', 'NamedBlockAst', 'ScriptBlockAst' }
+    # $Scope and $After: the definition has run for every read inside block $Scope that starts at or after offset $After.
+    function Add-Definition([string]$Key, $Value, [bool]$Each, $Scope, [int]$After) {
+        if (-not $definitions.ContainsKey($Key)) { $definitions[$Key] = [System.Collections.Generic.List[object]]::new() }
+        $definitions[$Key].Add([pscustomobject]@{ Value = $Value; Each = $Each; Scope = $(if (Test-Block $Scope) { $Scope }); After = $After })
+    }
+    # The single expression or command inside parentheses, `$( )` and one-element pipelines.
+    function Get-Inner($Ast) {
+        while ($null -ne $Ast) {
+            $inner = switch ($Ast.GetType().Name) {
+                'ParenExpressionAst' { $Ast.Pipeline }
+                'SubExpressionAst' { if ($Ast.SubExpression.Statements.Count -eq 1) { $Ast.SubExpression.Statements[0] } }
+                'PipelineAst' { if ($Ast.PipelineElements.Count -eq 1) { $Ast.PipelineElements[0] } }
+                'CommandExpressionAst' { if ($Ast.Redirections.Count -eq 0) { $Ast.Expression } }
+            }
+            if ($null -eq $inner) { return $Ast }
+            $Ast = $inner
+        }
+    }
+    # The `if (-not $P) { $P = ... }` statement an assignment is the whole body of: after it, $P has one of its values.
+    function Get-FillStatement($Assignment, [string]$Key) {
+        $body = $Assignment.Parent
+        $if = $body.Parent
+        if ($null -eq $if -or $if.GetType().Name -ne 'IfStatementAst' -or $if.Clauses.Count -ne 1 -or $null -ne $if.ElseClause -or $body.Statements.Count -ne 1) { return $null }
+        $not = Get-Inner $if.Clauses[0].Item1
+        if ($not.GetType().Name -ne 'UnaryExpressionAst' -or [string]$not.TokenKind -notin 'Not', 'Exclaim') { return $null }
+        $tested = Get-Inner $not.Child
+        if ($tested.GetType().Name -eq 'VariableExpressionAst' -and (Get-Key $tested) -eq $Key) { return $if }
+        return $null
+    }
+
+    # Every value an expression can have as a string (its property $Member when given), or $null when it is not in the form.
+    function Get-Values($Ast, [string]$Member) {
+        $a = Get-Inner $Ast
+        if ($null -eq $a) { return $null }
+        $from = $null
+        switch ($a.GetType().Name) {
+            'StringConstantExpressionAst' { if (-not $Member) { return [string]$a.Value } }
+            'ConstantExpressionAst' { if (-not $Member -and $a.Value -is [int]) { return [string]$a.Value } }
+            'ExpandableStringExpressionAst' { if (-not $Member) { return (Get-ExpandedValues $a) } }
+            'ConvertExpressionAst' { if ($Member -and $a.Type.TypeName.FullName -in 'pscustomobject', 'ordered') { return (Get-Values $a.Child $Member) } }
+            'HashtableAst' {
+                foreach ($pair in $a.KeyValuePairs) { if ($pair.Item1.GetType().Name -ne 'StringConstantExpressionAst') { return $null }; if ($Member -and [string]$pair.Item1.Value -ieq $Member) { $from = $pair.Item2 } }
+                $values = Get-Values $from ''
+                if ($null -ne $values) { return @($values | ForEach-Object { $mark + $_ }) }
+            }
+            'MemberExpressionAst' {
+                if ($Member -or $a.Static -or $a.Member.GetType().Name -ne 'StringConstantExpressionAst') { return $null }
+                $from = Get-Inner $a.Expression
+                if ($from.GetType().Name -eq 'VariableExpressionAst') { return (Get-VariableValues $from ([string]$a.Member.Value)) }
+                if ($from.GetType().Name -eq 'CommandAst' -and [string]$a.Member.Value -ieq 'Path') { return (Get-CommandValues $from 'resolve-path') }
+            }
+            'VariableExpressionAst' { return (Get-VariableValues $a $Member) }
+            'CommandAst' { if (-not $Member) { return (Get-CommandValues $a 'join-path') } }
+        }
+        return $null
+    }
+    # Each element of $Left followed by each element of $Right, at most 1024 and no longer than 1000 characters.
+    function Join-Values($Left, $Right) {
+        $left = @($Left); $right = @($Right)
+        if ($left.Count * $right.Count -gt 1024) { return $null }
+        $joined = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        foreach ($l in $left) { foreach ($r in $right) { if ($l.Length + $r.Length -gt 1000) { return $null }; [void]$joined.Add($l + $r) } }
+        return [string[]]@($joined)
+    }
+    function Get-ExpandedValues($String) {
+        $raw = $String.Extent.Text
+        $start = if ([string]$String.StringConstantType -eq 'DoubleQuoted') { 1 } elseif ([string]$String.StringConstantType -eq 'BareWord') { 0 } else { return $null }
+        $values = ''
+        $cursor = $start
+        foreach ($n in (@($String.NestedExpressions | Sort-Object { $_.Extent.StartOffset }) + @($null))) {
+            $from = if ($null -ne $n) { $n.Extent.StartOffset - $String.Extent.StartOffset } else { $raw.Length - $start }
+            if ($from -lt $cursor) { return $null }
+            $text = $raw.Substring($cursor, $from - $cursor)
+            if ($text -match '[`"\u201C-\u201F]') { return $null }
+            $values = Join-Values $values $text
+            if ($null -eq $values -or $null -eq $n) { return $values }
+            $nested = Get-Values $n ''
+            if ($null -eq $nested) { return $null }
+            $values = Join-Values $values $nested
+            if ($null -eq $values) { return $null }
+            $cursor = $n.Extent.EndOffset - $String.Extent.StartOffset
+        }
+    }
+    # `Join-Path A B` or `Resolve-Path A`, positional arguments only.
+    function Get-CommandValues($Command, [string]$Name) {
+        $arguments = @($Command.CommandElements | Select-Object -Skip 1)
+        if ($Command.GetCommandName() -ine $Name -or $Command.Redirections.Count -gt 0 -or @($arguments | Where-Object { $_.GetType().Name -eq 'CommandParameterAst' }).Count -gt 0 -or $arguments.Count -ne $(if ($Name -eq 'join-path') { 2 } else { 1 })) { return $null }
+        $first = Get-Values $arguments[0] ''
+        if ($null -eq $first) { return $null }
+        if ($Name -eq 'resolve-path') {
+            $paths = [System.Collections.Generic.List[string]]::new()
+            foreach ($value in @($first)) {
+                $full = if (-not $value.Contains($mark)) { Get-Target $value }
+                if ($null -eq $full) { return $null }
+                $location = Get-RepoLocation $full $Layout
+                if (-not (Test-Under $ScriptFull $full) -and ($null -eq $location -or $location.Relative -ne '' -or -not (Test-Path -LiteralPath $full))) { return $null }
+                $paths.Add($full)
+            }
+            return $paths.ToArray()
+        }
+        $second = Get-Values $arguments[1] ''
+        if ($null -eq $second -or @($first) -contains '') { return $null }
+        return (Join-Values @(@($first) | ForEach-Object { $_.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar }) @(@($second) | ForEach-Object { $_.TrimStart('\', '/') }))
+    }
+    # The definitions of the variable $Read, or $null when none of them has surely run before it or one is not in the form.
+    function Get-Definitions($Read) {
+        $key = Get-Key $Read
+        if ($key -match $script:ClosedAutomatic -or -not $definitions.ContainsKey($key)) { return $null }
+        $ran = $false
+        foreach ($d in $definitions[$key]) {
+            if ($null -eq $d.Value) { return $null }
+            if ($null -eq $d.Scope -or $Read.Extent.StartOffset -lt $d.After) { continue }
+            for ($up = $Read.Parent; $null -ne $up; $up = $up.Parent) { if ([object]::ReferenceEquals($up, $d.Scope)) { $ran = $true; break } }
+        }
+        if ($ran) { return $definitions[$key] }
+        return $null
+    }
+    function Get-VariableValues($Variable, [string]$Member) {
+        $key = Get-Key $Variable
+        if ($key -eq 'psscriptroot' -and -not $Member) { return [IO.Path]::GetDirectoryName($ScriptFull) }
+        if ($key -eq 'pwd' -and $Member -in '', 'Path') { if ([string]::IsNullOrWhiteSpace($Base)) { return $null }; return $Base }
+        $found = Get-Definitions $Variable
+        $id = "$key.$Member"
+        if ($null -eq $found -or $visiting.ContainsKey($id)) { return $null }
+        if ($memo.ContainsKey($id)) { return $memo[$id] }
+        $visiting[$id] = $true
+        $all = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        $known = $true
+        foreach ($d in $found) {
+            $sources = if ($d.Each) { Get-Items $d.Value } else { $d.Value }
+            if ($null -eq $sources) { $known = $false }
+            foreach ($source in @($sources)) {
+                $values = if ($source -is [string]) { if (-not $Member) { $source } } else { Get-Values $source $Member }
+                if ($null -eq $values) { $known = $false } else { foreach ($v in @($values)) { [void]$all.Add($v) } }
+            }
+        }
+        $visiting.Remove($id)
+        $memo[$id] = if ($known -and $all.Count -le 1024) { [string[]]@($all) } else { $null }
+        return $memo[$id]
+    }
+    # The elements a `foreach` takes from an array written in the script, as expressions; $null when it is not one.
+    function Get-Items($Ast) {
+        $a = Get-Inner $Ast
+        $kind = $a.GetType().Name
+        if ($kind -eq 'ArrayLiteralAst') { return $a.Elements }
+        if ($kind -in 'StringConstantExpressionAst', 'ExpandableStringExpressionAst', 'HashtableAst', 'ConvertExpressionAst') { return $a }
+        $parts = $null
+        if ($kind -eq 'ArrayExpressionAst') { $parts = $a.SubExpression.Statements }
+        elseif ($kind -eq 'VariableExpressionAst') {
+            $found = Get-Definitions $a
+            if ($null -eq $found -or @($found | Where-Object { $_.Each -or $_.Value -is [string] }).Count -gt 0) { return $null }
+            $parts = $found | ForEach-Object { $_.Value }
+        }
+        $id = "items:$($a.Extent.StartOffset)"
+        if ($null -eq $parts -or $visiting.ContainsKey($id)) { return $null }
+        $visiting[$id] = $true
+        $all = [System.Collections.Generic.List[object]]::new()
+        foreach ($part in @($parts)) { $elements = Get-Items $part; if ($null -eq $elements -or $all.Count -gt 1024) { $all = $null; break }; foreach ($e in @($elements)) { $all.Add($e) } }
+        $visiting.Remove($id)
+        return $all
+    }
+    # The full path of a value used as a path, or $null when PowerShell and the hook could read it differently.
+    function Get-Target([string]$Value) {
+        if ($Value -match "$mark.*[\\/]") { return $null }
+        $path = $Value.Replace($mark, '')
+        if ([string]::IsNullOrWhiteSpace($path) -or $path -match '^~|^\\\\|^//|[*?\[\]<>|"]|^[A-Za-z]:(?![\\/])' -or $path.IndexOf(':') -eq 0 -or $path.LastIndexOf(':') -gt 1) { return $null }
+        if ([IO.Path]::DirectorySeparatorChar -eq '\' -and $path -match '^[\\/]') { return $null }
+        return Get-FullPath $path $Base
+    }
+
+    try {
+        if ($null -ne $Root.BeginBlock -or $null -ne $Root.ProcessBlock -or $null -ne $Root.DynamicParamBlock -or ($null -ne $Root.ScriptRequirements -and $Root.ScriptRequirements.RequiredModules.Count -gt 0)) { return $result }
+        foreach ($n in $Root.FindAll({ $true }, $true)) {
+            $kind = $n.GetType().Name
+            if ($kind -notin $script:ClosedNodes) { return $result }
+            switch ($kind) {
+                { $_ -in 'TypeConstraintAst', 'TypeExpressionAst' } { if (($n.TypeName.FullName -replace '^(?i)system\.', '') -notmatch $script:ClosedTypes) { return $result } }
+                'AttributeAst' { if ($n.TypeName.FullName -notmatch '^(Parameter|CmdletBinding|Validate\w+)$') { return $result } }
+                'PipelineAst' { if ($n.Background) { return $result } }
+                'VariableExpressionAst' { if ($n.Splatted -or (Get-Key $n) -match ':|^psdefaultparametervalues$') { return $result } }
+                'StringConstantExpressionAst' { if ([string]$n.StringConstantType -eq 'BareWord' -and [string]$n.Value -match '^-' -and $n.Parent.GetType().Name -eq 'CommandAst') { return $result } }
+                'ParameterAst' {
+                    $key = Get-Key $n.Name
+                    if ($key -in 'psscriptroot', 'pwd') { return $result }
+                    if (@($n.Attributes | Where-Object { $_.TypeName.FullName -notin 'string', 'object', 'Parameter' }).Count -gt 0) { [void]$checked.Add($key) }
+                    if (-not ($Launch[$key] -is [DBNull])) { Add-Definition $key $Launch[$key] $false $Root $n.Extent.EndOffset }
+                }
+                'ForEachStatementAst' {
+                    $key = Get-Key $n.Variable
+                    if ($key -in 'psscriptroot', 'pwd' -or [string]$n.Flags -ne 'None') { return $result }
+                    [void]$assigned.Add($key)
+                    Add-Definition $key $n.Condition $true $n.Body $n.Body.Extent.StartOffset
+                }
+                'UnaryExpressionAst' {
+                    if ([string]$n.TokenKind -notin 'PlusPlus', 'MinusMinus', 'PostfixPlusPlus', 'PostfixMinusMinus') { continue }
+                    if ($n.Child.GetType().Name -ne 'VariableExpressionAst') { return $result }
+                    Add-Definition (Get-Key $n.Child) $null $false $null 0
+                }
+                'AssignmentStatementAst' {
+                    $left = if ($n.Left.GetType().Name -eq 'ConvertExpressionAst' -and $n.Left.Type.TypeName.FullName -ieq 'string') { $n.Left.Child } else { $n.Left }
+                    if ($left.GetType().Name -ne 'VariableExpressionAst' -or (Get-Key $left) -in 'psscriptroot', 'pwd') { return $result }
+                    $key = Get-Key $left
+                    [void]$assigned.Add($key)
+                    $fill = Get-FillStatement $n $key
+                    $statement = if ($null -ne $fill) { $fill } else { $n }
+                    Add-Definition $key $(if ([string]$n.Operator -eq 'Equals') { $n.Right }) $false $statement.Parent $statement.Extent.EndOffset
+                }
+                'FileRedirectionAst' { if (-not ($n.Location.GetType().Name -eq 'VariableExpressionAst' -and (Get-Key $n.Location) -eq 'null')) { $targets.Add($n.Location) } }
+                'InvokeMemberExpressionAst' {
+                    if ($n.Member.GetType().Name -ne 'StringConstantExpressionAst') { return $result }
+                    $method = ([string]$n.Member.Value).ToLowerInvariant()
+                    if (-not $n.Static) { if ($method -notin $script:ClosedMethods) { return $result }; continue }
+                    if ($n.Expression.GetType().Name -ne 'TypeExpressionAst') { return $result }
+                    $call = (($n.Expression.TypeName.FullName -replace '^(?i)system\.', '') + "::$method").ToLowerInvariant()
+                    if ($call -notmatch $script:ClosedStatic) { return $result }
+                    if ($call -match '::(writeall|appendall|createdirectory)') { $targets.Add($(if ($null -ne $n.Arguments) { $n.Arguments[0] })) }
+                }
+                'CommandAst' {
+                    $name = [string]$n.GetCommandName()
+                    if ([string]$n.InvocationOperator -ne 'Unknown' -or $name -notin $script:ClosedCommands) { return $result }
+                    $named = @{}
+                    $positional = [System.Collections.Generic.List[object]]::new()
+                    for ($i = 1; $i -lt $n.CommandElements.Count; $i++) {
+                        $e = $n.CommandElements[$i]
+                        if ($e.GetType().Name -ne 'CommandParameterAst') { $positional.Add($e); continue }
+                        if ($e.ParameterName -in $script:ClosedSwitches) { continue }
+                        if ($e.ParameterName -notin $script:ClosedValues -or $named.ContainsKey($e.ParameterName)) { return $result }
+                        if ($null -ne $e.Argument) { $named[$e.ParameterName] = $e.Argument }
+                        elseif (++$i -lt $n.CommandElements.Count -and $n.CommandElements[$i].GetType().Name -ne 'CommandParameterAst') { $named[$e.ParameterName] = $n.CommandElements[$i] }
+                        else { return $result }
+                    }
+                    if ($name -notin $script:ClosedWriters) { continue }
+                    if ($name -eq 'new-item') {
+                        # A piped object can bind -Name, and a link sends later writes elsewhere.
+                        $type = $named['itemtype']
+                        if (-not [object]::ReferenceEquals($n.Parent.PipelineElements[0], $n) -or ($null -ne $type -and ($type.GetType().Name -ne 'StringConstantExpressionAst' -or [string]$type.Value -notin 'File', 'Directory'))) { return $result }
+                    }
+                    $target = foreach ($parameter in 'path', 'literalpath', 'filepath') { if ($named.ContainsKey($parameter)) { $named[$parameter]; break } }
+                    $targets.Add($(if ($null -ne $target) { $target } elseif ($positional.Count -gt 0) { $positional[0] }))
+                }
+            }
+        }
+        # An attribute of the param() block can reject a later assignment and leave the parameter empty.
+        if ($checked.Overlaps($assigned) -or $targets.Count -eq 0) { return $result }
+        $safe = $true
+        foreach ($target in $targets) {
+            $values = if ($null -ne $target) { Get-Values $target '' }
+            if ($null -eq $values) { $safe = $false; continue }
+            foreach ($value in @($values)) {
+                $full = Get-Target $value
+                if ($null -eq $full) { $safe = $false; continue }
+                if (& $IsGuarded $full) { $result.Guarded = "a write -> $full"; return $result }
+                $location = Get-RepoLocation $full $Layout
+                if ($null -eq $location -or $location.Relative -notmatch '^artifacts(/|$)') { $safe = $false }
+            }
+        }
+        $result.Safe = $safe
+    }
+    catch { $result.Safe = $false }
+    return $result
+}
+
 function Test-ScriptWritesAreSafe {
     param([string]$Text, [string]$ScriptFull, [string]$Base, $Layout, $LaunchArgs = $null)
 
@@ -343,10 +650,7 @@ function Test-ScriptWritesAreSafe {
     $ranges = [System.Collections.Generic.List[object]]::new()
     $assign = @{}
     $typedArrays = @{}
-    # Extended: a target was resolved through a default that is not a literal or through Resolve-Path (#5996), so a target
-    # counts as resolved only under artifacts/ of a checkout. $scriptDefaults names the parameters that take such a default.
-    $state = @{ CwdChanged = $false; LaunchDerived = $false; Extended = $false; DataFrozen = $null }
-    $scriptDefaults = @{}
+    $state =@{ CwdChanged = $false; LaunchDerived = $false }
     $memo = @{}
     $visiting = @{}
     # $env:NAME resolves from the hook's own environment, and so does [IO.Path]::GetTempPath() (TMP/TEMP, #5518), so a
@@ -418,7 +722,6 @@ function Test-ScriptWritesAreSafe {
             'false' { return (SwR @('False')) }
         }
         if ($key.Contains(':') -or -not $assign.ContainsKey($key)) { return $null }
-        if ($scriptDefaults.ContainsKey($key)) { $state.Extended = $true }
         if ($memo.ContainsKey($key)) { return $memo[$key] }
         if ($visiting.ContainsKey($key)) { return $null }
         $visiting[$key] = $true
@@ -430,9 +733,7 @@ function Test-ScriptWritesAreSafe {
         return $result
     }
 
-    # The pieces of an expandable string in order: literal text (string) and nested expressions (AST); $null when the
-    # text holds an escape the hook does not expand.
-    function SwExpandParts($Ast) {
+    function SwExpand($Ast) {
         $raw = $Ast.Extent.Text
         if ($raw.Contains('`')) { return $null }
         $start = 0
@@ -454,175 +755,16 @@ function Test-ScriptWritesAreSafe {
             $s = $n.Extent.StartOffset - $Ast.Extent.StartOffset
             $e = $n.Extent.EndOffset - $Ast.Extent.StartOffset
             if ($s -lt $cursor -or $e -gt $end) { return $null }
-            $parts.Add($raw.Substring($cursor, $s - $cursor))
-            $parts.Add($n)
-            $cursor = $e
-        }
-        $parts.Add($raw.Substring($cursor, $end - $cursor))
-        return , $parts
-    }
-    function SwExpand($Ast) {
-        $pieces = SwExpandParts $Ast
-        if ($null -eq $pieces) { return $null }
-        $parts = [System.Collections.Generic.List[object]]::new()
-        foreach ($piece in $pieces) {
-            if ($piece -is [string]) { $parts.Add([string[]]@($piece)); continue }
-            $r = SwEval $piece
+            $parts.Add([string[]]@($raw.Substring($cursor, $s - $cursor)))
+            $r = SwEval $n
             if ($null -eq $r) { return $null }
             $parts.Add([string[]]@($r.V))
+            $cursor = $e
         }
+        $parts.Add([string[]]@($raw.Substring($cursor, $end - $cursor)))
         $crossed = SwCross $parts
         if ($null -eq $crossed) { return $null }
         return (SwR ([string[]]$crossed))
-    }
-
-    # #5584: the fixed prefix of a target that is unresolved only in its last segment. SwPrefix gives the folders the
-    # target lands in ("$out\$($i.Id).md" gives the value of $out), or $null when the target has another shape: it reads
-    # an expandable string, Join-Path, and a variable assigned once to one of them. The unresolved piece must be a plain
-    # variable or property read, no separator may follow it, and every value it can hold must be visible in the script as
-    # data without a separator (SwLeafData), so it can never carry `..\`: a computed, accumulated, read or passed value
-    # leaves the target unresolved.
-    function SwUnwrap($Ast) {
-        while ($null -ne $Ast) {
-            $inner = switch ($Ast.GetType().Name) {
-                'ParenExpressionAst' { $Ast.Pipeline }
-                'SubExpressionAst' { if ($Ast.SubExpression.Statements.Count -eq 1) { $Ast.SubExpression.Statements[0] } }
-                'PipelineAst' { if ($Ast.PipelineElements.Count -eq 1) { $Ast.PipelineElements[0] } }
-                'CommandExpressionAst' { if ($Ast.Redirections.Count -eq 0) { $Ast.Expression } }
-            }
-            if ($null -eq $inner) { return $Ast }
-            $Ast = $inner
-        }
-        return $null
-    }
-    # Whether an expression is data written in the script whose value, after reading the properties $Members on it, has no
-    # path separator: a literal, an array, a hashtable that holds the property under a literal key, or a variable every
-    # assignment of which is such data. Anything else (an operator, a method, a command, $_, an environment variable, a
-    # tainted variable or one the script never assigns) is not.
-    function SwLeafData($Ast, [string[]]$Members) {
-        $a = SwUnwrap $Ast
-        if ($null -eq $a) { return $false }
-        switch ($a.GetType().Name) {
-            { $_ -in 'StringConstantExpressionAst', 'ConstantExpressionAst' } { return $Members.Count -eq 0 -and [string]$a.Value -notmatch '[\\/:]|^\.+$' }
-            'ExpandableStringExpressionAst' {
-                $pieces = SwExpandParts $a
-                if ($null -eq $pieces -or $Members.Count -gt 0) { return $false }
-                foreach ($piece in $pieces) {
-                    if ($piece -is [string]) { if ($piece -match '[\\/:]|^\.+$') { return $false } }
-                    elseif (-not (SwLeafData $piece @())) { return $false }
-                }
-                return $true
-            }
-            'MemberExpressionAst' {
-                if ($a.Static -or -not (SwKind $a.Member 'StringConstantExpressionAst')) { return $false }
-                return (SwLeafData $a.Expression (@([string]$a.Member.Value) + $Members))
-            }
-            'ArrayLiteralAst' { foreach ($e in $a.Elements) { if (-not (SwLeafData $e $Members)) { return $false } }; return $true }
-            'ArrayExpressionAst' { foreach ($s in $a.SubExpression.Statements) { if (-not (SwLeafData $s $Members)) { return $false } }; return $true }
-            'ConvertExpressionAst' { return ([string]$a.Type.TypeName.FullName) -in 'pscustomobject', 'ordered', 'hashtable', 'string' -and (SwLeafData $a.Child $Members) }
-            'HashtableAst' {
-                if ($Members.Count -eq 0) { return $false }
-                $value = $null
-                foreach ($pair in $a.KeyValuePairs) {
-                    if (-not (SwKind $pair.Item1 'StringConstantExpressionAst')) { return $false }
-                    if ([string]$pair.Item1.Value -ieq $Members[0]) { $value = $pair.Item2 }
-                }
-                return $null -ne $value -and (SwLeafData $value @($Members | Select-Object -Skip 1))
-            }
-            'VariableExpressionAst' {
-                $key = SwKey $a
-                if ($a.Splatted -or $key.Contains(':') -or $visiting.ContainsKey($key) -or -not $assign.ContainsKey($key)) { return $false }
-                $visiting[$key] = $true
-                $ok = $true
-                foreach ($entry in @($assign[$key])) { if ($null -eq $entry -or -not (SwLeafData $entry $Members)) { $ok = $false; break } }
-                $visiting.Remove($key)
-                return $ok
-            }
-        }
-        return $false
-    }
-    # Whether nothing in the script can change its data behind the variable table. An allowlist: the only method calls are
-    # string methods that return a new value and static calls of types that hold no script data, so `$items.Add(...)`
-    # is out; also out are an assignment to a property or element, a splat, a `data` section, Add-Member, the variable:
-    # drive and a parameter that names a variable to write (-OutVariable, -Variable and their abbreviations).
-    function SwDataFrozen {
-        if ($null -ne $state.DataFrozen) { return $state.DataFrozen }
-        $state.DataFrozen = $false
-        if ($Text -match '(?i)variable:|Add-Member') { return $false }
-        foreach ($n in $nodes) {
-            switch ($n.GetType().Name) {
-                'DataStatementAst' { return $false }
-                'VariableExpressionAst' { if ($n.Splatted) { return $false } }
-                'CommandParameterAst' { if ($n.ParameterName -match '^(?i)(va?|var\w*|ov|outv\w*|pv|pipelinev\w*|ev|errorv\w*|wv|warningv\w*|iv|informationv\w*)$') { return $false } }
-                'AssignmentStatementAst' {
-                    $left = $n.Left
-                    while ((SwKind $left 'ConvertExpressionAst') -or (SwKind $left 'AttributedExpressionAst')) { $left = $left.Child }
-                    if (-not (SwKind $left 'VariableExpressionAst')) { return $false }
-                }
-                'InvokeMemberExpressionAst' {
-                    if ($n.Static) { if ((SwTypeName $n.Expression) -notmatch '^((io\.)?(path|file|directory)|math|string|guid|datetime|regex|(text\.)?regularexpressions\.regex|text\.\w*encoding)$') { return $false } }
-                    elseif (-not (SwKind $n.Member 'StringConstantExpressionAst') -or [string]$n.Member.Value -notin 'ToString', 'Trim', 'TrimEnd', 'TrimStart', 'Replace', 'Substring', 'Split', 'ToLower', 'ToLowerInvariant', 'ToUpper', 'ToUpperInvariant', 'PadLeft', 'PadRight', 'Contains', 'StartsWith', 'EndsWith') { return $false }
-                }
-            }
-        }
-        $state.DataFrozen = $true
-        return $true
-    }
-    # Whether an unresolved piece is a plain variable, or a chain of property reads on one, that holds such data.
-    function SwPlainRead($Ast) {
-        $a = SwUnwrap $Ast
-        return ((SwKind $a 'VariableExpressionAst') -or (SwKind $a 'MemberExpressionAst')) -and (SwDataFrozen) -and (SwLeafData $a @())
-    }
-    # Splits a string at its first unresolved piece: Head (the resolved values before it) or $null when what follows may
-    # hold another separator.
-    function SwSplitLeaf($Ast) {
-        $pieces = SwExpandParts $Ast
-        if ($null -eq $pieces) { return $null }
-        $head = [System.Collections.Generic.List[object]]::new()
-        $open = $false
-        foreach ($piece in $pieces) {
-            $r = if ($piece -is [string]) { SwR @($piece) } else { SwEval $piece }
-            if ($null -eq $r) { if (-not (SwPlainRead $piece)) { return $null }; $open = $true; continue }
-            if (-not $open) { $head.Add([string[]]@($r.V)); continue }
-            if (@($r.V | Where-Object { $_ -match '[\\/]' }).Count -gt 0) { return $null }
-        }
-        $crossed = SwCross $head
-        if (-not $open -or $null -eq $crossed) { return $null }
-        return [pscustomobject]@{ Head = [string[]]$crossed }
-    }
-    function SwPrefix($Ast) {
-        $a = SwUnwrap $Ast
-        if ($null -eq $a) { return $null }
-        if (SwKind $a 'VariableExpressionAst') {
-            $key = SwKey $a
-            if ($a.Splatted -or -not $assign.ContainsKey($key) -or $assign[$key].Count -ne 1 -or $null -eq $assign[$key][0] -or $visiting.ContainsKey($key)) { return $null }
-            $visiting[$key] = $true
-            $result = SwPrefix $assign[$key][0]
-            $visiting.Remove($key)
-            return $result
-        }
-        if (SwKind $a 'ExpandableStringExpressionAst') {
-            $split = SwSplitLeaf $a
-            if ($null -eq $split) { return $null }
-            # The text before the unresolved piece must hold a separator; a trailing dot could complete a `..`.
-            if (@($split.Head | Where-Object { $_ -notmatch '[\\/][^\\/]*(?<!\.)$' }).Count -gt 0) { return $null }
-            return [string[]]@($split.Head | ForEach-Object { $_.Substring(0, $_.LastIndexOfAny([char[]]'\/') + 1) })
-        }
-        if ((SwKind $a 'CommandAst') -and $a.InvocationOperator -eq 'Unknown' -and $a.GetCommandName() -ieq 'join-path') {
-            $order = SwJoinPathOrder $a
-            if ($null -eq $order -or $order.Count -ne 2) { return $null }
-            $parent = SwEval $order[0]
-            if ($null -eq $parent) { return $null }
-            $child = SwUnwrap $order[1]
-            $folders = if (SwPlainRead $child) { , '' } else { $null }
-            if ($null -eq $folders -and (SwKind $child 'ExpandableStringExpressionAst')) {
-                $split = SwSplitLeaf $child
-                if ($null -ne $split -and @($split.Head | Where-Object { $_ -match '[\\/]|\.$' }).Count -eq 0) { $folders = , '' } else { $folders = SwPrefix $child }
-            }
-            if ($null -eq $folders) { return $null }
-            return [string[]]@(foreach ($p in $parent.V) { if ([string]::IsNullOrEmpty($p)) { return $null }; foreach ($f in $folders) { $p.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar + $f.TrimStart('\', '/') } })
-        }
-        return $null
     }
 
     function SwTypeName($Ast) {
@@ -766,59 +908,34 @@ function Test-ScriptWritesAreSafe {
         return $null
     }
 
-    # The path arguments of a Join-Path call in the order they are joined; $null when a parameter is unknown.
-    function SwJoinPathOrder($Ast) {
-        $named = @{}
-        $positional = [System.Collections.Generic.List[object]]::new()
-        $elements = @($Ast.CommandElements | Select-Object -Skip 1)
-        for ($i = 0; $i -lt $elements.Count; $i++) {
-            $e = $elements[$i]
-            if (SwKind $e 'CommandParameterAst') {
-                $p = $e.ParameterName.ToLowerInvariant()
-                $slot = if ($p.Length -ge 2 -and 'path'.StartsWith($p)) { 'path' } elseif ($p.Length -ge 2 -and 'childpath'.StartsWith($p)) { 'childpath' } elseif ($p.Length -ge 2 -and 'additionalchildpath'.StartsWith($p)) { 'additional' } else { return $null }
-                if ($null -ne $e.Argument) { $named[$slot] = $e.Argument }
-                elseif ($i + 1 -lt $elements.Count) { $named[$slot] = $elements[$i + 1]; $i++ }
-                else { return $null }
-            }
-            else { $positional.Add($e) }
-        }
-        $order = [System.Collections.Generic.List[object]]::new()
-        $p = 0
-        foreach ($slot in 'path', 'childpath') {
-            if ($named.ContainsKey($slot)) { $order.Add($named[$slot]) }
-            elseif ($p -lt $positional.Count) { $order.Add($positional[$p]); $p++ }
-            else { return $null }
-        }
-        foreach ($extra in @($positional | Select-Object -Skip $p)) { $order.Add($extra) }
-        if ($named.ContainsKey('additional')) { $order.Add($named['additional']) }
-        return , $order
-    }
-    # #5996: the value of `(Resolve-Path X).Path` when X resolves to literal paths that exist ($Ast is the command).
-    function SwResolvePath($Ast) {
-        if ($Ast.InvocationOperator -ne 'Unknown' -or @($functions.Keys | Where-Object { $_ -match '(^|:)(resolve|join)-path$' }).Count -gt 0) { return $null }
-        $elements = @($Ast.CommandElements | Select-Object -Skip 1)
-        if ($elements.Count -eq 2 -and (SwKind $elements[0] 'CommandParameterAst') -and $null -eq $elements[0].Argument -and $elements[0].ParameterName -in 'Path', 'LiteralPath') { $elements = @($elements[1]) }
-        if ($elements.Count -ne 1 -or (SwKind $elements[0] 'CommandParameterAst')) { return $null }
-        $r = SwEval $elements[0]
-        if ($null -eq $r) { return $null }
-        $out = [System.Collections.Generic.List[string]]::new()
-        foreach ($v in $r.V) {
-            if ($v -match '[*?\[]|::|^[A-Za-z]:(?![\\/])' -or (-not [IO.Path]::IsPathRooted($v) -and -not (SwBaseKnown))) { return $null }
-            $full = Get-FullPath $v $Base
-            if ($null -eq $full -or -not (Test-Path -LiteralPath $full)) { return $null }
-            $out.Add($full)
-        }
-        $state.Extended = $true
-        return (SwR $out.ToArray())
-    }
-
     function SwCommandValue($Ast) {
         $name = $Ast.GetCommandName()
         if ($null -eq $name -or $Ast.InvocationOperator -ne 'Unknown') { return $null }
         $lname = $name.ToLowerInvariant()
         if ($lname -eq 'join-path') {
-            $order = SwJoinPathOrder $Ast
-            if ($null -eq $order) { return $null }
+            $named = @{}
+            $positional = [System.Collections.Generic.List[object]]::new()
+            $elements = @($Ast.CommandElements | Select-Object -Skip 1)
+            for ($i = 0; $i -lt $elements.Count; $i++) {
+                $e = $elements[$i]
+                if (SwKind $e 'CommandParameterAst') {
+                    $p = $e.ParameterName.ToLowerInvariant()
+                    $slot = if ($p.Length -ge 2 -and 'path'.StartsWith($p)) { 'path' } elseif ($p.Length -ge 2 -and 'childpath'.StartsWith($p)) { 'childpath' } elseif ($p.Length -ge 2 -and 'additionalchildpath'.StartsWith($p)) { 'additional' } else { return $null }
+                    if ($null -ne $e.Argument) { $named[$slot] = $e.Argument }
+                    elseif ($i + 1 -lt $elements.Count) { $named[$slot] = $elements[$i + 1]; $i++ }
+                    else { return $null }
+                }
+                else { $positional.Add($e) }
+            }
+            $order = [System.Collections.Generic.List[object]]::new()
+            $p = 0
+            foreach ($slot in 'path', 'childpath') {
+                if ($named.ContainsKey($slot)) { $order.Add($named[$slot]) }
+                elseif ($p -lt $positional.Count) { $order.Add($positional[$p]); $p++ }
+                else { return $null }
+            }
+            foreach ($extra in @($positional | Select-Object -Skip $p)) { $order.Add($extra) }
+            if ($named.ContainsKey('additional')) { $order.Add($named['additional']) }
             $acc = $null
             foreach ($o in $order) {
                 $r = SwEval $o
@@ -865,10 +982,6 @@ function Test-ScriptWritesAreSafe {
             'MemberExpressionAst' {
                 if (-not (SwKind $Ast.Member 'StringConstantExpressionAst')) { return $null }
                 $member = ([string]$Ast.Member.Value).ToLowerInvariant()
-                if ($member -eq 'path' -and -not $Ast.Static) {
-                    $cmd = SwUnwrap $Ast.Expression
-                    if ((SwKind $cmd 'CommandAst') -and $cmd.GetCommandName() -ieq 'Resolve-Path') { return (SwResolvePath $cmd) }
-                }
                 if ($member -eq 'path' -and (SwBaseKnown)) {
                     $inner = $Ast.Expression
                     if (SwKind $inner 'ParenExpressionAst') {
@@ -915,30 +1028,6 @@ function Test-ScriptWritesAreSafe {
     $safeStatic = '^(io\.path|path|math|string|convert|guid|datetime|datetimeoffset|environment|(text\.)?regularexpressions\.regex|regex|text\..+|uri|array|char|int|int32|int64|double|bitconverter|console|timespan|version|globalization\..+|collections\..+|linq\..+|security\.cryptography\..+|io\.streamreader|io\.stringreader|io\.stringwriter|io\.memorystream|pscustomobject|psobject|hashtable|ordered|bool|byte|decimal|stringcomparison)$'
     $safeInstance = 'append', 'appendline', 'appendformat', 'add', 'addrange', 'contains', 'containskey', 'containsvalue', 'startswith', 'endswith', 'trim', 'trimend', 'trimstart', 'split', 'substring', 'replace', 'tostring', 'tolower', 'tolowerinvariant', 'toupper', 'toupperinvariant', 'indexof', 'lastindexof', 'insert', 'remove', 'removeat', 'padleft', 'padright', 'normalize', 'equals', 'gettype', 'getenumerator', 'clone', 'toarray', 'tolist', 'where', 'foreach', 'first', 'match', 'ismatch', 'matches', 'gethashcode', 'compareto', 'sort', 'reverse', 'join', 'write', 'writeline', 'flush', 'close', 'dispose', 'getbytes', 'getstring', 'tochararray', 'elementat', 'select', 'any', 'all', 'readtoend', 'readline', 'read', 'peek', 'getvalue'
 
-    # Whether an expression reads no variable but $PSScriptRoot, $PSCommandPath and the script parameters $Known: the
-    # variable table ignores order, so any other variable could still be empty when the expression runs (#5996).
-    function SwReadsOnly($Ast, [string[]]$Known) {
-        return @($Ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.VariableExpressionAst] }, $true) | Where-Object { (SwKey $_) -notin (@('psscriptroot', 'pscommandpath') + $Known) }).Count -eq 0
-    }
-    # Whether the first thing a script does with parameter $Parameter is a top-level `if (-not $P) { $P = ... }` (no else,
-    # one statement, no begin or process block that could run first): a parameter the command does not pass is empty
-    # until then, so nothing reads the empty value.
-    function SwFilledWhenEmpty($Parameter) {
-        $key = SwKey $Parameter.Name
-        if ($null -ne $root.BeginBlock -or $null -ne $root.ProcessBlock) { return $false }
-        $first = $nodes | Where-Object { (SwKind $_ 'VariableExpressionAst') -and -not [object]::ReferenceEquals($_, $Parameter.Name) -and (SwKey $_) -eq $key } | Sort-Object { $_.Extent.StartOffset } | Select-Object -First 1
-        if ($null -eq $first -or $null -eq $root.EndBlock) { return $false }
-        foreach ($statement in $root.EndBlock.Statements) {
-            if (-not (SwKind $statement 'IfStatementAst') -or $statement.Clauses.Count -ne 1 -or $null -ne $statement.ElseClause) { continue }
-            $condition = SwUnwrap $statement.Clauses[0].Item1
-            if (-not (SwKind $condition 'UnaryExpressionAst') -or [string]$condition.TokenKind -notin 'Not', 'Exclaim' -or -not [object]::ReferenceEquals($condition.Child, $first)) { continue }
-            $body = @($statement.Clauses[0].Item2.Statements)
-            return $body.Count -eq 1 -and (SwKind $body[0] 'AssignmentStatementAst') -and [string]$body[0].Operator -eq 'Equals' -and (SwKind $body[0].Left 'VariableExpressionAst') -and (SwKey $body[0].Left) -eq $key -and
-                (SwReadsOnly $body[0].Right @($scriptParams | ForEach-Object { SwKey $_.Name }))
-        }
-        return $false
-    }
-
     # The bound arguments of a cmdlet call: named parameters (canonical, unique prefixes) and positional ones.
     function SwBind($Command) {
         $b = @{ Ok = $true; Named = @{}; Pos = [System.Collections.Generic.List[object]]::new() }
@@ -969,8 +1058,8 @@ function Test-ScriptWritesAreSafe {
         }
         return $null
     }
-    function SwAddSite($Extent, $Candidates, [string]$What, $Prefix = $null) {
-        $sites.Add([pscustomobject]@{ Candidates = $Candidates; What = $What; Prefix = $Prefix })
+    function SwAddSite($Extent, $Candidates, [string]$What) {
+        $sites.Add([pscustomobject]@{ Candidates = $Candidates; What = $What })
         $ranges.Add($Extent)
     }
     function SwJoinLeaf($Parents, $Leaves) {
@@ -1164,14 +1253,6 @@ function Test-ScriptWritesAreSafe {
                     $state.LaunchDerived = $true
                     continue
                 }
-                # #5996: under the same conditions, a default that is an expression (`= (Join-Path $PSScriptRoot '..')`) is
-                # evaluated like any assignment when it reads only earlier parameters, and a parameter without a default that the script fills with
-                # `if (-not $P) { $P = ... }` has the value of that assignment, already in the table.
-                elseif ($defaultsAllowed -and [string]$p.Extent.Text -notmatch '(?i)\b(Mandatory|ValueFromPipeline\w*)\b' -and $(if ($null -ne $p.DefaultValue) { SwReadsOnly $p.DefaultValue @($scriptParams | Where-Object { $_.Extent.EndOffset -lt $p.Extent.StartOffset } | ForEach-Object { SwKey $_.Name }) } else { SwFilledWhenEmpty $p })) {
-                    if ($null -ne $p.DefaultValue) { SwAdd (SwKey $p.Name) $p.DefaultValue }
-                    $scriptDefaults[(SwKey $p.Name)] = $true
-                    continue
-                }
             }
             # The literal becomes a string node through the parser; any mismatch (a Unicode quote that ends the string
             # early, a control character) means the value is not what the command line carries: unresolved.
@@ -1232,9 +1313,7 @@ function Test-ScriptWritesAreSafe {
                         }
                     }
                 }
-                # A move, a rename and New-Item -Name have a second path that decides too, so no prefix is read for them.
-                $prefix = if ($null -eq $candidates -and $bound.Ok -and $null -ne $targetAst -and $targetAst -isnot [bool] -and $canonical -notin 'move-item', 'rename-item' -and -not ($spec.ContainsKey('Join') -and $bound.Named.ContainsKey($spec.Join))) { SwPrefix $targetAst } else { $null }
-                SwAddSite $c.Extent $candidates $canonical $prefix
+                SwAddSite $c.Extent $candidates $canonical
                 continue
             }
             if ($lname -eq 'new-object') {
@@ -1279,7 +1358,7 @@ function Test-ScriptWritesAreSafe {
             $candidates = $null
             $resolved = SwEval $loc
             if ($null -ne $resolved) { $candidates = [string[]]@($resolved.V) }
-            $sites.Add([pscustomobject]@{ Candidates = $candidates; What = 'redirection'; Prefix = $(if ($null -eq $candidates) { SwPrefix $loc }) })
+            $sites.Add([pscustomobject]@{ Candidates = $candidates; What = 'redirection' })
         }
 
         # Static and instance method calls.
@@ -1332,8 +1411,7 @@ function Test-ScriptWritesAreSafe {
                     if ($null -eq $r) { $resolvedAll = $false; break }
                     foreach ($v in $r.V) { $candidates.Add($v) }
                 }
-                $prefix = if (-not $resolvedAll -and $indexes.Count -eq 1 -and $indexes[0] -lt $callArgs.Count) { SwPrefix $callArgs[$indexes[0]] } else { $null }
-                SwAddSite $m.Extent $(if ($resolvedAll) { $candidates.ToArray() } else { $null }) "[$type]::$($m.Member.Value)" $prefix
+                SwAddSite $m.Extent $(if ($resolvedAll) { $candidates.ToArray() } else { $null }) "[$type]::$($m.Member.Value)"
             }
         }
 
@@ -1353,13 +1431,9 @@ function Test-ScriptWritesAreSafe {
             }
             return $false
         }
-        # #5584, #5996: a target known only by its folder, or through the extended rules, is resolved only under artifacts/
-        # of a checkout; anywhere else outside src/ and tests/ it stays unresolved.
-        if (@($sites | Where-Object { $null -eq $_.Candidates -and $null -ne $_.Prefix }).Count -gt 0) { $state.Extended = $true }
         foreach ($site in $sites) {
-            $values = if ($null -eq $site.Candidates) { $site.Prefix } else { $site.Candidates }
-            if ($null -eq $values) { $unresolved = $true; continue }
-            foreach ($value in $values) {
+            if ($null -eq $site.Candidates) { $unresolved = $true; continue }
+            foreach ($value in $site.Candidates) {
                 if ([string]::IsNullOrWhiteSpace($value) -or $value -match '::|^\\\\|^[A-Za-z0-9_.]{2,}:|[*?\[]') { $unresolved = $true; continue }
                 $native = ConvertTo-NativePath $value
                 $rooted = [IO.Path]::IsPathRooted($native) -or $value.StartsWith('~')
@@ -1372,19 +1446,32 @@ function Test-ScriptWritesAreSafe {
                 }
                 $full = Get-FullPath $value $Base
                 if ($null -eq $full) { $unresolved = $true; continue }
-                if (& $layoutGuarded $full) { $guarded.Add("$($site.What) -> $full"); continue }
-                if ($state.Extended) {
-                    $location = Get-RepoLocation $full $Layout
-                    if ($null -eq $location -or $location.Relative -notmatch '^artifacts(/|$)') { $unresolved = $true }
-                }
+                if (& $layoutGuarded $full) { $guarded.Add("$($site.What) -> $full") }
             }
         }
         if ($guarded.Count -gt 0) { return [pscustomobject]@{ Verdict = 'Guarded'; Detail = $guarded[0] } }
         # A target resolved through a positional or a default (#3240) is still treated as unresolved when the analysis
         # is unfinished: an opaque construct may move it, so the caller's cwd and command fallback keeps applying
         # (third review of #3240).
-        if ($opaque.Count -gt 0) { return [pscustomobject]@{ Verdict = 'Unknown'; Detail = $opaque[0]; Unresolved = ($unresolved -or [bool]$state.LaunchDerived -or [bool]$state.Extended) } }
-        if ($unresolved) { return [pscustomobject]@{ Verdict = 'Unknown'; Detail = 'a write target the hook cannot resolve'; Unresolved = $true } }
+        if ($opaque.Count -gt 0) { return [pscustomobject]@{ Verdict = 'Unknown'; Detail = $opaque[0]; Unresolved = ($unresolved -or [bool]$state.LaunchDerived) } }
+        # #5584, #5996: when an unresolved target is the only finding, a script that fits the closed form is judged by the
+        # paths it can write (Test-ClosedScript). Only a fresh host (`pwsh -NoProfile -File`) with every argument bound to a
+        # parameter of the script can ($defaultsAllowed): a call-operator launch inherits the functions, variables and
+        # parameter defaults of the caller, and -PipelineVariable on the command line writes a variable of the script.
+        if ($unresolved) {
+            $closed = if ($defaultsAllowed) {
+                # A parameter's start value: the literal the command passes (string), its default (an AST), DBNull when it
+                # starts empty, or nothing when the hook cannot tell.
+                $launchValues = @{}
+                foreach ($p in @($scriptParams | Where-Object { $_.StaticType -in [string], [object] })) {
+                    if ($boundCount.ContainsKey($p)) { if ($boundCount[$p] -eq 1 -and -not [string]::IsNullOrEmpty($boundLiteral[$p])) { $launchValues[(SwKey $p.Name)] = [string]$boundLiteral[$p] } }
+                    elseif ([string]$p.Extent.Text -notmatch '(?i)\b(Mandatory|ValueFromPipeline\w*)\b') { $launchValues[(SwKey $p.Name)] = if ($null -ne $p.DefaultValue) { $p.DefaultValue } else { [DBNull]::Value } }
+                }
+                Test-ClosedScript $root $launchValues $ScriptFull $Base $Layout $layoutGuarded
+            }
+            if ($null -ne $closed -and $null -ne $closed.Guarded) { return [pscustomobject]@{ Verdict = 'Guarded'; Detail = $closed.Guarded } }
+            if ($null -eq $closed -or -not $closed.Safe) { return [pscustomobject]@{ Verdict = 'Unknown'; Detail = 'a write target the hook cannot resolve'; Unresolved = $true } }
+        }
 
         # Residual: no write API may be left once the strings, comments and understood sites are removed.
         $chars = $Text.ToCharArray()
@@ -1395,7 +1482,7 @@ function Test-ScriptWritesAreSafe {
         foreach ($r in $ranges) { & $blank $r.StartOffset $r.EndOffset }
         foreach ($s in @($nodes | Where-Object { $_.GetType().Name -in 'StringConstantExpressionAst', 'ExpandableStringExpressionAst' -and [string]$_.StringConstantType -ne 'BareWord' })) { & $blank $s.Extent.StartOffset $s.Extent.EndOffset }
         foreach ($t in @($parseTokens | Where-Object { [string]$_.Kind -eq 'Comment' })) { & $blank $t.Extent.StartOffset $t.Extent.EndOffset }
-        if (Test-ScriptHasWriteApi (-join $chars)) { return [pscustomobject]@{ Verdict = 'Unknown'; Detail = 'a write API the analysis did not account for'; Unresolved = ([bool]$state.LaunchDerived -or [bool]$state.Extended) } }
+        if (Test-ScriptHasWriteApi (-join $chars)) { return [pscustomobject]@{ Verdict = 'Unknown'; Detail = 'a write API the analysis did not account for'; Unresolved = ($unresolved -or [bool]$state.LaunchDerived) } }
         return [pscustomobject]@{ Verdict = 'Safe'; Detail = '' }
     }
     catch {

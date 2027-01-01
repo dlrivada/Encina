@@ -797,8 +797,8 @@ foreach ($name in $ps1Scripts.Keys) {
     $ps1ScriptPath[$name] = Join-Path $work "ps1-$name.ps1"
     Set-Content -LiteralPath $ps1ScriptPath[$name] -Value $ps1Scripts[$name] -NoNewline
 }
-# #5584: a target that is unresolved only in its last segment is judged by its fixed prefix. #5996: the default chain of a
-# param() derived from $PSScriptRoot resolves. Both loosen only a target under artifacts/ of a checkout. The scripts live
+# #5584: a target whose last segment comes from literal records. #5996: the default chain of a param() derived from
+# $PSScriptRoot. Both resolve only in a script of the closed form (Test-ClosedScript) and under artifacts/. The scripts live
 # in tools\ai\retro\ of the fake checkout (never sanctioned by path) and name tests/, so an unresolved target is denied.
 # <main> is the fake checkout; <items> is a loop source whose members the hook cannot evaluate.
 $loopItems = "`$items = @(@{ Id = 'a'; Dir = 'b'; Body = 'see src/Encina/Foo.cs and tests/' })`nforeach (`$i in `$items) { <write> }`n"
@@ -812,7 +812,7 @@ $chainScripts = [ordered]@{
     PrefixJoinPath    = "`$out = '<main>\artifacts\x'`n" + $loopItems.Replace('<write>', "`$f = Join-Path `$out `"`$(`$i.Id).md`"; [IO.File]::WriteAllText(`$f, 'y')")
     PrefixRedirect    = $loopItems.Replace('<write>', "'y' > `"<main>\artifacts\x\`$(`$i.Id).md`"")
     PrefixSrc         = $loopItems.Replace('<write>', "Set-Content -Path `"<main>\src\Encina\`$(`$i.Id).cs`" -Value 'y'")
-    PrefixSrcWordless = "`$d = '<main>\s' + 'rc'`n`$items = @(@{ Id = 'a' })`nforeach (`$i in `$items) { Set-Content -Path `"`$d\`$(`$i.Id).cs`" -Value 'y' }`n"
+    PrefixSrcWordless = "`$rc = 'rc'`n`$d = `"<main>\s`$rc`"`n`$items = @(@{ Id = 'a' })`nforeach (`$i in `$items) { Set-Content -Path `"`$d\`$(`$i.Id).cs`" -Value 'y' }`n"
     PrefixDocs        = $loopItems.Replace('<write>', "Set-Content -Path `"<main>\docs\`$(`$i.Id).md`" -Value 'y'")
     PrefixNone        = $loopItems.Replace('<write>', "Set-Content -Path `"`$(`$i.Dir)\a.md`" -Value 'y'")
     PrefixMiddle      = $loopItems.Replace('<write>', "Set-Content -Path `"<main>\artifacts\`$(`$i.Dir)\`$(`$i.Id).md`" -Value 'y'")
@@ -850,9 +850,12 @@ $chainScripts = [ordered]@{
     RetroScopedShadow = "$($retroParams)function global:Resolve-Path { [pscustomobject]@{ Path = '<main>\tests' } }`n" + $retroRoot + $retroOut + $retroWrite
     RetroCondition    =$retroParams + $retroRoot + "if (`$Ref) { `$OutDir = Join-Path `$RepoRoot 'artifacts/reports/retro' }`n" + $retroWrite
 }
-$generator = "param([ValidateSet('inputs','write')]`$Mode)`n`$repo = '<main>'`n`$files = @('src/Encina/Identity/RequestIdentity.cs', 'tests/Encina.UnitTests/Core/Identity/RequestIdentityTests.cs')`nforeach (`$f in `$files) { if (`$f -like 'src/*' -and (Test-Path `"`$repo\`$f`")) { Select-String -Path `"`$repo\`$f`" -Pattern 'x' } }`n`$out = `"`$repo\artifacts\issues\rop-c4`"`nNew-Item -ItemType Directory -Force `$out | Out-Null`n<names>`$file = `"`$out\`$nn-`$slug.md`"`nSet-Content -Path `$file -Value 'see src/'`n"
-$chainScripts.PrefixGenerator = $generator.Replace('<names>', "`$specs = @(@{ Nn = '01'; Slug = 'identity' }, @{ Nn = '02'; Slug = 'core' })`nforeach (`$s in `$specs) { `$nn = `$s.Nn; `$slug = `$s.Slug }`n")
-$chainScripts.PrefixGeneratorNoData = $generator.Replace('<names>', '')
+$generator = "param([ValidateSet('inputs','write')]`$Mode)`n`$repo = '<main>'`n`$files = @('src/Encina/Identity/RequestIdentity.cs', 'tests/Encina.UnitTests/Core/Identity/RequestIdentityTests.cs')`nforeach (`$f in `$files) { if (`$f -like 'src/*' -and (Test-Path `"`$repo\`$f`")) { Select-String -Path `"`$repo\`$f`" -Pattern 'x' } }`n`$out = `"`$repo\artifacts\issues\rop-c4`"`nNew-Item -ItemType Directory -Force `$out | Out-Null`n"
+$generatorWrite = "`$file = `"`$out\`$nn-`$slug.md`"`nSet-Content -Path `$file -Value 'see src/'`n"
+$generatorLoop = "`$specs = @(@{ Nn = '01'; Slug = 'identity' }, @{ Nn = '02'; Slug = 'core' })`nforeach (`$s in `$specs) { `$nn = `$s.Nn; `$slug = `$s.Slug`n"
+$chainScripts.PrefixGenerator = $generator + $generatorLoop + $generatorWrite + "}`n"
+$chainScripts.PrefixGeneratorAfterLoop = $generator + $generatorLoop + "}`n" + $generatorWrite
+$chainScripts.PrefixGeneratorNoData = $generator + $generatorWrite
 $chainPath = @{}
 New-Item -ItemType Directory -Force (Join-Path $main 'tools\ai\retro'), (Join-Path $main 'artifacts'), (Join-Path $main 'docs'), (Join-Path $main 'src') | Out-Null
 foreach ($name in $chainScripts.Keys) {
@@ -885,7 +888,7 @@ a data section | data Out { 'src' }
 Set-Variable | Set-Variable Out 'src'
 New-Variable | New-Variable -Name Out -Value 'src' -Force
 the variable: drive | Set-Content variable:Out 'src'
-a computed variable: drive | Remove-Item ('varia' + 'ble:Out')
+a computed variable: drive | 'src' | Out-Null; Remove-Item ('varia' + 'ble:Out')
 a PSVariable object | (Get-Item ('varia' + 'ble:Out')).Value = 'src'
 [ref] | $r = [ref]$Out; $r.Value = 'src'
 a foreach variable | foreach ($Out in 'src') { }
@@ -900,7 +903,7 @@ $PSDefaultParameterValues fills the loop source | $PSDefaultParameterValues = @{
 Copy-Item -Destination with an empty name before .. | $out = "$PSScriptRoot\..\..\artifacts"; <items>; Copy-Item "$PSScriptRoot\stage\src" -Destination "$out\$($i.n).." -Recurse -Force; foreach ($i in $items) { }
 Copy-Item -Destination with an empty name before dots and a space | $out = "$PSScriptRoot\..\..\artifacts"; <items>; Copy-Item "$PSScriptRoot\stage\src" -Destination "$out\$($i.n).. " -Recurse -Force; foreach ($i in $items) { }
 Join-Path with an empty name before .. | <items>; Copy-Item "$PSScriptRoot\stage\src" -Destination (Join-Path '<main>\artifacts' "$($i.n)..") -Recurse -Force; foreach ($i in $items) { }
-a redirection with an empty name before .. | <items>; 'x' > "<main>\artifacts\$($i.n).."; foreach ($i in $items) { }
+a redirection with an empty name before .. | <items>; 'src/' > "<main>\artifacts\$($i.n).."; foreach ($i in $items) { }
 Copy-Item -Destination with a literal name | <items>; foreach ($i in $items) { Copy-Item '<main>\artifacts\src' -Destination "<main>\artifacts\$($i.n)" -Recurse }
 Expand-Archive with a literal name | <items>; foreach ($i in $items) { Expand-Archive 'src.zip' -DestinationPath "<main>\artifacts\$($i.n)" }
 $PSScriptRoot assigned before a filled default | param($Out); $PSScriptRoot = 'src'; if (-not $Out) { $Out = "$PSScriptRoot" }; Set-Content "$Out\x.cs" 'x'
@@ -910,7 +913,7 @@ a variable assigned on one path only | if ($args) { $r = '<main>\artifacts\' }; 
 a variable read after an empty loop | foreach ($r in @()) { }; foreach ($r in '<main>\artifacts\') { $q = $r }; <items>; foreach ($i in $items) { Set-Content "${q}src\$($i.n).cs" 'x' }
 a constant variable that rejects its assignment | $Error = '<main>\artifacts\'; <items>; foreach ($i in $items) { Set-Content "${Error}src\$($i.n).cs" 'x' }
 a parameter that rejects its assignment | param([ValidateSet('z')][string]$m); if (-not $m) { $m = 'q' }; Set-Content "<main>\artifacts\$m..\src\a.cs" 'x'
-a folder that Resolve-Path may not find | <items>; $r = (Resolve-Path '<main>\artifacts').Path; foreach ($i in $items) { Set-Content "${r}src\$($i.n).cs" 'x' }
+a folder that Resolve-Path may not find | <items>; $r = (Resolve-Path '<main>\artifacts\gone').Path; foreach ($i in $items) { Set-Content "$r\src\$($i.n).cs" 'x' }
 a function parameter that hides the variable | $r = '<main>\artifacts\'; <items>; function W($r) { foreach ($i in $items) { Set-Content "${r}src\$($i.n).cs" 'x' } }; W
 a name bound from the pipeline | <items>; foreach ($i in $items) { [pscustomobject]@{ Name = '..\..\src\x.cs' } | New-Item -ItemType File -Path "<main>\artifacts\$($i.n)" }
 a parallel block without the variables | <items>; $r = '<main>\artifacts\'; foreach ($i in $items) { 1 | ForEach-Object -Parallel { Set-Content "${r}src\$($i.n).cs" 'x' } }
@@ -919,7 +922,7 @@ a record with a name that climbs | $items = @(@{ n = 'a' }, @{ n = '..\src\a' })
 a second target that only the older rules resolve | $q = '<main>\artifacts\q.md'; '<main>\src\q.cs' | Tee-Object -Variable q | Out-Null; Set-Content $q 'x'; <items>; foreach ($i in $items) { Set-Content "<main>\artifacts\$($i.n).md" 'x' }
 '@
 $deniedPath = [ordered]@{}
-New-Item -ItemType Directory -Force (Join-Path $main 'artifacts\t') | Out-Null
+New-Item -ItemType Directory -Force (Join-Path $main 'artifacts\t'), (Join-Path $main 'artifacts\gone') | Out-Null
 foreach ($group in @($deniedDefaults, "param(`$Out = (Join-Path `$PSScriptRoot 'out'))`n<body>`nSet-Content `"`$Out\x.cs`" 'x'`n"), @($deniedScripts, '<body>')) {
     foreach ($line in $group[0].Trim() -split '\r?\n') {
         $label, $body = $line -split ' \| ', 2
@@ -1776,7 +1779,11 @@ $orchestratorCases = @(
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixDataSection)'" }, $main, $null, 2, 'main session (#5584 review 2): a leaf set by a data section: denied', $null, 'cannot resolve'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixDocsFirst)'" }, $main, $null, 2, 'main session (#5584 review 2): a docs/ write before the prefix target loosens nothing: denied', $null, 'cannot resolve'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixFromFile)'" }, $main, $null, 2, 'main session (#5584 review): a leaf read from a file: denied', $null, 'cannot resolve'),
-    @('PowerShell', @{ command = "Set-Location '$main'; & '$($chainPath.PrefixGenerator)' -Mode write" }, $main, 'a1b2', 0, 'general-purpose subagent (#5996 second case): "$out\$nn-$slug.md" from literal data, call-operator launch: allowed', 'general-purpose'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixGenerator)' -Mode write" }, $main, 'a1b2', 0, 'general-purpose subagent (#5996 second case): "$out\$nn-$slug.md" from literal data, pwsh -NoProfile -File: allowed', 'general-purpose'),
+    @('PowerShell', @{ command = "Set-Location '$main'; & '$($chainPath.PrefixGenerator)' -Mode write" }, $main, 'a1b2', 2, 'general-purpose subagent (#5996 second case): the same script by the call operator, in the session of the caller: denied', 'general-purpose', 'cannot resolve'),
+    @('PowerShell', @{ command = "pwsh -File '$($chainPath.PrefixGenerator)' -Mode write" }, $main, 'a1b2', 2, 'general-purpose subagent (#5996 second case): the same script with a profile: denied', 'general-purpose', 'cannot resolve'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixGenerator)' -Mode write -PipelineVariable out" }, $main, 'a1b2', 2, 'general-purpose subagent (#5996 second case): a common parameter on the command line may set a variable: denied', 'general-purpose', 'cannot resolve'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixGeneratorAfterLoop)' -Mode write" }, $main, 'a1b2', 2, 'general-purpose subagent (#5996 second case): names read after the loop that fills them: denied', 'general-purpose', 'cannot resolve'),
     @('PowerShell', @{ command = "Set-Location '$main'; & '$($chainPath.PrefixGeneratorNoData)' -Mode write" }, $main, 'a1b2', 2, 'general-purpose subagent (#5996 second case): the same script when nothing in it shows the values of $nn and $slug: denied', 'general-purpose', 'cannot resolve'),
     # #5996: an output folder derived from $PSScriptRoot through defaults the command does not override (collect-weekly.ps1).
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.Retro)' -Week 2026-W52" }, $main, $null, 0, 'main session (#5996): "if (-not $OutDir)" defaults from $PSScriptRoot land under artifacts/: allowed'),
@@ -1791,7 +1798,7 @@ $orchestratorCases = @(
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.Retro)' -Week 2026-W52 -OutDir '$main\docs'" }, $main, $null, 2, 'main session (#5996): -OutDir outside artifacts/ loosens nothing: denied', $null, 'cannot resolve'),
     @('PowerShell', @{ command = "pwsh -File '$($chainPath.Retro)' -Week 2026-W52" }, $main, $null, 2, 'main session (#5996): without -NoProfile no default applies: denied', $null, 'cannot resolve'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.Retro)' -Week 2026-W52 -Out '$main\src'" }, $main, $null, 2, 'main session (#5996): a prefix name the hook does not bind voids the defaults: denied', $null, 'cannot resolve'),
-    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.RetroClimbSrc)' -Week 2026-W52" }, $main, $null, 2, 'main session (#5996): a default whose Resolve-Path climbs out of artifacts/ into src/: denied', $null, 'writes to src/ or tests/ \('),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.RetroClimbSrc)' -Week 2026-W52" }, $main, $null, 2, 'main session (#5996): a default whose Resolve-Path climbs out of artifacts/ into src/: denied', $null, 'cannot resolve'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.RetroClimbDocs)' -Week 2026-W52" }, $main, $null, 2, 'main session (#5996): a default whose Resolve-Path climbs out of artifacts/ into docs/: denied', $null, 'cannot resolve'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.RetroFunction)' -Week 2026-W52" }, $main, $null, 2, 'main session (#5996): a default that calls a function: denied', $null, 'cannot resolve'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.RetroShadow)' -Week 2026-W52" }, $main, $null, 2, 'main session (#5996): a user function shadows Resolve-Path: denied', $null, 'cannot resolve'),
