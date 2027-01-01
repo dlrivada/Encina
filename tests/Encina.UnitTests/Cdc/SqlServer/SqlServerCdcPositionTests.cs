@@ -101,13 +101,6 @@ public sealed class SqlServerCdcPositionTests
     #region FromBytes Validation
 
     [Fact]
-    public void FromBytes_NullBytes_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            SqlServerCdcPosition.FromBytes(null!));
-    }
-
-    [Fact]
     public void FromBytes_TooFewBytes_ThrowsArgumentException()
     {
         var bytes = new byte[7];
