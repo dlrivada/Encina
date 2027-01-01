@@ -808,7 +808,7 @@ static class Evaluators
             new("release-asset", "namePattern:s;minCount:i", (i, v) => [Req($"release:v{v}", "release", ("tag", $"v{v}"))], ReleaseAsset),
             new("exclusive-dirs", "globs:s[]", (i, v) => [Req($"dirs:{string.Join('|', Ss(i, "globs"))}", "dirs", ("globs", string.Join('|', Ss(i, "globs"))))], ExclusiveDirs),
             new("empty-json-array", "path:s", (i, v) => [Req($"json-array:{S(i, "path")}", "json-array", ("path", S(i, "path")))], EmptyJsonArray),
-            new("alias", "item:s",(i, v) => [], (i, c) => Outcome.Fail("alias is resolved by the engine")),
+            new("alias", "item:s", (i, v) => [], (i, c) => Outcome.Fail("alias is resolved by the engine")),
         };
         return list.ToDictionary(d => d.Name, StringComparer.Ordinal);
     }
@@ -2053,6 +2053,13 @@ static class SelfTest
         Mutated("registry rejects a retired item without a reason", "\"reason\": \"Superseded", "\"why\": \"Superseded", "needs retired.reason");
         Mutated("registry rejects a parameter of the wrong type", "\"maxAgeDays\": 30", "\"maxAgeDays\": \"30\"", "'maxAgeDays' must be of type i");
         Case("the real registry is valid", () => { var r = Run(env, root, "--check-registry", "--root", root); return Expect(r.Code == 0, $"exit {r.Code}: {r.Err}"); });
+        Case("the real registry blocks rc and final, not minor, on the known-gaps baseline", () =>
+        {
+            var item = Registry.Load(Path.Combine(root, ".github", "release-checklist.json"), root).Registry?.Items.FirstOrDefault(i => i.Id == "known-gaps-empty");
+            return Expect(item is { CheckName: "empty-json-array", IsRetired: false } && J.Str(item.Params["path"]) == ".github/inventory/known-gaps.json"
+                && item.SeverityFor("minor") == "skip" && item.SeverityFor("rc") == "block" && item.SeverityFor("final") == "block",
+                "item known-gaps-empty is missing or has another check, path or severity");
+        });
     }
 
     // ---- One passing and one failing case per evaluator ----
