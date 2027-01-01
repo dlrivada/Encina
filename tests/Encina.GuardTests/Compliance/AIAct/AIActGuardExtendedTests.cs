@@ -390,8 +390,10 @@ public sealed class AIActGuardExtendedTests
     public async Task HostedService_StartAsync_RegistrationLeft_CompletesAndCancelledStartThrows()
     {
         var registry = Substitute.For<IAISystemRegistry>();
+#pragma warning disable CA2012 // NSubstitute Returns with ValueTask
         registry.RegisterSystemAsync(Arg.Any<AISystemRegistration>(), Arg.Any<CancellationToken>())
             .Returns(_ => ValueTask.FromResult(LanguageExt.Prelude.Left<EncinaError, Unit>(EncinaError.New("down"))));
+#pragma warning restore CA2012
         var sut = new AIActAutoRegistrationHostedService(
             registry,
             new AIActAutoRegistrationDescriptor([typeof(AIActGuardExtendedTests).Assembly]),
