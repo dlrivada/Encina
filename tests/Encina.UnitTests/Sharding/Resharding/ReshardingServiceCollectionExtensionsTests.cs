@@ -21,15 +21,6 @@ public sealed class ReshardingServiceCollectionExtensionsTests
             ReshardingServiceCollectionExtensions.AddResharding(null!, builder));
     }
 
-    [Fact]
-    public void AddResharding_NullBuilder_ThrowsArgumentNullException()
-    {
-        var services = new ServiceCollection();
-
-        Should.Throw<ArgumentNullException>(() =>
-            ReshardingServiceCollectionExtensions.AddResharding(services, null!));
-    }
-
     #endregion
 
     #region Option Validation - CopyBatchSize

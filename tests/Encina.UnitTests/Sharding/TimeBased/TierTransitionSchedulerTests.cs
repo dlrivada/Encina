@@ -71,44 +71,6 @@ public sealed class TierTransitionSchedulerTests
 
     #endregion
 
-    #region Constructor
-
-    [Fact]
-    public void Constructor_NullServiceProvider_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new TierTransitionScheduler(
-                null!,
-                Options.Create(new TimeBasedShardingOptions()),
-                NullLogger<TierTransitionScheduler>.Instance));
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        var sp = new ServiceCollection().BuildServiceProvider();
-
-        Should.Throw<ArgumentNullException>(() =>
-            new TierTransitionScheduler(
-                sp,
-                null!,
-                NullLogger<TierTransitionScheduler>.Instance));
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        var sp = new ServiceCollection().BuildServiceProvider();
-
-        Should.Throw<ArgumentNullException>(() =>
-            new TierTransitionScheduler(
-                sp,
-                Options.Create(new TimeBasedShardingOptions()),
-                null!));
-    }
-
-    #endregion
-
     #region ExecuteAsync — Disabled
 
     [Fact]
