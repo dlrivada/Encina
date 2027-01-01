@@ -238,7 +238,8 @@ public sealed class DataResidencyPipelineBehavior<TRequest, TResponse> : IPipeli
         // Fail closed: with no home region configured, no region can be the home region.
         // The denial does not depend on EnforcementMode (Warn does not soften it); only Disabled
         // skips the behavior entirely, before this method is reached.
-        if (_options.DefaultRegion is { } home && home.Equals(currentRegion))
+        // A home region with a blank code counts as no home region.
+        if (_options.DefaultRegion is { } home && !string.IsNullOrWhiteSpace(home.Code) && home.Equals(currentRegion))
         {
             _logger.LogDebug(
                 "No cross-border transfer constraint satisfied for '{RequestType}' in home region '{RegionCode}'",

@@ -175,8 +175,9 @@ public sealed class DefaultRegionRouter : IRegionRouter
     // The runtime type when there is an instance, TRequest otherwise.
     private static Type RuntimeTypeOf<TRequest>(TRequest request) => request?.GetType() ?? typeof(TRequest);
 
-    // Fail closed: with no home region configured, no region is the home region.
-    private bool IsHomeRegion(Region currentRegion) => _options.DefaultRegion?.Equals(currentRegion) ?? false;
+    // Fail closed: with no home region configured (or one with a blank code), no region is the home region.
+    private bool IsHomeRegion(Region currentRegion) =>
+        _options.DefaultRegion is { } home && !string.IsNullOrWhiteSpace(home.Code) && home.Equals(currentRegion);
 
     private Either<EncinaError, Region> DenyOutsideHomeRegion(Type requestType, Region currentRegion)
     {
