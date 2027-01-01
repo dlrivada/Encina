@@ -5,6 +5,8 @@ using FsCheck;
 using FsCheck.Fluent;
 using FsCheck.Xunit;
 
+using Shouldly;
+
 namespace Encina.PropertyTests;
 
 /// <summary>
@@ -42,7 +44,7 @@ public sealed class AuditMartenTemporalPeriodParsingProperties
     {
         foreach (var granularity in Enum.GetValues<TemporalKeyGranularity>())
         {
-            Assert.True(RoundTrips(Timestamp(year, day, second), granularity), $"{year}/{day}/{second} {granularity}");
+            RoundTrips(Timestamp(year, day, second), granularity).ShouldBeTrue($"{year}/{day}/{second} {granularity}");
         }
     }
 
