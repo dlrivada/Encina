@@ -23,9 +23,10 @@ namespace Encina.Compliance.AIAct;
 /// <para>
 /// For types with <see cref="HighRiskAIAttribute"/>, the service creates an
 /// <see cref="AISystemRegistration"/> with the attribute's metadata and calls
-/// <see cref="IAISystemRegistry.RegisterSystemAsync"/>. Registration errors
-/// (e.g., duplicate system IDs) are logged at debug level and do not prevent
-/// other systems from being registered.
+/// <see cref="IAISystemRegistry.RegisterSystemAsync"/>. A registration that returns an error
+/// is logged as a warning with the system id and error code, is counted in the completion log
+/// (then logged as a warning too), and does not fail the host start or stop the other
+/// registrations. Cancellation of the start propagates.
 /// </para>
 /// </remarks>
 internal sealed class AIActAutoRegistrationHostedService : IHostedService
@@ -51,6 +52,7 @@ internal sealed class AIActAutoRegistrationHostedService : IHostedService
     {
         var registered = 0;
         var skipped = 0;
+        var failed = 0;
         var now = _timeProvider.GetUtcNow();
 
         foreach (var assembly in _descriptor.Assemblies)
@@ -88,19 +90,28 @@ internal sealed class AIActAutoRegistrationHostedService : IHostedService
 
                 var result = await _registry.RegisterSystemAsync(registration, cancellationToken);
 
+                // A registry may answer a cancelled call with Left or ignore the token.
+                cancellationToken.ThrowIfCancellationRequested();
+
                 result.Match(
                     Right: _ => registered++,
-                    Left: error => _logger.LogDebug(
-                        "AI Act auto-registration: failed to register '{SystemId}': {ErrorCode}",
-                        systemId,
-                        error.GetCode().IfNone("encina.unknown")));
+                    Left: error =>
+                    {
+                        failed++;
+                        _logger.LogWarning(
+                            "AI Act auto-registration: failed to register '{SystemId}': {ErrorCode}",
+                            systemId,
+                            error.GetCode().IfNone("encina.unknown"));
+                    });
             }
         }
 
-        _logger.LogInformation(
-            "AI Act auto-registration completed. SystemsRegistered={SystemsRegistered}, SystemsSkipped={SystemsSkipped}, AssembliesScanned={AssembliesScanned}",
+        _logger.Log(
+            failed > 0 ? LogLevel.Warning : LogLevel.Information,
+            "AI Act auto-registration completed. SystemsRegistered={SystemsRegistered}, SystemsSkipped={SystemsSkipped}, SystemsFailed={SystemsFailed}, AssembliesScanned={AssembliesScanned}",
             registered,
             skipped,
+            failed,
             _descriptor.Assemblies.Count);
     }
 

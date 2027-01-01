@@ -386,6 +386,23 @@ public sealed class AIActGuardExtendedTests
         await sut.StopAsync(CancellationToken.None);
     }
 
+    [Fact]
+    public async Task HostedService_StartAsync_RegistrationLeft_CompletesAndCancelledStartThrows()
+    {
+        var registry = Substitute.For<IAISystemRegistry>();
+        registry.RegisterSystemAsync(Arg.Any<AISystemRegistration>(), Arg.Any<CancellationToken>())
+            .Returns(_ => ValueTask.FromResult(LanguageExt.Prelude.Left<EncinaError, Unit>(EncinaError.New("down"))));
+        var sut = new AIActAutoRegistrationHostedService(
+            registry,
+            new AIActAutoRegistrationDescriptor([typeof(AIActGuardExtendedTests).Assembly]),
+            _time,
+            NullLogger<AIActAutoRegistrationHostedService>.Instance);
+
+        await Should.NotThrowAsync(() => sut.StartAsync(CancellationToken.None));
+
+        await Should.ThrowAsync<OperationCanceledException>(() => sut.StartAsync(new CancellationToken(canceled: true)));
+    }
+
     private static async Task<int> CountSystemsAsync(InMemoryAISystemRegistry registry)
     {
         var all = await registry.GetAllSystemsAsync();
