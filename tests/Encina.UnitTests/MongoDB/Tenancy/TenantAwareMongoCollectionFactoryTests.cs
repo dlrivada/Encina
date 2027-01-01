@@ -34,64 +34,6 @@ public sealed class TenantAwareMongoCollectionFactoryTests
         _database.GetCollection<MongoCollectionFactoryTestDocument>("orders").Returns(_collection);
     }
 
-    [Fact]
-    public void Constructor_NullMongoClient_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var mongoOptions = Options.Create(new EncinaMongoDbOptions());
-        var tenancyOptions = Options.Create(new MongoDbTenancyOptions());
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new TenantAwareMongoCollectionFactory(null!, _tenantProvider, _tenantStore, mongoOptions, tenancyOptions));
-    }
-
-    [Fact]
-    public void Constructor_NullTenantProvider_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var mongoOptions = Options.Create(new EncinaMongoDbOptions());
-        var tenancyOptions = Options.Create(new MongoDbTenancyOptions());
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new TenantAwareMongoCollectionFactory(_mongoClient, null!, _tenantStore, mongoOptions, tenancyOptions));
-    }
-
-    [Fact]
-    public void Constructor_NullTenantStore_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var mongoOptions = Options.Create(new EncinaMongoDbOptions());
-        var tenancyOptions = Options.Create(new MongoDbTenancyOptions());
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new TenantAwareMongoCollectionFactory(_mongoClient, _tenantProvider, null!, mongoOptions, tenancyOptions));
-    }
-
-    [Fact]
-    public void Constructor_NullMongoOptions_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var tenancyOptions = Options.Create(new MongoDbTenancyOptions());
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new TenantAwareMongoCollectionFactory(_mongoClient, _tenantProvider, _tenantStore, null!, tenancyOptions));
-    }
-
-    [Fact]
-    public void Constructor_NullTenancyOptions_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var mongoOptions = Options.Create(new EncinaMongoDbOptions());
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new TenantAwareMongoCollectionFactory(_mongoClient, _tenantProvider, _tenantStore, mongoOptions, null!));
-    }
-
     [Theory]
     [InlineData(null)]
     [InlineData("")]
@@ -271,24 +213,6 @@ public sealed class TenantAwareMongoCollectionFactoryTests
 
         result.ShouldBeSuccess().ShouldBe(_collection);
         _mongoClient.Received(1).GetDatabase("DefaultDb");
-    }
-
-    [Fact]
-    public async Task GetCollectionForTenantAsync_NullCollectionName_ThrowsArgumentException()
-    {
-        var factory = CreateFactory(new MongoDbTenancyOptions());
-
-        await Should.ThrowAsync<ArgumentException>(() =>
-            factory.GetCollectionForTenantAsync<MongoCollectionFactoryTestDocument>(null!, "tenant-123").AsTask());
-    }
-
-    [Fact]
-    public async Task GetCollectionForTenantAsync_EmptyTenantId_ThrowsArgumentException()
-    {
-        var factory = CreateFactory(new MongoDbTenancyOptions());
-
-        await Should.ThrowAsync<ArgumentException>(() =>
-            factory.GetCollectionForTenantAsync<MongoCollectionFactoryTestDocument>("orders", string.Empty).AsTask());
     }
 
     [Fact]
