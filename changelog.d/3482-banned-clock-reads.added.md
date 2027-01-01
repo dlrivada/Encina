@@ -1,0 +1,1 @@
+- **CI rejects new raw clock reads in `src/`** (#3482). `Microsoft.CodeAnalysis.BannedApiAnalyzers` fails the build with RS0030 on `DateTime.UtcNow`, `DateTime.Now`, `DateTimeOffset.UtcNow` and `DateTimeOffset.Now`; the reads that predate the gate are listed in `src/BannedApiSuppressions.cs`.
