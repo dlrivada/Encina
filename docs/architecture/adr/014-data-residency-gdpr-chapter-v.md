@@ -195,7 +195,7 @@ options.AddPolicy("healthcare-data", policy => policy
 **Rationale**:
 
 - Each abstraction has a single responsibility — policy evaluation is separate from transfer validation, which is separate from routing
-- `IRegionContextProvider` supports multiple resolution strategies (static config, HTTP headers, cloud metadata, geo-IP) without coupling to the pipeline
+- `IRegionContextProvider` supports multiple resolution strategies (static config, HTTP headers, cloud metadata, geo-IP) without coupling to the pipeline. For `[NoCrossBorderTransfer]` the provider must report where the process really runs (host configuration or cloud metadata), never a client-supplied value such as an HTTP header or the client IP, because the caller could then claim the home region (#3369)
 - `IRegionRouter` enables automatic geographic routing based on policy, distinct from the enforcement check in the pipeline
 - All four interfaces return `Either<EncinaError, T>` for ROP compliance
 
@@ -227,7 +227,7 @@ The `DataResidencyEnforcementMode` enum controls behavior:
 | Mode | Behavior |
 |------|----------|
 | `Block` | Returns `Left<EncinaError>` if residency check fails — request is rejected |
-| `Warn` | Logs a warning but allows the request through — for gradual rollout |
+| `Warn` | Logs a warning but allows the request through — for gradual rollout. Exception: a request marked `[NoCrossBorderTransfer]` is still denied when its region is not the home region (`DataResidencyOptions.DefaultRegion`) or cannot be resolved |
 | `Disabled` | Skips all residency checks entirely — zero overhead |
 
 **Rationale**: Enables gradual adoption. Organizations can start with `Warn` to identify violations without disrupting production, then switch to `Block` once policies are validated.
