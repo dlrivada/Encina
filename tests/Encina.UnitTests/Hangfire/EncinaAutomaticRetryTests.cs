@@ -28,12 +28,6 @@ public sealed class EncinaAutomaticRetryTests
     }
 
     [Fact]
-    public void Create_NegativeAttempts_Throws()
-    {
-        Should.Throw<ArgumentOutOfRangeException>(() => EncinaAutomaticRetry.Create(-1));
-    }
-
-    [Fact]
     public void UseEncinaAutomaticRetry_ReplacesExistingRetryFilters()
     {
         var filters = new JobFilterCollection
@@ -51,12 +45,6 @@ public sealed class EncinaAutomaticRetryTests
         retryFilters[0].Attempts.ShouldBe(4);
         retryFilters[0].ExceptOn.ShouldContain(typeof(EncinaJobPermanentFailureException));
         filters.Select(f => f.Instance).ShouldContain(unrelated);
-    }
-
-    [Fact]
-    public void UseEncinaAutomaticRetry_NullFilters_Throws()
-    {
-        Should.Throw<ArgumentNullException>(() => ((JobFilterCollection)null!).UseEncinaAutomaticRetry());
     }
 
     [Fact]

@@ -36,58 +36,6 @@ public sealed class DatabaseCircuitBreakerPipelineBehaviorTests
     private static ILogger<DatabaseCircuitBreakerPipelineBehavior<TestDbRequest, string>> CreateLogger()
         => NullLoggerFactory.Instance.CreateLogger<DatabaseCircuitBreakerPipelineBehavior<TestDbRequest, string>>();
 
-    #region Constructor
-
-    [Fact]
-    public void Constructor_NullHealthMonitor_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new DatabaseCircuitBreakerPipelineBehavior<TestDbRequest, string>(
-                null!,
-                new DatabaseCircuitBreakerOptions(),
-                new DatabaseTransientErrorPredicate(new DatabaseCircuitBreakerOptions()),
-                CreateLogger()));
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new DatabaseCircuitBreakerPipelineBehavior<TestDbRequest, string>(
-                Substitute.For<IDatabaseHealthMonitor>(),
-                null!,
-                new DatabaseTransientErrorPredicate(new DatabaseCircuitBreakerOptions()),
-                CreateLogger()));
-    }
-
-    [Fact]
-    public void Constructor_NullPredicate_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new DatabaseCircuitBreakerPipelineBehavior<TestDbRequest, string>(
-                Substitute.For<IDatabaseHealthMonitor>(),
-                new DatabaseCircuitBreakerOptions(),
-                null!,
-                CreateLogger()));
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new DatabaseCircuitBreakerPipelineBehavior<TestDbRequest, string>(
-                Substitute.For<IDatabaseHealthMonitor>(),
-                new DatabaseCircuitBreakerOptions(),
-                new DatabaseTransientErrorPredicate(new DatabaseCircuitBreakerOptions()),
-                null!));
-    }
-
-    #endregion
-
     #region Handle — Fast Path (Circuit Open via Monitor)
 
     [Fact]

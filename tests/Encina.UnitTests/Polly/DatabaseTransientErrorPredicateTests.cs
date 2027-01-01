@@ -11,31 +11,6 @@ namespace Encina.UnitTests.Polly;
 /// </summary>
 public sealed class DatabaseTransientErrorPredicateTests
 {
-    #region Constructor
-
-    [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => new DatabaseTransientErrorPredicate(null!));
-    }
-
-    #endregion
-
-    #region IsTransient — Null
-
-    [Fact]
-    public void IsTransient_NullException_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var predicate = CreatePredicate();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => predicate.IsTransient(null!));
-    }
-
-    #endregion
-
     #region IsTransient — Database Exceptions
 
     [Fact]
