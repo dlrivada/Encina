@@ -164,6 +164,27 @@ public sealed class InstrumentedBulkOperationsTests
     }
 
     [Fact]
+    public async Task RepositoryInstrumentationWrap_ReturnsDecoratorThatStartsTheSpan()
+    {
+        var stopped = new List<System.Diagnostics.Activity>();
+        using var listener = new System.Diagnostics.ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "Encina.BulkOperations",
+            Sample = (ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _) =>
+                System.Diagnostics.ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = stopped.Add
+        };
+        System.Diagnostics.ActivitySource.AddActivityListener(listener);
+        var inner = new StubBulkOperations { IntResult = 4 };
+
+        var sut = RepositoryInstrumentation.Wrap<TestEntity>(inner, "wrapped-provider");
+        await sut.BulkInsertAsync([new TestEntity()]);
+
+        sut.ShouldNotBeSameAs(inner);
+        stopped.ShouldHaveSingleItem().GetTagItem("bulk.provider").ShouldBe("wrapped-provider");
+    }
+
+    [Fact]
     public async Task Operation_WithoutListener_StillForwardsToInner()
     {
         var inner = new StubBulkOperations { IntResult = 4 };

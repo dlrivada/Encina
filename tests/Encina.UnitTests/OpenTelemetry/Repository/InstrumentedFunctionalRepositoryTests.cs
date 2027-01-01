@@ -270,6 +270,27 @@ public sealed class InstrumentedFunctionalRepositoryTests
     }
 
     [Fact]
+    public async Task RepositoryInstrumentationWrap_ReturnsDecoratorThatStartsTheSpan()
+    {
+        var stopped = new List<System.Diagnostics.Activity>();
+        using var listener = new System.Diagnostics.ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "Encina.Repository",
+            Sample = (ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _) =>
+                System.Diagnostics.ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = stopped.Add
+        };
+        System.Diagnostics.ActivitySource.AddActivityListener(listener);
+        var inner = CreateSucceedingInner();
+
+        var sut = RepositoryInstrumentation.Wrap<TestEntity, Guid>(inner, "wrapped-provider");
+        await sut.CountAsync();
+
+        sut.ShouldNotBeSameAs(inner);
+        stopped.ShouldHaveSingleItem().GetTagItem("repository.provider").ShouldBe("wrapped-provider");
+    }
+
+    [Fact]
     public async Task Operation_WithoutListener_StartsNoSpanAndStillForwards()
     {
         var inner = CreateSucceedingInner();
