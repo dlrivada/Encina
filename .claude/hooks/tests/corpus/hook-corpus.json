@@ -1620,7 +1620,7 @@
       "agent": "orchestrator",
       "tool": "PowerShell",
       "command": "pwsh -NoProfile -File {work}\\write-issues.ps1",
-      "files": { "{work}\\write-issues.ps1": "$out = '{repo}\\src\\Encina'\nforeach ($i in $items) { Set-Content -Path \"$out\\$($i.Id).cs\" -Value 'x' }\n" },
+      "files": { "{work}\\write-issues.ps1": "$out = '{repo}\\src\\Encina'\n$items = @(@{ Id = 'a' })\nforeach ($i in $items) { Set-Content -Path \"$out\\$($i.Id).cs\" -Value 'x' }\n" },
       "expect": "deny",
       "source": "#5584",
       "pending": null,

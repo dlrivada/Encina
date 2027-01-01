@@ -345,7 +345,7 @@ function Test-ScriptWritesAreSafe {
     $typedArrays = @{}
     # Extended: a target was resolved through a default that is not a literal or through Resolve-Path (#5996), so a target
     # counts as resolved only under artifacts/ of a checkout. $scriptDefaults names the parameters that take such a default.
-    $state = @{ CwdChanged = $false; LaunchDerived = $false; Extended = $false; MemberAssigned = $false }
+    $state = @{ CwdChanged = $false; LaunchDerived = $false; Extended = $false; DataFrozen = $null }
     $scriptDefaults = @{}
     $memo = @{}
     $visiting = @{}
@@ -497,8 +497,8 @@ function Test-ScriptWritesAreSafe {
     }
     # Whether an expression is data written in the script whose value, after reading the properties $Members on it, has no
     # path separator: a literal, an array, a hashtable that holds the property under a literal key, or a variable every
-    # assignment of which is such data. A variable nothing assigns is empty in a `pwsh -NoProfile -File` run. Anything
-    # else (an operator, a method, a command, $_, an environment variable, a tainted variable) is not.
+    # assignment of which is such data. Anything else (an operator, a method, a command, $_, an environment variable, a
+    # tainted variable or one the script never assigns) is not.
     function SwLeafData($Ast, [string[]]$Members) {
         $a = SwUnwrap $Ast
         if ($null -eq $a) { return $false }
@@ -531,11 +531,7 @@ function Test-ScriptWritesAreSafe {
             }
             'VariableExpressionAst' {
                 $key = SwKey $a
-                if ($a.Splatted -or $key.Contains(':') -or $visiting.ContainsKey($key)) { return $false }
-                if (-not $assign.ContainsKey($key)) {
-                    return $null -ne $LaunchArgs -and [bool]$LaunchArgs.Complete -and [bool]$LaunchArgs.NoProfile -and $null -eq (Get-Variable -Name $key -Scope Global -ErrorAction Ignore) -and
-                        $key -notin '_', 'psitem', 'this', 'args', 'input', 'matches', 'foreach', 'switch', 'myinvocation', 'psboundparameters', 'pscmdlet', 'psscriptroot', 'pscommandpath', 'stacktrace', 'lastexitcode', 'sender', 'event', 'eventargs', 'eventsubscriber'
-                }
+                if ($a.Splatted -or $key.Contains(':') -or $visiting.ContainsKey($key) -or -not $assign.ContainsKey($key)) { return $false }
                 $visiting[$key] = $true
                 $ok = $true
                 foreach ($entry in @($assign[$key])) { if ($null -eq $entry -or -not (SwLeafData $entry $Members)) { $ok = $false; break } }
@@ -545,13 +541,37 @@ function Test-ScriptWritesAreSafe {
         }
         return $false
     }
-    # Whether an unresolved piece is a plain variable, or a chain of property reads on one, that holds such data. A script
-    # that assigns a property or an element, calls .Remove() or Add-Member, or names the variable: drive can change the
-    # data behind the table, so no leaf of it is read.
+    # Whether nothing in the script can change its data behind the variable table. An allowlist: the only method calls are
+    # string methods that return a new value and static calls of types that hold no script data, so `$items.Add(...)`
+    # is out; also out are an assignment to a property or element, a splat, a `data` section, Add-Member, the variable:
+    # drive and a parameter that names a variable to write (-OutVariable, -Variable and their abbreviations).
+    function SwDataFrozen {
+        if ($null -ne $state.DataFrozen) { return $state.DataFrozen }
+        $state.DataFrozen = $false
+        if ($Text -match '(?i)variable:|Add-Member') { return $false }
+        foreach ($n in $nodes) {
+            switch ($n.GetType().Name) {
+                'DataStatementAst' { return $false }
+                'VariableExpressionAst' { if ($n.Splatted) { return $false } }
+                'CommandParameterAst' { if ($n.ParameterName -match '^(?i)(va?|var\w*|ov|outv\w*|pv|pipelinev\w*|ev|errorv\w*|wv|warningv\w*|iv|informationv\w*)$') { return $false } }
+                'AssignmentStatementAst' {
+                    $left = $n.Left
+                    while ((SwKind $left 'ConvertExpressionAst') -or (SwKind $left 'AttributedExpressionAst')) { $left = $left.Child }
+                    if (-not (SwKind $left 'VariableExpressionAst')) { return $false }
+                }
+                'InvokeMemberExpressionAst' {
+                    if ($n.Static) { if ((SwTypeName $n.Expression) -notmatch '^((io\.)?(path|file|directory)|math|string|guid|datetime|regex|(text\.)?regularexpressions\.regex|text\.\w*encoding)$') { return $false } }
+                    elseif (-not (SwKind $n.Member 'StringConstantExpressionAst') -or [string]$n.Member.Value -notin 'ToString', 'Trim', 'TrimEnd', 'TrimStart', 'Replace', 'Substring', 'Split', 'ToLower', 'ToLowerInvariant', 'ToUpper', 'ToUpperInvariant', 'PadLeft', 'PadRight', 'Contains', 'StartsWith', 'EndsWith') { return $false }
+                }
+            }
+        }
+        $state.DataFrozen = $true
+        return $true
+    }
+    # Whether an unresolved piece is a plain variable, or a chain of property reads on one, that holds such data.
     function SwPlainRead($Ast) {
         $a = SwUnwrap $Ast
-        if ((SwKind $a 'VariableExpressionAst') -or (SwKind $a 'MemberExpressionAst')) { return $Text -notmatch '(?i)variable:|\.Remove\s*\(|Add-Member' -and -not $state.MemberAssigned -and (SwLeafData $a @()) }
-        return $false
+        return ((SwKind $a 'VariableExpressionAst') -or (SwKind $a 'MemberExpressionAst')) -and (SwDataFrozen) -and (SwLeafData $a @())
     }
     # Splits a string at its first unresolved piece: Head (the resolved values before it) or $null when what follows may
     # hold another separator.
@@ -1006,7 +1026,7 @@ function Test-ScriptWritesAreSafe {
                 }
                 else { SwAdd (SwKey $left) $null }
             }
-            else { SwTaint $left; $state.MemberAssigned = $true }
+            else { SwTaint $left }
         }
         foreach ($f in @($nodes | Where-Object { $_.GetType().Name -eq 'ForEachStatementAst' })) { SwAdd (SwKey $f.Variable) $f.Condition }
         foreach ($u in @($nodes | Where-Object { $_.GetType().Name -eq 'UnaryExpressionAst' -and [string]$_.TokenKind -in 'PlusPlus', 'MinusMinus', 'PostfixPlusPlus', 'PostfixMinusMinus' })) { SwTaint $u.Child }
@@ -1335,11 +1355,10 @@ function Test-ScriptWritesAreSafe {
         }
         # #5584, #5996: a target known only by its folder, or through the extended rules, is resolved only under artifacts/
         # of a checkout; anywhere else outside src/ and tests/ it stays unresolved.
+        if (@($sites | Where-Object { $null -eq $_.Candidates -and $null -ne $_.Prefix }).Count -gt 0) { $state.Extended = $true }
         foreach ($site in $sites) {
-            $byPrefix = $null -eq $site.Candidates -and $null -ne $site.Prefix
-            $values = if ($byPrefix) { $site.Prefix } else { $site.Candidates }
+            $values = if ($null -eq $site.Candidates) { $site.Prefix } else { $site.Candidates }
             if ($null -eq $values) { $unresolved = $true; continue }
-            if ($byPrefix) { $state.Extended = $true }
             foreach ($value in $values) {
                 if ([string]::IsNullOrWhiteSpace($value) -or $value -match '::|^\\\\|^[A-Za-z0-9_.]{2,}:|[*?\[]') { $unresolved = $true; continue }
                 $native = ConvertTo-NativePath $value

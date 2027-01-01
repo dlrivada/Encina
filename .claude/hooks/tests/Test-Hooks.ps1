@@ -812,7 +812,7 @@ $chainScripts = [ordered]@{
     PrefixJoinPath    = "`$out = '<main>\artifacts\x'`n" + $loopItems.Replace('<write>', "`$f = Join-Path `$out `"`$(`$i.Id).md`"; [IO.File]::WriteAllText(`$f, 'y')")
     PrefixRedirect    = $loopItems.Replace('<write>', "'y' > `"<main>\artifacts\x\`$(`$i.Id).md`"")
     PrefixSrc         = $loopItems.Replace('<write>', "Set-Content -Path `"<main>\src\Encina\`$(`$i.Id).cs`" -Value 'y'")
-    PrefixSrcWordless = "`$d = '<main>\s' + 'rc'`nforeach (`$i in `$items) { Set-Content -Path `"`$d\`$(`$i.Id).cs`" -Value 'y' }`n"
+    PrefixSrcWordless = "`$d = '<main>\s' + 'rc'`n`$items = @(@{ Id = 'a' })`nforeach (`$i in `$items) { Set-Content -Path `"`$d\`$(`$i.Id).cs`" -Value 'y' }`n"
     PrefixDocs        = $loopItems.Replace('<write>', "Set-Content -Path `"<main>\docs\`$(`$i.Id).md`" -Value 'y'")
     PrefixNone        = $loopItems.Replace('<write>', "Set-Content -Path `"`$(`$i.Dir)\a.md`" -Value 'y'")
     PrefixMiddle      = $loopItems.Replace('<write>', "Set-Content -Path `"<main>\artifacts\`$(`$i.Dir)\`$(`$i.Id).md`" -Value 'y'")
@@ -829,7 +829,11 @@ $chainScripts = [ordered]@{
     PrefixComputedKey = "`$items = @(@{ Id = ('.' * 2 + '\src\a.cs') })`nforeach (`$i in `$items) { Set-Content -Path `"<main>\artifacts\`$(`$i.Id)`" -Value 'x' }`n"
     PrefixPropertySet = "`$items = @(@{ Id = 'a' })`n`$items[0].Id = '.' * 2 + '\src\a.cs'`nforeach (`$i in `$items) { Set-Content -Path `"<main>\artifacts\`$(`$i.Id)`" -Value 'x' }`n"
     PrefixPipeline    = "('.' * 2 + '\src\a.cs') | ForEach-Object { Set-Content -Path `"<main>\artifacts\`$_`" -Value 'x' }`n"
-    PrefixFromFile    = "`$items = Get-Content 'data.json' | ConvertFrom-Json`nforeach (`$i in `$items) { Set-Content -Path `"<main>\artifacts\`$(`$i.Id)`" -Value 'src/' }`n"
+    PrefixListAdd     = "[System.Collections.Generic.List[object]]`$items = @(@{ Id = 'a' })`nforeach (`$line in Get-Content 'list.txt') { `$items.Add(@{ Id = `$line }) }`nforeach (`$i in `$items) { Set-Content -Path `"<main>\artifacts\x\`$(`$i.Id)`" -Value 'src/' }`n"
+    PrefixTeeVariable = "'..\..\src\a.cs' | Tee-Object -Var leaf | Out-Null`nSet-Content -Path `"<main>\artifacts\x\`$leaf`" -Value 'x'`n"
+    PrefixDataSection = "data leaf { '..\..\src\a.cs' }`nSet-Content -Path `"<main>\artifacts\x\`$leaf`" -Value 'x'`n"
+    PrefixDocsFirst   = "Set-Content -Path '<main>\docs\log.md' -Value 'y'`n" + $loopItems.Replace('<write>', "Set-Content -Path `"<main>\artifacts\x\`$(`$i.Id).md`" -Value 'y'")
+    PrefixFromFile    ="`$items = Get-Content 'data.json' | ConvertFrom-Json`nforeach (`$i in `$items) { Set-Content -Path `"<main>\artifacts\`$(`$i.Id)`" -Value 'src/' }`n"
     PrefixAndUnknown  =$loopItems.Replace('<write>', "Set-Content -Path `"<main>\artifacts\x\`$(`$i.Id).md`" -Value 'y'; Set-Content -Path `$i.Dir -Value 'y'")
     Retro             = $retroParams + $retroRoot + $retroOut + $retroWrite
     RetroDefaultExpr  = "param([string]`$Root = (Resolve-Path (Join-Path `$PSScriptRoot '..\..\..')).Path, [string]`$OutDir = (Join-Path `$Root 'artifacts/retro'))`n# never under tests/`nSet-Content -Path (Join-Path `$OutDir 'a.json') -Value 'y'`n"
@@ -1695,6 +1699,10 @@ $orchestratorCases = @(
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixComputedKey)'" }, $main, $null, 2, 'main session (#5584 review): a leaf from a computed hashtable value: denied', $null, 'cannot resolve'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixPropertySet)'" }, $main, $null, 2, 'main session (#5584 review): a leaf whose property is reassigned: denied', $null, 'cannot resolve'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixPipeline)'" }, $main, $null, 2, 'main session (#5584 review): a leaf from $_: denied', $null, 'cannot resolve'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixListAdd)'" }, $main, $null, 2, 'main session (#5584 review 2): a list filled with .Add from a file: denied', $null, 'cannot resolve'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixTeeVariable)'" }, $main, $null, 2, 'main session (#5584 review 2): a leaf set by Tee-Object -Var: denied', $null, 'cannot resolve'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixDataSection)'" }, $main, $null, 2, 'main session (#5584 review 2): a leaf set by a data section: denied', $null, 'cannot resolve'),
+    @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixDocsFirst)'" }, $main, $null, 2, 'main session (#5584 review 2): a docs/ write before the prefix target loosens nothing: denied', $null, 'cannot resolve'),
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.PrefixFromFile)'" }, $main, $null, 2, 'main session (#5584 review): a leaf read from a file: denied', $null, 'cannot resolve'),
     # #5996: an output folder derived from $PSScriptRoot through defaults the command does not override (collect-weekly.ps1).
     @('PowerShell', @{ command = "pwsh -NoProfile -File '$($chainPath.Retro)' -Week 2026-W52" }, $main, $null, 0, 'main session (#5996): "if (-not $OutDir)" defaults from $PSScriptRoot land under artifacts/: allowed'),
