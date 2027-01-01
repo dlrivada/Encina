@@ -35,7 +35,7 @@ Some details that do not fit in a cell:
 - **D** works on symbols, so a clock name inside a message string is not flagged. Removing a suppression without fixing the code breaks the build. A suppression left behind after a fix does not, and review has to catch a new suppression.
 - **E** exempts a check from the `Unhealthy` test when it declares that it verifies no dependency. It must still be registered.
 - **F** does not judge whether a description is true. False descriptions were handled by [#3408](https://github.com/dlrivada/Encina/issues/3408) and, for `Encina.gRPC` and `Encina.RabbitMQ`, by [#3391](https://github.com/dlrivada/Encina/issues/3391).
-- **G** applies a rule that [AGENTS.md section 9](https://github.com/dlrivada/Encina/blob/main/AGENTS.md) already states. H2 currently forbids these files only in the unit, guard and contract test projects. G also has to write down what counts as a database feature. Some of the files behind this gate, such as the reference-table store ones, say `Status: Deferred` instead. H2 does not match that wording, and #3485 has to decide how to handle it.
+- **G** applies a rule that [AGENTS.md section 9](https://github.com/dlrivada/Encina/blob/main/AGENTS.md) already states. G is implemented in [#3485](https://github.com/dlrivada/Encina/issues/3485): H2 forbids these files for database features in `tests/Encina.IntegrationTests`, as well as in the unit, guard and contract test projects. A database feature is a file below one of the folders listed in row G, which include `EntityFrameworkCore`. For these files `Status: Deferred` is treated like `Status: Not Implemented`.
 
 D and G needed no decision from the maintainer, because they enforce existing rules.
 
