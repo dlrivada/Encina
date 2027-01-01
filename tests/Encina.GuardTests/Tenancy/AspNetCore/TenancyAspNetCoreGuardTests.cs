@@ -248,7 +248,8 @@ public sealed class TenancyAspNetCoreGuardTests
     public void AddEncinaTenancyAspNetCore_NullServices_Throws()
     {
         Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddEncinaTenancyAspNetCore(_ => { }));
+            ((IServiceCollection)null!).AddEncinaTenancyAspNetCore(_ => { }))
+            .ParamName.ShouldBe("services");
     }
 
     [Fact]
@@ -264,7 +265,8 @@ public sealed class TenancyAspNetCoreGuardTests
     {
         var services = new ServiceCollection();
         Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaTenancyAspNetCore(null!));
+            services.AddEncinaTenancyAspNetCore(null!))
+            .ParamName.ShouldBe("configure");
     }
 
     [Fact]
@@ -282,7 +284,8 @@ public sealed class TenancyAspNetCoreGuardTests
     public void AddTenantResolver_NullServices_Throws()
     {
         Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddTenantResolver<HeaderTenantResolver>());
+            ((IServiceCollection)null!).AddTenantResolver<HeaderTenantResolver>())
+            .ParamName.ShouldBe("services");
     }
 
     [Fact]
@@ -290,7 +293,8 @@ public sealed class TenancyAspNetCoreGuardTests
     {
         var resolver = Substitute.For<ITenantResolver>();
         Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddTenantResolver(resolver));
+            ((IServiceCollection)null!).AddTenantResolver(resolver))
+            .ParamName.ShouldBe("services");
     }
 
     [Fact]
@@ -298,14 +302,16 @@ public sealed class TenancyAspNetCoreGuardTests
     {
         var services = new ServiceCollection();
         Should.Throw<ArgumentNullException>(() =>
-            services.AddTenantResolver((ITenantResolver)null!));
+            services.AddTenantResolver((ITenantResolver)null!))
+            .ParamName.ShouldBe("resolver");
     }
 
     [Fact]
     public void AddTenantResolverFactory_NullServices_Throws()
     {
         Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddTenantResolver(_ => Substitute.For<ITenantResolver>()));
+            ((IServiceCollection)null!).AddTenantResolver(_ => Substitute.For<ITenantResolver>()))
+            .ParamName.ShouldBe("services");
     }
 
     [Fact]
@@ -313,7 +319,8 @@ public sealed class TenancyAspNetCoreGuardTests
     {
         var services = new ServiceCollection();
         Should.Throw<ArgumentNullException>(() =>
-            services.AddTenantResolver((Func<IServiceProvider, ITenantResolver>)null!));
+            services.AddTenantResolver((Func<IServiceProvider, ITenantResolver>)null!))
+            .ParamName.ShouldBe("factory");
     }
 
     // ─── TenancyAspNetCoreOptions defaults ───

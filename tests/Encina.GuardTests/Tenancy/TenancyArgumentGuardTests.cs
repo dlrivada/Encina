@@ -76,6 +76,11 @@ public sealed class TenancyArgumentGuardTests
             .ParamName.ShouldBe("factory");
 
     [Fact]
+    public void ConfigureTenantConnections_NullServices_Throws() =>
+        Should.Throw<ArgumentNullException>(() => ((IServiceCollection)null!).ConfigureTenantConnections(_ => { }))
+            .ParamName.ShouldBe("services");
+
+    [Fact]
     public void ConfigureTenantConnections_NullConfigure_Throws() =>
         Should.Throw<ArgumentNullException>(() => new ServiceCollection().ConfigureTenantConnections(null!))
             .ParamName.ShouldBe("configure");
