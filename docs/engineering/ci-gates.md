@@ -12,7 +12,7 @@ This page is for contributors who want to understand which CI gates were chosen 
 
 ## Why the gates exist
 
-Green CI shows that the code builds and the tests pass. It does not show that an option does anything, that a promised feature is written, that a code sample compiles, or that a health check can report a failure. It also misses a raw clock read, an empty package description and a note that stands in for integration tests. Many such defects were fixed one issue at a time, and nothing stopped the next one. Each gate closes one of these ways for a gap to hide behind a green build. A gate with a baseline accepts today's offenders, so it can land before the clean-up, and it aims to stop the list from growing while the clean-up runs.
+Green CI shows that the code builds and the tests pass. It does not show that an option does anything, that a promised feature is written, that a code sample compiles, or that a health check can report a failure. It also misses a raw clock read and a note that stands in for integration tests. Many such defects were fixed one issue at a time, and nothing stopped the next one. Each gate closes one of these ways for a gap to hide behind a green build. A gate with a baseline accepts today's offenders, so it can land before the clean-up, and it aims to stop the list from growing while the clean-up runs.
 
 ## The gates
 
