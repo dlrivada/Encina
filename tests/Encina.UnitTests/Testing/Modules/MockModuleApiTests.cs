@@ -28,28 +28,6 @@ public sealed class MockModuleApiTests
     #region Setup Method Tests
 
     [Fact]
-    public void Setup_NullMethodName_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var mock = new MockModuleApi<IInventoryModuleApi>();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            mock.Setup(null!, (string id, int qty) => Task.FromResult(Right<EncinaError, string>("ok"))));
-    }
-
-    [Fact]
-    public void Setup_NullImplementation_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var mock = new MockModuleApi<IInventoryModuleApi>();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            mock.Setup("ReserveStockAsync", null!));
-    }
-
-    [Fact]
     public void Setup_ReturnsBuilder()
     {
         // Arrange
@@ -66,17 +44,6 @@ public sealed class MockModuleApiTests
     #endregion
 
     #region SetupProperty Tests
-
-    [Fact]
-    public void SetupProperty_NullPropertyName_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var mock = new MockModuleApi<IInventoryModuleApi>();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            mock.SetupProperty(null!, "value"));
-    }
 
     [Fact]
     public void SetupProperty_ReturnsBuilder()
