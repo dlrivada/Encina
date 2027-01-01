@@ -1,0 +1,1 @@
+- **`check-src-projects.cs` requires a package description** (#3484). CI now fails, naming the csproj, when a project under `src/` has an empty, whitespace-only or missing `<Description>`.
