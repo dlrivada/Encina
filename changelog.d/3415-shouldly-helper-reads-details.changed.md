@@ -1,0 +1,1 @@
+- `Encina.Testing.Shouldly`: `ShouldContainValidationErrorForAsync` now matches the property name against the field errors in the error details (`GetValidationErrors()`) first, so it passes when the property appears only in that list; the match on the error message and metadata stays as a fallback (#3415).
