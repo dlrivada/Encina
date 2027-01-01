@@ -327,7 +327,7 @@ app.MapPost("/users", async (CreateUser cmd, IEncina Encina) =>
     var result = await Encina.Send(cmd);
     return result.Match(
         Right: id => Results.Created($"/users/{id}", id),
-        Left: err => Results.BadRequest(err.Message)
+        Left: err => ToProblem(err)
     );
 });
 
@@ -337,11 +337,29 @@ app.MapPut("/users/{id}", async (int id, UpdateUser cmd, IEncina Encina) =>
     var result = await Encina.Send(cmd with { Id = id });
     return result.Match(
         Right: _ => Results.NoContent(),
-        Left: err => Results.BadRequest(err.Message)
+        Left: err => ToProblem(err)
     );
 });
 
 app.Run();
+
+// err.Message holds no field text, so build the response from the field errors
+static IResult ToProblem(EncinaError err)
+{
+    var fieldErrors = err.GetValidationErrors();
+
+    // Replayed failures and other errors carry no field errors
+    if (fieldErrors.Count == 0)
+    {
+        return Results.Problem(statusCode: err.GetStatusCode());
+    }
+
+    // A generic text per field: ErrorMessage may quote what the user submitted
+    return Results.ValidationProblem(fieldErrors
+        .Select(e => e.PropertyName ?? string.Empty)
+        .Distinct()
+        .ToDictionary(field => field, _ => new[] { "The value is not valid." }));
+}
 
 // Commands with validation
 public record CreateUser : ICommand<int>
