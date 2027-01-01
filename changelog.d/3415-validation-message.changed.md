@@ -1,0 +1,1 @@
+- The validation failure message is now generic (`Validation failed for {RequestType} with {n} error(s)`) and no longer carries the validator texts, which may quote submitted values; read the field errors with `error.GetValidationErrors()`. (#3415)
