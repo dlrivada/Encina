@@ -48,6 +48,10 @@ public sealed partial class AuditPipelineBehavior<TRequest, TResponse> : IPipeli
     // Cache for ShouldAudit results per request type
     private static readonly ConcurrentDictionary<Type, bool> ShouldAuditCache = new();
 
+    // Error message fragments that mark a Left as a denial
+    private static readonly string[] DeniedMessageMarkers =
+        ["unauthorized", "forbidden", "access denied", "not authorized", "permission denied"];
+
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IOperationAuditEntryFactory _entryFactory;
     private readonly OperationAuditOptions _options;
@@ -162,37 +166,27 @@ public sealed partial class AuditPipelineBehavior<TRequest, TResponse> : IPipeli
 
     private bool EvaluateShouldAudit(Type requestType)
     {
-        // Check for [Auditable(Skip = true)]
+        // [Auditable(Skip = true)] and excluded types are never audited
         var attribute = requestType.GetCustomAttribute<AuditableAttribute>();
-        if (attribute?.Skip == true)
+        if (attribute?.Skip == true || _options.IsExcluded(requestType))
         {
             return false;
         }
 
-        // Check if type is in excluded types
-        if (_options.IsExcluded(requestType))
-        {
-            return false;
-        }
-
-        // Check if it's a command
         if (IsCommand(requestType))
         {
             return _options.AuditAllCommands;
         }
 
-        // Check if it's a query
-        if (IsQuery(requestType))
-        {
-            // Audit if: AuditAllQueries is true, OR has [Auditable] attribute, OR is explicitly included
-            return _options.AuditAllQueries ||
-                   attribute is not null ||
-                   _options.IsQueryIncluded(requestType);
-        }
-
-        // Default: audit commands, don't audit other requests
-        return false;
+        // Requests that are neither commands nor queries are not audited
+        return IsQuery(requestType) && ShouldAuditQuery(requestType, attribute is not null);
     }
+
+    // A query is audited if AuditAllQueries is true, OR it has [Auditable], OR it is explicitly included
+    private bool ShouldAuditQuery(Type requestType, bool hasAuditableAttribute) =>
+        _options.AuditAllQueries ||
+        hasAuditableAttribute ||
+        _options.IsQueryIncluded(requestType);
 
     private static bool IsCommand(Type type)
     {
@@ -206,29 +200,13 @@ public sealed partial class AuditPipelineBehavior<TRequest, TResponse> : IPipeli
             i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IQuery<>));
     }
 
+    // An authorization-related message means Denied; every other Left (validation, business rule) is a Failure
     private static AuditOutcome MapErrorToOutcome(EncinaError error)
     {
-        // Check message for authorization-related patterns
         var message = error.Message;
-        if (message.Contains("unauthorized", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("forbidden", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("access denied", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("not authorized", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("permission denied", StringComparison.OrdinalIgnoreCase))
-        {
-            return AuditOutcome.Denied;
-        }
-
-        // Check message for validation-related patterns
-        if (message.Contains("validation", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("invalid", StringComparison.OrdinalIgnoreCase) ||
-            message.Contains("required", StringComparison.OrdinalIgnoreCase))
-        {
-            return AuditOutcome.Failure;
-        }
-
-        // Default to Failure for business logic errors (Either.Left typically means business rule violation)
-        return AuditOutcome.Failure;
+        return Array.Exists(DeniedMessageMarkers, marker => message.Contains(marker, StringComparison.OrdinalIgnoreCase))
+            ? AuditOutcome.Denied
+            : AuditOutcome.Failure;
     }
 
     /// <summary>

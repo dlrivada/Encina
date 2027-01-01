@@ -1,62 +1,33 @@
 using Encina.Security.Audit;
+
 using Shouldly;
 
 namespace Encina.GuardTests.Security.Audit;
 
 /// <summary>
-/// Guard clause tests for <see cref="NullPiiMasker"/>.
-/// Verifies pass-through behavior and null argument handling.
+/// Argument tests of <c>RequestMetadataExtractor</c>.
 /// </summary>
-public class NullPiiMaskerGuardTests
+public sealed class RequestMetadataExtractorGuardTests
 {
-    private readonly NullPiiMasker _masker = new();
-
     [Fact]
-    public void MaskForAuditGeneric_ValidRequest_ReturnsSameInstance()
+    public void ExtractFromTypeName_NullRequestType_ThrowsArgumentNullException()
     {
-        var request = new TestRequest { Name = "Test" };
+        var act = () => RequestMetadataExtractor.ExtractFromTypeName(null!);
 
-        var result = _masker.MaskForAudit(request);
-
-        result.ShouldBeSameAs(request);
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("requestType");
     }
 
     [Fact]
-    public void MaskForAuditObject_ValidRequest_ReturnsSameInstance()
+    public void TryExtractEntityId_NullRequest_ReturnsNull()
     {
-        var request = (object)new TestRequest { Name = "Test" };
-
-        var result = _masker.MaskForAudit(request);
-
-        result.ShouldBeSameAs(request);
+        RequestMetadataExtractor.TryExtractEntityId(null!).ShouldBeNull();
     }
 
     [Fact]
-    public void MaskForAuditGeneric_StringRequest_ReturnsUnchanged()
+    public void TryExtractEntityId_RequestWithSuffixId_ReturnsItsValue()
     {
-        var result = _masker.MaskForAudit("sensitive data");
-
-        result.ShouldBe("sensitive data");
+        RequestMetadataExtractor.TryExtractEntityId(new SuffixRequest("order-1")).ShouldBe("order-1");
     }
 
-    [Fact]
-    public void MaskForAuditObject_StringRequest_ReturnsUnchanged()
-    {
-        var result = _masker.MaskForAudit((object)"sensitive data");
-
-        result.ShouldBe("sensitive data");
-    }
-
-    [Fact]
-    public void MaskForAuditGeneric_IntRequest_ReturnsUnchanged()
-    {
-        var result = _masker.MaskForAudit(42);
-
-        result.ShouldBe(42);
-    }
-
-    public class TestRequest
-    {
-        public string? Name { get; set; }
-    }
+    private sealed record SuffixRequest(string OrderId);
 }

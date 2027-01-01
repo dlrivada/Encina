@@ -104,36 +104,18 @@ internal static partial class RequestMetadataExtractor
 
     private static PropertyInfo? FindEntityIdProperty(Type type)
     {
-        var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        var readable = Array.FindAll(
+            type.GetProperties(BindingFlags.Public | BindingFlags.Instance),
+            p => p.CanRead);
 
-        // Priority 1: "Id" property
-        var idProperty = properties.FirstOrDefault(p =>
-            p.Name.Equals("Id", StringComparison.OrdinalIgnoreCase) &&
-            p.CanRead);
-
-        if (idProperty is not null)
-        {
-            return idProperty;
-        }
-
-        // Priority 2: "EntityId" property
-        var entityIdProperty = properties.FirstOrDefault(p =>
-            p.Name.Equals("EntityId", StringComparison.OrdinalIgnoreCase) &&
-            p.CanRead);
-
-        if (entityIdProperty is not null)
-        {
-            return entityIdProperty;
-        }
-
-        // Priority 3: Property ending with "Id" (e.g., OrderId, CustomerId)
-        var suffixIdProperty = properties.FirstOrDefault(p =>
-            p.Name.EndsWith("Id", StringComparison.OrdinalIgnoreCase) &&
-            p.Name.Length > 2 &&
-            p.CanRead);
-
-        return suffixIdProperty;
+        // Priority: "Id", then "EntityId", then the first property ending with "Id" (e.g., OrderId, CustomerId)
+        return FindByName(readable, "Id")
+            ?? FindByName(readable, "EntityId")
+            ?? Array.Find(readable, p => p.Name.Length > 2 && p.Name.EndsWith("Id", StringComparison.OrdinalIgnoreCase));
     }
+
+    private static PropertyInfo? FindByName(PropertyInfo[] properties, string name) =>
+        Array.Find(properties, p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Clears the entity ID property cache. Primarily for testing.
