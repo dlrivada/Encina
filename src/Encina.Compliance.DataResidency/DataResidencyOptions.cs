@@ -67,7 +67,7 @@ public sealed class DataResidencyOptions
     /// policy check fails or when data would be stored in a non-compliant region:
     /// <list type="bullet">
     /// <item><description><see cref="DataResidencyEnforcementMode.Block"/>: Returns an error, blocking the response.</description></item>
-    /// <item><description><see cref="DataResidencyEnforcementMode.Warn"/>: Logs a warning but allows the response through.</description></item>
+    /// <item><description><see cref="DataResidencyEnforcementMode.Warn"/>: Logs a warning but allows the response through; a <c>[NoCrossBorderTransfer]</c> request is still denied outside the home region or when its region cannot be resolved.</description></item>
     /// <item><description><see cref="DataResidencyEnforcementMode.Disabled"/>: Skips all residency checks entirely.</description></item>
     /// </list>
     /// </para>

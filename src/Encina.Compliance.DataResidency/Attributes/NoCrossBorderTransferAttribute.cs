@@ -1,8 +1,8 @@
 namespace Encina.Compliance.DataResidency.Attributes;
 
 /// <summary>
-/// Declares that data processed by this request must remain in the current processing region
-/// and must not be transferred across borders.
+/// Declares that this request may run only in the home region of the deployment,
+/// <see cref="DataResidencyOptions.DefaultRegion"/>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -26,17 +26,19 @@ namespace Encina.Compliance.DataResidency.Attributes;
 /// <para>
 /// Limit: the default <see cref="IRegionContextProvider"/> reports <see cref="DataResidencyOptions.DefaultRegion"/>
 /// itself as the current region, so with <c>DefaultRegion</c> set and the default provider the check never
-/// denies. It denies only with a custom provider that resolves another region (or none).
+/// denies. It denies only with a custom provider that resolves another region (or none). For this control the
+/// provider must report where the process really runs (host configuration or cloud metadata), never a
+/// client-supplied value such as an HTTP header, or the caller could claim the home region (see issue #3369).
 /// </para>
 /// <para>
 /// This attribute is useful for highly sensitive data categories (e.g., national security,
-/// health records in certain jurisdictions) where ANY cross-border transfer is prohibited
+/// health records in certain jurisdictions) that must be processed only in the home region,
 /// regardless of adequacy decisions, SCCs, or other transfer mechanisms.
 /// </para>
 /// <para>
 /// Per GDPR Article 49(1), derogations from the general cross-border transfer rules
-/// may apply in specific situations. This attribute enforces a blanket prohibition,
-/// providing the strictest level of data sovereignty enforcement.
+/// may apply in specific situations. This attribute does not model them: it requires the home region and
+/// offers no exception, and it does not control what the handler's own code does with the data.
 /// </para>
 /// </remarks>
 /// <example>

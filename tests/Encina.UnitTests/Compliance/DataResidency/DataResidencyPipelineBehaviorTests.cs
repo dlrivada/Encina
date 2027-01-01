@@ -502,6 +502,7 @@ public class DataResidencyPipelineBehaviorTests
 
         // Assert
         result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(DataResidencyErrors.RegionNotAllowedCode);
         nextStepCalled.ShouldBeFalse();
     }
 
@@ -601,12 +602,70 @@ public class DataResidencyPipelineBehaviorTests
                 o.DefaultRegion = GermanyRegion;
             });
 
+        var nextStepCalled = false;
+
         // Act
         var result = await sut.Handle(
-            new NoCrossCommand(), RequestContext.CreateForTest(), NextStep(), CancellationToken.None);
+            new NoCrossCommand(),
+            RequestContext.CreateForTest(),
+            NextStep(() => nextStepCalled = true),
+            CancellationToken.None);
 
         // Assert
         result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(DataResidencyErrors.RegionNotResolvedCode);
+        nextStepCalled.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Handle_NoCrossBorderAttributeInheritedFromBaseClass_OutsideHomeRegion_Denies()
+    {
+        // Arrange: the attribute is declared on the base class only
+        var sut = CreateBehavior<InheritedNoCrossCommand>(
+            o =>
+            {
+                o.EnforcementMode = DataResidencyEnforcementMode.Block;
+                o.DefaultRegion = UsRegion;
+            });
+        var nextStepCalled = false;
+
+        // Act
+        var result = await sut.Handle(
+            new InheritedNoCrossCommand(),
+            RequestContext.CreateForTest(),
+            NextStep(() => nextStepCalled = true),
+            CancellationToken.None);
+
+        // Assert
+        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(DataResidencyErrors.RegionNotAllowedCode);
+        nextStepCalled.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Handle_NoCrossBorderAttribute_HomeRegionDifferingOnlyInLetterCase_Proceeds()
+    {
+        // Arrange: the provider reports the home region with another letter case
+        _regionContextProvider.GetCurrentRegionAsync(Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult<Either<EncinaError, Region>>(
+                GermanyRegion with { Code = GermanyRegion.Code.ToLowerInvariant() }));
+        var sut = CreateBehavior<NoCrossCommand>(
+            o =>
+            {
+                o.EnforcementMode = DataResidencyEnforcementMode.Block;
+                o.DefaultRegion = GermanyRegion;
+            });
+        var nextStepCalled = false;
+
+        // Act
+        var result = await sut.Handle(
+            new NoCrossCommand(),
+            RequestContext.CreateForTest(),
+            NextStep(() => nextStepCalled = true),
+            CancellationToken.None);
+
+        // Assert
+        result.IsRight.ShouldBeTrue();
+        nextStepCalled.ShouldBeTrue();
     }
 
     [Fact]
@@ -777,6 +836,13 @@ internal sealed record ResidencyCommand : IRequest<Unit>;
 /// <summary>Command decorated with <see cref="NoCrossBorderTransferAttribute"/>.</summary>
 [NoCrossBorderTransfer(DataCategory = "classified")]
 internal sealed record NoCrossCommand : IRequest<Unit>;
+
+/// <summary>Base command carrying <see cref="NoCrossBorderTransferAttribute"/>.</summary>
+[NoCrossBorderTransfer(DataCategory = "classified-base")]
+internal abstract record NoCrossBaseCommand : IRequest<Unit>;
+
+/// <summary>Command that gets <see cref="NoCrossBorderTransferAttribute"/> only by inheritance.</summary>
+internal sealed record InheritedNoCrossCommand : NoCrossBaseCommand;
 
 /// <summary>Container of a nested command whose short name is shared with <see cref="CategoryStatsOps"/>.</summary>
 internal static class CategoryPatientOps

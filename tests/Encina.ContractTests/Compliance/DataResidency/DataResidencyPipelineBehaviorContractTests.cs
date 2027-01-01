@@ -210,7 +210,7 @@ public class DataResidencyPipelineBehaviorContractTests
     }
 
     // ================================================================
-    // Contract: [NoCrossBorderTransfer] allows only the home region (DefaultRegion), in every enforcement mode
+    // Contract: [NoCrossBorderTransfer] allows only the home region (DefaultRegion), in Block and Warn mode
     // ================================================================
 
     [Theory]

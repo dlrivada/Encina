@@ -40,7 +40,7 @@ Encina.Compliance.DataResidency provides attribute-based data residency enforcem
 | Component | Description |
 |-----------|-------------|
 | **`[DataResidency]` Attribute** | Declarative residency requirements on request types (allowed regions, adequacy decision requirement) |
-| **`[NoCrossBorderTransfer]` Attribute** | Blanket prohibition of any cross-border transfer for highly sensitive data |
+| **`[NoCrossBorderTransfer]` Attribute** | Requires the request to run in the home region (`DefaultRegion`); needs an `IRegionContextProvider` that reports the real region |
 | **`DataResidencyPipelineBehavior`** | Pipeline behavior that validates the current region against declared policies before handler execution |
 | **`Region`** | Sealed record representing a geographic region with EU/EEA membership, adequacy status, and protection level |
 | **`RegionRegistry`** | Registry of 50+ pre-defined regions (EU members, EEA, adequacy countries, major non-adequate countries) |
@@ -274,7 +274,7 @@ public record UpdateLocalHealthRecordCommand(string PatientId) : ICommand;
 | `DataCategory` | `string?` | `null` | Maps to a policy category; used only when `[DataResidency]` sets no `DataCategory`; when neither sets one, the category is the request type's full name (`Type.FullName`, not the short name), so two request types that share a short name no longer share a policy; a blank value counts as not set |
 | `Reason` | `string?` | `null` | Documents the legal or business justification for prohibiting cross-border transfers (Article 5(2) accountability) |
 
-This attribute enforces a blanket prohibition on cross-border transfers -- the strictest level of data sovereignty enforcement. It is suitable for highly sensitive data categories where ANY transfer is prohibited regardless of adequacy decisions, SCCs, or other transfer mechanisms.
+This attribute enforces home-region-only processing: the request is allowed to run only when the process runs in the home region, whatever adequacy decisions, SCCs, or other transfer mechanisms exist. It is suitable for highly sensitive data categories. It decides where the request runs; it is not a blanket prohibition of every cross-border transfer, because it does not stop what the handler's own code does (see the limits below).
 
 How it is enforced:
 
@@ -282,7 +282,8 @@ How it is enforced:
 - The attribute works without `[DataResidency]` and without a stored policy. The home-region check runs before any policy check, so a later policy change cannot relax it.
 - `DefaultRegionRouter` applies the same rule, also to requests that have no `[DataResidency]`. The router does not read `EnforcementMode`: it denies in every mode.
 - This check ignores the difference between `Block` and `Warn`: the pipeline behavior denies in both modes, and `Warn` does not soften it. When `IRegionContextProvider` cannot resolve the region, a `[NoCrossBorderTransfer]` request is also denied in both modes, with `residency.region_not_resolved` (Step 3); requests without the attribute keep the usual behavior (`Warn` proceeds without validation, `Block` denies). Only `Disabled` checks nothing, because it switches the whole behavior off. The router likewise denies in every mode.
-- Limit: the default `IRegionContextProvider` (`DefaultRegionContextProvider`) reports `DataResidencyOptions.DefaultRegion` itself as the current region. With `DefaultRegion` set and the default provider, the home-region check therefore never denies. It denies only with a custom provider that resolves another region, or none. With no `DefaultRegion` and the default provider, every `[NoCrossBorderTransfer]` request is denied (region not resolved).
+- Limit: the default `IRegionContextProvider` (`DefaultRegionContextProvider`) reports `DataResidencyOptions.DefaultRegion` itself as the current region. With `DefaultRegion` set and the default provider, the home-region check therefore never denies. It denies only with a custom provider that resolves another region, or none. With no `DefaultRegion` and the default provider, every `[NoCrossBorderTransfer]` request is denied (region not resolved). For the control to mean anything, register an `IRegionContextProvider` that reports the real region where the process runs.
+- Limit: for this control the provider must read host configuration or cloud metadata (for example the region of the cloud instance). It must never read a value the client supplies, such as an HTTP header or the client IP: the caller controls it and could claim the home region (issue #3369). A header-based provider cannot be trusted for `[NoCrossBorderTransfer]`.
 - `DefaultRegion` has a double role: it is the fallback deployment region and the home region this attribute requires. A home region per tenant is not supported.
 - Limit: the attribute decides where the request may run. It does not stop the handler's own code from calling a service in another region.
 
@@ -653,7 +654,7 @@ services.AddEncinaDataResidency(options =>
 | Mode | Pipeline Behavior | Use Case |
 |------|-------------------|----------|
 | `Block` | Returns error if the region is not allowed or the policy check fails | Production (GDPR Chapter V compliant) |
-| `Warn` | Logs warning, allows request through | Migration/testing phase |
+| `Warn` | Logs warning, allows request through; exception: a `[NoCrossBorderTransfer]` request is denied when the region is not the home region (`residency.region_not_allowed`) or cannot be resolved (`residency.region_not_resolved`) | Migration/testing phase |
 | `Disabled` | Skips all residency checks entirely (no-op, no logging, no metrics) | Development environments |
 
 ```csharp
@@ -842,7 +843,7 @@ When processing data subject access requests (Article 15), the `IDataLocationSto
 7. **Configure `AdditionalAdequateRegions` for private cloud** -- if your organization operates private cloud zones that meet EU-equivalent protection standards, register them as adequate regions
 8. **Monitor the health check** -- enable `AddHealthCheck = true` and configure alerts for degraded status to catch missing stores early
 9. **Use `TimeProvider` for testable time-based logic** -- the pipeline behavior and auto-registration services accept `TimeProvider` for deterministic testing
-10. **Implement a custom `IRegionContextProvider`** -- the default provider resolves from the `DefaultRegion` option; in production, implement a provider that resolves from HTTP headers, tenant configuration, or cloud metadata
+10. **Implement a custom `IRegionContextProvider`** -- the default provider resolves from the `DefaultRegion` option; in production, implement a provider that resolves from host configuration or cloud metadata. For `[NoCrossBorderTransfer]` never use a client-supplied value such as an HTTP header, because the caller could claim the home region (#3369)
 
 ---
 
@@ -958,7 +959,7 @@ The in-memory stores (`InMemoryResidencyPolicyStore`, `InMemoryDataLocationStore
 Yes. All service registrations use `TryAdd`, so existing registrations are preserved. Register your custom `IResidencyPolicyStore`, `IRegionContextProvider`, `ICrossBorderTransferValidator`, or `IDataLocationStore` before calling `AddEncinaDataResidency()`.
 
 **Q: How does the `IRegionContextProvider` resolve the current region?**
-The default implementation (`DefaultRegionContextProvider`) resolves the region from `DataResidencyOptions.DefaultRegion`. In production, implement a custom provider that resolves from HTTP headers (e.g., `X-Data-Region`), tenant configuration, or cloud provider metadata (e.g., Azure region, AWS region).
+The default implementation (`DefaultRegionContextProvider`) resolves the region from `DataResidencyOptions.DefaultRegion`. In production, implement a custom provider that resolves from host configuration or cloud provider metadata (e.g., Azure region, AWS region). A client-supplied value such as an HTTP header must not be used for `[NoCrossBorderTransfer]`: the caller controls it and could claim the home region (#3369).
 
 **Q: How are residency policies auto-registered from attributes?**
 When `AutoRegisterFromAttributes` is `true`, the `DataResidencyAutoRegistrationHostedService` scans the configured assemblies for types decorated with `[DataResidency]`. For each discovered `DataCategory` without an existing policy, a new `ResidencyPolicyDescriptor` is created in the store at startup. Seeding derives the category with the same rule as the pipeline behavior and the region router (`DataResidencyCategoryResolver`): `[DataResidency(DataCategory = ...)]`, then `[NoCrossBorderTransfer(DataCategory = ...)]`, then the request type's full name. A blank (empty or whitespace) `DataCategory` counts as not set, and a closed generic request type such as `Cmd<string>` uses the category of its generic type definition (`Cmd<>`). The default full name is unique within one assembly; two assemblies that declare a type with the same full name share a category.

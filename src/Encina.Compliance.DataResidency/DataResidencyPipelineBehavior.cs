@@ -34,7 +34,8 @@ namespace Encina.Compliance.DataResidency;
 /// <para>
 /// The enforcement mode is controlled by <see cref="DataResidencyOptions.EnforcementMode"/>:
 /// <see cref="DataResidencyEnforcementMode.Block"/> returns an error if the region is not allowed,
-/// <see cref="DataResidencyEnforcementMode.Warn"/> logs a warning but allows the request through,
+/// <see cref="DataResidencyEnforcementMode.Warn"/> logs a warning but allows the request through (except a
+/// <c>[NoCrossBorderTransfer]</c> request, which is denied outside the home region or when its region cannot be resolved),
 /// <see cref="DataResidencyEnforcementMode.Disabled"/> skips all residency checks entirely.
 /// </para>
 /// <para>
