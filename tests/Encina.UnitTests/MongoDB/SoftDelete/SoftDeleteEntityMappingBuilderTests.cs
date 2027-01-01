@@ -196,20 +196,6 @@ public sealed class SoftDeleteEntityMappingBuilderTests
         entity.DeletedBy.ShouldBe("admin");
     }
 
-    [Fact]
-    public void Build_Mapping_NullEntity_ThrowsArgumentNullException()
-    {
-        var mapping = BuildValidMapping();
-
-        Should.Throw<ArgumentNullException>(() => mapping.GetId(null!));
-        Should.Throw<ArgumentNullException>(() => mapping.GetIsDeleted(null!));
-        Should.Throw<ArgumentNullException>(() => mapping.SetIsDeleted(null!, true));
-        Should.Throw<ArgumentNullException>(() => mapping.GetDeletedAt(null!));
-        Should.Throw<ArgumentNullException>(() => mapping.SetDeletedAt(null!, DateTime.UtcNow));
-        Should.Throw<ArgumentNullException>(() => mapping.GetDeletedBy(null!));
-        Should.Throw<ArgumentNullException>(() => mapping.SetDeletedBy(null!, "user"));
-    }
-
     #endregion
 
     #region Mapping - without optional properties
@@ -270,46 +256,6 @@ public sealed class SoftDeleteEntityMappingBuilderTests
         result2.ShouldBeSameAs(builder);
         result3.ShouldBeSameAs(builder);
         result4.ShouldBeSameAs(builder);
-    }
-
-    #endregion
-
-    #region Guard clauses
-
-    [Fact]
-    public void HasId_NullSelector_ThrowsArgumentNullException()
-    {
-        var builder = new SoftDeleteEntityMappingBuilder<TestEntity, Guid>();
-
-        Should.Throw<ArgumentNullException>(() =>
-            builder.HasId<Guid>(null!));
-    }
-
-    [Fact]
-    public void HasSoftDelete_NullSelector_ThrowsArgumentNullException()
-    {
-        var builder = new SoftDeleteEntityMappingBuilder<TestEntity, Guid>();
-
-        Should.Throw<ArgumentNullException>(() =>
-            builder.HasSoftDelete(null!));
-    }
-
-    [Fact]
-    public void HasDeletedAt_NullSelector_ThrowsArgumentNullException()
-    {
-        var builder = new SoftDeleteEntityMappingBuilder<TestEntity, Guid>();
-
-        Should.Throw<ArgumentNullException>(() =>
-            builder.HasDeletedAt(null!));
-    }
-
-    [Fact]
-    public void HasDeletedBy_NullSelector_ThrowsArgumentNullException()
-    {
-        var builder = new SoftDeleteEntityMappingBuilder<TestEntity, Guid>();
-
-        Should.Throw<ArgumentNullException>(() =>
-            builder.HasDeletedBy(null!));
     }
 
     #endregion

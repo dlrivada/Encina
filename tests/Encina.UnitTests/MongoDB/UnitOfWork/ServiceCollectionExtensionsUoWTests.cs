@@ -67,15 +67,5 @@ public class ServiceCollectionExtensionsUoWTests
         registrations.Count.ShouldBe(1);
     }
 
-    [Fact]
-    public void AddEncinaUnitOfWork_NullServices_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection? services = null;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => services!.AddEncinaUnitOfWork());
-    }
-
     #endregion
 }

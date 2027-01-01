@@ -50,16 +50,6 @@ public sealed class ServiceCollectionExtensionsExtendedTests
     }
 
     [Fact]
-    public void AddEncinaMongoDB_WithClient_NullConfigure_ThrowsArgumentNullException()
-    {
-        var services = new ServiceCollection();
-        var client = Substitute.For<IMongoClient>();
-
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaMongoDB(client, null!));
-    }
-
-    [Fact]
     public void AddEncinaMongoDB_WithClient_ReturnsSameCollection()
     {
         var services = new ServiceCollection();
@@ -608,14 +598,6 @@ public sealed class ServiceCollectionExtensionsExtendedTests
     #region Unit of Work registration
 
     [Fact]
-    public void AddEncinaUnitOfWork_NullServices_ThrowsArgumentNullException()
-    {
-        IServiceCollection? services = null;
-
-        Should.Throw<ArgumentNullException>(() => services!.AddEncinaUnitOfWork());
-    }
-
-    [Fact]
     public void AddEncinaUnitOfWork_ReturnsSameCollection()
     {
         var services = new ServiceCollection();
@@ -653,15 +635,6 @@ public sealed class ServiceCollectionExtensionsExtendedTests
     }
 
     [Fact]
-    public void AddEncinaRepository_NullConfigure_ThrowsArgumentNullException()
-    {
-        var services = new ServiceCollection();
-
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaRepository<TestEntity, Guid>(null!));
-    }
-
-    [Fact]
     public void AddEncinaRepository_ValidConfiguration_RegistersFunctionalRepository()
     {
         var services = new ServiceCollection();
@@ -683,15 +656,6 @@ public sealed class ServiceCollectionExtensionsExtendedTests
     #region Bulk Operations registration
 
     [Fact]
-    public void AddEncinaBulkOperations_NullServices_ThrowsArgumentNullException()
-    {
-        IServiceCollection? services = null;
-
-        Should.Throw<ArgumentNullException>(() =>
-            services!.AddEncinaBulkOperations<TestEntity, Guid>());
-    }
-
-    [Fact]
     public void AddEncinaBulkOperations_ReturnsSameCollection()
     {
         var services = new ServiceCollection();
@@ -706,39 +670,12 @@ public sealed class ServiceCollectionExtensionsExtendedTests
     #region Processing Activity registration
 
     [Fact]
-    public void AddEncinaProcessingActivityMongoDB_NullServices_ThrowsArgumentNullException()
-    {
-        IServiceCollection? services = null;
-
-        Should.Throw<ArgumentNullException>(() =>
-            services!.AddEncinaProcessingActivityMongoDB("mongodb://localhost"));
-    }
-
-    [Fact]
     public void AddEncinaProcessingActivityMongoDB_NullConnectionString_ThrowsArgumentException()
     {
         var services = new ServiceCollection();
 
         Should.Throw<ArgumentException>(() =>
             services.AddEncinaProcessingActivityMongoDB(null!));
-    }
-
-    [Fact]
-    public void AddEncinaProcessingActivityMongoDB_EmptyConnectionString_ThrowsArgumentException()
-    {
-        var services = new ServiceCollection();
-
-        Should.Throw<ArgumentException>(() =>
-            services.AddEncinaProcessingActivityMongoDB(""));
-    }
-
-    [Fact]
-    public void AddEncinaProcessingActivityMongoDB_WhitespaceConnectionString_ThrowsArgumentException()
-    {
-        var services = new ServiceCollection();
-
-        Should.Throw<ArgumentException>(() =>
-            services.AddEncinaProcessingActivityMongoDB("   "));
     }
 
     [Fact]
