@@ -43,6 +43,11 @@ public interface IHumanOversightEnforcer
     /// or is decorated with <c>[RequireHumanOversight]</c>); <c>false</c> otherwise;
     /// or an <see cref="EncinaError"/> on failure.
     /// </returns>
+    /// <remarks>
+    /// When the implementation cannot determine the answer (store down, lookup error), it must return a
+    /// <c>Left</c>, never <c>false</c>: <c>false</c> means that no review is required, while a <c>Left</c> makes the
+    /// default validator fail, so the request is denied.
+    /// </remarks>
     ValueTask<Either<EncinaError, bool>> RequiresHumanReviewAsync<TRequest>(
         TRequest request,
         CancellationToken cancellationToken = default);
