@@ -1,0 +1,2 @@
+- `BreakTheGlassPurgeService` purges once at start-up and then at each `PurgeIntervalHours` interval (it used to wait for the first interval, so a host that restarted more often than that never purged). This applies only when `EnableAutoPurge` is set.
+- The break-the-glass start-up validator disposes its dependency-injection scope asynchronously, so a scoped store or dependency that implements only `IAsyncDisposable` no longer fails the host start.
