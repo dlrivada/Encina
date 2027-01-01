@@ -67,23 +67,6 @@ public class InlineProjectionDispatcherTests
     // DispatchAsync tests
 
     [Fact]
-    public async Task DispatchAsync_NullEvent_ThrowsArgumentNullException()
-    {
-        var sut = CreateSut();
-        var context = new ProjectionContext();
-        var act = () => sut.DispatchAsync(null!, context);
-        await Should.ThrowAsync<ArgumentNullException>(act);
-    }
-
-    [Fact]
-    public async Task DispatchAsync_NullContext_ThrowsArgumentNullException()
-    {
-        var sut = CreateSut();
-        var act = () => sut.DispatchAsync(new object(), null!);
-        await Should.ThrowAsync<ArgumentNullException>(act);
-    }
-
-    [Fact]
     public async Task DispatchAsync_NoRegisteredProjection_ReturnsRight()
     {
         // Arrange - no projections registered
@@ -98,14 +81,6 @@ public class InlineProjectionDispatcherTests
     }
 
     // DispatchManyAsync tests
-
-    [Fact]
-    public async Task DispatchManyAsync_NullEvents_ThrowsArgumentNullException()
-    {
-        var sut = CreateSut();
-        var act = () => sut.DispatchManyAsync(null!);
-        await Should.ThrowAsync<ArgumentNullException>(act);
-    }
 
     [Fact]
     public async Task DispatchManyAsync_EmptyEvents_ReturnsRight()

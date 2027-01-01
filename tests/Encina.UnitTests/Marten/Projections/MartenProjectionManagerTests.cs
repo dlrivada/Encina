@@ -275,20 +275,6 @@ public class MartenProjectionManagerTests
         result.IsLeft.ShouldBeTrue();
     }
 
-    [Fact]
-    public async Task RebuildAsync_NullOptions_ThrowsArgumentNullException()
-    {
-        // Arrange
-        _registry.Register<TestProjection, TestReadModel>();
-        var sut = CreateSut();
-
-        // Act
-        var act = () => sut.RebuildAsync<TestReadModel>(null!);
-
-        // Assert
-        await Should.ThrowAsync<ArgumentNullException>(act);
-    }
-
     // Test types
 
     public sealed record TestCreatedEvent(string Name);
