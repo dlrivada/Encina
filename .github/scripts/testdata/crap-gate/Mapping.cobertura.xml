@@ -1,0 +1,219 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Fixture for the self-test of crap-measure.cs (#4692), paired with src/Mapping.cs. The class and method
+  entries are the ones coverlet.collector 10.1.1 wrote for a Release build of src/Mapping.cs on SDK
+  11.0.101 (net11.0, LangVersion preview), with the same defaults as ci.yml. Only the layout is
+  compacted (one method per line, class-level lines and branch conditions dropped, which the mapper
+  does not read) and the paths are made repository-relative.
+
+  Facts about coverlet this fixture pins:
+  - a lambda in an ordinary method has no method of its own: its lines are folded into the method
+    (Capturing, LocalInLambda, AsyncLambda, the .cctor of StaticLambdaField);
+  - a lambda under a state machine keeps its own method (AsyncHost), and a line is recorded by only one
+    method of a file (StaticLambdaAsync's MoveNext lacks line 245, which the lambda records);
+  - several accessors on one line are recorded once (get_Shared, get_A);
+  - query clauses compile to lambdas that have no lambda in the source (QueryInAsync b__10_0, b__10_1).
+
+  To regenerate after changing src/Mapping.cs: build it in a scratch class library, run one xunit test
+  that references it in Release with the "XPlat Code Coverage" collector, and compact the resulting
+  file the same way. Never commit build output.
+-->
+<coverage line-rate="0" branch-rate="0" version="1.9" timestamp="1" lines-covered="0" lines-valid="0" branches-covered="0" branches-valid="0">
+  <sources>
+    <source>D:\fixture\</source>
+  </sources>
+  <packages>
+    <package name="CrapGateFixture" line-rate="0" branch-rate="0" complexity="0">
+      <classes>
+        <class name="CrapGateFixture.Mapping.MappingBase" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="get_Seed" signature="()" complexity="1"><lines><line number="24" hits="1" /></lines></method>
+            <method name=".ctor" signature="(System.Int32)" complexity="1"><lines><line number="22" hits="1" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.Mapping" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="get_Shared" signature="()" complexity="1"><lines><line number="45" hits="1" /></lines></method>
+            <method name="get_Count" signature="()" complexity="1"><lines><line number="49" hits="0" /></lines></method>
+            <method name="set_Count" signature="(System.Int32)" complexity="1"><lines><line number="50" hits="0" /></lines></method>
+            <method name="get_Item" signature="(System.Int32)" complexity="2"><lines><line number="57" hits="0" /></lines></method>
+            <method name="set_Item" signature="(System.Int32,System.Int32)" complexity="1"><lines><line number="62" hits="0" /><line number="63" hits="0" /></lines></method>
+            <method name="add_Changed" signature="(System.EventHandler)" complexity="1"><lines><line number="70" hits="0" /><line number="71" hits="0" /></lines></method>
+            <method name="remove_Changed" signature="(System.EventHandler)" complexity="1"><lines><line number="75" hits="0" /><line number="76" hits="0" /></lines></method>
+            <method name="Plain" signature="(System.Int32)" complexity="2"><lines><line number="81" hits="1" /><line number="82" hits="1" /><line number="83" hits="0" /></lines></method>
+            <method name="Plain" signature="(System.String)" complexity="1"><lines><line number="86" hits="0" /></lines></method>
+            <method name="Generic" signature="(T)" complexity="1"><lines><line number="88" hits="0" /></lines></method>
+            <method name="Capturing" signature="(System.Int32)" complexity="1"><lines><line number="119" hits="2" /></lines></method>
+            <method name="StaticLambda" signature="()" complexity="2"><lines><line number="122" hits="0" /></lines></method>
+            <method name="ThisLambda" signature="()" complexity="1"><lines><line number="124" hits="0" /></lines></method>
+            <method name="TwoOnOneLine" signature="(System.Int32)" complexity="1"><lines><line number="128" hits="0" /><line number="129" hits="0" /></lines></method>
+            <method name="AsyncLambda" signature="(System.Int32)" complexity="1"><lines><line number="132" hits="0" /><line number="133" hits="0" /><line number="134" hits="0" /><line number="135" hits="0" /><line number="136" hits="0" /></lines></method>
+            <method name="WithLocal" signature="(System.Int32)" complexity="1"><lines><line number="140" hits="0" /></lines></method>
+            <method name="WithCapturingLocal" signature="(System.Int32)" complexity="1"><lines><line number="148" hits="0" /></lines></method>
+            <method name="LambdaInLocal" signature="(System.Int32)" complexity="1"><lines><line number="170" hits="0" /></lines></method>
+            <method name="LocalInLambda" signature="(System.Int32)" complexity="1"><lines><line number="175" hits="0" /><line number="176" hits="0" /><line number="177" hits="0" /><line number="178" hits="0" /><line number="179" hits="0" /><line number="180" hits="0" /></lines></method>
+            <method name="CrapGateFixture.Mapping.IRunner&lt;System.String&gt;.Run" signature="(System.String)" complexity="1"><lines><line number="183" hits="0" /></lines></method>
+            <method name="CrapGateFixture.Mapping.IRunner&lt;System.String&gt;.get_Value" signature="()" complexity="1"><lines><line number="191" hits="0" /></lines></method>
+            <method name="get_PropertyWithLambda" signature="()" complexity="1"><lines><line number="193" hits="0" /></lines></method>
+            <method name="op_Addition" signature="(CrapGateFixture.Mapping.Mapping,CrapGateFixture.Mapping.Mapping)" complexity="1"><lines><line number="195" hits="0" /></lines></method>
+            <method name="op_Implicit" signature="(CrapGateFixture.Mapping.Mapping)" complexity="1"><lines><line number="197" hits="0" /></lines></method>
+            <method name="Finalize" signature="()" complexity="1"><lines><line number="201" hits="0" /><line number="202" hits="0" /></lines></method>
+            <method name="FromSecondPart" signature="()" complexity="1"><lines><line number="218" hits="0" /></lines></method>
+            <method name="&lt;WithLocal&gt;g__Local|32_0" signature="(System.Int32)" complexity="2"><lines><line number="142" hits="0" /></lines></method>
+            <method name="&lt;WithCapturingLocal&gt;g__Local|33_0" signature="(CrapGateFixture.Mapping.Mapping/&lt;&gt;c__DisplayClass33_0&amp;)" complexity="1"><lines><line number="147" hits="0" /></lines></method>
+            <method name=".ctor" signature="(System.Int32)" complexity="2"><lines><line number="27" hits="1" /><line number="30" hits="1" /><line number="216" hits="1" /></lines></method>
+            <method name=".cctor" signature="()" complexity="2"><lines><line number="29" hits="2" /><line number="36" hits="1" /><line number="37" hits="1" /></lines></method>
+            <method name=".ctor" signature="()" complexity="1"><lines><line number="40" hits="1" /><line number="42" hits="1" /><line number="43" hits="1" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.Mapping/Nested" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="Deep" signature="(System.Int32)" complexity="2"><lines><line number="206" hits="0" /><line number="207" hits="0" /><line number="208" hits="0" /><line number="209" hits="0" /><line number="210" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.Mapping/&lt;&gt;c__DisplayClass34_0/&lt;&lt;WithAsyncLocal&gt;g__LocalAsync|0&gt;d" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="MoveNext" signature="()" complexity="2"><lines><line number="157" hits="0" /><line number="158" hits="0" /><line number="159" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.Mapping/&lt;&gt;c__DisplayClass35_0" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="&lt;LambdaInLocal&gt;g__Local|0" signature="()" complexity="1"><lines><line number="166" hits="0" /><line number="167" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.Mapping/&lt;CrapGateFixture-Mapping-IRunner&lt;System-String&gt;-RunAsync&gt;d__38" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="MoveNext" signature="()" complexity="2"><lines><line number="187" hits="0" /><line number="188" hits="0" /><line number="189" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.Mapping/&lt;GenericAsync&gt;d__23`1" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="MoveNext" signature="()" complexity="2"><lines><line number="92" hits="0" /><line number="93" hits="0" /><line number="94" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.Mapping/&lt;Iterate&gt;d__25" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="MoveNext" signature="()" complexity="2"><lines><line number="104" hits="0" /><line number="105" hits="0" /><line number="106" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.Mapping/&lt;StreamAsync&gt;d__26" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="MoveNext" signature="()" complexity="4"><lines><line number="110" hits="0" /><line number="112" hits="0" /><line number="113" hits="0" /><line number="115" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.Mapping/&lt;WithAsyncLocal&gt;d__34" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="MoveNext" signature="()" complexity="1"><lines><line number="153" hits="0" /><line number="160" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.Mapping/&lt;WorkAsync&gt;d__24" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="MoveNext" signature="()" complexity="2"><lines><line number="98" hits="1" /><line number="99" hits="1" /><line number="100" hits="1" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.Mapping/&lt;&gt;c__DisplayClass31_0/&lt;&lt;AsyncLambda&gt;b__0&gt;d" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs"><methods /></class>
+        <class name="CrapGateFixture.Mapping.MappingRecord" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="get_A" signature="()" complexity="1"><lines><line number="221" hits="0" /></lines></method>
+            <method name="Sum" signature="()" complexity="1"><lines><line number="223" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.MappingExtensions" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="get_Doubled" signature="(System.Int32)" complexity="1"><lines><line number="230" hits="0" /></lines></method>
+            <method name="Twice" signature="(System.Int32)" complexity="1"><lines><line number="232" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.AsyncHost" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="&lt;ThisLambdaAsync&gt;b__3_0" signature="(System.Int32)" complexity="1"><lines><line number="257" hits="0" /></lines></method>
+            <method name="&lt;LocalInAsync&gt;g__Local|7_0" signature="(System.Int32)" complexity="2"><lines><line number="291" hits="0" /></lines></method>
+            <method name="Run" signature="(System.Func`1&lt;System.Threading.Tasks.Task`1&lt;System.Int32&gt;&gt;)" complexity="1"><lines><line number="323" hits="0" /></lines></method>
+            <method name=".ctor" signature="()" complexity="1"><lines><line number="240" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.AsyncHost/&lt;&gt;c" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="&lt;StaticLambdaAsync&gt;b__1_0" signature="(System.Int32)" complexity="1"><lines><line number="245" hits="0" /></lines></method>
+            <method name="&lt;TwoLambdasOneLineAsync&gt;b__4_0" signature="(System.Int32)" complexity="1"><lines><line number="263" hits="0" /></lines></method>
+            <method name="&lt;MultiLineLambdaAsync&gt;b__5_0" signature="(System.Int32)" complexity="1"><lines><line number="271" hits="0" /><line number="272" hits="0" /></lines></method>
+            <method name="&lt;IteratorWithLambda&gt;b__8_0" signature="(System.Int32)" complexity="1"><lines><line number="296" hits="0" /></lines></method>
+            <method name="&lt;NestedLambdaAsync&gt;b__9_0" signature="(System.Collections.Generic.IEnumerable`1&lt;System.Int32&gt;)" complexity="1"><lines><line number="303" hits="0" /></lines></method>
+            <method name="&lt;QueryInAsync&gt;b__10_0" signature="(System.Int32)" complexity="1"><lines><line number="310" hits="0" /></lines></method>
+            <method name="&lt;QueryInAsync&gt;b__10_1" signature="(System.Int32)" complexity="1"><lines><line number="311" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.AsyncHost/&lt;&gt;c__DisplayClass11_0/&lt;&lt;AsyncLambdaArgumentAsync&gt;b__0&gt;d" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="MoveNext" signature="()" complexity="2"><lines><line number="318" hits="0" /><line number="319" hits="0" /><line number="320" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.AsyncHost/&lt;AsyncLambdaArgumentAsync&gt;d__11" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="MoveNext" signature="()" complexity="1"><lines><line number="316" hits="0" /><line number="317" hits="0" /><line number="321" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.AsyncHost/&lt;QueryInAsync&gt;d__10" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="MoveNext" signature="()" complexity="2"><lines><line number="308" hits="0" /><line number="309" hits="0" /><line number="312" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.AsyncHost/&lt;&gt;c__DisplayClass2_0" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="&lt;CapturingLambdaAsync&gt;b__0" signature="(System.Int32)" complexity="1"><lines><line number="251" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.AsyncHost/&lt;&gt;c__DisplayClass6_0/&lt;&lt;AsyncLambdaInAsync&gt;b__0&gt;d" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="MoveNext" signature="()" complexity="4"><lines><line number="280" hits="0" /><line number="281" hits="0" /><line number="282" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.AsyncHost/&lt;AsyncLambdaInAsync&gt;d__6" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="MoveNext" signature="()" complexity="1"><lines><line number="278" hits="0" /><line number="279" hits="0" /><line number="283" hits="0" /><line number="284" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.AsyncHost/&lt;CapturingLambdaAsync&gt;d__2" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="MoveNext" signature="()" complexity="2"><lines><line number="250" hits="0" /><line number="252" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.AsyncHost/&lt;IteratorWithLambda&gt;d__8" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="MoveNext" signature="()" complexity="2"><lines><line number="297" hits="0" /><line number="298" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.AsyncHost/&lt;LocalInAsync&gt;d__7" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="MoveNext" signature="()" complexity="2"><lines><line number="288" hits="0" /><line number="289" hits="0" /><line number="292" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.AsyncHost/&lt;MultiLineLambdaAsync&gt;d__5" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="MoveNext" signature="()" complexity="2"><lines><line number="268" hits="0" /><line number="269" hits="0" /><line number="270" hits="0" /><line number="273" hits="0" /><line number="274" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.AsyncHost/&lt;NestedLambdaAsync&gt;d__9" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="MoveNext" signature="()" complexity="2"><lines><line number="302" hits="0" /><line number="304" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.AsyncHost/&lt;StaticLambdaAsync&gt;d__1" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="MoveNext" signature="()" complexity="2"><lines><line number="244" hits="0" /><line number="246" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.AsyncHost/&lt;ThisLambdaAsync&gt;d__3" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="MoveNext" signature="()" complexity="2"><lines><line number="256" hits="0" /><line number="258" hits="0" /></lines></method>
+          </methods>
+        </class>
+        <class name="CrapGateFixture.Mapping.AsyncHost/&lt;TwoLambdasOneLineAsync&gt;d__4" filename=".github/scripts/testdata/crap-gate/src/Mapping.cs">
+          <methods>
+            <method name="MoveNext" signature="()" complexity="2"><lines><line number="262" hits="0" /><line number="264" hits="0" /></lines></method>
+          </methods>
+        </class>
+      </classes>
+    </package>
+  </packages>
+</coverage>
