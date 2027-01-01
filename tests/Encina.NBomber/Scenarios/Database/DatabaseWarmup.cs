@@ -20,25 +20,48 @@ public static class DatabaseWarmup
     {
         Console.WriteLine($"Initializing provider: {providerName}...");
 
-        var factory = DatabaseProviderRegistry.Create(providerName);
-        await factory.InitializeAsync(cancellationToken).ConfigureAwait(false);
+        return await InitializeProviderAsync(DatabaseProviderRegistry.Create(providerName), providerName, seedData, cancellationToken)
+            .ConfigureAwait(false);
+    }
 
-        var context = new DatabaseScenarioContext(
-            factory,
-            providerName,
-            factory.ConnectionString);
-
-        if (seedData)
+    /// <summary>
+    /// Initializes an already created provider factory; when initialization fails the factory (and its container) is disposed.
+    /// </summary>
+    internal static async Task<DatabaseScenarioContext> InitializeProviderAsync(
+        IDatabaseProviderFactory factory,
+        string providerName,
+        bool seedData,
+        CancellationToken cancellationToken)
+    {
+        try
         {
-            await SeedTestDataAsync(context, cancellationToken).ConfigureAwait(false);
+            await factory.InitializeAsync(cancellationToken).ConfigureAwait(false);
+
+            var context = new DatabaseScenarioContext(
+                factory,
+                providerName,
+                factory.ConnectionString);
+
+            await DatabaseSchema.EnsureAsync(factory, cancellationToken).ConfigureAwait(false);
+
+            if (seedData)
+            {
+                await SeedTestDataAsync(context, cancellationToken).ConfigureAwait(false);
+            }
+
+            // Prime connection pool with a few test queries
+            await PrimeConnectionPoolAsync(context, cancellationToken).ConfigureAwait(false);
+
+            Console.WriteLine($"Provider {providerName} initialized. Connection string: {TruncateConnectionString(factory.ConnectionString)}");
+
+            return context;
         }
-
-        // Prime connection pool with a few test queries
-        await PrimeConnectionPoolAsync(context, cancellationToken).ConfigureAwait(false);
-
-        Console.WriteLine($"Provider {providerName} initialized. Connection string: {TruncateConnectionString(factory.ConnectionString)}");
-
-        return context;
+        catch
+        {
+            // The container may already be running: release it, the caller never gets the context.
+            await factory.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
     /// <summary>
@@ -162,34 +185,39 @@ public static class DatabaseWarmup
         };
     }
 
+    private static readonly string[] DisplayableKeys =
+        ["server", "host", "data source", "port", "database", "initial catalog"];
+
     /// <summary>
-    /// Truncates a connection string for display (hides password).
+    /// Truncates a connection string for display. Only the location keys (server, host, port, database) show
+    /// their value; every other part, including a fragment left by a password that contains <c>;</c>, is masked.
     /// </summary>
-    private static string TruncateConnectionString(string connectionString)
+    internal static string TruncateConnectionString(string connectionString)
     {
         if (string.IsNullOrEmpty(connectionString))
         {
             return "(empty)";
         }
 
-        // Hide password in connection string for logging
-        var parts = connectionString.Split(';');
-        var filtered = parts
-            .Select(p =>
+        var filtered = connectionString
+            .Split(';', StringSplitOptions.RemoveEmptyEntries)
+            .Select(part =>
             {
-                if (p.Contains("password", StringComparison.OrdinalIgnoreCase) ||
-                    p.Contains("pwd", StringComparison.OrdinalIgnoreCase))
+                var idx = part.IndexOf('=');
+                if (idx <= 0)
                 {
-                    var idx = p.IndexOf('=');
-                    if (idx > 0)
-                    {
-                        return p[..(idx + 1)] + "***";
-                    }
+                    return "***";
                 }
 
-                return p;
-            })
-            .ToArray();
+                var key = part[..idx].Trim();
+                if (DisplayableKeys.Contains(key, StringComparer.OrdinalIgnoreCase))
+                {
+                    return part;
+                }
+
+                // A key with anything but letters and spaces is not a key (a URI such as mongodb://user:pw@host/?x=y).
+                return key.All(ch => char.IsLetter(ch) || ch == ' ') ? key + "=***" : "***";
+            });
 
         var result = string.Join(";", filtered);
         return result.Length > 100 ? result[..100] + "..." : result;

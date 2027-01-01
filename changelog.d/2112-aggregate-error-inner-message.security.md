@@ -1,0 +1,1 @@
+- The `encina.notification.multiple_failures` error returned by the `ParallelWhenAll` dispatch strategy no longer copies each handler's `EncinaError.Message` into its details; each entry keeps only the handler type and the error code (`encina.unknown` when the error has none). (#2112)

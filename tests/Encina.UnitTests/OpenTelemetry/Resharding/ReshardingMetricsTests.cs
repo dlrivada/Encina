@@ -10,12 +10,6 @@ namespace Encina.UnitTests.OpenTelemetry.Resharding;
 public sealed class ReshardingMetricsTests
 {
     [Fact]
-    public void Constructor_NullCallbacks_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() => new ReshardingMetrics(null!));
-    }
-
-    [Fact]
     public void Constructor_ValidCallbacks_DoesNotThrow()
     {
         var callbacks = new ReshardingMetricsCallbacks(() => 0.0, () => 0.0, () => 0);

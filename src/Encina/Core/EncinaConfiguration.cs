@@ -45,14 +45,15 @@ public sealed class EncinaConfiguration
     /// <summary>
     /// Gets or sets whether every stream request may run although request pipeline steps registered for it have no
     /// stream counterpart and are not declared neutral. Default <see langword="false"/>: such a stream dispatch returns
-    /// one <see cref="EncinaErrorCodes.StreamUngatedStep"/> error and no item.
+    /// one <see cref="EncinaErrorCodes.StreamUngatedStep"/> error and no item, and a host with a stream request handler
+    /// next to such a step fails to start.
     /// </summary>
     /// <remarks>
     /// <para>
     /// The global opt-out, evaluated before <see cref="AllowUngatedStreamAttribute"/>. It suits an application that
-    /// authorizes and validates every stream at its own edge. Each exempted stream request type is logged as a warning,
-    /// with the skipped steps, the first time it is dispatched. Prefer the per type attribute, which keeps each exemption
-    /// visible in code.
+    /// authorizes and validates every stream at its own edge. Every host start logs a warning while it is on, and each
+    /// exempted stream request type is logged as a warning, with the skipped steps, the first time it is dispatched.
+    /// Prefer the per type attribute, which keeps each exemption visible in code.
     /// </para>
     /// <para>
     /// Detection reads the service collection <c>AddEncina</c> was called on; a step registered only in a copy of it, or

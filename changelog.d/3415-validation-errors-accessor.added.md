@@ -1,0 +1,1 @@
+- A validation failure from `ValidationOrchestrator` now carries its field errors in the error details under `EncinaErrorMetadataKeys.ValidationErrors` (`encina.validation_errors`), readable with `error.GetValidationErrors()`; the validator texts may quote submitted values, and inbox and idempotency replays do not keep the list (#3415).

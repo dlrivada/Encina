@@ -1,0 +1,1 @@
+- The Scatter-Gather example in `docs/examples.md` now uses the real API (handlers returning `ValueTask<Either<EncinaError, decimal>>`, `IScatterGatherRunner` resolved from DI after `config.UseScatterGather = true`, and a `Match` on the returned `Either`); the previous sample did not compile (#3706).

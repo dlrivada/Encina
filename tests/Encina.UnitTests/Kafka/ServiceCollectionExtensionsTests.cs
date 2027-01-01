@@ -1,6 +1,7 @@
 using Confluent.Kafka;
 using Encina.Kafka;
 using Encina.Messaging.Health;
+using KafkaRegistration = Encina.Kafka.ServiceCollectionExtensions;
 
 namespace Encina.UnitTests.Kafka;
 
@@ -76,6 +77,83 @@ public sealed class ServiceCollectionExtensionsTests
         options.Value.Acks.ShouldBe("leader");
         options.Value.EnableIdempotence.ShouldBeFalse();
         options.Value.MessageTimeoutMs.ShouldBe(60000);
+    }
+
+    [Fact]
+    public void AddEncinaKafka_WithSecuritySettings_CopiesThemToTheRegisteredOptions()
+    {
+        var services = new ServiceCollection();
+
+        services.AddEncinaKafka(SetSecuritySettings);
+
+        var options = services.BuildServiceProvider().GetRequiredService<IOptions<EncinaKafkaOptions>>().Value;
+        options.SecurityProtocol.ShouldBe(SecurityProtocol.SaslSsl);
+        options.SaslMechanism.ShouldBe(SaslMechanism.ScramSha512);
+        options.SaslUsername.ShouldBe("svc-orders");
+        options.SaslPassword.ShouldBe("sasl-secret");
+        options.SslCaLocation.ShouldBe("ca.pem");
+        options.SslCertificateLocation.ShouldBe("client.pem");
+        options.SslKeyLocation.ShouldBe("client.key");
+        options.SslKeyPassword.ShouldBe("key-secret");
+    }
+
+    [Fact]
+    public void BuildProducerConfig_WithSecuritySettings_CarriesEveryProperty()
+    {
+        var options = new EncinaKafkaOptions();
+        SetSecuritySettings(options);
+
+        var config = KafkaRegistration.BuildProducerConfig(options);
+
+        config.SecurityProtocol.ShouldBe(SecurityProtocol.SaslSsl);
+        config.SaslMechanism.ShouldBe(SaslMechanism.ScramSha512);
+        config.SaslUsername.ShouldBe("svc-orders");
+        config.SaslPassword.ShouldBe("sasl-secret");
+        config.SslCaLocation.ShouldBe("ca.pem");
+        config.SslCertificateLocation.ShouldBe("client.pem");
+        config.SslKeyLocation.ShouldBe("client.key");
+        config.SslKeyPassword.ShouldBe("key-secret");
+    }
+
+    [Fact]
+    public void BuildProducerConfig_WithDefaults_LeavesSecuritySettingsUnset()
+    {
+        var config = KafkaRegistration.BuildProducerConfig(new EncinaKafkaOptions());
+
+        config.SecurityProtocol.ShouldBeNull();
+        config.SaslMechanism.ShouldBeNull();
+        config.SaslUsername.ShouldBeNull();
+        config.SaslPassword.ShouldBeNull();
+        config.SslCaLocation.ShouldBeNull();
+        config.SslCertificateLocation.ShouldBeNull();
+        config.SslKeyLocation.ShouldBeNull();
+        config.SslKeyPassword.ShouldBeNull();
+        config.Select(pair => pair.Key).ShouldBe(
+            ["bootstrap.servers", "acks", "enable.idempotence", "message.timeout.ms"],
+            ignoreOrder: true);
+    }
+
+    [Theory]
+    [InlineData("all", Acks.All)]
+    [InlineData("None", Acks.None)]
+    [InlineData("LEADER", Acks.Leader)]
+    public void BuildProducerConfig_MapsAcksIgnoringCase(string acks, Acks expected)
+    {
+        var options = new EncinaKafkaOptions { Acks = acks, EnableIdempotence = false };
+
+        KafkaRegistration.BuildProducerConfig(options).Acks.ShouldBe(expected);
+    }
+
+    private static void SetSecuritySettings(EncinaKafkaOptions options)
+    {
+        options.SecurityProtocol = SecurityProtocol.SaslSsl;
+        options.SaslMechanism = SaslMechanism.ScramSha512;
+        options.SaslUsername = "svc-orders";
+        options.SaslPassword = "sasl-secret";
+        options.SslCaLocation = "ca.pem";
+        options.SslCertificateLocation = "client.pem";
+        options.SslKeyLocation = "client.key";
+        options.SslKeyPassword = "key-secret";
     }
 
     [Fact]
@@ -194,14 +272,17 @@ public sealed class ServiceCollectionExtensionsTests
     [InlineData("all")]
     [InlineData("none")]
     [InlineData("leader")]
-    [InlineData("unknown")]
     public void AddEncinaKafka_WithDifferentAcks_RegistersCorrectly(string acks)
     {
         // Arrange
         var services = new ServiceCollection();
 
         // Act
-        services.AddEncinaKafka(opt => opt.Acks = acks);
+        services.AddEncinaKafka(opt =>
+        {
+            opt.Acks = acks;
+            opt.EnableIdempotence = false;
+        });
 
         // Assert
         var descriptor = services.FirstOrDefault(d => d.ServiceType == typeof(IProducer<string, byte[]>));

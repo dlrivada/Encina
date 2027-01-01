@@ -68,8 +68,9 @@ internal sealed class RetentionTenantScope
     }
 
     /// <summary>
-    /// Logs the explicit opt-out of a multi-tenant application, once per options instance (one per
-    /// application container), whichever component calls first.
+    /// Logs the explicit opt-out of a multi-tenant application, once per options instance: that is one per
+    /// application container, not once per scope. Every component that honors the opt-out calls it, so the
+    /// warning is written even when one of them is replaced by the application.
     /// </summary>
     /// <param name="options">The module options.</param>
     /// <param name="isMultiTenantApplication">Whether multi-tenancy is registered.</param>

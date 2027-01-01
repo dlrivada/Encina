@@ -1,0 +1,1 @@
+- The migration and resharding metrics initializers of `AddEncinaOpenTelemetry` no longer fail the host start when the shard migration coordinator (scoped) or a resharding orchestrator is registered: they check the registration instead of resolving the service. A `WithResharding` configuration can still fail a validated container build (#5208). (#4316)

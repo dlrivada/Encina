@@ -5,7 +5,8 @@ namespace Encina.Dispatchers.Strategies;
 
 /// <summary>
 /// Dispatches notifications to all handlers in parallel, waiting for all to complete.
-/// Errors are aggregated into a single <see cref="EncinaError"/> containing all failure details.
+/// Several errors are aggregated into a single <see cref="EncinaError"/> that carries each handler's
+/// type and error code, never its message; a single error is returned unchanged.
 /// </summary>
 /// <remarks>
 /// <para>Suitable when all handlers must attempt execution regardless of individual failures.</para>
@@ -137,8 +138,8 @@ internal sealed class ParallelWhenAllDispatchStrategy : INotificationDispatchStr
         var errorDetails = errors.Select(e => new Dictionary<string, object?>
         {
             ["handler"] = e.Handler.GetType().FullName,
-            ["code"] = e.Error.GetEncinaCode(),
-            ["message"] = e.Error.Message
+            // Only the code: EncinaError.Message can carry personal data (#2112).
+            ["code"] = e.Error.GetCode().IfNone("encina.unknown")
         }).ToList();
 
         var metadata = new Dictionary<string, object?>

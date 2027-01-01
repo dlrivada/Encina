@@ -106,8 +106,10 @@ public sealed class IDataErasureStrategyContractTests : IDisposable
 
         var location = new PersonalDataLocation
         {
-            EntityType = typeof(string),
+            EntityType = typeof(ShreddedEvent),
             EntityId = "user-1",
+            SubjectId = "user-1",
+            Origin = PersonalDataOrigin.EventStore,
             FieldName = "Email",
             Category = PersonalDataCategory.Contact,
             IsErasable = true,
@@ -136,8 +138,10 @@ public sealed class IDataErasureStrategyContractTests : IDisposable
 
         var location = new PersonalDataLocation
         {
-            EntityType = typeof(string),
+            EntityType = typeof(ShreddedEvent),
             EntityId = "user-2",
+            SubjectId = "user-2",
+            Origin = PersonalDataOrigin.EventStore,
             FieldName = "Email",
             Category = PersonalDataCategory.Contact,
             IsErasable = true,
@@ -155,7 +159,7 @@ public sealed class IDataErasureStrategyContractTests : IDisposable
     }
 
     [Fact]
-    public async Task Contract_EraseField_DelegatesSubjectIdFromEntityId()
+    public async Task Contract_EraseField_DestroysTheKeysOfSubjectId_NotOfEntityId()
     {
         // Arrange — create a subject with specific ID
         await _keyProvider.GetOrCreateSubjectKeyAsync("subject-abc");
@@ -166,8 +170,10 @@ public sealed class IDataErasureStrategyContractTests : IDisposable
 
         var location = new PersonalDataLocation
         {
-            EntityType = typeof(string),
-            EntityId = "subject-abc",
+            EntityType = typeof(ShreddedEvent),
+            EntityId = "row-7",
+            SubjectId = "subject-abc",
+            Origin = PersonalDataOrigin.EventStore,
             FieldName = "Name",
             Category = PersonalDataCategory.Other,
             IsErasable = true,
@@ -178,12 +184,77 @@ public sealed class IDataErasureStrategyContractTests : IDisposable
         // Act
         await sut.EraseFieldAsync(location);
 
-        // Assert — verify subject is now forgotten (proves it used the entity ID as subject ID)
+        // Assert — the subject is forgotten, so the keys deleted were those of SubjectId
         var forgottenResult = await _keyProvider.IsSubjectForgottenAsync("subject-abc");
         forgottenResult.IsRight.ShouldBeTrue();
         forgottenResult.IfRight(f => f.ShouldBeTrue(
-            "Contract: EraseField should delete keys using entity ID as subject ID"));
+            "Contract: EraseField deletes the keys of SubjectId, never of EntityId"));
+    }
+
+    [Fact]
+    public async Task Contract_EraseField_ApplicationStoreLocation_KeepsTheKeys()
+    {
+        await _keyProvider.GetOrCreateSubjectKeyAsync("subject-app");
+
+        var sut = new CryptoShredErasureStrategy(
+            _keyProvider,
+            NullLogger<CryptoShredErasureStrategy>.Instance);
+
+        var result = await sut.EraseFieldAsync(new PersonalDataLocation
+        {
+            EntityType = typeof(ShreddedEvent),
+            EntityId = "row-8",
+            SubjectId = "subject-app",
+            Origin = PersonalDataOrigin.ApplicationStore,
+            FieldName = "Name",
+            Category = PersonalDataCategory.Other,
+            IsErasable = true,
+            IsPortable = false,
+            HasLegalRetention = false
+        });
+
+        result.IsLeft.ShouldBeTrue("Contract: only event-store locations are crypto-shredded");
+        var forgotten = await _keyProvider.IsSubjectForgottenAsync("subject-app");
+        forgotten.IsRight.ShouldBeTrue();
+        forgotten.IfRight(f => f.ShouldBeFalse("Contract: no key is destroyed"));
+    }
+
+    [Fact]
+    public async Task Contract_EraseField_TypeWithNoCryptoShreddedProperty_KeepsTheKeys()
+    {
+        await _keyProvider.GetOrCreateSubjectKeyAsync("subject-plain");
+
+        var sut = new CryptoShredErasureStrategy(
+            _keyProvider,
+            NullLogger<CryptoShredErasureStrategy>.Instance);
+
+        var result = await sut.EraseFieldAsync(new PersonalDataLocation
+        {
+            EntityType = typeof(string),
+            EntityId = "row-9",
+            SubjectId = "subject-plain",
+            Origin = PersonalDataOrigin.EventStore,
+            FieldName = "Name",
+            Category = PersonalDataCategory.Other,
+            IsErasable = true,
+            IsPortable = false,
+            HasLegalRetention = false
+        });
+
+        result.IsLeft.ShouldBeTrue("Contract: only [CryptoShredded] fields are erased by destroying keys");
+        var forgotten = await _keyProvider.IsSubjectForgottenAsync("subject-plain");
+        forgotten.IsRight.ShouldBeTrue();
+        forgotten.IfRight(f => f.ShouldBeFalse("Contract: no key is destroyed"));
     }
 
     #endregion
+
+    private sealed class ShreddedEvent
+    {
+        public string? SubjectId { get; set; }
+
+        [PersonalData(Category = PersonalDataCategory.Contact)]
+        [CryptoShredded(SubjectIdProperty = nameof(SubjectId))]
+        public string? Email { get; set; }
+    }
 }

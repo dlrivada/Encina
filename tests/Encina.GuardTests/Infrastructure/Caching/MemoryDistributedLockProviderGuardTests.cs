@@ -92,6 +92,17 @@ public class MemoryDistributedLockProviderGuardTests
         ex.ParamName.ShouldBe("resource");
     }
 
+    /// <summary>
+    /// Verifies that the constructor throws ArgumentNullException when timeProvider is null.
+    /// </summary>
+    [Fact]
+    public void Constructor_NullTimeProvider_ThrowsArgumentNullException()
+    {
+        var act = () => new MemoryDistributedLockProvider(NullLogger<MemoryDistributedLockProvider>.Instance, null!);
+        var ex = Should.Throw<ArgumentNullException>(act);
+        ex.ParamName.ShouldBe("timeProvider");
+    }
+
     private static MemoryDistributedLockProvider CreateProvider()
     {
         return new MemoryDistributedLockProvider(NullLogger<MemoryDistributedLockProvider>.Instance);

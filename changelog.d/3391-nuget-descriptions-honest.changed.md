@@ -1,0 +1,1 @@
+- **Honest gRPC and RabbitMQ package descriptions** (#3391). The NuGet descriptions of `Encina.gRPC` and `Encina.RabbitMQ` now say what the packages do today: an in-process gRPC bridge with a JSON payload (no Protocol Buffers contract, streaming not implemented) and a publish-only RabbitMQ publisher (no consumer, no request/reply, no work-queue consumption).

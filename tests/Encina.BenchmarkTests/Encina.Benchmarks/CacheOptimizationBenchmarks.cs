@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using BenchmarkDotNet.Attributes;
+using Encina.Benchmarks.Infrastructure;
 using LanguageExt;
 using Microsoft.Extensions.DependencyInjection;
 using static LanguageExt.Prelude;
@@ -41,10 +42,10 @@ public class CacheOptimizationBenchmarks
         _query = new SampleQuery("test");
         _notification = new SampleNotification(42);
 
-        // Pre-warm caches
-        _encina.Send(_command).AsTask().GetAwaiter().GetResult();
-        _encina.Send(_query).AsTask().GetAwaiter().GetResult();
-        _encina.Publish(_notification).AsTask().GetAwaiter().GetResult();
+        // Pre-warm caches; each result is unwrapped so a Left fails the setup by error code instead of being measured
+        BenchmarkResult.Unwrap(_encina.Send(_command).AsTask().GetAwaiter().GetResult());
+        BenchmarkResult.Unwrap(_encina.Send(_query).AsTask().GetAwaiter().GetResult());
+        BenchmarkResult.Unwrap(_encina.Publish(_notification).AsTask().GetAwaiter().GetResult());
 
         // Setup for raw cache benchmarks
         _cache = new ConcurrentDictionary<(Type, Type), object>();
@@ -84,9 +85,7 @@ public class CacheOptimizationBenchmarks
     public async Task<int> Send_Command_CacheHit()
     {
         var result = await _encina.Send(_command).ConfigureAwait(false);
-        return result.Match(
-            Left: _ => -1,
-            Right: v => v);
+        return BenchmarkResult.Unwrap(result);
     }
 
     /// <summary>
@@ -97,9 +96,7 @@ public class CacheOptimizationBenchmarks
     public async Task<string> Send_Query_CacheHit()
     {
         var result = await _encina.Send(_query).ConfigureAwait(false);
-        return result.Match(
-            Left: _ => string.Empty,
-            Right: v => v);
+        return BenchmarkResult.Unwrap(result);
     }
 
     /// <summary>
@@ -109,7 +106,8 @@ public class CacheOptimizationBenchmarks
     [Benchmark]
     public async Task Publish_Notification_CacheHit()
     {
-        await _encina.Publish(_notification).ConfigureAwait(false);
+        var result = await _encina.Publish(_notification).ConfigureAwait(false);
+        BenchmarkResult.Unwrap(result);
     }
 
     /// <summary>

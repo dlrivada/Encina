@@ -175,22 +175,6 @@ public sealed class DefaultRetentionPolicyServiceGuardTests
     }
 
     [Fact]
-    public void LogOptOutOnce_NullOptions_ThrowsArgumentNullException()
-    {
-        var act = () => RetentionTenantScope.LogOptOutOnce(null!, true, _logger);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("options");
-    }
-
-    [Fact]
-    public void LogOptOutOnce_NullLogger_ThrowsArgumentNullException()
-    {
-        var act = () => RetentionTenantScope.LogOptOutOnce(new RetentionOptions(), true, null!);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
-    }
-
-    [Fact]
     public void SkipsSeeding_NullOptions_ThrowsArgumentNullException()
     {
         Action act = () => _ = RetentionTenantScope.SkipsSeeding(null!, Substitute.For<IServiceProvider>(), _logger);

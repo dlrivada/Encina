@@ -73,9 +73,14 @@ namespace Encina.Tenancy;
 ///         if (tenant is null)
 ///             return TenancyErrors.TenantNotFound(); // fail closed: never the default database
 ///
-///         return string.IsNullOrWhiteSpace(tenant.ConnectionString)
-///             ? GetDefaultConnectionString()
-///             : tenant.ConnectionString;
+///         return tenant.Strategy switch
+///         {
+///             TenantIsolationStrategy.SharedSchema or TenantIsolationStrategy.SchemaPerTenant =>
+///                 GetDefaultConnectionString(),
+///             TenantIsolationStrategy.DatabasePerTenant when !string.IsNullOrWhiteSpace(tenant.ConnectionString) =>
+///                 tenant.ConnectionString,
+///             _ => TenancyErrors.TenantDatabaseNotConfigured() // never the default database
+///         };
 ///     }
 ///
 ///     private Either&lt;EncinaError, string&gt; GetDefaultConnectionString()
@@ -83,7 +88,7 @@ namespace Encina.Tenancy;
 ///         if (!string.IsNullOrWhiteSpace(_options.DefaultConnectionString))
 ///             return _options.DefaultConnectionString;
 ///
-///         return EncinaError.New("No tenant context and no default connection string");
+///         return EncinaError.New("No default connection string configured");
 ///     }
 /// }
 /// </code>
@@ -109,7 +114,10 @@ public interface ITenantConnectionFactory<TConnection>
     /// The caller is responsible for disposing the connection.
     /// </para>
     /// <para>
-    /// Connection resolution order (fail closed):
+    /// Connection resolution order of <see cref="TenantConnectionFactoryBase{TConnection}"/> (fail closed). None of
+    /// the included providers derives from that class today: the factories in the <c>Encina.ADO.*</c>,
+    /// <c>Encina.Dapper.*</c> and <c>Encina.EntityFrameworkCore</c> packages still use the default database for a
+    /// <c>DatabasePerTenant</c> tenant without a connection string, pending the later parts of issue #3686.
     /// <list type="number">
     /// <item>If <paramref name="tenantId"/> provided, use that tenant; otherwise the current tenant from
     /// <see cref="ITenantProvider.GetCurrentTenantId"/></item>
@@ -117,7 +125,12 @@ public interface ITenantConnectionFactory<TConnection>
     /// <c>true</c>; the default connection string only when it is <c>false</c></item>
     /// <item>A tenant the <see cref="ITenantStore"/> does not know: <see cref="TenancyErrors.TenantNotFound"/>, and no
     /// connection is created</item>
-    /// <item>If the tenant has <see cref="TenantInfo.ConnectionString"/>, use it; otherwise the default connection string</item>
+    /// <item>A <see cref="TenantIsolationStrategy.DatabasePerTenant"/> tenant: its <see cref="TenantInfo.ConnectionString"/>,
+    /// or <see cref="TenancyErrors.TenantDatabaseNotConfigured"/> and no connection when it has none</item>
+    /// <item>A <see cref="TenantIsolationStrategy.SharedSchema"/> or
+    /// <see cref="TenantIsolationStrategy.SchemaPerTenant"/> tenant: the default connection string</item>
+    /// <item>A strategy that is not a defined value: <see cref="TenancyErrors.TenantDatabaseNotConfigured"/> and no
+    /// connection</item>
     /// </list>
     /// </para>
     /// </remarks>

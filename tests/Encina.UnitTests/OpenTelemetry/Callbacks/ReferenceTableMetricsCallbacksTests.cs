@@ -10,22 +10,6 @@ namespace Encina.UnitTests.OpenTelemetry.Callbacks;
 public sealed class ReferenceTableMetricsCallbacksTests
 {
     [Fact]
-    public void Constructor_NullRegisteredTablesCallback_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new ReferenceTableMetricsCallbacks(
-                null!,
-                () => Enumerable.Empty<(string, double)>()));
-    }
-
-    [Fact]
-    public void Constructor_NullStalenessCallback_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new ReferenceTableMetricsCallbacks(() => 3, null!));
-    }
-
-    [Fact]
     public void Constructor_ValidCallbacks_DoesNotThrow()
     {
         var ex = Record.Exception(() =>

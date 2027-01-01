@@ -286,6 +286,67 @@ public class ModuleIsolationOptionsGuardTests
         allowed.ShouldContain("lookup");
     }
 
+    // ---- Refused values ----
+
+    /// <summary>
+    /// Verifies that the Strategy setter refuses every value other than DevelopmentValidationOnly,
+    /// including undefined casts.
+    /// </summary>
+    [Theory]
+    [InlineData(ModuleIsolationStrategy.SchemaWithPermissions)]
+    [InlineData(ModuleIsolationStrategy.ConnectionPerModule)]
+    [InlineData((ModuleIsolationStrategy)(-1))]
+    [InlineData((ModuleIsolationStrategy)42)]
+    public void Strategy_UnsupportedValue_ThrowsInvalidOperationException(ModuleIsolationStrategy strategy)
+    {
+        var options = new ModuleIsolationOptions();
+        Should.Throw<InvalidOperationException>(() => options.Strategy = strategy);
+    }
+
+    /// <summary>
+    /// Verifies that the Strategy setter accepts the only supported value.
+    /// </summary>
+    [Fact]
+    public void Strategy_DevelopmentValidationOnly_IsAccepted()
+    {
+        var options = new ModuleIsolationOptions { Strategy = ModuleIsolationStrategy.DevelopmentValidationOnly };
+        options.Strategy.ShouldBe(ModuleIsolationStrategy.DevelopmentValidationOnly);
+    }
+
+    /// <summary>
+    /// Verifies that GeneratePermissionScripts refuses true and accepts false.
+    /// </summary>
+    [Fact]
+    public void GeneratePermissionScripts_OnlyAcceptsFalse()
+    {
+        var options = new ModuleIsolationOptions { GeneratePermissionScripts = false };
+        options.GeneratePermissionScripts.ShouldBeFalse();
+        Should.Throw<InvalidOperationException>(() => options.GeneratePermissionScripts = true);
+    }
+
+    /// <summary>
+    /// Verifies that PermissionScriptsOutputPath refuses any non-null value, including empty and whitespace.
+    /// </summary>
+    [Theory]
+    [InlineData("./scripts")]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void PermissionScriptsOutputPath_NonNull_ThrowsInvalidOperationException(string path)
+    {
+        var options = new ModuleIsolationOptions();
+        Should.Throw<InvalidOperationException>(() => options.PermissionScriptsOutputPath = path);
+    }
+
+    /// <summary>
+    /// Verifies that PermissionScriptsOutputPath accepts null.
+    /// </summary>
+    [Fact]
+    public void PermissionScriptsOutputPath_Null_IsAccepted()
+    {
+        var options = new ModuleIsolationOptions { PermissionScriptsOutputPath = null };
+        options.PermissionScriptsOutputPath.ShouldBeNull();
+    }
+
     // ---- Default property values ----
 
     /// <summary>

@@ -139,11 +139,15 @@ public sealed record FeatureSliceError(
     /// <summary>
     /// Creates an error for registration failure.
     /// </summary>
-    public static FeatureSliceError RegistrationFailed(string sliceName, Exception exception) =>
-        new(
+    public static FeatureSliceError RegistrationFailed(string sliceName, Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+
+        return new(
             $"Failed to register slice '{sliceName}': {exception.Message}",
             "SLICE_REGISTRATION_FAILED",
             sliceName);
+    }
 }
 
 /// <summary>

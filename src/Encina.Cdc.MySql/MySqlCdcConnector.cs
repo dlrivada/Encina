@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Encina.Cdc.Abstractions;
 using Encina.Cdc.Errors;
+using Encina.Cdc.MySql.Diagnostics;
 using LanguageExt;
 using Microsoft.Extensions.Logging;
 using MySqlCdc;
@@ -35,6 +36,7 @@ internal sealed class MySqlCdcConnector : ICdcConnector
     private readonly IMySqlBinlogStatusClient _binlogStatusClient;
     private readonly TimeProvider _timeProvider;
     private readonly Dictionary<long, TableMapEvent> _tableMap = new();
+    private int _transportLogged;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MySqlCdcConnector"/> class.
@@ -93,8 +95,19 @@ internal sealed class MySqlCdcConnector : ICdcConnector
     public async IAsyncEnumerable<Either<EncinaError, ChangeEvent>> StreamChangesAsync(
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        // Options registered by the application are not validated at startup, so check here as well.
+        if (MySqlCdcOptionsValidator.ToSslMode(_options.ReplicationTransportSecurity) is not { } sslMode)
+        {
+            yield return Left(CdcErrors.ConnectionFailed(
+                "MySqlCdcOptions.ReplicationTransportSecurity must be set to a defined value before streaming."));
+            yield break;
+        }
+
+        LogTransportOnce(sslMode);
+
         var client = new BinlogClient(options =>
         {
+            options.SslMode = sslMode;
             options.Hostname = _options.Hostname;
             options.Port = _options.Port;
             options.Username = _options.Username;
@@ -103,60 +116,80 @@ internal sealed class MySqlCdcConnector : ICdcConnector
             options.Blocking = true;
         });
 
-        // Restore position
-        var positionResult = await _positionStore.GetPositionAsync(ConnectorId, cancellationToken)
-            .ConfigureAwait(false);
+        await LogSavedPositionAsync(cancellationToken).ConfigureAwait(false);
 
-        if (positionResult.IsRight)
+        await foreach (var changeEvent in ReadChangesAsync(client, cancellationToken).ConfigureAwait(false))
         {
-            var optPosition = (LanguageExt.Option<CdcPosition>)positionResult;
-            optPosition.IfSome(position =>
-            {
-                if (position is MySqlCdcPosition mysqlPosition)
-                {
-                    if (mysqlPosition.GtidSet is not null)
-                    {
-                        // GTID mode: set starting GTID
-                        CdcLog.PositionRestored(_logger, ConnectorId, position.ToString());
-                    }
-                    else if (mysqlPosition.BinlogFileName is not null)
-                    {
-                        // File/position mode
-                        CdcLog.PositionRestored(_logger, ConnectorId, position.ToString());
-                    }
-                }
-            });
+            yield return changeEvent;
+        }
+    }
+
+    // Logged here, from the options the connector really uses, once per connector instance.
+    private void LogTransportOnce(SslMode sslMode)
+    {
+        if (Interlocked.Exchange(ref _transportLogged, 1) != 0)
+        {
+            return;
+        }
+
+        if (sslMode == SslMode.Disabled)
+        {
+            MySqlCdcLog.ReplicationUnencrypted(_logger, ConnectorId);
         }
         else
         {
-            CdcLog.NoSavedPosition(_logger, ConnectorId);
+            MySqlCdcLog.ReplicationEncryptedWithoutCertificateValidation(_logger, ConnectorId);
         }
+    }
 
-        await foreach (var (header, binlogEvent) in client.Replicate(cancellationToken).ConfigureAwait(false))
+    private async IAsyncEnumerable<Either<EncinaError, ChangeEvent>> ReadChangesAsync(
+        BinlogClient client,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await foreach (var (_, binlogEvent) in client.Replicate(cancellationToken).ConfigureAwait(false))
         {
             if (cancellationToken.IsCancellationRequested)
             {
                 yield break;
             }
 
-            var result = ProcessBinlogEvent(binlogEvent);
-            if (result is not null)
+            foreach (var changeEvent in ProcessBinlogEvent(binlogEvent))
             {
-                foreach (var changeEvent in result)
-                {
-                    yield return changeEvent;
-                }
+                yield return changeEvent;
             }
         }
     }
 
-    private IEnumerable<Either<EncinaError, ChangeEvent>>? ProcessBinlogEvent(IBinlogEvent binlogEvent)
+    private async Task LogSavedPositionAsync(CancellationToken cancellationToken)
+    {
+        var positionResult = await _positionStore.GetPositionAsync(ConnectorId, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (positionResult.IsRight)
+        {
+            ((Option<CdcPosition>)positionResult).IfSome(LogRestoredPosition);
+        }
+        else
+        {
+            CdcLog.NoSavedPosition(_logger, ConnectorId);
+        }
+    }
+
+    private void LogRestoredPosition(CdcPosition position)
+    {
+        if (position is MySqlCdcPosition { GtidSet: not null } or MySqlCdcPosition { BinlogFileName: not null })
+        {
+            CdcLog.PositionRestored(_logger, ConnectorId, position.ToString());
+        }
+    }
+
+    private IEnumerable<Either<EncinaError, ChangeEvent>> ProcessBinlogEvent(IBinlogEvent binlogEvent)
     {
         switch (binlogEvent)
         {
             case TableMapEvent tableMap:
                 _tableMap[tableMap.TableId] = tableMap;
-                return null;
+                return [];
 
             case WriteRowsEvent writeRows:
                 return MapWriteRowsEvent(writeRows);
@@ -168,7 +201,7 @@ internal sealed class MySqlCdcConnector : ICdcConnector
                 return MapDeleteRowsEvent(deleteRows);
 
             default:
-                return null;
+                return [];
         }
     }
 

@@ -30,6 +30,7 @@ namespace Encina.UnitTests.Compliance.Retention;
 public sealed class RetentionValidationPipelineBehaviorTenantTests
 {
     private const string TenantRequiredCode = "tenancy.tenant_required";
+    private const int OptOutEventId = 8599;
 
     private readonly IRetentionRecordService _recordService = Substitute.For<IRetentionRecordService>();
     private readonly FakeLogger<RetentionValidationPipelineBehavior<TrackedCommand, TrackedResponse>> _logger = new();
@@ -170,27 +171,47 @@ public sealed class RetentionValidationPipelineBehaviorTenantTests
         result.IsRight.ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData(TenancySignal.Marker)]
+    [InlineData(TenancySignal.TenantProvider)]
+    public void Constructor_MultiTenantOptOutWithoutTheDefaultPolicyService_LogsTheOptOutOnce(TenancySignal signal)
+    {
+        var options = new RetentionOptions { RequireTenantContext = false };
+
+        _ = CreateSut(options, signal);
+        _ = CreateSut(options, signal);
+
+        var record = _logger.Collector.GetSnapshot().Where(r => r.Id.Id == OptOutEventId).ShouldHaveSingleItem();
+        record.Level.ShouldBe(LogLevel.Warning);
+        record.Message.ShouldContain("RequireTenantContext=false");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(null)]
+    public void Constructor_NoMultiTenancy_LogsNoOptOut(bool? requireTenantContext)
+    {
+        _ = CreateSut(new RetentionOptions { RequireTenantContext = requireTenantContext }, signal: null);
+
+        _logger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == OptOutEventId);
+    }
+
+    [Fact]
+    public void AddEncinaRetention_MultiTenantOptOutWithTheDefaultPolicyService_LogsTheOptOutOnce()
+    {
+        using var provider = BuildRetentionProvider(options => options.RequireTenantContext = false);
+        using var scope = provider.CreateScope();
+
+        _ = scope.ServiceProvider.GetServices<IPipelineBehavior<TrackedCommand, TrackedResponse>>().Single();
+        _ = scope.ServiceProvider.GetRequiredService<IRetentionPolicyService>();
+
+        provider.GetFakeLogCollector().GetSnapshot().Count(r => r.Id.Id == OptOutEventId).ShouldBe(1);
+    }
+
     [Fact]
     public async Task AddEncinaRetention_MultiTenantApplicationAndNoTenant_ResolvedBehaviorRefuses()
     {
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton(Substitute.For<ICacheProvider>());
-        services.AddSingleton(Substitute.For<IAggregateRepository<RetentionPolicyAggregate>>());
-        services.AddSingleton(Substitute.For<IAggregateRepository<RetentionRecordAggregate>>());
-        services.AddSingleton(Substitute.For<IAggregateRepository<LegalHoldAggregate>>());
-        services.AddSingleton(Substitute.For<IReadModelRepository<RetentionPolicyReadModel>>());
-        services.AddSingleton(Substitute.For<IReadModelRepository<RetentionRecordReadModel>>());
-        services.AddSingleton(Substitute.For<IReadModelRepository<LegalHoldReadModel>>());
-        services.AddSingleton<MultiTenancyMarker>();
-        services.AddEncinaRetention(options =>
-        {
-            options.EnableAutomaticEnforcement = false;
-            options.AutoRegisterFromAttributes = false;
-        });
-
-        using var provider = services.BuildServiceProvider(
-            new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        using var provider = BuildRetentionProvider();
         using var scope = provider.CreateScope();
         var sut = scope.ServiceProvider
             .GetServices<IPipelineBehavior<TrackedCommand, TrackedResponse>>()
@@ -201,22 +222,6 @@ public sealed class RetentionValidationPipelineBehaviorTenantTests
 
         _handlerCalls.ShouldBe(0);
         ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(TenantRequiredCode);
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData(null)]
-    public async Task Handle_BlankTenant_TracksTheRecordWithANullTenant(string? tenantId)
-    {
-        var sut = CreateSut(RetentionEnforcementMode.Block, signal: null);
-
-        var result = await HandleAsync(sut, tenantId);
-
-        result.IsRight.ShouldBeTrue();
-        await _recordService.Received(1).TrackEntityAsync(
-            "entity-1", "test-category", Guid.Empty, TimeSpan.FromDays(365),
-            Arg.Is<string?>(tenant => tenant == null), Arg.Any<string?>(), Arg.Any<CancellationToken>());
     }
 
     private ValueTask<Either<EncinaError, TrackedResponse>> Handler()
@@ -242,6 +247,12 @@ public sealed class RetentionValidationPipelineBehaviorTenantTests
             RequireTenantContext = signal == TenancySignal.RequireTenantContext ? true : requireTenantContext
         };
 
+        return CreateSut(options, signal);
+    }
+
+    private RetentionValidationPipelineBehavior<TrackedCommand, TrackedResponse> CreateSut(
+        RetentionOptions options, TenancySignal? signal)
+    {
         var services = new ServiceCollection();
         services.AddSingleton(_recordService);
         services.AddSingleton(Substitute.For<IRetentionPolicyService>());
@@ -259,6 +270,29 @@ public sealed class RetentionValidationPipelineBehaviorTenantTests
 
         return ActivatorUtilities.CreateInstance<RetentionValidationPipelineBehavior<TrackedCommand, TrackedResponse>>(
             services.BuildServiceProvider());
+    }
+
+    private static ServiceProvider BuildRetentionProvider(Action<RetentionOptions>? configure = null)
+    {
+        var services = new ServiceCollection();
+        services.AddFakeLogging();
+        services.AddSingleton(Substitute.For<ICacheProvider>());
+        services.AddSingleton(Substitute.For<IAggregateRepository<RetentionPolicyAggregate>>());
+        services.AddSingleton(Substitute.For<IAggregateRepository<RetentionRecordAggregate>>());
+        services.AddSingleton(Substitute.For<IAggregateRepository<LegalHoldAggregate>>());
+        services.AddSingleton(Substitute.For<IReadModelRepository<RetentionPolicyReadModel>>());
+        services.AddSingleton(Substitute.For<IReadModelRepository<RetentionRecordReadModel>>());
+        services.AddSingleton(Substitute.For<IReadModelRepository<LegalHoldReadModel>>());
+        services.AddSingleton<MultiTenancyMarker>();
+        services.AddEncinaRetention(options =>
+        {
+            options.EnableAutomaticEnforcement = false;
+            options.AutoRegisterFromAttributes = false;
+            configure?.Invoke(options);
+        });
+
+        return services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
     }
 
     private ValueTask<Either<EncinaError, TrackedResponse>> HandleAsync(

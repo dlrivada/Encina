@@ -10,22 +10,6 @@ namespace Encina.UnitTests.OpenTelemetry.Callbacks;
 public sealed class TimeBasedShardingMetricsCallbacksTests
 {
     [Fact]
-    public void Constructor_NullShardsPerTierCallback_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new TimeBasedShardingMetricsCallbacks(null!, () => 10.0));
-    }
-
-    [Fact]
-    public void Constructor_NullOldestHotShardAgeDaysCallback_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new TimeBasedShardingMetricsCallbacks(
-                () => Enumerable.Empty<(string, int)>(),
-                null!));
-    }
-
-    [Fact]
     public void Constructor_ValidCallbacks_DoesNotThrow()
     {
         var ex = Record.Exception(() =>

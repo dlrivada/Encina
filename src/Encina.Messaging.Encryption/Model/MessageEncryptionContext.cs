@@ -49,8 +49,9 @@ public sealed record MessageEncryptionContext
     /// Optional tenant identifier carried with the message.
     /// </summary>
     /// <remarks>
-    /// Currently this property does not influence key selection: the encryption pipeline
-    /// does not call <see cref="Abstractions.ITenantKeyResolver"/>.
+    /// The default provider passes it to <see cref="Security.Encryption.EncryptionContext.TenantId"/>, so the
+    /// payload key is derived per tenant (HKDF-SHA256) and a payload cannot be decrypted under another tenant;
+    /// the same tenant must be supplied to decrypt. It does not call <see cref="Abstractions.ITenantKeyResolver"/>.
     /// </remarks>
     public string? TenantId { get; init; }
 

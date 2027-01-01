@@ -24,6 +24,7 @@ namespace Encina.GuardTests.Compliance.BreachNotification;
 /// </remarks>
 public sealed class BreachDetectionPipelineBehaviorMethodGuardTests
 {
+    [BreachMonitored]
     private sealed record TestCommand(string Data) : IRequest<Unit>;
 
     private readonly IBreachDetector _detector = Substitute.For<IBreachDetector>();
@@ -103,6 +104,26 @@ public sealed class BreachDetectionPipelineBehaviorMethodGuardTests
 
         var ex = await Should.ThrowAsync<ArgumentNullException>(act);
         ex.ParamName.ShouldBe("request");
+    }
+
+    [Fact]
+    public async Task Handle_ValidRequest_DisabledMode_ReturnsHandlerResultWithoutDetecting()
+    {
+        var behavior = new BreachDetectionPipelineBehavior<TestCommand, Unit>(
+            _detector,
+            _breachService,
+            Options.Create(new BreachNotificationOptions { EnforcementMode = BreachDetectionEnforcementMode.Disabled }),
+            _timeProvider,
+            _logger);
+
+        var result = await behavior.Handle(
+            new TestCommand("data"),
+            Substitute.For<IRequestContext>(),
+            () => ValueTask.FromResult(LanguageExt.Either<EncinaError, Unit>.Right(Unit.Default)),
+            CancellationToken.None);
+
+        result.IsRight.ShouldBeTrue();
+        _detector.ReceivedCalls().ShouldBeEmpty();
     }
 
     #endregion

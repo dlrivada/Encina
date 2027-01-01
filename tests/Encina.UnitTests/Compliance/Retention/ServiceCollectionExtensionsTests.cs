@@ -11,6 +11,7 @@ using Encina.Tenancy;
 using LanguageExt;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
@@ -268,10 +269,12 @@ public sealed class ServiceCollectionExtensionsTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AddEncinaRetention_OptedOutUnderTenancy_LogsTheOptOutOnceAndRunsTheHandler(
-        bool replacePolicyService)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AddEncinaRetention_OptedOutUnderTenancy_SeedingAndPipelineLogTheOptOutOnce(
+        bool replacePolicyService, bool autoRegisterFromAttributes)
     {
         var services = new ServiceCollection();
         services.AddLogging(builder => builder.AddFakeLogging());
@@ -291,12 +294,21 @@ public sealed class ServiceCollectionExtensionsTests
         services.AddEncinaRetention(options =>
         {
             options.EnableAutomaticEnforcement = false;
-            options.AutoRegisterFromAttributes = false;
+            options.AutoRegisterFromAttributes = autoRegisterFromAttributes;
+            options.AssembliesToScan.Add(typeof(string).Assembly);
+            options.AddPolicy("opt-out-policy", policy => policy.RetainForDays(30));
             options.RequireTenantContext = false;
         });
 
         using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        var seedingServices = provider.GetServices<IHostedService>().ToList();
+        seedingServices.ShouldHaveSingleItem();
+        foreach (var seeding in seedingServices)
+        {
+            await seeding.StartAsync(CancellationToken.None);
+        }
+
         var handlerCalls = 0;
         for (var request = 0; request < 2; request++)
         {
@@ -318,7 +330,9 @@ public sealed class ServiceCollectionExtensionsTests
         }
 
         handlerCalls.ShouldBe(2);
-        provider.GetFakeLogCollector().GetSnapshot().Count(r => r.Id.Id == 8599).ShouldBe(1);
+        var records = provider.GetFakeLogCollector().GetSnapshot();
+        records.Count(r => r.Id.Id == 8599).ShouldBe(1);
+        records.ShouldNotContain(r => r.Id.Id == 8556);
     }
 
     [RetentionPeriod(Days = 30, DataCategory = "opt-out-category")]

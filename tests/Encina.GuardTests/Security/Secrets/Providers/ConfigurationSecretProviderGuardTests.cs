@@ -41,7 +41,7 @@ public sealed class ConfigurationSecretProviderGuardTests
             Substitute.For<IConfiguration>(),
             NullLogger<ConfigurationSecretProvider>.Instance,
             sectionPath!);
-        Should.Throw<ArgumentException>(act);
+        Should.Throw<ArgumentException>(act).ParamName.ShouldBe("sectionPath");
     }
 
     #endregion
@@ -59,7 +59,8 @@ public sealed class ConfigurationSecretProviderGuardTests
             NullLogger<ConfigurationSecretProvider>.Instance);
 
         var act = () => sut.GetSecretAsync(secretName!).AsTask();
-        await Should.ThrowAsync<ArgumentException>(act);
+        var ex = await Should.ThrowAsync<ArgumentException>(act);
+        ex.ParamName.ShouldBe("secretName");
     }
 
     [Theory]
@@ -73,7 +74,8 @@ public sealed class ConfigurationSecretProviderGuardTests
             NullLogger<ConfigurationSecretProvider>.Instance);
 
         var act = () => sut.GetSecretAsync<object>(secretName!).AsTask();
-        await Should.ThrowAsync<ArgumentException>(act);
+        var ex = await Should.ThrowAsync<ArgumentException>(act);
+        ex.ParamName.ShouldBe("secretName");
     }
 
     [Fact]

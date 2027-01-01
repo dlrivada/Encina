@@ -61,7 +61,7 @@ namespace Encina.Compliance.Retention;
 /// <c>tenancy.tenant_required</c> before the handler runs, in both
 /// <see cref="RetentionEnforcementMode.Block"/> and <see cref="RetentionEnforcementMode.Warn"/>: the
 /// request never reaches its handler. <see cref="RetentionOptions.RequireTenantContext"/> set to
-/// <c>false</c> opts out.
+/// <c>false</c> opts out; in a multi-tenant application that opt-out is logged once.
 /// </para>
 /// </remarks>
 /// <example>
@@ -130,6 +130,9 @@ public sealed class RetentionValidationPipelineBehavior<TRequest, TResponse> : I
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _isMultiTenantApplication = tenantProvider is not null || multiTenancy is not null;
+
+        // The policy service may be the application's own, so the pipeline logs the opt-out it honors itself.
+        RetentionTenantScope.LogOptOutOnce(_options, _isMultiTenantApplication, _logger);
     }
 
     /// <summary>
@@ -167,9 +170,6 @@ public sealed class RetentionValidationPipelineBehavior<TRequest, TResponse> : I
 
         using var activity = RetentionDiagnostics.StartPipelineExecution(requestTypeName, responseTypeName);
         var startTimestamp = Stopwatch.GetTimestamp();
-
-        // Logged here too: the application may have replaced the policy service, which also logs it.
-        RetentionTenantScope.LogOptOutOnce(_options, _isMultiTenantApplication, _logger);
 
         // A tracked request without a required tenant is refused before the handler stores anything.
         if (RetentionTenantScope.RefusesMissingTenant(_options, _isMultiTenantApplication, TenantOf(context)))

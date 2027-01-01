@@ -75,9 +75,11 @@ public sealed class AddEncinaServiceGraphTests
         // different type per SDK) are not AddEncina's own registrations: nothing resolves them unless the
         // host starts, which the host-start tests cover.
         var optionsAssembly = typeof(IOptions<>).Assembly;
+        // IHostedService is enumerable by contract and only the host resolves it, so removing the stream startup
+        // check leaves a valid graph; UngatedStreamStartupCheckTests proves that registration
         return added
             .Where(d => !d.ServiceType.IsGenericType && !d.ServiceType.IsGenericTypeDefinition)
-            .Where(d => d.ServiceType.Assembly != optionsAssembly)
+            .Where(d => d.ServiceType.Assembly != optionsAssembly && d.ServiceType != typeof(IHostedService))
             .GroupBy(d => d.ServiceType)
             .Where(g => g.Count() == 1)
             .Select(g => g.Key)

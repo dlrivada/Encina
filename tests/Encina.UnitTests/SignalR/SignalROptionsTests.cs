@@ -16,9 +16,16 @@ public sealed class SignalROptionsTests
 
         // Assert
         options.EnableNotificationBroadcast.ShouldBeTrue();
-        options.AuthorizationPolicy.ShouldBeNull();
         options.IncludeDetailedErrors.ShouldBeFalse();
         options.JsonSerializerOptions.ShouldBeNull();
+    }
+
+    // Regression for #3366: the option was documented as protecting the hub and nothing read it.
+    // A removed member can only be asserted absent through reflection.
+    [Fact]
+    public void Options_HaveNoUnreadAuthorizationPolicyMember()
+    {
+        typeof(SignalROptions).GetProperty("AuthorizationPolicy").ShouldBeNull();
     }
 
     [Fact]
@@ -32,20 +39,6 @@ public sealed class SignalROptionsTests
 
         // Assert
         options.EnableNotificationBroadcast.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void AuthorizationPolicy_CanBeSet()
-    {
-        // Arrange
-        var options = new SignalROptions();
-        const string policy = "RequireAdmin";
-
-        // Act
-        options.AuthorizationPolicy = policy;
-
-        // Assert
-        options.AuthorizationPolicy.ShouldBe(policy);
     }
 
     [Fact]

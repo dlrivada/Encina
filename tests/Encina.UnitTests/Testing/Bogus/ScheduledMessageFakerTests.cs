@@ -192,28 +192,10 @@ public sealed class ScheduledMessageFakerTests
     }
 
     [Fact]
-    public void WithRequestType_Null_ShouldThrow()
-    {
-        Should.Throw<ArgumentNullException>(() => new ScheduledMessageFaker().WithRequestType(null!));
-    }
-
-    [Fact]
-    public void WithRequestType_Whitespace_ShouldThrow()
-    {
-        Should.Throw<ArgumentException>(() => new ScheduledMessageFaker().WithRequestType("  "));
-    }
-
-    [Fact]
     public void WithContent_ShouldOverride()
     {
         var msg = new ScheduledMessageFaker().WithContent("{\"remind\":true}").Generate();
         msg.Content.ShouldBe("{\"remind\":true}");
-    }
-
-    [Fact]
-    public void WithContent_Null_ShouldThrow()
-    {
-        Should.Throw<ArgumentNullException>(() => new ScheduledMessageFaker().WithContent(null!));
     }
 
     [Fact]

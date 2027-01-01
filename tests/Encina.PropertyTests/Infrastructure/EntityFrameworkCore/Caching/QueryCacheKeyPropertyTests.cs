@@ -107,6 +107,9 @@ public sealed class QueryCacheKeyPropertyTests
         // Property: Different tenant ids → different key
         if (tenant1.Get == tenant2.Get) return true;
 
+        // Skip whitespace-only tenant ids — the generator treats them as empty (no tenant segment)
+        if (string.IsNullOrWhiteSpace(tenant1.Get) || string.IsNullOrWhiteSpace(tenant2.Get)) return true;
+
         var sql = "SELECT * FROM Orders WHERE Active = 1";
         var command1 = CreateCommand(sql);
         var command2 = CreateCommand(sql);

@@ -1,0 +1,1 @@
+- A routing slip step or completion handler that finishes at or after the slip timeout now ends the run as `routingslip.timeout` with compensation, and nothing new starts, even when the expiry timer callback has not run yet (#5870).

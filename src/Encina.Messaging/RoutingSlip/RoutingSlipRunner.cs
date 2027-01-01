@@ -18,6 +18,12 @@ namespace Encina.Messaging.RoutingSlip;
 /// The routing slip runner handles step execution, dynamic route modification,
 /// and compensation on failure.
 /// </para>
+/// <para>
+/// A run is bounded by the slip's own timeout, or by <see cref="RoutingSlipOptions.DefaultTimeout"/>.
+/// The token passed to the steps and the completion handler is cancelled by the caller's token or by
+/// that bound, measured with the runner's <see cref="TimeProvider"/>. A run whose elapsed time has reached
+/// the bound is past it even when the timer that cancels the token has not fired yet.
+/// </para>
 /// </remarks>
 public sealed class RoutingSlipRunner : IRoutingSlipRunner
 {
@@ -72,6 +78,7 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(initialData);
 
+        var startedAt = _timeProvider.GetTimestamp();
         var routingSlipId = Guid.NewGuid();
         var stopwatch = Stopwatch.StartNew();
         var initialStepCount = definition.Steps.Count;
@@ -96,10 +103,16 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
 
         var progress = new StepProgress<TData>(initialData);
 
+        var timeout = definition.Timeout ?? _options.DefaultTimeout;
+        using var expiry = new CancellationTokenSource();
+        using var run = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, expiry.Token);
+        using var timer = StartExpiryTimer(expiry, routingSlipId, timeout);
+        var bound = new RunBound(_timeProvider, startedAt, timeout, expiry.Token, cancellationToken);
+
         try
         {
             // Execute steps until the itinerary is empty
-            var failure = await ExecuteStepsAsync(context, remainingSteps, progress, cancellationToken)
+            var failure = await ExecuteStepsAsync(context, remainingSteps, progress, bound, run.Token)
                 .ConfigureAwait(false);
             if (failure is { } stepError)
             {
@@ -107,16 +120,13 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
                 return stepError;
             }
 
-            // Run completion handler if defined
-            if (definition.OnCompletion is not null)
-            {
-                RoutingSlipLog.CompletionHandlerExecuting(_logger, routingSlipId);
-                await definition.OnCompletion(progress.CurrentData, context, cancellationToken).ConfigureAwait(false);
-                RoutingSlipLog.CompletionHandlerCompleted(_logger, routingSlipId);
-            }
+            // Read before the completion handler: nothing it adds to the itinerary ever runs
+            var stepsAdded = context.StepsAddedCount;
+            var stepsRemoved = context.StepsRemovedCount;
+
+            await CompleteAsync(definition, context, progress.CurrentData, bound, run.Token).ConfigureAwait(false);
 
             stopwatch.Stop();
-            var stepsRemoved = initialStepCount + progress.StepsAdded - progress.StepsExecuted;
 
             RoutingSlipLog.Completed(_logger, routingSlipId, progress.StepsExecuted, stopwatch.Elapsed);
 
@@ -124,29 +134,123 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
                 routingSlipId,
                 progress.CurrentData,
                 progress.StepsExecuted,
-                progress.StepsAdded,
-                stepsRemoved > 0 ? stepsRemoved : 0,
+                stepsAdded,
+                stepsRemoved,
                 stopwatch.Elapsed,
                 activityLog);
         }
-        catch (OperationCanceledException)
-        {
-            RoutingSlipLog.Cancelled(_logger, routingSlipId);
-
-            // Run compensation for completed steps
-            await CompensateAsync(context, CancellationToken.None).ConfigureAwait(false);
-
-            return EncinaErrors.Create(RoutingSlipErrorCodes.HandlerCancelled, ErrorCategory.Cancelled, "Routing slip was cancelled");
-        }
         catch (Exception ex)
         {
-            RoutingSlipLog.Exception(_logger, routingSlipId, ex.GetType().Name, ex.ForLogging());
-
-            // Run compensation for completed steps
-            await CompensateAsync(context, CancellationToken.None).ConfigureAwait(false);
-
-            return EncinaErrors.Create(RoutingSlipErrorCodes.HandlerFailed, ErrorCategory.Internal, ex.Message);
+            return await CompensateInterruptedAsync(context, bound, ex).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Cancels <paramref name="expiry"/> when the time bound elapses. The callbacks that steps and
+    /// the completion handler registered on their token run inside this timer callback, which must
+    /// never throw: with the system clock an exception there ends the process.
+    /// </summary>
+    private ITimer StartExpiryTimer(CancellationTokenSource expiry, Guid routingSlipId, TimeSpan timeout) =>
+        _timeProvider.CreateTimer(
+            _ =>
+            {
+                try
+                {
+                    expiry.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // The run ended while the timer was firing: nothing is left to cancel.
+                }
+                catch (Exception ex)
+                {
+                    RoutingSlipLog.ExpiryCallbackFailed(_logger, routingSlipId, ex.GetBaseException().GetType().Name, ex.ForLogging());
+                }
+            },
+            state: null,
+            timeout,
+            Timeout.InfiniteTimeSpan);
+
+    /// <summary>
+    /// Compensates a run that an exception ended: a cancellation asked by the caller, the expiry of
+    /// the time bound, or else a failure (a step's own cancellation included).
+    /// </summary>
+    private Task<EncinaError> CompensateInterruptedAsync<TData>(
+        RoutingSlipContext<TData> context,
+        RunBound bound,
+        Exception exception)
+        where TData : class
+    {
+        if (exception is OperationCanceledException && bound.Caller.IsCancellationRequested)
+        {
+            RoutingSlipLog.Cancelled(_logger, context.RoutingSlipId);
+
+            var cancelled = EncinaErrors.Create(RoutingSlipErrorCodes.HandlerCancelled, ErrorCategory.Cancelled, "Routing slip was cancelled");
+            return CompensateAsync(context, cancelled);
+        }
+
+        if (bound.Expired)
+        {
+            return CompensateTimedOutAsync(context, bound, exception);
+        }
+
+        RoutingSlipLog.Exception(_logger, context.RoutingSlipId, exception.GetType().Name, exception.ForLogging());
+
+        var failed = EncinaErrors.Create(RoutingSlipErrorCodes.HandlerFailed, ErrorCategory.Internal, exception.Message);
+        return CompensateAsync(context, failed, exception);
+    }
+
+    /// <summary>
+    /// Runs the completion handler, if the slip has one, and ends the run as timed out when the
+    /// time bound elapsed before it finished.
+    /// </summary>
+    private async Task CompleteAsync<TData>(
+        BuiltRoutingSlipDefinition<TData> definition,
+        RoutingSlipContext<TData> context,
+        TData data,
+        RunBound bound,
+        CancellationToken runToken)
+        where TData : class, new()
+    {
+        if (definition.OnCompletion is not null)
+        {
+            // Nothing new starts after the bound, whether or not the caller also cancelled: the
+            // handler of the exception decides which of the two is reported.
+            bound.ThrowIfElapsed();
+
+            RoutingSlipLog.CompletionHandlerExecuting(_logger, context.RoutingSlipId);
+            await definition.OnCompletion(data, context, runToken).ConfigureAwait(false);
+            RoutingSlipLog.CompletionHandlerCompleted(_logger, context.RoutingSlipId);
+        }
+
+        // Work that ignored its token and finished late is still a run that overran its bound.
+        bound.ThrowIfElapsed();
+    }
+
+    /// <summary>
+    /// Compensates a run that an exception ended after its time bound elapsed.
+    /// </summary>
+    private Task<EncinaError> CompensateTimedOutAsync<TData>(
+        RoutingSlipContext<TData> context,
+        RunBound bound,
+        Exception exception)
+        where TData : class
+    {
+        // A cancellation is the expected effect of the expiry; anything else must stay visible.
+        Exception? cause = exception is OperationCanceledException ? null : exception;
+        if (cause is not null)
+        {
+            RoutingSlipLog.Exception(_logger, context.RoutingSlipId, cause.GetType().Name, cause.ForLogging());
+        }
+
+        return CompensateAsync(context, TimedOut(context.RoutingSlipId, bound.Timeout), cause);
+    }
+
+    private EncinaError TimedOut(Guid routingSlipId, TimeSpan timeout)
+    {
+        RoutingSlipLog.TimedOut(_logger, routingSlipId, timeout);
+
+        return EncinaErrors.Create(RoutingSlipErrorCodes.Timeout, ErrorCategory.Timeout, $"Routing slip timed out after {timeout}");
     }
 
     /// <summary>
@@ -160,12 +264,13 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         RoutingSlipContext<TData> context,
         List<RoutingSlipStepDefinition<TData>> remainingSteps,
         StepProgress<TData> progress,
-        CancellationToken cancellationToken)
+        RunBound bound,
+        CancellationToken runToken)
         where TData : class, new()
     {
         while (remainingSteps.Count > 0)
         {
-            var failure = await ExecuteNextStepAsync(context, remainingSteps, progress, cancellationToken)
+            var failure = await ExecuteNextStepAsync(context, remainingSteps, progress, bound, runToken)
                 .ConfigureAwait(false);
             if (failure is not null)
             {
@@ -186,27 +291,29 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         RoutingSlipContext<TData> context,
         List<RoutingSlipStepDefinition<TData>> remainingSteps,
         StepProgress<TData> progress,
-        CancellationToken cancellationToken)
+        RunBound bound,
+        CancellationToken runToken)
         where TData : class, new()
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        runToken.ThrowIfCancellationRequested();
+        bound.ThrowIfElapsed();
 
         // Pop the next step
         var step = remainingSteps[0];
         remainingSteps.RemoveAt(0);
 
-        var stepCountBefore = remainingSteps.Count;
+        var stepsAddedBefore = context.StepsAddedCount;
         RoutingSlipLog.StepExecuting(_logger, context.RoutingSlipId, progress.StepsExecuted + 1, step.Name);
 
-        var stepResult = await step.Execute(progress.CurrentData, context, cancellationToken)
+        var stepResult = await step.Execute(progress.CurrentData, context, runToken)
             .ConfigureAwait(false);
 
         if (stepResult.IsLeft)
         {
-            return await FailStepAsync(context, step, stepResult, progress, cancellationToken).ConfigureAwait(false);
+            return await FailStepAsync(context, step, stepResult, progress, bound).ConfigureAwait(false);
         }
 
-        RecordStepSuccess(context, step, stepResult, remainingSteps, stepCountBefore, progress);
+        RecordStepSuccess(context, step, stepResult, stepsAddedBefore, progress);
         return null;
     }
 
@@ -215,7 +322,7 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         RoutingSlipStepDefinition<TData> step,
         Either<EncinaError, TData> stepResult,
         StepProgress<TData> progress,
-        CancellationToken cancellationToken)
+        RunBound bound)
         where TData : class, new()
     {
         // Step failed - start compensation
@@ -226,18 +333,17 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         // Only the error code: EncinaError.Message can carry personal data (#1259 review).
         RoutingSlipLog.StepFailed(_logger, context.RoutingSlipId, progress.StepsExecuted + 1, step.Name, error.GetCode().IfNone("encina.unknown"));
 
-        // Run compensation for completed steps (in reverse order)
-        await CompensateAsync(context, cancellationToken).ConfigureAwait(false);
+        // A step that answers the cancelled token with a Left is still a timeout.
+        var outcome = bound.Expired ? TimedOut(context.RoutingSlipId, bound.Timeout) : error;
 
-        return error;
+        return await CompensateAsync(context, outcome).ConfigureAwait(false);
     }
 
     private void RecordStepSuccess<TData>(
         RoutingSlipContext<TData> context,
         RoutingSlipStepDefinition<TData> step,
         Either<EncinaError, TData> stepResult,
-        List<RoutingSlipStepDefinition<TData>> remainingSteps,
-        int stepCountBefore,
+        int stepsAddedBefore,
         StepProgress<TData> progress)
         where TData : class, new()
     {
@@ -246,11 +352,10 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
             Right: data => data,
             Left: _ => progress.CurrentData);
 
-        // Track if steps were added during this execution
-        var stepsAddedThisStep = remainingSteps.Count - stepCountBefore;
+        // Log if steps were added during this execution
+        var stepsAddedThisStep = context.StepsAddedCount - stepsAddedBefore;
         if (stepsAddedThisStep > 0)
         {
-            progress.StepsAdded += stepsAddedThisStep;
             RoutingSlipLog.StepsModified(_logger, context.RoutingSlipId, step.Name, stepsAddedThisStep);
         }
 
@@ -266,26 +371,89 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         RoutingSlipLog.StepCompleted(_logger, context.RoutingSlipId, progress.StepsExecuted, step.Name);
     }
 
+    /// <summary>The time bound of one run, told apart from the caller's cancellation.</summary>
+    private readonly record struct RunBound(
+        TimeProvider Clock,
+        long StartedAt,
+        TimeSpan Timeout,
+        CancellationToken Expiry,
+        CancellationToken Caller)
+    {
+        public bool Expired => Elapsed && !Caller.IsCancellationRequested;
+
+        // The elapsed time counts too: the timer callback that cancels Expiry can still be waiting for a thread.
+        private bool Elapsed => Expiry.IsCancellationRequested || Clock.GetElapsedTime(StartedAt) >= Timeout;
+
+        public void ThrowIfElapsed()
+        {
+            if (Elapsed)
+            {
+                throw new OperationCanceledException();
+            }
+        }
+    }
+
     private sealed class StepProgress<TData>(TData initialData)
         where TData : class
     {
         public TData CurrentData { get; set; } = initialData;
 
         public int StepsExecuted { get; set; }
-
-        public int StepsAdded { get; set; }
     }
 
-    private async Task CompensateAsync<TData>(
+    /// <summary>
+    /// Undoes the completed steps and decides what the failed run returns.
+    /// </summary>
+    /// <param name="context">The context of the run.</param>
+    /// <param name="outcome">The error the run returns when every step is undone.</param>
+    /// <param name="cause">The exception that started the compensation, when there is one.</param>
+    /// <returns>
+    /// <paramref name="outcome"/>, or a <see cref="RoutingSlipErrorCodes.CompensationFailed"/>
+    /// error when a step was left undone.
+    /// </returns>
+    private async Task<EncinaError> CompensateAsync<TData>(
         RoutingSlipContext<TData> context,
-        CancellationToken cancellationToken)
+        EncinaError outcome,
+        Exception? cause = null)
+        where TData : class
+    {
+        var undone = await RunCompensationsAsync(context).ConfigureAwait(false);
+
+        if (undone.Count == 0)
+        {
+            return outcome;
+        }
+
+        RoutingSlipLog.CompensationIncomplete(_logger, context.RoutingSlipId, undone.Count);
+
+        return EncinaErrors.Create(
+            RoutingSlipErrorCodes.CompensationFailed,
+            ErrorCategory.Internal,
+            "Routing slip compensation failed: the completed steps were not all undone",
+            cause,
+            new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                [RoutingSlipErrorDetails.TriggerCode] = outcome.GetCode().IfNone("encina.unknown"),
+                [RoutingSlipErrorDetails.CompensationFailures] = undone
+            });
+    }
+
+    /// <summary>
+    /// Runs the compensations in reverse order. Compensations never run under the caller's
+    /// token: completed work must be undone even when the caller has stopped waiting.
+    /// Each one runs at most once and none of their exceptions escapes.
+    /// </summary>
+    /// <returns>The details entry of each step left undone; empty when all were undone.</returns>
+    private async Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> RunCompensationsAsync<TData>(
+        RoutingSlipContext<TData> context)
         where TData : class
     {
         var activityLog = context.GetActivityLog();
+        var undone = new List<IReadOnlyDictionary<string, object?>>();
 
         if (activityLog.Count == 0)
         {
-            return;
+            return undone;
         }
 
         RoutingSlipLog.CompensationStarting(_logger, context.RoutingSlipId, activityLog.Count);
@@ -294,37 +462,72 @@ public sealed class RoutingSlipRunner : IRoutingSlipRunner
         for (var i = activityLog.Count - 1; i >= 0; i--)
         {
             var entry = activityLog[i];
+            var failure = await TryCompensateAsync(context, entry, i + 1, undone.Count > 0).ConfigureAwait(false);
 
-            if (entry.Compensate is null)
+            if (failure is not null)
             {
-                RoutingSlipLog.StepNoCompensation(_logger, i + 1, entry.StepName);
-                continue;
-            }
-
-            try
-            {
-                RoutingSlipLog.StepCompensating(_logger, i + 1, entry.StepName);
-
-                // Use the data state from when this step executed
-                await entry.Compensate(entry.DataAfterExecution, context, cancellationToken)
-                    .ConfigureAwait(false);
-
-                RoutingSlipLog.StepCompensated(_logger, i + 1, entry.StepName);
-            }
-            catch (Exception ex)
-            {
-                RoutingSlipLog.CompensationFailed(_logger, i + 1, entry.StepName, ex.GetType().Name, ex.ForLogging());
-
-                if (!_options.ContinueCompensationOnFailure)
-                {
-                    throw;
-                }
-                // Continue with remaining compensations
+                undone.Add(UndoneStep(i, entry.StepName, failure));
             }
         }
 
-        RoutingSlipLog.CompensationCompleted(_logger, context.RoutingSlipId);
+        if (undone.Count == 0)
+        {
+            RoutingSlipLog.CompensationCompleted(_logger, context.RoutingSlipId);
+        }
+
+        return undone;
     }
+
+    /// <summary>
+    /// Runs the compensation of one step, unless an earlier failure stopped the compensation.
+    /// </summary>
+    /// <returns>
+    /// <see langword="null"/> when the step needs no further action; otherwise the exception type
+    /// name, or <see cref="RoutingSlipErrorCodes.CompensationNotAttempted"/>.
+    /// </returns>
+    private async Task<string?> TryCompensateAsync<TData>(
+        RoutingSlipContext<TData> context,
+        RoutingSlipActivityEntry<TData> entry,
+        int stepNumber,
+        bool earlierFailure)
+        where TData : class
+    {
+        if (entry.Compensate is not { } compensate)
+        {
+            RoutingSlipLog.StepNoCompensation(_logger, stepNumber, entry.StepName);
+            return null;
+        }
+
+        if (earlierFailure && !_options.ContinueCompensationOnFailure)
+        {
+            return RoutingSlipErrorCodes.CompensationNotAttempted;
+        }
+
+        try
+        {
+            RoutingSlipLog.StepCompensating(_logger, stepNumber, entry.StepName);
+
+            // Use the data state from when this step executed
+            await compensate(entry.DataAfterExecution, context, CancellationToken.None).ConfigureAwait(false);
+
+            RoutingSlipLog.StepCompensated(_logger, stepNumber, entry.StepName);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            // Never rethrow: the catch blocks of RunAsync would compensate a second time.
+            RoutingSlipLog.CompensationFailed(_logger, stepNumber, entry.StepName, ex.GetType().Name, ex.ForLogging());
+            return ex.GetType().Name;
+        }
+    }
+
+    private static Dictionary<string, object?> UndoneStep(int stepIndex, string stepName, string failure) =>
+        new(StringComparer.Ordinal)
+        {
+            [RoutingSlipErrorDetails.StepIndex] = stepIndex,
+            [RoutingSlipErrorDetails.StepName] = stepName,
+            [RoutingSlipErrorDetails.Failure] = failure
+        };
 }
 
 /// <summary>
@@ -428,4 +631,22 @@ internal static partial class RoutingSlipLog
         Level = LogLevel.Information,
         Message = "Routing slip {RoutingSlipId} compensation completed")]
     public static partial void CompensationCompleted(ILogger logger, Guid routingSlipId);
+
+    [LoggerMessage(
+        EventId = 11730,
+        Level = LogLevel.Error,
+        Message = "Routing slip {RoutingSlipId} compensation incomplete: {UndoneCount} steps left undone")]
+    public static partial void CompensationIncomplete(ILogger logger, Guid routingSlipId, int undoneCount);
+
+    [LoggerMessage(
+        EventId = 11731,
+        Level = LogLevel.Warning,
+        Message = "Routing slip {RoutingSlipId} timed out after {Timeout}")]
+    public static partial void TimedOut(ILogger logger, Guid routingSlipId, TimeSpan timeout);
+
+    [LoggerMessage(
+        EventId = 11732,
+        Level = LogLevel.Error,
+        Message = "Routing slip {RoutingSlipId}: a cancellation callback threw when the time bound elapsed: {ExceptionType}")]
+    public static partial void ExpiryCallbackFailed(ILogger logger, Guid routingSlipId, string exceptionType, Exception exception);
 }

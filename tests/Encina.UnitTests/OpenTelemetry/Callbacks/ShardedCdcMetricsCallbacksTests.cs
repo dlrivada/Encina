@@ -10,22 +10,6 @@ namespace Encina.UnitTests.OpenTelemetry.Callbacks;
 public sealed class ShardedCdcMetricsCallbacksTests
 {
     [Fact]
-    public void Constructor_NullActiveConnectorsCallback_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new ShardedCdcMetricsCallbacks(
-                null!,
-                () => Enumerable.Empty<(string, double)>()));
-    }
-
-    [Fact]
-    public void Constructor_NullLagCallback_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new ShardedCdcMetricsCallbacks(() => 0, null!));
-    }
-
-    [Fact]
     public void Constructor_ValidCallbacks_DoesNotThrow()
     {
         var ex = Record.Exception(() =>

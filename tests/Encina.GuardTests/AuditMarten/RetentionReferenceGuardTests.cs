@@ -1,6 +1,7 @@
 using Encina.Audit.Marten;
 using Encina.Audit.Marten.Crypto;
 using Encina.Audit.Marten.Projections;
+using Encina.TestInfrastructure.AuditMarten;
 
 using Marten;
 
@@ -18,8 +19,7 @@ public sealed class RetentionReferenceGuardTests
     public async Task Marten_InvalidRetentionReference_ReturnsLeftWithoutQuerying()
     {
         var session = Substitute.For<IDocumentSession>();
-        var sut = new MartenTemporalKeyProvider(
-            session, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+        var sut = AuditMartenTestFactory.CreateTemporalKeyProvider(session);
 
         var result = await sut.DestroyKeysBeforeAsync(DateTime.UtcNow, TemporalKeyGranularity.Monthly, Invalid);
 
@@ -31,14 +31,16 @@ public sealed class RetentionReferenceGuardTests
     public async Task Marten_SessionFailure_ReturnsLeftInsteadOfThrowing()
     {
         var session = Substitute.For<IDocumentSession>();
-        session.When(s => s.Query<TemporalKeyDocument>()).Do(_ => throw new InvalidOperationException("database down"));
-        var sut = new MartenTemporalKeyProvider(
-            session, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+        var own = Substitute.For<IDocumentSession>();
+        session.DocumentStore.LightweightSession(Arg.Any<string>()).Returns(own);
+        own.When(s => s.Query<TemporalKeyDocument>()).Do(_ => throw new InvalidOperationException("database down"));
+        var sut = AuditMartenTestFactory.CreateTemporalKeyProvider(session);
 
         var result = await sut.DestroyKeysBeforeAsync(
             DateTime.UtcNow, TemporalKeyGranularity.Monthly, new RetentionReference("p", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "system"));
 
         result.IsLeft.ShouldBeTrue();
+        own.Received(1).Query<TemporalKeyDocument>();
     }
 
     [Fact]

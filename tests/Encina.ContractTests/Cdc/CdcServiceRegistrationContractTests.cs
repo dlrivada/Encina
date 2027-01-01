@@ -138,6 +138,7 @@ public sealed class CdcServiceRegistrationContractTests
         {
             options.ConnectionString = "Server=localhost;Database=test";
             options.AllowLocalEndpoints = true;
+            options.ReplicationTransportSecurity = MySqlCdcReplicationTransportSecurity.Unencrypted;
         });
 
         // Assert
@@ -162,6 +163,7 @@ public sealed class CdcServiceRegistrationContractTests
         {
             options.ConnectionString = "Server=localhost;Database=test";
             options.AllowLocalEndpoints = true;
+            options.ReplicationTransportSecurity = MySqlCdcReplicationTransportSecurity.Unencrypted;
         });
 
         // Assert

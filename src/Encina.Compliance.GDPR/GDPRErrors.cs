@@ -101,21 +101,27 @@ public static class GDPRErrors
     /// </summary>
     /// <param name="requestType">The request type whose registry lookup failed.</param>
     /// <param name="innerError">The underlying error from the registry.</param>
-    /// <returns>An error indicating registry lookup failure.</returns>
+    /// <returns>
+    /// An error indicating registry lookup failure. Its details hold the code of <paramref name="innerError"/> under
+    /// <c>innerErrorCode</c> (<c>encina.unknown</c> when it has none); the inner message is never copied, because
+    /// it can carry personal data.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="requestType"/> or <paramref name="innerError"/> is <c>null</c>.</exception>
     public static EncinaError RegistryLookupFailed(Type requestType, EncinaError innerError)
     {
+        ArgumentNullException.ThrowIfNull(requestType);
         ArgumentNullException.ThrowIfNull(innerError);
 
         return EncinaErrors.Create(
             code: RegistryLookupFailedCode,
             category: ErrorCategory.Internal,
-            message: $"Failed to look up processing activity for '{requestType.Name}': {innerError.Message}",
+            message: $"Failed to look up processing activity for '{requestType.Name}'.",
             details: new Dictionary<string, object?>
             {
                 [MetadataKeyRequestType] = requestType.FullName,
                 [MetadataKeyStage] = MetadataStageGDPR,
                 ["requirement"] = "registry_access",
-                ["innerError"] = innerError.Message
+                ["innerErrorCode"] = innerError.GetCode().IfNone("encina.unknown")
             });
     }
 

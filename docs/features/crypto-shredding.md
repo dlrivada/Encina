@@ -180,8 +180,8 @@ flowchart TD
     A["IDataErasureExecutor<br/>.EraseAsync"] --> B["MartenEventPersonalDataLocator<br/>.LocateAllDataAsync"]
     B --> B1["Reads the stream, decrypts only the requested<br/>subject's fields, reports nested paths"]
     A --> C["CryptoShredRoutingErasureStrategy"]
-    C -- "Location from the Marten locator" --> C1["CryptoShredErasureStrategy<br/>ISubjectKeyProvider.DeleteSubjectKeysAsync"]
-    C -- "Any other location" --> C2["The IDataErasureStrategy registered<br/>before AddEncinaMartenGdpr"]
+    C -- "Origin = EventStore" --> C1["CryptoShredErasureStrategy<br/>ISubjectKeyProvider.DeleteSubjectKeysAsync"]
+    C -- "Origin = ApplicationStore" --> C2["The IDataErasureStrategy registered<br/>before AddEncinaMartenGdpr"]
     A --> D["Returns ErasureResult<br/>with per-location status"]
 ```
 
@@ -390,8 +390,9 @@ All issues are reported at once. The host does not start; one `CryptoShreddingCo
 | `ProjectionSkipsSerializationErrors` | Marten's `Projections.Errors.SkipSerializationErrors` is `true` |
 | `ErasureStrategyBypassed` | The resolved `IDataErasureStrategy` is not the crypto-shredding router: a strategy was registered after `AddEncinaMartenGdpr` |
 | `PersonalDataLocatorBypassed` | More than one `IPersonalDataLocator` is registered and the resolved one (the last registration) is not a `CompositePersonalDataLocator` that reaches every registered locator type, nested composites included; the message and `ComponentType` list the full names of the types left out |
+| `InMemoryKeyStoreOutsideDevelopment` | `InMemorySubjectKeyProvider` is the resolved key store and the host environment is not Development (or no `IHostEnvironment` is registered); there is no switch to allow it, and the check runs even with `ValidateOnStartup = false` |
 
-Startup also logs warning 8478 when a subject-id property is itself marked `[PersonalData]` (use pseudonymous ids), and warning 8484 when the in-memory key store is in use. With `ValidateOnStartup = false` the validator logs the opt-out at Warning (EventId 8462) and returns; misconfigured types then fail on first use and the installation check still runs on the first write.
+Startup also logs warning 8478 when a subject-id property is itself marked `[PersonalData]` (use pseudonymous ids), and warning 8484 when the in-memory key store is in use in Development (outside Development it fails startup instead, see the in-memory key store note under the key providers table; that check also runs with `ValidateOnStartup = false`). With `ValidateOnStartup = false` the validator logs the opt-out at Warning (EventId 8462) and returns; misconfigured types then fail on first use and the installation check still runs on the first write.
 
 ### Fail-closed serialization
 
@@ -480,7 +481,7 @@ Marten's continuous projections skip serialization errors by default, which woul
 
 | Provider | Registration | Persistence |
 |----------|-------------|-------------|
-| `InMemorySubjectKeyProvider` | `UsePostgreSqlKeyStore = false` (default) | Process lifetime |
+| `InMemorySubjectKeyProvider` | `UsePostgreSqlKeyStore = false` (default) | Process lifetime; Development only, fails host startup elsewhere |
 | `PostgreSqlSubjectKeyProvider` | `UsePostgreSqlKeyStore = true` | Marten document store |
 
 `SubjectEncryptionKey` carries `Version` and `KeyMaterial`, read together, so the version in the token always names the key that encrypted the value. A custom `ISubjectKeyProvider` must return key and version from one read of its store; both built-in providers do. It must also follow the deletion rules in [Forgetting a Subject](#forgetting-a-subject).
@@ -494,7 +495,7 @@ The serializer reaches the provider through `IServiceScopeFactory`, in a DI scop
 - A repeated `DeleteSubjectKeysAsync` for a forgotten subject deletes any key document still present (EventId 8469 when it finds some) and returns the error code `crypto.subject_forgotten`. A subject that has no key and was never forgotten returns `crypto.subject_has_no_keys`, and no forgotten marker is written.
 - `InMemorySubjectKeyProvider` returns copies of key material, so erasure, which zeroes the stored keys, never alters a key a caller still holds.
 
-**In-memory key store and restarts.** `InMemorySubjectKeyProvider` is the default and loses every key when the process restarts, while the events persist. Afterwards every older crypto field fails to read with `KeyUnavailable` (and with `IntegrityCheckFailed` once a new version 1 key has been created for that subject); it does not read as the placeholder, and a subject forgotten before the restart is no longer known as forgotten (erasing it again returns `crypto.subject_has_no_keys` unless a new key has been created). Use the PostgreSQL store in production. Startup logs warning 8484 when the in-memory store is resolved, and the health check reports `keyProviderType`. A durable default is tracked in [#1191](https://github.com/dlrivada/Encina/issues/1191).
+**In-memory key store and restarts.** `InMemorySubjectKeyProvider` is the default and loses every key when the process restarts, while the events persist. Afterwards every older crypto field fails to read with `KeyUnavailable` (and with `IntegrityCheckFailed` once a new version 1 key has been created for that subject); it does not read as the placeholder, and a subject forgotten before the restart is no longer known as forgotten (erasing it again returns `crypto.subject_has_no_keys` unless a new key has been created). Outside the Development environment (also when `IHostEnvironment` is not registered) the in-memory store fails host startup with `CryptoShreddingConfigurationException`, whose `Problem` is `CryptoShreddingConfigurationProblem.InMemoryKeyStoreOutsideDevelopment`, and logs EventId 8471 (Critical). There is no switch to allow it, and the check runs even with `ValidateOnStartup = false`. The check runs when the host starts (hosted lifecycle `StartingAsync`), so a bare `BuildServiceProvider()` without starting the host does not run it, and it looks at the resolved `ISubjectKeyProvider`, so an in-memory store wrapped in a decorator or adapter is not detected. Set `UsePostgreSqlKeyStore = true` to run anywhere else. In Development the host starts and logs warning 8484. The health check reports `keyProviderType`. A durable default is tracked in [#1191](https://github.com/dlrivada/Encina/issues/1191).
 
 ---
 
@@ -564,15 +565,15 @@ services.AddEncinaMartenGdpr(options =>
 });
 ```
 
-- **`MartenEventPersonalDataLocator`** (`IPersonalDataLocator`, added to the registrations): reads the event store and returns one `PersonalDataLocation` per non-null crypto field of the requested subject. `FieldName` is the path of the field: a top-level property keeps its bare name, nested members use dots, sequence elements `[]`, dictionary values `{}` (`Email`, `Contact.Email`, `Items[].Note`, `Notes{}.Text`). A path never contains an index or a key. `ErasureScope.SpecificFields` matches the full path. The locator decrypts only the fields of the requested subject, so an unreadable event of another subject does not block access, portability or erasure. It returns `Left(crypto.serializer_unsupported)` when the store serializer is not the crypto-shredding serializer, and `Left(crypto.key_store_error)` when reading the requested subject's data fails; it never reports a partial inventory.
-- **`CryptoShredErasureStrategy`**: deletes the subject's keys. It is idempotent: a `crypto.subject_forgotten` result counts as success (EventId 8480), so several locations of one subject do not report failures. A `crypto.subject_has_no_keys` result fails the field, which is not counted as erased.
-- **`CryptoShredRoutingErasureStrategy`** (internal, registered as `IDataErasureStrategy`): the DSR executor applies one strategy to every location, so this router sends the locations produced by the Marten locator to `CryptoShredErasureStrategy` and every other location to the strategy that was registered before `AddEncinaMartenGdpr`, or fails with `crypto.erasure_strategy_missing` when there is none. The router recognises Marten locations first by the marker the Marten locator puts on each `PersonalDataLocation` instance; a location without the marker (copied or rehydrated between locate and erase) whose `EntityType` is, or reaches, a `[CryptoShredded]` owner is still crypto-shredded, and one whose entity type cannot be classified fails instead of reaching the inner strategy.
+- **`MartenEventPersonalDataLocator`** (`IPersonalDataLocator`, added to the registrations): reads the event store and returns one `PersonalDataLocation` per non-null crypto field of the requested subject, with `SubjectId` set to that subject and `Origin` set to `PersonalDataOrigin.EventStore`. `FieldName` is the path of the field: a top-level property keeps its bare name, nested members use dots, sequence elements `[]`, dictionary values `{}` (`Email`, `Contact.Email`, `Items[].Note`, `Notes{}.Text`). A path never contains an index or a key. `ErasureScope.SpecificFields` matches the full path. The locator decrypts only the fields of the requested subject, so an unreadable event of another subject does not block access, portability or erasure. It returns `Left(crypto.serializer_unsupported)` when the store serializer is not the crypto-shredding serializer, and `Left(crypto.key_store_error)` when reading the requested subject's data fails; it never reports a partial inventory.
+- **`CryptoShredErasureStrategy`**: deletes the keys of `PersonalDataLocation.SubjectId` (never of `EntityId`). A location whose `Origin` is not `EventStore` fails with `dsr.location_origin_not_event_store` and no key is destroyed. An event-store location whose entity type neither declares nor reaches a `[CryptoShredded]` property is refused with `dsr.location_not_crypto_shredded` and no key is destroyed. It is idempotent: a `crypto.subject_forgotten` result counts as success (EventId 8480), so several locations of one subject do not report failures. A `crypto.subject_has_no_keys` result fails the field, which is not counted as erased.
+- **`CryptoShredRoutingErasureStrategy`** (internal, registered as `IDataErasureStrategy`): the DSR executor applies one strategy to every location, so this router decides by `PersonalDataLocation.Origin` alone. `EventStore` goes to `CryptoShredErasureStrategy`. `ApplicationStore` goes to the strategy that was registered before `AddEncinaMartenGdpr`, or fails with `crypto.erasure_strategy_missing` when there is none. Any other value fails with `dsr.location_origin_unknown`. The entity type plays no part in the routing, and copies of a location keep their route. Every `IPersonalDataLocator` of your own must therefore set `Origin`, and `SubjectId` too: see [what a locator must set](data-subject-rights.md#what-a-locator-must-set). The design reason is in [ADR-034](../architecture/adr/034-crypto-shredding-through-the-stj-contract.md).
 
 Registration order:
 
 | You register | Before `AddEncinaMartenGdpr` | After `AddEncinaMartenGdpr` |
 |--------------|------------------------------|-----------------------------|
-| A custom `IDataErasureStrategy` | It becomes the router's inner strategy and receives only locations of other locators | It bypasses the router: startup stops with `ErasureStrategyBypassed` |
+| A custom `IDataErasureStrategy` | It becomes the router's inner strategy and receives only `ApplicationStore` locations | It bypasses the router: startup stops with `ErasureStrategyBypassed` |
 | Another `IPersonalDataLocator` | The Marten locator, registered later, shadows it: startup stops with `PersonalDataLocatorBypassed` unless a composite registered last reaches both | It shadows the Marten locator: same failure unless a composite registered last reaches both |
 | `AddEncinaDataSubjectRights` | Its default strategy becomes the inner strategy | Its `TryAdd` is a no-op |
 
@@ -597,7 +598,7 @@ services.AddScoped<IPersonalDataLocator>(sp => new CompositePersonalDataLocator(
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `UsePostgreSqlKeyStore` | `bool` | `false` | Use PostgreSQL-backed key storage |
+| `UsePostgreSqlKeyStore` | `bool` | `false` | Use PostgreSQL-backed key storage; required outside Development, where the in-memory key store fails host startup |
 | `AnonymizedPlaceholder` | `string` | `"[REDACTED]"` | Placeholder for forgotten data |
 | `KeyRotationDays` | `int` | `90` | Recommended rotation interval (informational) |
 | `ValidateOnStartup` | `bool` | `true` | Run the startup validation; `false` is a logged opt-out (EventId 8462) |
@@ -705,7 +706,7 @@ Event IDs 8450-8499 are registered as `EventIdRanges.MartenGDPRCryptoShredding`.
 | 8468 | concurrent key write resolved to the stored key | Warning |
 | 8469 | leftover keys erased on a repeated erasure | Warning |
 | 8470 | `StartupValidationFailed` | Error |
-| 8471 | `CryptoShreddingInfrastructureInvalid` | Critical |
+| 8471 | `CryptoShreddingInfrastructureInvalid` (also logged when the in-memory key store is resolved outside Development, which then fails startup) | Critical |
 | 8472 | `StartupTypeLoadPartial` | Warning |
 | 8473 | `OpenGenericCheckDeferred` | Debug |
 | 8474 | `ForgottenSubjectTombstoneWritten` | Debug |
@@ -718,7 +719,7 @@ Event IDs 8450-8499 are registered as `EventIdRanges.MartenGDPRCryptoShredding`.
 | 8481 | `PersonalDataLocateStarted` | Debug |
 | 8482 | `PersonalDataLocateCompleted` | Debug |
 | 8483 | `PersonalDataLocateFailed` | Error |
-| 8484 | `InMemoryKeyStoreInUse` | Warning |
+| 8484 | `InMemoryKeyStoreInUse` (Development only) | Warning |
 
 Messages 8450-8469 are defined in `Diagnostics/CryptoShreddingLogMessages.cs`, 8470-8484 in `Diagnostics/CryptoShreddingLog.cs`. 8464 and 8465 are defined but not called yet.
 
@@ -759,7 +760,7 @@ Key providers and the DSR strategies follow the Railway Oriented Programming pat
 | `crypto.envelope_malformed` | A stored value is neither a `cs2` token nor the tombstone |
 | `crypto.integrity_check_failed` | Authentication tag or associated data did not match |
 | `crypto.serializer_unsupported` | The Marten store serializer is not the crypto-shredding serializer |
-| `crypto.erasure_strategy_missing` | A non-Marten location reached the erasure router and no other strategy is registered |
+| `crypto.erasure_strategy_missing` | An `ApplicationStore` location reached the erasure router and no other strategy is registered |
 
 Serialization and deserialization do not return these as `Either` values: they throw the exceptions described in [The three exceptions](#the-three-exceptions), which carry the key-provider error code in `ErrorCode`.
 
@@ -771,7 +772,7 @@ Serialization and deserialization do not return these as `Either` values: they t
 2. **Always co-locate `[PersonalData]` with `[CryptoShredded]`**: required for validation and DSR integration.
 3. **Use pseudonymous subject ids** (a GUID or an opaque id), never an email address or a name. The subject id is stored in the clear in the same document and in key stores; a subject-id property marked `[PersonalData]` logs warning 8478. Do not key event streams by a personal identifier either.
 4. **Give every value object its own subject-id property.** A nested value object that holds `[CryptoShredded]` data repeats the subject id; there is no ancestor lookup.
-5. **Use the PostgreSQL key store in production**: `InMemorySubjectKeyProvider` loses keys on restart and older data then fails to read.
+5. **Use the PostgreSQL key store outside Development**: `InMemorySubjectKeyProvider` loses keys on restart and older data then fails to read, so the host refuses to start with it outside Development (once the host is started).
 6. **Rotate keys periodically**: configure `KeyRotationDays` and implement a rotation schedule.
 7. **Keep `ValidateOnStartup` on**: it catches misconfigured types and wiring at startup instead of on first use.
 8. **Enable the health check in production**: it detects a replaced or bypassed contract modifier.
@@ -785,7 +786,7 @@ Serialization and deserialization do not return these as `Either` values: they t
 
 The package is covered by unit, guard, property, contract, integration and benchmark tests in the consolidated test projects. Coverage is per flag and measured, not typed here: see the [coverage dashboard](https://dlrivada.github.io/Encina/coverage/) and the [coverage methodology](../testing/coverage-measurement-methodology.md).
 
-Use `InMemorySubjectKeyProvider` (the default) for unit and integration tests; it provides the same API as the PostgreSQL provider without requiring a database. The full lifecycle (serialize, forget, verify redaction) runs against PostgreSQL through Testcontainers.
+Use `InMemorySubjectKeyProvider` (the default) for unit and integration tests; it provides the same API as the PostgreSQL provider without requiring a database. A test that starts a host needs the Development environment: with the in-memory store the host fails at startup in any other environment, and a Generic Host defaults to Production. The full lifecycle (serialize, forget, verify redaction) runs against PostgreSQL through Testcontainers.
 
 ---
 
@@ -842,7 +843,7 @@ A `CryptoShreddingConfigurationException` instead means a type is misconfigured;
 - **Erasure is subject-wide** ([#1144](https://github.com/dlrivada/Encina/issues/1144)).
 - **Key lifecycle events are not published.** `PublishEvents` is reserved; `SubjectForgottenEvent` and `SubjectKeyRotatedEvent` exist but nothing publishes them yet.
 - **Metadata queries return tokens, not values**: protected fields of the events they return stay as stored `cs2` tokens (see [Projection Handling](#projection-handling)). Do not append or store these events again: the write path would encrypt the token as if it were plaintext. Read business data through the event stream.
-- **In-memory key store** loses keys on restart ([#1191](https://github.com/dlrivada/Encina/issues/1191)).
+- **In-memory key store** loses keys on restart: outside Development the host refuses to start with it (there is no switch to allow it), and in Development the keys are still lost on restart ([#1191](https://github.com/dlrivada/Encina/issues/1191)).
 
 ---
 

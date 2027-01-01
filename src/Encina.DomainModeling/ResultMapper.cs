@@ -163,13 +163,17 @@ public sealed record MappingError(
     /// <summary>
     /// Creates an error for when the mapping operation fails unexpectedly.
     /// </summary>
-    public static MappingError OperationFailed<TSource, TTarget>(Exception exception) =>
-        new(
+    public static MappingError OperationFailed<TSource, TTarget>(Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+
+        return new(
             $"Mapping operation failed: {exception.Message}",
             "MAPPING_OPERATION_FAILED",
             typeof(TSource),
             typeof(TTarget),
             InnerException: exception);
+    }
 }
 
 /// <summary>

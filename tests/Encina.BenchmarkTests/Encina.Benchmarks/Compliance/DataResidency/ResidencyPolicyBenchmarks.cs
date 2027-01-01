@@ -188,6 +188,7 @@ public class ResidencyPolicyBenchmarks
 
         services.AddEncinaDataResidency(options =>
         {
+            options.DefaultRegion = RegionRegistry.DE;
             options.EnforcementMode = DataResidencyEnforcementMode.Block;
             options.AutoRegisterFromAttributes = false;
         });
