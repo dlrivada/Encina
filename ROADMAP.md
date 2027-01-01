@@ -783,7 +783,7 @@ Key deliverables:
 | Feature | Reason |
 |---------|--------|
 | Generic Variance | Conflicts with "explicit over implicit" principle |
-| EncinaResult wrapper | `Either<L,R>` from LanguageExt is sufficient |
+| Wrapper over LanguageExt `Either` | ADR-004 rejected a wrapper; ADR-064 instead replaces `Either` with Encina's own `Result<T>` union, tracked in [#3667](https://github.com/dlrivada/Encina/issues/3667) |
 | API Versioning Helpers [#54](https://github.com/dlrivada/Encina/issues/54) | `Asp.Versioning` already provides complete HTTP-level versioning; handler-level versioning is redundant |
 
 ## Deferred to Post-1.0
