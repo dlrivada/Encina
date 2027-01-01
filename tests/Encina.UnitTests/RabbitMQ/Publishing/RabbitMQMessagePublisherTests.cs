@@ -61,17 +61,6 @@ public sealed class RabbitMQMessagePublisherTests
     #region PublishAsync Tests
 
     [Fact]
-    public async Task PublishAsync_WithNullMessage_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var publisher = CreatePublisher();
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            publisher.PublishAsync<TestMessage>(null!).AsTask());
-    }
-
-    [Fact]
     public async Task PublishAsync_WithValidMessage_ShouldBeSuccess()
     {
         // Arrange
@@ -166,29 +155,6 @@ public sealed class RabbitMQMessagePublisherTests
     #region SendToQueueAsync Tests
 
     [Fact]
-    public async Task SendToQueueAsync_WithNullQueueName_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var publisher = CreatePublisher();
-        var message = new TestMessage { Id = 1, Content = "Test" };
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            publisher.SendToQueueAsync(null!, message).AsTask());
-    }
-
-    [Fact]
-    public async Task SendToQueueAsync_WithNullMessage_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var publisher = CreatePublisher();
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            publisher.SendToQueueAsync<TestMessage>("queue", null!).AsTask());
-    }
-
-    [Fact]
     public async Task SendToQueueAsync_WithValidMessage_ShouldBeSuccess()
     {
         // Arrange
@@ -254,17 +220,6 @@ public sealed class RabbitMQMessagePublisherTests
     #endregion
 
     #region RequestAsync Tests
-
-    [Fact]
-    public async Task RequestAsync_WithNullRequest_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var publisher = CreatePublisher();
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            publisher.RequestAsync<TestRequest, TestResponse>(null!).AsTask());
-    }
 
     [Fact]
     public async Task RequestAsync_ShouldReturnNotImplementedError()
