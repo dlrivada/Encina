@@ -98,6 +98,23 @@ public sealed class AIActAutoRegistrationHostedServiceHostTests
         Records(host).ShouldNotContain(r => r.Message.Contains("completed", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task Start_CancelledWhileSkippingKnownSystems_Propagates()
+    {
+        using var cts = new CancellationTokenSource();
+        _registry.IsRegistered(Arg.Any<string>()).Returns(_ =>
+        {
+            cts.Cancel();
+            return true;
+        });
+        using var host = BuildHost();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => host.StartAsync(cts.Token));
+
+        _registry.Received(1).IsRegistered(Arg.Any<string>());
+        Records(host).ShouldNotContain(r => r.Message.Contains("completed", StringComparison.Ordinal));
+    }
+
     private IHost BuildHost()
     {
         var builder = Host.CreateApplicationBuilder();
