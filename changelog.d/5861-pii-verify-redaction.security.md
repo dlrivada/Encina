@@ -1,0 +1,1 @@
+- `PIIMasker` verifies on the copy a member redacted by a sensitive field pattern also for a type with its own `JsonConverter` and for a public `readonly` field included with `[JsonInclude]`; when the redacted value cannot be confirmed, masking fails closed with an `InvalidOperationException` naming the type and the member, never a value (#5861).
