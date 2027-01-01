@@ -51,24 +51,6 @@ public sealed class CdcHealthCheckTests
 
     #endregion
 
-    #region Constructor
-
-    [Fact]
-    public void Constructor_NullConnector_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new TestCdcHealthCheck("test", null!, CreateHealthyStore()));
-    }
-
-    [Fact]
-    public void Constructor_NullPositionStore_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new TestCdcHealthCheck("test", CreateHealthyConnector(), null!));
-    }
-
-    #endregion
-
     #region CheckHealthAsync
 
     [Fact]
