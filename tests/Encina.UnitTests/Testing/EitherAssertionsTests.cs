@@ -592,5 +592,42 @@ public sealed class EitherAssertionsTests
         constraint.Value.Message.ShouldContain("Name");
     }
 
+    [Theory]
+    [InlineData("Email")]
+    [InlineData("email")]
+    public void ShouldBeValidationErrorForProperty_WhenPropertyOnlyInDetailsList_ReturnsError(string propertyName)
+    {
+        // Arrange
+        Either<EncinaError, int> result = ValidationErrorWithDetails(
+            new ValidationError(null, "The request is not valid"),
+            new ValidationError("Email", "Value is required"));
+
+        // Act
+        var error = result.ShouldBeValidationErrorForProperty(propertyName);
+
+        // Assert
+        error.Message.ShouldBe("Validation failed");
+    }
+
+    [Fact]
+    public void ShouldBeValidationErrorForProperty_WhenPropertyAbsentFromDetailsListAndMessage_Throws()
+    {
+        // Arrange
+        Either<EncinaError, int> result = ValidationErrorWithDetails(
+            new ValidationError(null, "The request is not valid"),
+            new ValidationError("Name", "Value is required"));
+
+        // Act
+        Action act = () => result.ShouldBeValidationErrorForProperty("Email");
+
+        // Assert
+        Should.Throw<Xunit.Sdk.TrueException>(act);
+    }
+
+    private static EncinaError ValidationErrorWithDetails(params ValidationError[] fieldErrors)
+        => EncinaErrors.Validation(
+            "Validation failed",
+            new Dictionary<string, object?> { [EncinaErrorMetadataKeys.ValidationErrors] = fieldErrors });
+
     #endregion
 }

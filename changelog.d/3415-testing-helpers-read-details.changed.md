@@ -1,0 +1,1 @@
+- The `Encina.Testing` validation property assertions (`ShouldBeValidationErrorForProperty`, `ThenValidationError`, and the collection and scenario variants) now match the field errors returned by `GetValidationErrors()` first, so a property is found even when the error message does not name it (#3415).
