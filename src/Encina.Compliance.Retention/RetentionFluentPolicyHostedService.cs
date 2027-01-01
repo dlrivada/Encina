@@ -17,8 +17,10 @@ namespace Encina.Compliance.Retention;
 /// Hosted service that creates fluent-configured retention policies in the store at startup.
 /// </summary>
 /// <remarks>
-/// This service is only registered when fluent policies are configured via
-/// <see cref="RetentionOptions.AddPolicy"/> and auto-registration from attributes is disabled.
+/// This service is registered when auto-registration from attributes is disabled and either fluent
+/// policies are configured via <see cref="RetentionOptions.AddPolicy"/> or
+/// <see cref="RetentionOptions.RequireTenantContext"/> is <c>false</c> (with no policies it only logs the
+/// opt-out).
 /// When auto-registration is enabled, the <see cref="RetentionAutoRegistrationHostedService"/>
 /// handles both attribute-discovered and fluent-configured policies.
 /// <para>
@@ -62,8 +64,13 @@ internal sealed class RetentionFluentPolicyHostedService : IHostedService
 
         if (skipsSeeding)
         {
-            _logger.RetentionSeedingSkippedUnderTenancy(
-                nameof(RetentionFluentPolicyHostedService), _descriptor.Policies.Count);
+            // The same category configured twice is one policy to create.
+            var categoryCount = _descriptor.Policies
+                .Select(p => p.DataCategory)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Count();
+
+            _logger.RetentionSeedingSkippedUnderTenancy(nameof(RetentionFluentPolicyHostedService), categoryCount);
             return;
         }
 

@@ -46,6 +46,9 @@ public static class ServiceCollectionExtensions
     /// <item>Health check: Only registered when <see cref="RetentionOptions.AddHealthCheck"/> is <c>true</c></item>
     /// <item>Enforcement service: Only registered when <see cref="RetentionOptions.EnableAutomaticEnforcement"/> is <c>true</c></item>
     /// <item>Auto-registration: Only registered when <see cref="RetentionOptions.AutoRegisterFromAttributes"/> is <c>true</c></item>
+    /// <item>Startup policy service without attribute registration: registered when policies are configured with
+    /// <see cref="RetentionOptions.AddPolicy"/>, or when <see cref="RetentionOptions.RequireTenantContext"/> is <c>false</c>,
+    /// so that the opt-out is logged at startup</item>
     /// </list>
     /// </para>
     /// <para>
@@ -171,6 +174,13 @@ public static class ServiceCollectionExtensions
                 services.TryAddSingleton(new RetentionAutoRegistrationDescriptor(assembliesToScan));
                 services.AddHostedService<RetentionFluentPolicyHostedService>();
             }
+        }
+        else if (!options.AutoRegisterFromAttributes && options.RequireTenantContext == false)
+        {
+            // Nothing to seed, but the explicit opt-out must still be logged at startup. TryAdd keeps
+            // the policies of an earlier call.
+            services.TryAddSingleton(new RetentionFluentPolicyDescriptor([]));
+            services.AddHostedService<RetentionFluentPolicyHostedService>();
         }
     }
 }
