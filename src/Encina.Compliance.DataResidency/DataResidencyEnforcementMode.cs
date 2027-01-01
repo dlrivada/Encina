@@ -39,7 +39,8 @@ public enum DataResidencyEnforcementMode
     /// <remarks>
     /// Useful during migration or testing phases when data residency enforcement is being
     /// gradually introduced. All violations are logged at Warning level with full region
-    /// and policy details.
+    /// and policy details. Exception: a request marked <c>[NoCrossBorderTransfer]</c> is denied in
+    /// this mode too when its region is not the home region or cannot be resolved.
     /// </remarks>
     Warn = 1,
 
