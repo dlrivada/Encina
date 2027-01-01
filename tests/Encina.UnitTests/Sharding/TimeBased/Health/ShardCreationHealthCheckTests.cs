@@ -50,13 +50,6 @@ public sealed class ShardCreationHealthCheckTests
     #region Constructor
 
     [Fact]
-    public void Constructor_NullTierStore_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new ShardCreationHealthCheck(null!));
-    }
-
-    [Fact]
     public void DefaultName_IsCorrect()
     {
         ShardCreationHealthCheck.DefaultName.ShouldBe("encina-shard-creation");

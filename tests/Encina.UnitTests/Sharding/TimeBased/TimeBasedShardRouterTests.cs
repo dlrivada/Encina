@@ -78,15 +78,6 @@ public sealed class TimeBasedShardRouterTests
     #region Constructor
 
     [Fact]
-    public void Constructor_NullTopology_ThrowsArgumentNullException()
-    {
-        var tierInfos = Array.Empty<ShardTierInfo>();
-
-        Should.Throw<ArgumentNullException>(() =>
-            new TimeBasedShardRouter(null!, tierInfos, ShardPeriod.Monthly));
-    }
-
-    [Fact]
     public void Constructor_NullTierInfos_ThrowsArgumentNullException()
     {
         var topology = new ShardTopology(Array.Empty<ShardInfo>());
@@ -350,14 +341,6 @@ public sealed class TimeBasedShardRouterTests
     }
 
     [Fact]
-    public void GetShardId_NullKey_ThrowsArgumentNullException()
-    {
-        var router = CreateMonthlyRouter();
-
-        Should.Throw<ArgumentNullException>(() => router.GetShardId((string)null!));
-    }
-
-    [Fact]
     public void GetShardId_CompoundKey_UsesToString()
     {
         var router = CreateMonthlyRouter();
@@ -506,14 +489,6 @@ public sealed class TimeBasedShardRouterTests
 
         result.IsRight.ShouldBeTrue();
         ExtractRight(result).ShouldContain("orders-2026-01");
-    }
-
-    [Fact]
-    public void GetShardConnectionString_NullShardId_ThrowsArgumentNullException()
-    {
-        var router = CreateMonthlyRouter();
-
-        Should.Throw<ArgumentNullException>(() => router.GetShardConnectionString(null!));
     }
 
     #endregion

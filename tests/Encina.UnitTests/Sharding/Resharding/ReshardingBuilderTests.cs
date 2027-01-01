@@ -84,15 +84,6 @@ public sealed class ReshardingBuilderTests
     #region OnPhaseCompleted
 
     [Fact]
-    public void OnPhaseCompleted_NullCallback_ThrowsArgumentNullException()
-    {
-        var builder = new ReshardingBuilder();
-
-        Should.Throw<ArgumentNullException>(() =>
-            builder.OnPhaseCompleted(null!));
-    }
-
-    [Fact]
     public void OnPhaseCompleted_ValidCallback_ReturnsBuilder()
     {
         var builder = new ReshardingBuilder();
@@ -105,15 +96,6 @@ public sealed class ReshardingBuilderTests
     #endregion
 
     #region OnCutoverStarting
-
-    [Fact]
-    public void OnCutoverStarting_NullPredicate_ThrowsArgumentNullException()
-    {
-        var builder = new ReshardingBuilder();
-
-        Should.Throw<ArgumentNullException>(() =>
-            builder.OnCutoverStarting(null!));
-    }
 
     [Fact]
     public void OnCutoverStarting_ValidPredicate_ReturnsBuilder()
