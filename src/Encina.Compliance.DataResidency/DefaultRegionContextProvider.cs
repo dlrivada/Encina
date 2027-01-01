@@ -22,9 +22,7 @@ namespace Encina.Compliance.DataResidency;
 /// <para>
 /// For multi-region deployments, replace this with a custom implementation that resolves
 /// the region where the process really runs, from host configuration or cloud metadata services.
-/// Never take the region from a client-supplied value such as an HTTP header: the caller controls
-/// it, and <see cref="Attributes.NoCrossBorderTransferAttribute"/> would then trust the caller
-/// (see issue #3369).
+/// The region must come from host configuration or cloud metadata, never from a client-supplied value (#3369).
 /// </para>
 /// <para>
 /// This provider always reports <see cref="DataResidencyOptions.DefaultRegion"/>, so the home-region

@@ -21,9 +21,7 @@ namespace Encina.Compliance.DataResidency;
 /// - Cloud metadata: reading the deployment region from cloud provider metadata services.
 /// </para>
 /// <para>
-/// Do not take the region from a client-supplied value such as an HTTP header or the client's
-/// IP address: the caller controls it, so a caller could claim the home region and pass the
-/// <c>[NoCrossBorderTransfer]</c> check (see issue #3369).
+/// The region must come from host configuration or cloud metadata, never from a client-supplied value (#3369).
 /// </para>
 /// <para>
 /// All methods follow Railway Oriented Programming (ROP) using <c>Either&lt;EncinaError, T&gt;</c>
