@@ -62,8 +62,14 @@
   <!--
     Banned clock APIs (src projects only, #3482): RS0030 on DateTime/DateTimeOffset.UtcNow and .Now
     (AGENTS.md section 3). The sites that predate the gate are listed in src/BannedApiSuppressions.cs.
+    The path is taken relative to this file, not searched for '/src/': a clone under a folder named
+    src must not ban the reads in its test projects.
   -->
-  <ItemGroup Condition="'$(MSBuildProjectExtension)' == '.csproj' And $([System.String]::Copy('$(_ProjectDirectoryNormalized)').Contains('/src/'))">
+  <PropertyGroup>
+    <_ProjectPathFromRoot>$([MSBuild]::MakeRelative('$(MSBuildThisFileDirectory)', '$(MSBuildProjectFullPath)').Replace('\','/').ToLowerInvariant())</_ProjectPathFromRoot>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(MSBuildProjectExtension)' == '.csproj' And $(_ProjectPathFromRoot.StartsWith('src/'))">
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
