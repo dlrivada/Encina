@@ -1,7 +1,7 @@
 {
   "package": "Encina.Testing.Architecture",
   "generated": "2026-03-27T12:05:17Z",
-  "totalFiles": 4,
+  "totalFiles": 5,
   "targets": {
     "guard": 15,
     "unit": 60,
@@ -42,6 +42,22 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks"
+    },
+    "OptionReaderRule.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "IL-based architecture rule: finds public option properties with no reader outside their declaration and validator, and compares them with a baseline",
+      "targets": {
+        "unit": 90,
+        "guard": 75
+      },
+      "justifications": {
+        "unit": "OptionReaderRuleTests drive every classification (read, unread, validator-only, copy-only, copy chain, bound-only, interface, override, lambda, expression tree, generic, computed and skipped properties) and every baseline comparison branch over real fixture types; the resolution-failure catch is reachable only with an unloadable reference.",
+        "guard": "The guard tests hit every ArgumentNullException guard and run one full Analyze over a small real option type, which executes the IL walk end to end."
+      }
     }
   }
 }
