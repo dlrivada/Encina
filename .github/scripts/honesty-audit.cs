@@ -7,6 +7,12 @@
 //   H2  `Status: Not Implemented` justification .md files under tests/, per test project; those in a project where
 //       AGENTS.md section 9 forbids them (UnitTests, GuardTests, ContractTests); stale candidates (a benchmark or
 //       load-test file whose every named package already has that test type). Only the forbidden count gates.
+//       Forbidden too (#3485): a justification of a database feature under tests/Encina.IntegrationTests (AGENTS.md
+//       section 9), with `Status: Not Implemented` or `Status: Deferred`. A file is a database feature when a folder
+//       below that project, at any depth and in any case, is one of Audit.DatabaseFeatureFolders: Cdc, Sharding,
+//       ReferenceTables, MongoDB (which covers Infrastructure/MongoDB), ADO, Dapper, EFCore, SqlServer, PostgreSQL,
+//       MySQL (the areas of the 10-provider rule, AGENTS.md section 5). Other files under IntegrationTests are only
+//       reported, and their `Status: Deferred` is not counted.
 //   H3  reflection-only contract test files: tests/Encina.ContractTests/**/*.cs that contain [Fact] or [Theory]
 //       and none of the tokens that mean product code runs (the heuristic written in #1749). Files and attributes gate.
 //   H4  boilerplate justification strings in the manifests: total, distinct, most repeated. Reported only.
@@ -177,6 +183,8 @@ sealed class H2Result
     public int Total { get; set; }
     public SortedDictionary<string, int> ByProject { get; set; } = [];
     public List<string> Forbidden { get; set; } = [];
+    // The items of Forbidden that are there because they justify a database feature under IntegrationTests.
+    public List<string> DatabaseFeature { get; set; } = [];
     public List<string> StaleCandidates { get; set; } = [];
 }
 
@@ -261,8 +269,15 @@ static class Audit
     static readonly string[] ForbiddenProjects = ["Encina.UnitTests", "Encina.GuardTests", "Encina.ContractTests"];
     static readonly string[] StaleProjects = ["Encina.BenchmarkTests", "Encina.LoadTests"];
 
+    // Folders below tests/Encina.IntegrationTests that make a justification file one of a database feature (#3485).
+    static readonly string[] DatabaseFeatureFolders = ["Cdc", "Sharding", "ReferenceTables", "MongoDB", "ADO", "Dapper", "EFCore", "SqlServer", "PostgreSQL", "MySQL"];
+
     // `## Status: Not Implemented` (the form of the real files), also as a plain or bold `Status:` line, any case.
-    static readonly Regex NotImplemented = new(@"^[ \t]*(?:#{1,6}[ \t]*)?\*{0,2}Status\*{0,2}[ \t]*:[ \t]*\*{0,2}[ \t]*Not[ \t]+Implemented\b", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    const string StatusLine = @"^[ \t]*(?:#{1,6}[ \t]*)?\*{0,2}Status\*{0,2}[ \t]*:[ \t]*\*{0,2}[ \t]*";
+    const RegexOptions StatusOptions = RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.Compiled;
+    static readonly Regex NotImplemented = new(StatusLine + @"Not[ \t]+Implemented\b", StatusOptions);
+    // Counted for database features only: the wording does not lift the AGENTS.md section 9 rule.
+    static readonly Regex Deferred = new(StatusLine + @"Deferred\b", StatusOptions);
     static readonly Regex EncinaToken = new(@"Encina(?:\.[A-Za-z0-9_]+)+", RegexOptions.Compiled);
     // [Fact], [Theory], [Xunit.Fact], [FactAttribute] and [Xunit.TheoryAttribute].
     static readonly Regex TestAttribute = new(@"\[(?:Xunit\.)?(?:Fact|Theory)(?:Attribute)?\b", RegexOptions.Compiled);
@@ -428,25 +443,32 @@ static class Audit
         foreach (var md in Files(testsDir, "*.md").OrderBy(p => p, StringComparer.Ordinal))
         {
             var text = File.ReadAllText(md);
-            if (!NotImplemented.IsMatch(StripFencedCode(text)))
+            var prose = StripFencedCode(text);
+            var rel = Rel(root, md);
+            var relParts = rel.Split('/');
+            var project = relParts.Length > 2 ? relParts[1] : "(tests root)";
+            var databaseFeature = IsDatabaseFeature(relParts);
+            if (!NotImplemented.IsMatch(prose) && !(databaseFeature && Deferred.IsMatch(prose)))
             {
                 continue;
             }
 
-            var rel = Rel(root, md);
-            var relParts = rel.Split('/');
-            var project = relParts.Length > 2 ? relParts[1] : "(tests root)";
             report.H2.Total++;
             report.H2.ByProject[project] = report.H2.ByProject.GetValueOrDefault(project) + 1;
 
-            if (ForbiddenProjects.Contains(project, StringComparer.Ordinal))
+            if (databaseFeature)
+            {
+                report.H2.DatabaseFeature.Add(rel);
+            }
+
+            if (databaseFeature || ForbiddenProjects.Contains(project, StringComparer.Ordinal))
             {
                 report.H2.Forbidden.Add(rel);
             }
 
             if (StaleProjects.Contains(project, StringComparer.Ordinal))
             {
-                var named = EncinaToken.Matches(StripFencedCode(text)).SelectMany(m => Prefixes(m.Value)).Where(packages.Contains).ToHashSet(StringComparer.Ordinal);
+                var named = EncinaToken.Matches(prose).SelectMany(m => Prefixes(m.Value)).Where(packages.Contains).ToHashSet(StringComparer.Ordinal);
                 if (named.Count > 0)
                 {
                     if (!referencedCache.TryGetValue(project, out var referenced))
@@ -463,6 +485,12 @@ static class Audit
             }
         }
     }
+
+    // relParts is tests/<project>/<folders...>/<file>: only the folders count, never the project or file name.
+    static bool IsDatabaseFeature(string[] relParts) =>
+        relParts.Length > 3
+        && relParts[1] == "Encina.IntegrationTests"
+        && relParts[2..^1].Any(folder => DatabaseFeatureFolders.Contains(folder, StringComparer.OrdinalIgnoreCase));
 
     static HashSet<string> PackageNames(string root)
     {
@@ -790,6 +818,19 @@ static class Audit
         sb.AppendLine().AppendLine($"H1 all zeros by flag: {string.Join(", ", report.H1.ByFlag.Select(kv => $"{kv.Key} {kv.Value}"))}. H2 by project: {string.Join(", ", report.H2.ByProject.Select(kv => $"{kv.Key} {kv.Value}"))}.");
         sb.AppendLine($"H4: {report.H4.Distinct} distinct of {report.H4.Total}; most repeated: {(report.H4.MostRepeated.Count > 0 ? $"\"{report.H4.MostRepeated[0].Text}\" x{report.H4.MostRepeated[0].Count}" : "-")}.");
 
+        if (report.H2.DatabaseFeature.Count > 0)
+        {
+            sb.AppendLine().AppendLine("### Forbidden: database feature (AGENTS.md section 9)");
+            foreach (var item in report.H2.DatabaseFeature.Take(SummaryCap))
+            {
+                sb.AppendLine($"- {item}");
+            }
+            if (report.H2.DatabaseFeature.Count > SummaryCap)
+            {
+                sb.AppendLine($"- ... {report.H2.DatabaseFeature.Count - SummaryCap} more in report.json");
+            }
+        }
+
         foreach (var c in report.Checks.Where(c => c.Status == "IMPROVED"))
         {
             sb.AppendLine().AppendLine($"### IMPROVED: {c.Name}");
@@ -995,6 +1036,49 @@ static class SelfTest
             try { Baseline.Load(WriteBaseline(root, "{\"schema\":1,\"H2forbidden\":{\"ceiling\":9}}")); }
             catch (JsonException) { misspelled = true; }
             Check("a misspelled baseline key is rejected", misspelled);
+
+            // #3485: Status: Not Implemented / Deferred justification files of database features under IntegrationTests.
+            const string it = "tests/Encina.IntegrationTests/";
+            var dbRoot = Path.Combine(root, "dbfeature");
+            Put(dbRoot, "src/Encina.Foo/Foo.cs", "class Foo {}");
+            Put(dbRoot, ".github/coverage-manifest/Encina.Foo.json", "{\"files\":{}}");
+            Put(dbRoot, "tests/Encina.ContractTests/A.cs", "class A {}");
+            Put(dbRoot, it + "Sharding/NotImplemented.md", "## Status: Not Implemented\n");
+            Put(dbRoot, it + "Security/PII/Reported.md", "## Status: Not Implemented\n");
+            Put(dbRoot, it + "Security/PII/Later.md", "## Status: Deferred\n");
+            Put(dbRoot, it + "Security/SqlServer.md", "## Status: Not Implemented\n");
+            Put(dbRoot, it + "Cdc/Done.md", "## Status: Partially Implemented\n");
+            var db = Audit.Measure(dbRoot, TimeProvider.System.GetUtcNow());
+            Check("#3485 a database-feature Not Implemented file is forbidden", db.H2.Forbidden.Contains(it + "Sharding/NotImplemented.md"));
+            Check("#3485 a non-database IntegrationTests file (also one only named SqlServer.md) is reported only, and its Deferred is ignored",
+                db.H2.Total == 3 && !db.H2.Forbidden.Any(f => f.Contains("/Security/", StringComparison.Ordinal)));
+            Check("#3485 the summary gives the reason of a database-feature offender",
+                Audit.Summary(db).Contains("database feature (AGENTS.md section 9)", StringComparison.Ordinal));
+
+            var dbBaseline = Baseline.Load(WriteBaseline(root, Audit.BaselineText(db)));
+            Put(dbRoot, it + "Dapper/Deferred.md", "**Status**: Deferred\n");
+            var deferred = Audit.Measure(dbRoot, TimeProvider.System.GetUtcNow());
+            Check("#3485 a database-feature Deferred file is forbidden", deferred.H2.Forbidden.Contains(it + "Dapper/Deferred.md") && deferred.H2.Total == 4);
+            var rise = Audit.Evaluate(deferred, dbBaseline);
+            Check("#3485 a new database-feature file rises against the baseline (exit 1)",
+                rise.ExitCode == 1 && rise.Checks.Any(c => c.Status == "RISE" && c.NewItems.Contains(it + "Dapper/Deferred.md")));
+
+            var declared = Baseline.Load(WriteBaseline(root, Audit.BaselineText(deferred)));
+            File.Delete(Path.Combine(dbRoot, it, "Dapper", "Deferred.md"));
+            var improved = Audit.Evaluate(Audit.Measure(dbRoot, TimeProvider.System.GetUtcNow()), declared);
+            Check("#3485 a removed database-feature file that the baseline still lists is IMPROVED (exit 1)",
+                improved.ExitCode == 1 && improved.Checks.Any(c => c.Status == "IMPROVED" && c.GoneItems.Contains(it + "Dapper/Deferred.md")));
+
+            var segmentRoot = Path.Combine(root, "segments");
+            Put(segmentRoot, "src/Encina.Foo/Foo.cs", "class Foo {}");
+            Put(segmentRoot, ".github/coverage-manifest/Encina.Foo.json", "{\"files\":{}}");
+            Put(segmentRoot, "tests/Encina.ContractTests/A.cs", "class A {}");
+            string[] segments = ["Cdc", "Sharding", "ReferenceTables", "MongoDB", "ADO", "Dapper", "EFCore", "SqlServer", "PostgreSQL", "MySQL", "Infrastructure/MongoDB", "Messaging/postgresql", "efcore/Auditing"];
+            for (var s = 0; s < segments.Length; s++)
+            {
+                Put(segmentRoot, $"{it}{segments[s]}/S{s}.md", "Status: Not Implemented\n");
+            }
+            Check("#3485 every listed folder, at any depth and in any case, makes a database feature", Audit.Measure(segmentRoot, TimeProvider.System.GetUtcNow()).H2.Forbidden.Count == segments.Length);
 
             Check("H1 never gates even with no ceiling", equal.Checks[0].Gating == false && equal.Checks[0].Status == "reported");
             Check("without a baseline the run exits 0", Audit.Evaluate(report, null).ExitCode == 0);
