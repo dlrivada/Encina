@@ -175,15 +175,6 @@ public sealed class RedisDistributedLockProviderTests
     }
 
     [Fact]
-    public async Task AcquireAsync_WithNullResource_ThrowsArgumentNullException()
-    {
-        var provider = CreateProvider();
-
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            provider.AcquireAsync(null!, TimeSpan.FromSeconds(10), CancellationToken.None));
-    }
-
-    [Fact]
     public async Task AcquireAsync_WithCancellationRequested_ThrowsOperationCanceledException()
     {
         var provider = CreateProvider();

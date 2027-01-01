@@ -33,18 +33,26 @@ public sealed class RedisDistributedLockProviderGuardTests
 
     [Fact]
     public async Task AcquireAsync_NullResource_Throws()
-        => await Should.ThrowAsync<ArgumentNullException>(() =>
-            CreateProvider().AcquireAsync(null!, TimeSpan.FromSeconds(10), CancellationToken.None));
+    {
+        // The token bounds the retry loop: without the argument check the call would otherwise never return.
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+        var ex = await Should.ThrowAsync<ArgumentNullException>(() =>
+            CreateProvider().AcquireAsync(null!, TimeSpan.FromSeconds(10), cts.Token));
+
+        ex.GetType().ShouldBe(typeof(ArgumentNullException));
+        ex.ParamName.ShouldBe("resource");
+    }
 
     [Fact]
     public async Task IsLockedAsync_NullResource_Throws()
-        => await Should.ThrowAsync<ArgumentNullException>(() =>
-            CreateProvider().IsLockedAsync(null!, CancellationToken.None));
+        => (await Should.ThrowAsync<ArgumentNullException>(() =>
+            CreateProvider().IsLockedAsync(null!, CancellationToken.None))).ParamName.ShouldBe("resource");
 
     [Fact]
     public async Task ExtendAsync_NullResource_Throws()
-        => await Should.ThrowAsync<ArgumentNullException>(() =>
-            CreateProvider().ExtendAsync(null!, TimeSpan.FromSeconds(10), CancellationToken.None));
+        => (await Should.ThrowAsync<ArgumentNullException>(() =>
+            CreateProvider().ExtendAsync(null!, TimeSpan.FromSeconds(10), CancellationToken.None))).ParamName.ShouldBe("resource");
 
     [Fact]
     public async Task TryAcquireAsync_CancelledToken_Throws()

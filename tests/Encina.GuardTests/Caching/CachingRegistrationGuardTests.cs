@@ -1,15 +1,72 @@
 using Encina.Caching.Hybrid;
+using Encina.Caching.Sharding;
+using Encina.Caching.Sharding.Configuration;
+using Encina.Sharding.Routing;
 
 namespace Encina.GuardTests.Caching;
 
 /// <summary>
 /// Guard clause tests for the <c>IServiceCollection</c> registration extensions of
-/// <c>Encina.Caching</c> and <c>Encina.Caching.Hybrid</c>. Only the checks that the extension methods
-/// own are pinned here: a null <c>services</c> is also rejected by the framework registration calls
-/// these methods make first, so such a test would pass without the own check.
+/// <c>Encina.Caching</c> and <c>Encina.Caching.Hybrid</c>, and for the cached shard directory store.
+/// The framework registration calls also reject a null <c>services</c> with the same parameter name, so
+/// those tests assert that the caller's configure callback did not run, which only the own check prevents.
 /// </summary>
 public sealed class CachingRegistrationGuardTests
 {
+    [Fact]
+    public void AddEncinaCaching_NullServices_ThrowsBeforeRunningConfigure()
+    {
+        IServiceCollection services = null!;
+        var configureRan = false;
+
+        var ex = Should.Throw<ArgumentNullException>(() => services.AddEncinaCaching(_ => configureRan = true));
+
+        ex.ParamName.ShouldBe("services");
+        configureRan.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void AddCacheConfiguration_NullServices_ThrowsBeforeRunningConfigure()
+    {
+        IServiceCollection services = null!;
+        var configureRan = false;
+
+        var ex = Should.Throw<ArgumentNullException>(
+            () => services.AddCacheConfiguration<GuardQuery>(_ => configureRan = true));
+
+        ex.ParamName.ShouldBe("services");
+        configureRan.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void AddEncinaShardingCaching_NullServices_ThrowsBeforeRunningConfigure()
+    {
+        IServiceCollection services = null!;
+        var configureRan = false;
+
+        var ex = Should.Throw<ArgumentNullException>(
+            () => services.AddEncinaShardingCaching(_ => configureRan = true));
+
+        ex.ParamName.ShouldBe("services");
+        configureRan.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void DirectoryStore_GetMapping_NullKey_ThrowsArgumentNullException()
+    {
+        var store = new CachedShardDirectoryStore(
+            Substitute.For<IShardDirectoryStore>(),
+            Substitute.For<ICacheProvider>(),
+            Options.Create(new DirectoryCacheOptions()),
+            NullLogger<CachedShardDirectoryStore>.Instance);
+
+        // Equivalent without the own check: the L1 dictionary lookup throws the same type and parameter name.
+        var ex = Should.Throw<ArgumentNullException>(() => store.GetMapping(null!));
+
+        ex.GetType().ShouldBe(typeof(ArgumentNullException));
+        ex.ParamName.ShouldBe("key");
+    }
+
     [Fact]
     public void AddCacheKeyGenerator_NullServices_ThrowsArgumentNullException()
     {
