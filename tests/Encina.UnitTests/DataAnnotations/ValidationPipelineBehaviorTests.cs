@@ -243,7 +243,7 @@ public sealed class ValidationPipelineBehaviorTests : IDisposable
 
         // Assert
         var error = context.Result.ShouldBeLeft();
-        error.Message.ShouldContain("required");
+        error.GetValidationErrors().ShouldContain(e => e.ErrorMessage.Contains("required"));
     }
 
     [Fact]
@@ -264,7 +264,7 @@ public sealed class ValidationPipelineBehaviorTests : IDisposable
 
         // Assert
         var error = context.Result.ShouldBeError();
-        error.Message.ShouldContain("Email");
+        error.GetValidationErrors().ShouldContain(e => e.PropertyName == "Email");
     }
 
     [Fact]
@@ -285,7 +285,7 @@ public sealed class ValidationPipelineBehaviorTests : IDisposable
 
         // Assert
         var error = context.Result.ShouldBeError();
-        error.Message.ShouldContain("Age");
+        error.GetValidationErrors().ShouldContain(e => e.PropertyName == "Age");
     }
 
     [Fact]
@@ -306,7 +306,7 @@ public sealed class ValidationPipelineBehaviorTests : IDisposable
 
         // Assert
         var error = context.Result.ShouldBeError();
-        error.Message.ShouldContain("Password");
+        error.GetValidationErrors().ShouldContain(e => e.PropertyName == "Password");
     }
 
     [Fact]
@@ -327,7 +327,7 @@ public sealed class ValidationPipelineBehaviorTests : IDisposable
 
         // Assert
         var error = context.Result.ShouldBeError();
-        error.Message.ShouldContain("Username");
+        error.GetValidationErrors().ShouldContain(e => e.PropertyName == "Username");
     }
 
     #endregion

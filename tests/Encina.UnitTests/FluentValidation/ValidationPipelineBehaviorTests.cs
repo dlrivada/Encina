@@ -222,7 +222,7 @@ public sealed class ValidationPipelineBehaviorTests : IDisposable
 
         // Assert
         var error = context.Result.ShouldBeError();
-        error.Message.ShouldContain("Name");
+        error.GetValidationErrors().ShouldContain(e => e.PropertyName == "Name");
     }
 
     [Fact]
@@ -237,7 +237,7 @@ public sealed class ValidationPipelineBehaviorTests : IDisposable
 
         // Assert
         var error = context.Result.ShouldBeError();
-        error.Message.ShouldContain("Email");
+        error.GetValidationErrors().ShouldContain(e => e.PropertyName == "Email");
     }
 
     [Fact]
@@ -252,7 +252,7 @@ public sealed class ValidationPipelineBehaviorTests : IDisposable
 
         // Assert
         var error = context.Result.ShouldBeError();
-        error.Message.ShouldContain("Age");
+        error.GetValidationErrors().ShouldContain(e => e.PropertyName == "Age");
     }
 
     [Fact]
@@ -267,9 +267,10 @@ public sealed class ValidationPipelineBehaviorTests : IDisposable
 
         // Assert
         var error = context.Result.ShouldBeError();
-        error.Message.ShouldContain("Name");
-        error.Message.ShouldContain("Email");
-        error.Message.ShouldContain("Age");
+        var fields = error.GetValidationErrors().Select(e => e.PropertyName).ToList();
+        fields.ShouldContain("Name");
+        fields.ShouldContain("Email");
+        fields.ShouldContain("Age");
     }
 
     #endregion
@@ -315,7 +316,7 @@ public sealed class ValidationPipelineBehaviorTests : IDisposable
     #region Error Metadata Tests
 
     [Fact]
-    public async Task Pipeline_WithFieldLevelValidationError_ShouldIncludePropertyNameInMessage()
+    public async Task Pipeline_WithFieldLevelValidationError_ShouldIncludePropertyNameInFieldErrors()
     {
         // Arrange
         var fixture = CreateFixture();
@@ -324,9 +325,10 @@ public sealed class ValidationPipelineBehaviorTests : IDisposable
         // Act
         var context = await fixture.SendAsync(command);
 
-        // Assert - Error message should include field name
+        // Assert - The field errors carry the field name; the message does not
         var error = context.Result.ShouldBeError();
-        error.Message.ShouldContain("Email:");
+        error.GetValidationErrors().ShouldContain(e => e.PropertyName == "Email");
+        error.Message.ShouldNotContain("Email");
     }
 
     [Fact]

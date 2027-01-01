@@ -113,9 +113,8 @@ public sealed class ValidationPipelineBehaviorContractTests
             Right: _ => throw new InvalidOperationException("Expected Left"),
             Left: e =>
             {
-                e.Message.ShouldContain("2 error(s)");
-                e.Message.ShouldContain("Name is required");
-                e.Message.ShouldContain("Email is invalid");
+                e.Message.ShouldBe($"Validation failed for {nameof(TestCommand)} with 2 error(s)");
+                e.GetValidationErrors().ShouldBe(errors);
                 e.GetCategory().ShouldBe(ErrorCategory.Validation);
                 e.GetCode().IfNone(string.Empty).ShouldBe(EncinaErrorCodes.ValidationFailed);
             });
