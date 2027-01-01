@@ -57,7 +57,7 @@ Member-access occurrence census (all hits, `git grep -h -o -E "\.(names)\b"` ove
 
 The default replacement is the nullable type (D8, [maintainer decision](https://github.com/dlrivada/Encina/issues/4228#issuecomment-7216812394)): `Option<string>` becomes `string?`, and a value type becomes `Nullable<T>`. An Encina `Option<T>` exists only if a review justifies one at a named site.
 
-The site-by-site review ([#6003](https://github.com/dlrivada/Encina/issues/6003)) justifies no Encina `Option<T>`. 33 generic occurrences become `T?` and 11 are in helpers that are [deleted](#deleted-helpers). D8 is complete.
+The site-by-site review ([#6003](https://github.com/dlrivada/Encina/issues/6003)) justifies no Encina `Option<T>`. 33 generic occurrences become `T?` and 11 are in helpers that are deleted ([section 2.6](#26-encinadomainmodeling-eitherextensions) and [Deleted helpers](#deleted-helpers)). D8 is complete.
 
 The figures and line numbers in this section were measured on `origin/main` at `0d7af039b` (the rest of the page uses `c226e3fa3`). The pattern `Option<` has 566 occurrences in 139 `src/` `.cs` files.
 
@@ -94,10 +94,10 @@ Every `Option<` in `src/Encina.Cli/` (23 occurrences) is the `Option<T>` of `Sys
 | `GenerateCommand.cs` | `Option<string?>` | 42, 47, 52, 94, 99, 140, 145, 178, 183, 384 | 10 |
 | `GenerateCommand.cs` | `Option<int?>` | 389, 394, 399 | 3 |
 | `GenerateCommand.cs` | `Option<bool>` | 404 | 1 |
-| `NewCommand.cs` | `Option<string?>` | 24, 29, 34, 39 | 4 |
-| `NewCommand.cs` | `Option<bool>` | 44 | 1 |
 | `GenerateCommand.cs` | `Option<string>` | 88, 134, 372 | 3 |
 | `GenerateCommand.cs` | `Option<string[]?>` | 378 | 1 |
+| `NewCommand.cs` | `Option<string?>` | 24, 29, 34, 39 | 4 |
+| `NewCommand.cs` | `Option<bool>` | 44 | 1 |
 
 #### Generic LanguageExt sites
 
