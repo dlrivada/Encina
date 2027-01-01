@@ -385,6 +385,26 @@ public sealed class CdcDispatcherTests
         await later.DidNotReceive().OnEventDispatchedAsync(Arg.Any<ChangeEvent>(), Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task OnShardedEventDispatchedAsync_DefaultImplementation_ReturnsTheUnshardedResult()
+    {
+        var expected = EncinaErrors.Create("cdc.test.interceptor_failed", "publish refused");
+        ICdcEventInterceptor interceptor = new UnshardedInterceptor(Left<EncinaError, Unit>(expected));
+
+        var result = await interceptor.OnShardedEventDispatchedAsync(CreateTestInsert(), "shard-1");
+
+        var error = result.Match(Right: _ => throw new InvalidOperationException("expected Left"), Left: e => e);
+        error.GetCode().IfNone(string.Empty).ShouldBe("cdc.test.interceptor_failed");
+    }
+
+    /// <summary>Implements only the unsharded method, so the interface default handles the sharded one.</summary>
+    private sealed class UnshardedInterceptor(Either<EncinaError, Unit> outcome) : ICdcEventInterceptor
+    {
+        public ValueTask<Either<EncinaError, Unit>> OnEventDispatchedAsync(
+            ChangeEvent changeEvent,
+            CancellationToken cancellationToken = default) => new(outcome);
+    }
+
     private static (CdcDispatcher Dispatcher, TestHandler Handler) CreateInterceptorFixture(
         params ICdcEventInterceptor[] interceptors)
     {

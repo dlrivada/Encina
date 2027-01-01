@@ -324,9 +324,17 @@
       "reason": "Options with ShouldPublish filter invariants: exclude precedence, include intersection, case-insensitive matching"
     },
     "Messaging/ICdcEventInterceptor.cs": {
-      "defaultTests": [],
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
       "defaultRule": "^I[A-Z].*\\.cs$",
-      "reason": "Interface — no implementation to test"
+      "reason": "Interface with one default method (OnShardedEventDispatchedAsync delegates to the unsharded method)",
+      "targets": { "unit": 100, "guard": 100 },
+      "justifications": {
+        "unit": "CdcDispatcherTests calls the default OnShardedEventDispatchedAsync, the only executable line, and checks it returns the unsharded result (measured 100% on 2027-01-01, #5962).",
+        "guard": "CdcDispatcherGuardTests calls the default method, the only executable line, and checks the event and token pass through (measured 100% on 2027-01-01, #5962)."
+      }
     },
     "Messaging/OutboxCdcHandler.cs": {
       "defaultTests": [

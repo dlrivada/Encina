@@ -2,6 +2,7 @@ using Encina.Cdc;
 using Encina.Cdc.Abstractions;
 using Encina.Cdc.DeadLetter;
 using Encina.Cdc.Errors;
+using Encina.Cdc.Messaging;
 using Encina.Cdc.Processing;
 using LanguageExt;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -118,6 +119,44 @@ public sealed class CdcDispatcherGuardTests
         // Assert
         var error = result.Match(Right: _ => throw new InvalidOperationException("expected Left"), Left: e => e);
         error.Message.ShouldStartWith($"[{CdcErrorCodes.HandlerFailed}]");
+    }
+
+    #endregion
+
+    #region ICdcEventInterceptor default method
+
+    [Fact]
+    public async Task OnShardedEventDispatchedAsync_DefaultImplementation_PassesTheEventAndToken()
+    {
+        var interceptor = new UnshardedInterceptor();
+        var changeEvent = new ChangeEvent(
+            "orders",
+            ChangeOperation.Insert,
+            null,
+            new object(),
+            new ChangeMetadata(Substitute.For<CdcPosition>(), DateTime.UnixEpoch, null, null, null));
+        using var cancellation = new CancellationTokenSource();
+
+        await ((ICdcEventInterceptor)interceptor).OnShardedEventDispatchedAsync(changeEvent, "shard-1", cancellation.Token);
+
+        interceptor.Received.ShouldBeSameAs(changeEvent);
+        interceptor.Token.ShouldBe(cancellation.Token);
+    }
+
+    private sealed class UnshardedInterceptor : ICdcEventInterceptor
+    {
+        public ChangeEvent? Received { get; private set; }
+
+        public CancellationToken Token { get; private set; }
+
+        public ValueTask<Either<EncinaError, Unit>> OnEventDispatchedAsync(
+            ChangeEvent changeEvent,
+            CancellationToken cancellationToken = default)
+        {
+            Received = changeEvent;
+            Token = cancellationToken;
+            return new(Prelude.Right<EncinaError, Unit>(Prelude.unit));
+        }
     }
 
     #endregion

@@ -376,6 +376,8 @@ The `ShardedCdcProcessor` does not handle failures like the standard [`CdcProces
 - A later successful event of the same shard saves its position past the failed one, so the failed event is lost (a known gap, [#5954](https://github.com/dlrivada/Encina/issues/5954)). Delivery is therefore not guaranteed, even for events that do not fail ([#5928](https://github.com/dlrivada/Encina/issues/5928)), and one can be dispatched again, so handlers must be idempotent.
 - After an exception other than `OperationCanceledException`, the polling cycle (not a single event) runs again with exponential backoff (`BaseRetryDelay`) up to `MaxRetries` times, then the exception is logged and polling continues.
 
+The same loss applies when the typed change handler cannot be created from DI, for example because a constructor dependency is not registered. `CdcDispatcher` returns a `Left` for that event, and `ShardedCdcProcessor` counts it and goes on, so a later successful event of the same shard saves its position past it ([#5954](https://github.com/dlrivada/Encina/issues/5954)). The unsharded `CdcProcessor` retries that event instead and saves no position past it until the event is dead-lettered (see [CDC Error Handling](cdc.md#error-handling)).
+
 ---
 
 ## Testing
