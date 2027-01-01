@@ -342,9 +342,11 @@ function Test-ScriptHasWriteApi([string]$Text) {
 #      (-OutVariable, -Variable, ...): a variable changes only through an assignment, a `foreach` or the param() block, and a
 #      literal array or record never changes. What writes is a redirection or a call marked as a writer, whose path is known.
 #   2. A variable is read only after one of its assignments has run (the assignment precedes the read in the same block or an
-#      enclosing one), and its value is then one of ALL the values the script assigns to it.
-#   3. No such assignment can fail and leave the variable empty: Resolve-Path counts only for a folder that holds the script
-#      or the root of a checkout, both of which exist, and Join-Path fails only on a missing drive, whose path fails rule 4.
+#      enclosing one), and its value is then one of ALL the values the script assigns to it. No value is converted: an
+#      assignment has no type, a parameter holds single values only, and $OFS, like every automatic variable, is not written.
+#   3. No such assignment can fail and leave the variable empty: every part of its value is a literal, a path built from
+#      literals or a known variable. Resolve-Path counts only for a folder that holds the script or the root of a checkout,
+#      both of which exist, and Join-Path fails only on a missing drive, whose path fails rule 4.
 #   4. Every combination of those values is a full path, and each must be under artifacts/ of a checkout.
 # Anything outside the form leaves the script unresolved, as before. A value read from a record (`$i.Id`) may appear only in
 # the last segment of a target.
@@ -388,6 +390,11 @@ function Test-ClosedScript($Root, [hashtable]$Launch, [string]$ScriptFull, [stri
     $visiting = @{}
 
     function Get-Key($Variable) { return ([string]$Variable.VariablePath.UserPath).ToLowerInvariant() }
+    # Names are ASCII: the comparisons here and the ones of PowerShell fold or ignore other characters differently. The
+    # test is case-sensitive because a case-insensitive one folds U+212A into `k`.
+    function Test-Ascii([string]$Name) { return $Name -cmatch '\A[\x20-\x7E]*\z' }
+    # An automatic variable is never written in the form ($OFS and $PWD change what a read gives); a preference may be.
+    function Test-Reserved([string]$Key) { return $Key -match $script:ClosedAutomatic -and $Key -notmatch 'preference$' }
     function Test-Block($Ast) { return $null -ne $Ast -and $Ast.GetType().Name -in 'StatementBlockAst', 'NamedBlockAst', 'ScriptBlockAst' }
     # $Scope and $After: the definition has run for every read inside block $Scope that starts at or after offset $After.
     function Add-Definition([string]$Key, $Value, [bool]$Each, $Scope, [int]$After) {
@@ -412,7 +419,7 @@ function Test-ClosedScript($Root, [hashtable]$Launch, [string]$ScriptFull, [stri
         $body = $Assignment.Parent
         $if = $body.Parent
         # Only a parameter starts empty for sure; another variable may be one the host defines, and the statement is skipped.
-        if ($null -eq $Root.ParamBlock -or @($Root.ParamBlock.Parameters | Where-Object { (Get-Key $_.Name) -eq $Key }).Count -ne 1) { return $null }
+        if ($Key -notin $parameters) { return $null }
         if ($null -eq $if -or $if.GetType().Name -ne 'IfStatementAst' -or $if.Clauses.Count -ne 1 -or $null -ne $if.ElseClause -or $body.Statements.Count -ne 1) { return $null }
         $not = Get-Inner $if.Clauses[0].Item1
         if ($not.GetType().Name -ne 'UnaryExpressionAst' -or [string]$not.TokenKind -notin 'Not', 'Exclaim') { return $null }
@@ -433,12 +440,18 @@ function Test-ClosedScript($Root, [hashtable]$Launch, [string]$ScriptFull, [stri
             'ExpandableStringExpressionAst' { if (-not $Member) { return (Get-ExpandedValues $a) } }
             'ConvertExpressionAst' { if ($Member -and $a.Type.TypeName.FullName -in 'pscustomobject', 'ordered') { return (Get-Values $a.Child $Member) } }
             'HashtableAst' {
-                foreach ($pair in $a.KeyValuePairs) { if ($pair.Item1.GetType().Name -ne 'StringConstantExpressionAst') { return $null }; if ($Member -and [string]$pair.Item1.Value -ieq $Member) { $from = $pair.Item2 } }
-                $values = Get-Values $from ''
-                if ($null -ne $values) { return @($values | ForEach-Object { $mark + $_ }) }
+                # One value that fails leaves the whole record unset, so every value must be known.
+                $read = $null
+                foreach ($pair in $a.KeyValuePairs) {
+                    if ($pair.Item1.GetType().Name -ne 'StringConstantExpressionAst' -or -not (Test-Ascii $pair.Item1.Value) -or [string]$pair.Item1.Value -match '^ps') { return $null }
+                    $values = Get-Values $pair.Item2 ''
+                    if ($null -eq $values) { return $null }
+                    if ($Member -and [string]$pair.Item1.Value -ieq $Member) { $read = $values }
+                }
+                if ($null -ne $read) { return @($read | ForEach-Object { $mark + $_ }) }
             }
             'MemberExpressionAst' {
-                if ($Member -or $a.Static -or $a.Member.GetType().Name -ne 'StringConstantExpressionAst') { return $null }
+                if ($Member -or $a.Static -or $a.Member.GetType().Name -ne 'StringConstantExpressionAst' -or -not (Test-Ascii $a.Member.Value)) { return $null }
                 $from = Get-Inner $a.Expression
                 if ($from.GetType().Name -eq 'VariableExpressionAst') { return (Get-VariableValues $from ([string]$a.Member.Value)) }
                 if ($from.GetType().Name -eq 'CommandAst' -and [string]$a.Member.Value -ieq 'Path') { return (Get-CommandValues $from 'resolve-path') }
@@ -513,6 +526,8 @@ function Test-ClosedScript($Root, [hashtable]$Launch, [string]$ScriptFull, [stri
         $key = Get-Key $Variable
         if ($key -eq 'psscriptroot' -and -not $Member) { return [IO.Path]::GetDirectoryName($ScriptFull) }
         if ($key -eq 'pwd' -and $Member -in '', 'Path') { if ([string]::IsNullOrWhiteSpace($Base)) { return $null }; return $Base }
+        # A parameter converts what it is given (a list or a record becomes one string), so it holds single values only.
+        if ($Member -and $key -in $parameters) { return $null }
         $found = Get-Definitions $Variable
         $id = "$key.$Member"
         if ($null -eq $found -or $visiting.ContainsKey($id)) { return $null }
@@ -540,7 +555,7 @@ function Test-ClosedScript($Root, [hashtable]$Launch, [string]$ScriptFull, [stri
         if ($kind -in 'StringConstantExpressionAst', 'ExpandableStringExpressionAst', 'HashtableAst', 'ConvertExpressionAst') { return $a }
         $parts = $null
         if ($kind -eq 'ArrayExpressionAst') { $parts = $a.SubExpression.Statements }
-        elseif ($kind -eq 'VariableExpressionAst') {
+        elseif ($kind -eq 'VariableExpressionAst' -and (Get-Key $a) -notin $parameters) {
             $found = Get-Definitions $a
             if ($null -eq $found -or @($found | Where-Object { $_.Each -or $_.Value -is [string] }).Count -gt 0) { return $null }
             $parts = $found | ForEach-Object { $_.Value }
@@ -562,6 +577,8 @@ function Test-ClosedScript($Root, [hashtable]$Launch, [string]$ScriptFull, [stri
         return Get-FullPath $path $Base
     }
 
+    $parameters = @(if ($null -ne $Root.ParamBlock) { $Root.ParamBlock.Parameters | ForEach-Object { Get-Key $_.Name } })
+
     try {
         if ($null -ne $Root.BeginBlock -or $null -ne $Root.ProcessBlock -or $null -ne $Root.DynamicParamBlock -or ($null -ne $Root.ScriptRequirements -and $Root.ScriptRequirements.RequiredModules.Count -gt 0)) { return $result }
         foreach ($n in $Root.FindAll({ $true }, $true)) {
@@ -571,17 +588,18 @@ function Test-ClosedScript($Root, [hashtable]$Launch, [string]$ScriptFull, [stri
                 { $_ -in 'TypeConstraintAst', 'TypeExpressionAst' } { if (($n.TypeName.FullName -replace '^(?i)system\.', '') -notin $script:ClosedTypes) { return $result } }
                 'AttributeAst' { if ($n.TypeName.FullName -notin 'Parameter', 'CmdletBinding', 'ValidateSet', 'ValidateNotNullOrEmpty') { return $result } }
                 'PipelineAst' { if ($n.Background) { return $result } }
-                'VariableExpressionAst' { if ($n.Splatted -or (Get-Key $n) -match ':|^psdefaultparametervalues$') { return $result } }
-                'StringConstantExpressionAst' { if ([string]$n.StringConstantType -eq 'BareWord' -and [string]$n.Value -match '^-' -and $n.Parent.GetType().Name -eq 'CommandAst') { return $result } }
+                'VariableExpressionAst' { if ($n.Splatted -or -not (Test-Ascii $n.VariablePath.UserPath) -or [string]$n.VariablePath.UserPath -match ':|^psdefaultparametervalues$') { return $result } }
+                'StringConstantExpressionAst' { if ([string]$n.StringConstantType -eq 'BareWord' -and (-not (Test-Ascii $n.Value) -or ([string]$n.Value -match '^-' -and $n.Parent.GetType().Name -eq 'CommandAst'))) { return $result } }
+                'CommandParameterAst' { if (-not (Test-Ascii $n.ParameterName)) { return $result } }
                 'ParameterAst' {
                     $key = Get-Key $n.Name
-                    if ($key -in 'psscriptroot', 'pwd') { return $result }
+                    if (Test-Reserved $key) { return $result }
                     if (@($n.Attributes | Where-Object { $_.TypeName.FullName -notin 'string', 'object', 'Parameter' }).Count -gt 0) { [void]$checked.Add($key) }
                     if (-not ($Launch[$key] -is [DBNull])) { Add-Definition $key $Launch[$key] $false $Root $n.Extent.EndOffset }
                 }
                 'ForEachStatementAst' {
                     $key = Get-Key $n.Variable
-                    if ($key -in 'psscriptroot', 'pwd' -or [string]$n.Flags -ne 'None') { return $result }
+                    if ((Test-Reserved $key) -or [string]$n.Flags -ne 'None') { return $result }
                     [void]$assigned.Add($key)
                     Add-Definition $key $n.Condition $true $n.Body $n.Body.Extent.StartOffset
                 }
@@ -591,9 +609,10 @@ function Test-ClosedScript($Root, [hashtable]$Launch, [string]$ScriptFull, [stri
                     Add-Definition (Get-Key $n.Child) $null $false $null 0
                 }
                 'AssignmentStatementAst' {
-                    $left = if ($n.Left.GetType().Name -eq 'ConvertExpressionAst' -and $n.Left.Type.TypeName.FullName -ieq 'string') { $n.Left.Child } else { $n.Left }
-                    if ($left.GetType().Name -ne 'VariableExpressionAst' -or (Get-Key $left) -in 'psscriptroot', 'pwd') { return $result }
-                    $key = Get-Key $left
+                    # A type on the left (`[string]$x = ...`) converts this value and every later one.
+                    if ($n.Left.GetType().Name -ne 'VariableExpressionAst') { return $result }
+                    $key = Get-Key $n.Left
+                    if (Test-Reserved $key) { return $result }
                     [void]$assigned.Add($key)
                     $fill = Get-FillStatement $n $key
                     $statement = if ($null -ne $fill) { $fill } else { $n }

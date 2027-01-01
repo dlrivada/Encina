@@ -935,6 +935,16 @@ a process block | process { <loop> }
 a required module | <require>; <loop>
 Join-Path with an empty folder | <items>; $e = ''; foreach ($i in $items) { Set-Content (Join-Path $e "$($i.n).md") 'src/' }
 a name computed by a method | <loop>; 'src'.PadLeft(5)
+a list joined with $OFS by a string variable | $OFS = '\..\..\..\src\'; [string]$list = 'x', 'y.txt'; $root = (Resolve-Path $PSScriptRoot).Path; foreach ($i in $list) { Set-Content "$root\$i" 'x' }
+$OFS assigned | $OFS = '\src\'; <loop>
+a list in a string parameter | param([string]$list = @('x', 'y.txt')); $root = (Resolve-Path $PSScriptRoot).Path; foreach ($i in $list) { Set-Content "$root\$i" 'src/' }
+a record in a string variable | [string]$r = @{ Id = 'ifacts' }; Set-Content "<main>\art$($r.Id)" 'src/'
+a record in a string parameter | param([string]$r = @{ Id = 'ifacts' }); Set-Content "<main>\art$($r.Id)" 'src/'
+a record with a value that fails | $r = @{ Id = 'ifacts'; n = [int]'q' }; Set-Content "<main>\art$($r.Id)" 'src/'
+a record with a type name | $r = [pscustomobject]@{ PSTypeName = 'ifacts' }; Set-Content "<main>\art$($r.PSTypeName)" 'src/'
+a record key with a hidden character | $r = @{ "I<shy>d" = 'ifacts' }; Set-Content "<main>\art$($r.Id)" 'src/'
+a record property with a hidden character | $r = @{ Id = 'ifacts' }; Set-Content "<main>\art$($r.'I<shy>d')" 'src/'
+a variable name that only folds to the one read | $<kelvin>dir = 'sub'; $root = (Resolve-Path $PSScriptRoot).Path; Set-Content "$root\$kdir\..\..\src\a.cs" 'x'
 a second target that only the older rules resolve | $q = '<main>\artifacts\q.md'; '<main>\src\q.cs' | Tee-Object -Variable q | Out-Null; Set-Content $q 'x'; <items>; foreach ($i in $items) { Set-Content "<main>\artifacts\$($i.n).md" 'x' }
 '@
 # The allowed scripts the lines above differ from by one construct each (<loop>, and the defaulted parameter unchanged).
@@ -946,7 +956,7 @@ $deniedScripts = "control loop | <loop>`n" + $deniedScripts
 foreach ($group in @($deniedDefaults, "param(`$Out = (Join-Path `$PSScriptRoot 'out'))`n<body>`nSet-Content `"`$Out\x.cs`" 'x'`n"), @($deniedScripts, '<body>')) {
     foreach ($line in $group[0].Trim() -split '\r?\n') {
         $label, $body = $line -split ' \| ', 2
-        $body = $body.Replace('<require>; ', "#requires -Modules Pester`n").Replace('<loop>', $plainLoop).Replace('<items>', "`$items = @(@{ n = 'a' })").Replace('<main>', $main)
+        $body = $body.Replace('<shy>', [string][char]0xAD).Replace('<kelvin>', [string][char]0x212A).Replace('<require>; ', "#requires -Modules Pester`n").Replace('<loop>', $plainLoop).Replace('<items>', "`$items = @(@{ n = 'a' })").Replace('<main>', $main)
         $deniedPath[$label] = Join-Path $main "artifacts\t\b$($deniedPath.Count).ps1"
         Set-Content -LiteralPath $deniedPath[$label] -Value $group[1].Replace('<body>', $body) -NoNewline
     }
