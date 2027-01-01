@@ -8,7 +8,7 @@ nav_exclude: true
 
 This page is for contributors who want to understand which CI gates were chosen in [SPIKE #3407](https://github.com/dlrivada/Encina/issues/3407), why, and how they depend on each other.
 
-**Only gate F, the package description rule, exists** (state on 2027-01-01). Gates A to E and G are still planned. The page records decisions and plans, so apart from gate F it is not a description of what CI checks today.
+**Only gate F, the package description rule, and gate G, the extension of check H2, exist** (state on 2027-01-01). Gates A to E are still planned. The page records decisions and plans, so apart from gates F and G it is not a description of what CI checks today.
 
 ## Why the gates exist
 
@@ -26,7 +26,7 @@ The letters are the options of dilemma D-15 in #3407. A *baseline* is a committe
 | D. Banned clock APIs | `DateTime.UtcNow`, `DateTime.Now`, `DateTimeOffset.UtcNow` and `DateTimeOffset.Now` in `src/` | `Microsoft.CodeAnalysis.BannedApiAnalyzers`, referenced for `src/` projects only in the root `Directory.Build.props`, with the banned symbols in `src/BannedSymbols.txt`; `.editorconfig` makes RS0030 an error | Blocking CI (the build) | One committed suppression file, `src/BannedApiSuppressions.cs`, with an assembly-level `SuppressMessage` per member; removing an entry without fixing the code fails the build, a left-over entry after a fix does not; a new read inside a listed member is not flagged | [#3482](https://github.com/dlrivada/Encina/issues/3482) | Implemented |
 | E. Health checks can fail | An `IHealthCheck` that no `AddEncina*` method registers, or that checks a dependency and has no `Unhealthy` test | Architecture test: a planned rule in `src/Encina.Testing.Architecture` | Blocking CI (unit tests) | Any list of stragglers only shrinks | [#3483](https://github.com/dlrivada/Encina/issues/3483) | Not implemented |
 | F. Package description | An empty, blank or missing `Description` in the own csproj of a `src/` project, or a csproj that cannot be parsed | Rule in `.github/scripts/check-src-projects.cs`, which names the csproj | Blocking CI (`coverage-citations` job of `ci.yml`, in the step added for [#2838](https://github.com/dlrivada/Encina/issues/2838)) | None: the offenders were fixed first | [#3484](https://github.com/dlrivada/Encina/issues/3484) | Implemented |
-| G. No `.md` instead of integration tests | A `Status: Not Implemented` file for a database feature in `tests/Encina.IntegrationTests` | Planned extension of check H2 in `honesty-audit.cs` | Weekly audit | Strict ratchet | [#3485](https://github.com/dlrivada/Encina/issues/3485) | Not implemented |
+| G. No `.md` instead of integration tests | A `Status: Not Implemented` or `Status: Deferred` justification file for a database feature in `tests/Encina.IntegrationTests` | Check H2 in `.github/scripts/honesty-audit.cs`. A file is a database feature when a folder below that project, at any depth and in any case, is `Cdc`, `Sharding`, `ReferenceTables`, `MongoDB`, `ADO`, `Dapper`, `EFCore`, `EntityFrameworkCore`, `SqlServer`, `PostgreSQL`, `MySQL`, `Outbox`, `Inbox`, `Sagas`, `Scheduling`, `DeadLetter`, `Audit`, `BreakTheGlass`, `DecisionAudit`, `SchemaScripts`, `Concurrency`, `Recoverability`, `Marten` or `Compliance`. For these justification files `Deferred` is forbidden like `Not Implemented` | Weekly audit | Strict ratchet; the accepted CDC offenders are listed in `.github/honesty-audit-baseline.json` | [#3485](https://github.com/dlrivada/Encina/issues/3485) | Implemented |
 
 Some details that do not fit in a cell:
 
@@ -35,7 +35,7 @@ Some details that do not fit in a cell:
 - **D** works on symbols, so a clock name inside a message string is not flagged. Removing a suppression without fixing the code breaks the build. A suppression left behind after a fix does not, and review has to catch a new suppression.
 - **E** exempts a check from the `Unhealthy` test when it declares that it verifies no dependency. It must still be registered.
 - **F** does not judge whether a description is true. False descriptions were handled by [#3408](https://github.com/dlrivada/Encina/issues/3408) and, for `Encina.gRPC` and `Encina.RabbitMQ`, by [#3391](https://github.com/dlrivada/Encina/issues/3391).
-- **G** applies a rule that [AGENTS.md section 9](https://github.com/dlrivada/Encina/blob/main/AGENTS.md) already states. H2 currently forbids these files only in the unit, guard and contract test projects. G also has to write down what counts as a database feature. Some of the files behind this gate, such as the reference-table store ones, say `Status: Deferred` instead. H2 does not match that wording, and #3485 has to decide how to handle it.
+- **G** applies a rule that [AGENTS.md section 9](https://github.com/dlrivada/Encina/blob/main/AGENTS.md) already states. G is implemented in [#3485](https://github.com/dlrivada/Encina/issues/3485): H2 forbids `Status: Not Implemented` files in the unit, guard and contract test projects, and `Status: Not Implemented` or `Status: Deferred` files for database features in `tests/Encina.IntegrationTests`. A database feature is a file below one of the folders listed in row G, which include `EntityFrameworkCore`, `Marten` and `Compliance`.
 
 D and G needed no decision from the maintainer, because they enforce existing rules.
 
