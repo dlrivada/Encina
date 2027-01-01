@@ -1,0 +1,1 @@
+- GDPR processing-activity auto-registration no longer captures `IProcessingActivityRegistry` in its singleton hosted service: a scoped registry, such as the EF Core one, now works with scope validation on (#4305).
