@@ -1,7 +1,6 @@
 using Encina.Compliance.DataSubjectRights;
 using Encina.Marten.GDPR;
 using Encina.Marten.GDPR.Abstractions;
-using Encina.UnitTests.Marten.GDPR.Nested;
 
 using LanguageExt;
 
