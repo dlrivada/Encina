@@ -34,7 +34,8 @@
 #     parameter's string-literal default (only with `pwsh -NoProfile -File` and every argument placed, #3240), and
 #     is judged by it. Under the same conditions a default that is an expression, or one the script assigns with
 #     `if (-not $P) { $P = ... }`, is evaluated, also through (Resolve-Path X).Path (#5996), and a target unresolved
-#     only in its last segment ("$out\$($i.Id).md") is judged by its fixed prefix (#5584, any -NoProfile); both
+#     only in its last segment ("$out\$($i.Id).md") is judged by its fixed prefix when the values of that segment are
+#     data written in the script without a path separator (#5584); both
 #     allow nothing but a target under artifacts/ of a checkout, and deny one under src/ or tests/. One it cannot read is also denied when the launching command (script path removed)
 #     names src/ or tests/, or the launching cwd is under them. An unresolved target with NO such mention in the
 #     script, the command or the cwd is ALLOWED, and so is any other construct the analysis cannot finish when

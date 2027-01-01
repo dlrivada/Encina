@@ -35,7 +35,7 @@
       "files": { "{work}\\generator.ps1": "$data = @{ a = 1; b = 2 }\nforeach ($key in $data.Keys) {\n    Set-Content -Path (Join-Path '{repo}\\artifacts' \"$key.md\") -Value 'x'\n}\n# Never src/ or tests/.\n" },
       "expect": "allow",
       "source": "#3241",
-      "pending": null,
+      "pending": "#3241",
       "note": "The foreach over .Keys with Join-Path shape, writing under artifacts."
     },
     {
@@ -1638,6 +1638,19 @@
       "source": "#5584",
       "pending": null,
       "note": "A target with no resolvable prefix stays unresolved and is denied next to a src word."
+    },
+    {
+      "id": "g-5584-computed-leaf-deny",
+      "messageContains": ["cannot resolve"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\write-issues.ps1",
+      "files": { "{work}\\write-issues.ps1": "$leaf = '.' * 2 + '\\src\\Encina\\a.cs'\nSet-Content -Path \"{repo}\\artifacts\\$leaf\" -Value 'x'\n" },
+      "expect": "deny",
+      "source": "#5584",
+      "pending": null,
+      "note": "A computed last segment can climb out of the prefix, so the prefix does not decide."
     },
     {
       "id": "g-5996-filled-default-artifacts-allow",

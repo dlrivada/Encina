@@ -345,7 +345,7 @@ function Test-ScriptWritesAreSafe {
     $typedArrays = @{}
     # Extended: a target was resolved through a default that is not a literal or through Resolve-Path (#5996), so a target
     # counts as resolved only under artifacts/ of a checkout. $scriptDefaults names the parameters that take such a default.
-    $state = @{ CwdChanged = $false; LaunchDerived = $false; Extended = $false; NoClimb = $null }
+    $state = @{ CwdChanged = $false; LaunchDerived = $false; Extended = $false; MemberAssigned = $false }
     $scriptDefaults = @{}
     $memo = @{}
     $visiting = @{}
@@ -479,24 +479,9 @@ function Test-ScriptWritesAreSafe {
     # #5584: the fixed prefix of a target that is unresolved only in its last segment. SwPrefix gives the folders the
     # target lands in ("$out\$($i.Id).md" gives the value of $out), or $null when the target has another shape: it reads
     # an expandable string, Join-Path, and a variable assigned once to one of them. The unresolved piece must be a plain
-    # variable or property read (a method call or a command is not), no separator may follow it, and nothing the hook can
-    # see may put `..` into it (SwNoClimb). The value itself stays unknown: data the script reads from a file could still
-    # climb, which this guardrail accepts.
-    function SwNoClimb {
-        if ($null -eq $state.NoClimb) {
-            $climb = '(?<!\.)\.\.(?!\.)'
-            $ok = $null -ne $LaunchArgs -and [bool]$LaunchArgs.Complete -and $Text -notmatch '(?i)variable:|\$\{?input\b|Read-Host|ValueFromPipeline|\bConsole\]::(In|OpenStandardInput|Read\w*)\b'
-            if ($ok) {
-                foreach ($item in @($LaunchArgs.Items)) {
-                    $values = @(if (-not $item.IsName) { , $item.Value } elseif ($item.HasInline) { , $item.Inline })
-                    foreach ($value in $values) { if ($null -eq $value -or $value -match $climb) { $ok = $false } }
-                }
-            }
-            if ($ok) { $ok = @($nodes | Where-Object { $_.GetType().Name -in 'StringConstantExpressionAst', 'ExpandableStringExpressionAst' -and $_.Extent.Text -match $climb }).Count -eq 0 }
-            $state.NoClimb = $ok
-        }
-        return $state.NoClimb
-    }
+    # variable or property read, no separator may follow it, and every value it can hold must be visible in the script as
+    # data without a separator (SwLeafData), so it can never carry `..\`: a computed, accumulated, read or passed value
+    # leaves the target unresolved.
     function SwUnwrap($Ast) {
         while ($null -ne $Ast) {
             $inner = switch ($Ast.GetType().Name) {
@@ -510,11 +495,63 @@ function Test-ScriptWritesAreSafe {
         }
         return $null
     }
-    # Whether an unresolved piece is a plain variable or a chain of property reads on one.
+    # Whether an expression is data written in the script whose value, after reading the properties $Members on it, has no
+    # path separator: a literal, an array, a hashtable that holds the property under a literal key, or a variable every
+    # assignment of which is such data. A variable nothing assigns is empty in a `pwsh -NoProfile -File` run. Anything
+    # else (an operator, a method, a command, $_, an environment variable, a tainted variable) is not.
+    function SwLeafData($Ast, [string[]]$Members) {
+        $a = SwUnwrap $Ast
+        if ($null -eq $a) { return $false }
+        switch ($a.GetType().Name) {
+            { $_ -in 'StringConstantExpressionAst', 'ConstantExpressionAst' } { return $Members.Count -eq 0 -and [string]$a.Value -notmatch '[\\/:]|^\.+$' }
+            'ExpandableStringExpressionAst' {
+                $pieces = SwExpandParts $a
+                if ($null -eq $pieces -or $Members.Count -gt 0) { return $false }
+                foreach ($piece in $pieces) {
+                    if ($piece -is [string]) { if ($piece -match '[\\/:]|^\.+$') { return $false } }
+                    elseif (-not (SwLeafData $piece @())) { return $false }
+                }
+                return $true
+            }
+            'MemberExpressionAst' {
+                if ($a.Static -or -not (SwKind $a.Member 'StringConstantExpressionAst')) { return $false }
+                return (SwLeafData $a.Expression (@([string]$a.Member.Value) + $Members))
+            }
+            'ArrayLiteralAst' { foreach ($e in $a.Elements) { if (-not (SwLeafData $e $Members)) { return $false } }; return $true }
+            'ArrayExpressionAst' { foreach ($s in $a.SubExpression.Statements) { if (-not (SwLeafData $s $Members)) { return $false } }; return $true }
+            'ConvertExpressionAst' { return ([string]$a.Type.TypeName.FullName) -in 'pscustomobject', 'ordered', 'hashtable', 'string' -and (SwLeafData $a.Child $Members) }
+            'HashtableAst' {
+                if ($Members.Count -eq 0) { return $false }
+                $value = $null
+                foreach ($pair in $a.KeyValuePairs) {
+                    if (-not (SwKind $pair.Item1 'StringConstantExpressionAst')) { return $false }
+                    if ([string]$pair.Item1.Value -ieq $Members[0]) { $value = $pair.Item2 }
+                }
+                return $null -ne $value -and (SwLeafData $value @($Members | Select-Object -Skip 1))
+            }
+            'VariableExpressionAst' {
+                $key = SwKey $a
+                if ($a.Splatted -or $key.Contains(':') -or $visiting.ContainsKey($key)) { return $false }
+                if (-not $assign.ContainsKey($key)) {
+                    return $null -ne $LaunchArgs -and [bool]$LaunchArgs.Complete -and [bool]$LaunchArgs.NoProfile -and $null -eq (Get-Variable -Name $key -Scope Global -ErrorAction Ignore) -and
+                        $key -notin '_', 'psitem', 'this', 'args', 'input', 'matches', 'foreach', 'switch', 'myinvocation', 'psboundparameters', 'pscmdlet', 'psscriptroot', 'pscommandpath', 'stacktrace', 'lastexitcode', 'sender', 'event', 'eventargs', 'eventsubscriber'
+                }
+                $visiting[$key] = $true
+                $ok = $true
+                foreach ($entry in @($assign[$key])) { if ($null -eq $entry -or -not (SwLeafData $entry $Members)) { $ok = $false; break } }
+                $visiting.Remove($key)
+                return $ok
+            }
+        }
+        return $false
+    }
+    # Whether an unresolved piece is a plain variable, or a chain of property reads on one, that holds such data. A script
+    # that assigns a property or an element, calls .Remove() or Add-Member, or names the variable: drive can change the
+    # data behind the table, so no leaf of it is read.
     function SwPlainRead($Ast) {
         $a = SwUnwrap $Ast
-        while ((SwKind $a 'MemberExpressionAst') -and -not $a.Static -and (SwKind $a.Member 'StringConstantExpressionAst')) { $a = SwUnwrap $a.Expression }
-        return (SwKind $a 'VariableExpressionAst') -and -not $a.Splatted -and (SwKey $a) -notin 'args', 'input'
+        if ((SwKind $a 'VariableExpressionAst') -or (SwKind $a 'MemberExpressionAst')) { return $Text -notmatch '(?i)variable:|\.Remove\s*\(|Add-Member' -and -not $state.MemberAssigned -and (SwLeafData $a @()) }
+        return $false
     }
     # Splits a string at its first unresolved piece: Head (the resolved values before it) or $null when what follows may
     # hold another separator.
@@ -535,7 +572,7 @@ function Test-ScriptWritesAreSafe {
     }
     function SwPrefix($Ast) {
         $a = SwUnwrap $Ast
-        if ($null -eq $a -or -not (SwNoClimb)) { return $null }
+        if ($null -eq $a) { return $null }
         if (SwKind $a 'VariableExpressionAst') {
             $key = SwKey $a
             if ($a.Splatted -or -not $assign.ContainsKey($key) -or $assign[$key].Count -ne 1 -or $null -eq $assign[$key][0] -or $visiting.ContainsKey($key)) { return $null }
@@ -738,7 +775,7 @@ function Test-ScriptWritesAreSafe {
     }
     # #5996: the value of `(Resolve-Path X).Path` when X resolves to literal paths that exist ($Ast is the command).
     function SwResolvePath($Ast) {
-        if ($Ast.InvocationOperator -ne 'Unknown' -or $functions.ContainsKey('resolve-path')) { return $null }
+        if ($Ast.InvocationOperator -ne 'Unknown' -or @($functions.Keys | Where-Object { $_ -match '(^|:)(resolve|join)-path$' }).Count -gt 0) { return $null }
         $elements = @($Ast.CommandElements | Select-Object -Skip 1)
         if ($elements.Count -eq 2 -and (SwKind $elements[0] 'CommandParameterAst') -and $null -eq $elements[0].Argument -and $elements[0].ParameterName -in 'Path', 'LiteralPath') { $elements = @($elements[1]) }
         if ($elements.Count -ne 1 -or (SwKind $elements[0] 'CommandParameterAst')) { return $null }
@@ -858,10 +895,17 @@ function Test-ScriptWritesAreSafe {
     $safeStatic = '^(io\.path|path|math|string|convert|guid|datetime|datetimeoffset|environment|(text\.)?regularexpressions\.regex|regex|text\..+|uri|array|char|int|int32|int64|double|bitconverter|console|timespan|version|globalization\..+|collections\..+|linq\..+|security\.cryptography\..+|io\.streamreader|io\.stringreader|io\.stringwriter|io\.memorystream|pscustomobject|psobject|hashtable|ordered|bool|byte|decimal|stringcomparison)$'
     $safeInstance = 'append', 'appendline', 'appendformat', 'add', 'addrange', 'contains', 'containskey', 'containsvalue', 'startswith', 'endswith', 'trim', 'trimend', 'trimstart', 'split', 'substring', 'replace', 'tostring', 'tolower', 'tolowerinvariant', 'toupper', 'toupperinvariant', 'indexof', 'lastindexof', 'insert', 'remove', 'removeat', 'padleft', 'padright', 'normalize', 'equals', 'gettype', 'getenumerator', 'clone', 'toarray', 'tolist', 'where', 'foreach', 'first', 'match', 'ismatch', 'matches', 'gethashcode', 'compareto', 'sort', 'reverse', 'join', 'write', 'writeline', 'flush', 'close', 'dispose', 'getbytes', 'getstring', 'tochararray', 'elementat', 'select', 'any', 'all', 'readtoend', 'readline', 'read', 'peek', 'getvalue'
 
+    # Whether an expression reads no variable but $PSScriptRoot, $PSCommandPath and the script parameters $Known: the
+    # variable table ignores order, so any other variable could still be empty when the expression runs (#5996).
+    function SwReadsOnly($Ast, [string[]]$Known) {
+        return @($Ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.VariableExpressionAst] }, $true) | Where-Object { (SwKey $_) -notin (@('psscriptroot', 'pscommandpath') + $Known) }).Count -eq 0
+    }
     # Whether the first thing a script does with parameter $Parameter is a top-level `if (-not $P) { $P = ... }` (no else,
-    # one statement): a parameter the command does not pass is empty until then, so nothing reads the empty value.
+    # one statement, no begin or process block that could run first): a parameter the command does not pass is empty
+    # until then, so nothing reads the empty value.
     function SwFilledWhenEmpty($Parameter) {
         $key = SwKey $Parameter.Name
+        if ($null -ne $root.BeginBlock -or $null -ne $root.ProcessBlock) { return $false }
         $first = $nodes | Where-Object { (SwKind $_ 'VariableExpressionAst') -and -not [object]::ReferenceEquals($_, $Parameter.Name) -and (SwKey $_) -eq $key } | Sort-Object { $_.Extent.StartOffset } | Select-Object -First 1
         if ($null -eq $first -or $null -eq $root.EndBlock) { return $false }
         foreach ($statement in $root.EndBlock.Statements) {
@@ -869,7 +913,8 @@ function Test-ScriptWritesAreSafe {
             $condition = SwUnwrap $statement.Clauses[0].Item1
             if (-not (SwKind $condition 'UnaryExpressionAst') -or [string]$condition.TokenKind -notin 'Not', 'Exclaim' -or -not [object]::ReferenceEquals($condition.Child, $first)) { continue }
             $body = @($statement.Clauses[0].Item2.Statements)
-            return $body.Count -eq 1 -and (SwKind $body[0] 'AssignmentStatementAst') -and [string]$body[0].Operator -eq 'Equals' -and (SwKind $body[0].Left 'VariableExpressionAst') -and (SwKey $body[0].Left) -eq $key
+            return $body.Count -eq 1 -and (SwKind $body[0] 'AssignmentStatementAst') -and [string]$body[0].Operator -eq 'Equals' -and (SwKind $body[0].Left 'VariableExpressionAst') -and (SwKey $body[0].Left) -eq $key -and
+                (SwReadsOnly $body[0].Right @($scriptParams | ForEach-Object { SwKey $_.Name }))
         }
         return $false
     }
@@ -961,7 +1006,7 @@ function Test-ScriptWritesAreSafe {
                 }
                 else { SwAdd (SwKey $left) $null }
             }
-            else { SwTaint $left }
+            else { SwTaint $left; $state.MemberAssigned = $true }
         }
         foreach ($f in @($nodes | Where-Object { $_.GetType().Name -eq 'ForEachStatementAst' })) { SwAdd (SwKey $f.Variable) $f.Condition }
         foreach ($u in @($nodes | Where-Object { $_.GetType().Name -eq 'UnaryExpressionAst' -and [string]$_.TokenKind -in 'PlusPlus', 'MinusMinus', 'PostfixPlusPlus', 'PostfixMinusMinus' })) { SwTaint $u.Child }
@@ -1100,9 +1145,9 @@ function Test-ScriptWritesAreSafe {
                     continue
                 }
                 # #5996: under the same conditions, a default that is an expression (`= (Join-Path $PSScriptRoot '..')`) is
-                # evaluated like any assignment, and a parameter without a default that the script fills with
+                # evaluated like any assignment when it reads only earlier parameters, and a parameter without a default that the script fills with
                 # `if (-not $P) { $P = ... }` has the value of that assignment, already in the table.
-                elseif ($defaultsAllowed -and [string]$p.Extent.Text -notmatch '(?i)\b(Mandatory|ValueFromPipeline\w*)\b' -and ($null -ne $p.DefaultValue -or (SwFilledWhenEmpty $p))) {
+                elseif ($defaultsAllowed -and [string]$p.Extent.Text -notmatch '(?i)\b(Mandatory|ValueFromPipeline\w*)\b' -and $(if ($null -ne $p.DefaultValue) { SwReadsOnly $p.DefaultValue @($scriptParams | Where-Object { $_.Extent.EndOffset -lt $p.Extent.StartOffset } | ForEach-Object { SwKey $_.Name }) } else { SwFilledWhenEmpty $p })) {
                     if ($null -ne $p.DefaultValue) { SwAdd (SwKey $p.Name) $p.DefaultValue }
                     $scriptDefaults[(SwKey $p.Name)] = $true
                     continue
