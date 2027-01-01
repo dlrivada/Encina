@@ -274,6 +274,20 @@ public class DefaultAIActComplianceValidatorTests
         ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(AIActErrors.ProhibitedUseCode);
     }
 
+    [Fact]
+    public async Task ValidateAsync_ProhibitedSystem_WithOversightAttribute_ShouldStillRequireOversight()
+    {
+        // Arrange
+        SetupFailingOversightLookup(classifiedRequiresOversight: false, classifiedProhibited: true);
+
+        // Act
+        var result = await _sut.ValidateAsync(new SampleFullyDecoratedRequest(), "cv-screener");
+
+        // Assert
+        result.IsRight.ShouldBeTrue();
+        result.IfRight(compliance => compliance.RequiresHumanOversight.ShouldBeTrue());
+    }
+
     private EncinaError SetupFailingOversightLookup(
         bool classifiedRequiresOversight,
         bool classifiedProhibited = false)

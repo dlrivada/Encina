@@ -110,8 +110,9 @@ public sealed class DefaultAIActComplianceValidator : IAIActComplianceValidator
         AIActComplianceResult compliance,
         CancellationToken cancellationToken)
     {
+        // Without the enforcer, [RequireHumanOversight] still marks the result.
         var oversightResult = compliance.IsProhibited
-            ? Right<EncinaError, bool>(false)
+            ? Right<EncinaError, bool>(typeof(TRequest).IsDefined(typeof(RequireHumanOversightAttribute), inherit: true))
             : await _oversightEnforcer.RequiresHumanReviewAsync(request, cancellationToken);
         var transparencyAttr = typeof(TRequest).GetCustomAttribute<AITransparencyAttribute>();
 
