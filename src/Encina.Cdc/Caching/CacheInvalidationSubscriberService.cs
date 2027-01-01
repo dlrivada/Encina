@@ -88,7 +88,16 @@ internal sealed class CacheInvalidationSubscriberService : IHostedService
     {
         if (_subscription is not null)
         {
-            await _subscription.DisposeAsync().ConfigureAwait(false);
+            try
+            {
+                await _subscription.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                // A failed unsubscribe must not make the host stop throw.
+                CdcCacheInvalidationLog.SubscriberUnsubscribeFailed(_logger, ex.ForLogging(), _options.PubSubChannel);
+            }
+
             _subscription = null;
         }
 

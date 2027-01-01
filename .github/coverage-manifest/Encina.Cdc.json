@@ -63,14 +63,23 @@
         "guard"
       ],
       "defaultRule": "*Service.cs",
-      "reason": "Hosted service with constructor null guards and mockeable pub/sub dependency"
+      "reason": "Hosted service with constructor null guards and mockeable pub/sub dependency",
+      "targets": { "unit": 95, "guard": 30 },
+      "justifications": {
+        "unit": "CacheInvalidationSubscriberServiceHostTests run the service in a real host through start, invalidation, failed invalidation and stop with and without a failing unsubscribe (measured 100% on 2027-01-01).",
+        "guard": "Guard tests run the constructor null checks, while the start, handler and stop bodies stay with the unit flag (measured 31% on 2027-01-01)."
+      }
     },
     "Caching/CdcCacheInvalidationLog.cs": {
       "defaultTests": [
         "unit"
       ],
       "defaultRule": "*Log.cs",
-      "reason": "LoggerMessage source-generated file — no guards, no invariants"
+      "reason": "LoggerMessage source-generated file — no guards, no invariants",
+      "targets": { "unit": 0 },
+      "justifications": {
+        "unit": "Source-generated LoggerMessage methods in a class marked ExcludeFromCodeCoverage, so the file has no coverable lines."
+      }
     },
     "Caching/CdcTableNameResolver.cs": {
       "defaultTests": [
