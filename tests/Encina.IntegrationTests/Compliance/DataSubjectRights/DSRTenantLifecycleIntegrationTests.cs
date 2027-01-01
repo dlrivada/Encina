@@ -126,6 +126,22 @@ public sealed class DSRTenantLifecycleIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ExtendedRestriction_StillCountsAsAnActiveRestriction()
+    {
+        await using var provider = BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var service = CreateService(scope, "tenant-a", multiTenant: true);
+        var subjectId = $"subject-{Guid.NewGuid():N}";
+
+        var id = (await service.SubmitRequestAsync(subjectId, DataSubjectRight.Restriction)).ShouldBeSuccess();
+        (await service.VerifyIdentityAsync(id, "controller")).ShouldBeSuccess();
+        (await service.ExtendDeadlineAsync(id, "complex request")).ShouldBeSuccess();
+
+        (await service.GetRequestAsync(id)).ShouldBeSuccess(m => m.Status.ShouldBe(DSRRequestStatus.Extended));
+        (await service.HasActiveRestrictionAsync(subjectId)).ShouldBeSuccess(active => active.ShouldBeTrue());
+    }
+
+    [Fact]
     public async Task SingleTenantApplication_NoTenantAnywhere_StillFindsItsOwnRequests()
     {
         await using var provider = BuildServiceProvider();
@@ -168,6 +184,7 @@ public sealed class DSRTenantLifecycleIntegrationTests : IAsyncLifetime
     {
         await using var provider = BuildServiceProvider();
         using var scope = provider.CreateScope();
+        var subjectId = $"subject-{Guid.NewGuid():N}";
         var locator = Substitute.For<IPersonalDataLocator>();
         locator.LocateAllDataAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(_ => ValueTask.FromResult(
@@ -177,6 +194,8 @@ public sealed class DSRTenantLifecycleIntegrationTests : IAsyncLifetime
                     {
                         EntityType = typeof(object),
                         EntityId = "entity-1",
+                        SubjectId = subjectId,
+                        Origin = PersonalDataOrigin.ApplicationStore,
                         FieldName = "Email",
                         Category = PersonalDataCategory.Contact,
                         IsErasable = true,
@@ -192,7 +211,7 @@ public sealed class DSRTenantLifecycleIntegrationTests : IAsyncLifetime
         var service = CreateService(scope, "tenant-a", multiTenant: true, executor);
 
         var result = await service.HandleErasureAsync(
-            new ErasureRequest($"subject-{Guid.NewGuid():N}", ErasureReason.ConsentWithdrawn, null));
+            new ErasureRequest(subjectId, ErasureReason.ConsentWithdrawn, null));
 
         result.ShouldBeErrorWithCode(DSRErrors.ErasureIncompleteCode);
     }

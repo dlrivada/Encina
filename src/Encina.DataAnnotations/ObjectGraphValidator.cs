@@ -23,6 +23,8 @@ internal sealed class ObjectGraphValidator
     /// <summary>The most errors that are listed; one more entry says that the limit was reached.</summary>
     private const int MaxErrors = 100;
 
+    private const string UnreadableMessage = "The value could not be read, so it was not validated.";
+
     private readonly IDictionary<object, object?> _items;
     private readonly HashSet<object> _visited = new(ReferenceEqualityComparer.Instance);
     private readonly List<ValidationError> _errors = [];
@@ -113,8 +115,9 @@ internal sealed class ObjectGraphValidator
         var shape = TypeShape.Of(instance.GetType());
         var values = ReadProperties(instance, shape, path);
 
-        // Validator reads every property itself, so it only runs when all of them can be read.
-        if (values.Count == shape.Properties.Length)
+        // Validator reads the visible properties itself, so attribute rules only run when all
+        // of them can be read.
+        if (Array.TrueForAll(shape.Visible, values.ContainsKey))
         {
             ValidateAttributes(instance, shape, values, path);
         }
@@ -131,13 +134,12 @@ internal sealed class ObjectGraphValidator
 
         foreach (var property in shape.Properties)
         {
-            try
+            if (TryRead(instance, property, out var value))
             {
-                values[property] = property.GetValue(instance);
+                values[property] = value;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            else
             {
-                // Fail closed: an unreadable member is an error. The exception message is left out.
                 ReportUnreadable(Combine(path, property.Name));
             }
         }
@@ -151,65 +153,134 @@ internal sealed class ObjectGraphValidator
         Dictionary<PropertyInfo, object?> values,
         string path)
     {
-        // Constructor-parameter rules come first: IValidatableObject.Validate, which
-        // TryValidateObject calls, must only run on an object whose attribute rules all pass.
-        var parameterFailures = CheckParameterRules(instance, shape, values);
+        // These rules come first: IValidatableObject.Validate, which TryValidateObject calls,
+        // must only run on an object whose attribute rules all pass.
+        var failures = CheckUnseenRules(instance, shape, values);
         var results = new List<AnnotationResult>();
 
-        if (parameterFailures.Count == 0)
+        // A hidden property that could not be read is already an error.
+        if (failures.Count == 0 && values.Count == shape.Properties.Length)
         {
-            Validator.TryValidateObject(instance, CreateContext(instance), results, validateAllProperties: true);
+            ValidateWithValidator(instance, shape, values, results);
         }
         else
         {
-            CheckDeclaredRules(instance, values, results);
+            CheckDeclaredRules(instance, shape, values, results);
         }
 
         AddErrors(results, path, fallbackMember: null);
 
-        foreach (var (member, result) in parameterFailures)
+        foreach (var (member, result) in failures)
         {
             AddErrors([result], path, member);
         }
     }
 
-    private List<(string Member, AnnotationResult Result)> CheckParameterRules(
+    // When Validator throws, the rules are run one by one to find the one that cannot be
+    // evaluated. If none of them fails, the exception is not from a rule and propagates.
+    private void ValidateWithValidator(
+        object instance,
+        TypeShape shape,
+        Dictionary<PropertyInfo, object?> values,
+        List<AnnotationResult> results)
+    {
+        try
+        {
+            Validator.TryValidateObject(instance, CreateContext(instance), results, validateAllProperties: true);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            results.Clear();
+            CheckDeclaredRules(instance, shape, values, results);
+
+            if (results.Count == 0)
+            {
+                throw;
+            }
+        }
+    }
+
+    // The rules that Validator does not see: those on constructor parameters, and those on
+    // properties hidden by a property of the same name.
+    private List<(string Member, AnnotationResult Result)> CheckUnseenRules(
         object instance,
         TypeShape shape,
         Dictionary<PropertyInfo, object?> values)
     {
         var failures = new List<(string, AnnotationResult)>();
-        var results = new List<AnnotationResult>();
+        var declared = shape.Hidden.Select(property =>
+            (Property: property, Attributes: property.GetCustomAttributes<ValidationAttribute>(inherit: true).ToArray()));
 
-        foreach (var (property, attributes) in shape.ParameterRules)
+        foreach (var (property, attributes) in shape.ParameterRules.Concat(declared))
         {
+            // A value that could not be read is already reported.
+            if (!values.TryGetValue(property, out var value))
+            {
+                continue;
+            }
+
             var context = CreateContext(instance);
             context.MemberName = property.Name;
-            results.Clear();
-            Validator.TryValidateValue(values[property]!, context, results, attributes);
+            var results = new List<AnnotationResult>();
+            Evaluate(() => Validator.TryValidateValue(value!, context, results, attributes), results, property.Name);
             failures.AddRange(results.Select(result => (property.Name, result)));
         }
 
+        // Fail closed: a rule that would be left off a property is an error, not a silent gap.
+        failures.AddRange(shape.SkippedByCase.Select(name => (name, new AnnotationResult(
+            "The value could not be validated: property names differ only in case."))));
+
         return failures;
+    }
+
+    // Fail closed: a rule that cannot be evaluated on a value, for example one made for another
+    // type, is an error. The exception message and the value are left out.
+    private static void Evaluate(Func<bool> rule, List<AnnotationResult> results, params string[] members)
+    {
+        try
+        {
+            rule();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            results.Add(new AnnotationResult("The value could not be validated.", members));
+        }
+    }
+
+    private static bool TryRead(object instance, PropertyInfo property, out object? value)
+    {
+        try
+        {
+            value = property.GetValue(instance);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Fail closed: the caller reports an error. The exception message is left out.
+            value = null;
+            return false;
+        }
     }
 
     // The property and type attributes, in the order of Validator, without IValidatableObject.
     private void CheckDeclaredRules(
         object instance,
+        TypeShape shape,
         Dictionary<PropertyInfo, object?> values,
         List<AnnotationResult> results)
     {
-        foreach (var (property, value) in values)
+        // TryValidateProperty finds a property by its name, so only the visible ones are passed.
+        foreach (var property in shape.Visible)
         {
             var context = CreateContext(instance);
             context.MemberName = property.Name;
-            Validator.TryValidateProperty(value, context, results);
+            Evaluate(() => Validator.TryValidateProperty(values[property], context, results), results, property.Name);
         }
 
         if (results.Count == 0)
         {
             var typeRules = instance.GetType().GetCustomAttributes<ValidationAttribute>(inherit: true);
-            Validator.TryValidateValue(instance, CreateContext(instance), results, typeRules);
+            Evaluate(() => Validator.TryValidateValue(instance, CreateContext(instance), results, typeRules), results);
         }
     }
 
@@ -272,7 +343,7 @@ internal sealed class ObjectGraphValidator
     }
 
     private void ReportUnreadable(string path) =>
-        AddError(new ValidationError(NullIfEmpty(path), "The value could not be read, so it was not validated."));
+        AddError(new ValidationError(NullIfEmpty(path), UnreadableMessage));
 
     private void ReportDepth(string path)
     {

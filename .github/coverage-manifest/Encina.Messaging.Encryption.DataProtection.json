@@ -6,7 +6,8 @@
     "guard": 15,
     "unit": 55,
     "contract": 20,
-    "property": 20
+    "property": 20,
+    "integration": 0
   },
   "files": {
     "DataProtectionEncryptionOptions.cs": {
@@ -14,7 +15,11 @@
         "unit"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO with defaults — no guard clauses, no invariants beyond defaults"
+      "reason": "Configuration POCO with defaults — no guard clauses, no invariants beyond defaults",
+      "targets": { "integration": 0 },
+      "justifications": {
+        "integration": "Options class with default values and no I/O, so there is no external system for an integration test to verify."
+      }
     },
     "DataProtectionMessageEncryptionProvider.cs": {
       "defaultTests": [
@@ -24,7 +29,11 @@
         "property"
       ],
       "defaultRule": "*Provider.cs",
-      "reason": "IMessageEncryptionProvider implementation with constructor null guards, contract obligations (encrypt/decrypt interface compliance), and encrypt→decrypt round-trip invariants"
+      "reason": "IMessageEncryptionProvider implementation with constructor null guards, contract obligations (encrypt/decrypt interface compliance), and encrypt→decrypt round-trip invariants",
+      "targets": { "integration": 0 },
+      "justifications": {
+        "integration": "The provider encrypts in process through IDataProtectionProvider and opens no connection (key ring storage belongs to the application's Data Protection configuration), so there is no external system for an integration test to verify."
+      }
     },
     "ServiceCollectionExtensions.cs": {
       "defaultTests": [
@@ -32,7 +41,11 @@
         "guard"
       ],
       "defaultRule": "*Extensions.cs",
-      "reason": "ServiceCollection extensions with ThrowIfNull guard on services parameter"
+      "reason": "ServiceCollection extensions with ThrowIfNull guard on services parameter",
+      "targets": { "integration": 0 },
+      "justifications": {
+        "integration": "The file only registers services and options in the DI container and opens no connection."
+      }
     }
   }
 }

@@ -35,6 +35,8 @@ The criterion is applied per package by the test-obligations-assessor agent plan
 
 > **Note (2026-12-22):** the list lives in `.github/inventory/mutation-scope.json`, decided on issue [#2897](https://github.com/dlrivada/Encina/issues/2897) and checked by rule INV-7 of the inventory gate. This note records where the list is and does not change the decision above.
 
+> **Note (2026-12-24):** rule INV-7 of the inventory gate now fails a pull request that changes a required entry of the list to another decision, or removes it while its project still exists, and names the package; the maintainer's label `target-change-approved` approves only a change of a required entry to `excluded`, while a change to `deferred` or deleting the entry still fails (issue [#5523](https://github.com/dlrivada/Encina/issues/5523)). This does not change the decision above.
+
 ### Ratchet
 
 The list only grows. Removing a package from it needs a reviewed pull request.

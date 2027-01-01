@@ -16,7 +16,8 @@ namespace Encina.Compliance.Retention.Diagnostics;
 /// <item><term>8500-8509</term><description>Pipeline behavior</description></item>
 /// <item><term>8510-8519</term><description>Enforcement service</description></item>
 /// <item><term>8520-8529</term><description>Auto-registration</description></item>
-/// <item><term>8530-8539</term><description>Health check</description></item>
+/// <item><term>8530-8537</term><description>Health check</description></item>
+/// <item><term>8538</term><description>Pipeline tenant refusal</description></item>
 /// <item><term>8540-8549</term><description>Legal hold management</description></item>
 /// <item><term>8550-8559</term><description>Retention policy</description></item>
 /// <item><term>8560-8569</term><description>Audit trail</description></item>
@@ -25,6 +26,7 @@ namespace Encina.Compliance.Retention.Diagnostics;
 /// <item><term>8588-8594</term><description>Legal hold release/placement outcomes</description></item>
 /// <item><term>8595</term><description>Enforcement cycle failure (error-code overload, #1505)</description></item>
 /// <item><term>8596</term><description>Auto-registration policy failure (error-code overload, #1505)</description></item>
+/// <item><term>8566, 8597-8599</term><description>Tenant scoping</description></item>
 /// </list>
 /// </para>
 /// </remarks>
@@ -224,7 +226,10 @@ internal static partial class RetentionLogMessages
         Message = "Failed to auto-register retention policy. DataCategory={DataCategory}")]
     internal static partial void RetentionAutoRegistrationPolicyFailed(this ILogger logger, string dataCategory, Exception exception);
 
-    /// <summary>Retention auto-registration failed to create policy because the store returned an error.</summary>
+    /// <summary>
+    /// Retention auto-registration skipped a policy because the lookup or the create returned an error result
+    /// (exceptions use event 8524).
+    /// </summary>
     [LoggerMessage(
         EventId = 8596,
         Level = LogLevel.Warning,
@@ -232,7 +237,18 @@ internal static partial class RetentionLogMessages
     internal static partial void RetentionAutoRegistrationPolicyFailed(this ILogger logger, string dataCategory, string errorCode);
 
     // ========================================================================
-    // Health check log messages (8530-8539)
+    // Pipeline tenant refusal log message (8538)
+    // ========================================================================
+
+    /// <summary>A tracked request was refused before its handler ran because the request carries no tenant.</summary>
+    [LoggerMessage(
+        EventId = 8538,
+        Level = LogLevel.Warning,
+        Message = "Retention pipeline refused the request before its handler: a tenant is required and the request has none. RequestType={RequestType}, ErrorCode={ErrorCode}")]
+    internal static partial void RetentionPipelineTenantRequired(this ILogger logger, string requestType, string errorCode);
+
+    // ========================================================================
+    // Health check log messages (8530-8537)
     // ========================================================================
 
     /// <summary>Retention health check completed.</summary>
@@ -414,6 +430,13 @@ internal static partial class RetentionLogMessages
         Level = LogLevel.Warning,
         Message = "Exception while checking for expiring data. Continuing with enforcement")]
     internal static partial void RetentionExpiringDataCheckFailed(this ILogger logger, Exception exception);
+
+    /// <summary>A policy could not be loaded, so its owner is unknown and the caller gets a generic error.</summary>
+    [LoggerMessage(
+        EventId = 8566,
+        Level = LogLevel.Error,
+        Message = "Retention policy could not be loaded. PolicyId={PolicyId}, Operation={Operation}, ErrorCode={ErrorCode}")]
+    internal static partial void RetentionPolicyLoadFailed(this ILogger logger, Guid policyId, string operation, string errorCode);
 
     /// <summary>Legal hold release started.</summary>
     [LoggerMessage(
@@ -644,4 +667,29 @@ internal static partial class RetentionLogMessages
         Level = LogLevel.Warning,
         Message = "Retention record could not be placed under a newly placed legal hold; it is not protected until the placement is retried. HoldId={HoldId}, RecordId={RecordId}, EntityId={EntityId}, ErrorCode={ErrorCode}")]
     internal static partial void LegalHoldRecordHoldFailed(this ILogger logger, Guid holdId, Guid recordId, string entityId, string errorCode);
+
+    // ========================================================================
+    // Tenant scoping log messages (8597-8599)
+    // ========================================================================
+
+    /// <summary>A retention operation was refused because the request carries no tenant.</summary>
+    [LoggerMessage(
+        EventId = 8597,
+        Level = LogLevel.Warning,
+        Message = "Retention operation refused: a tenant is required and the request has none. Operation={Operation}")]
+    internal static partial void RetentionTenantContextMissing(this ILogger logger, string operation);
+
+    /// <summary>A retention write was refused because the tenant passed contradicts the tenant of the request.</summary>
+    [LoggerMessage(
+        EventId = 8598,
+        Level = LogLevel.Warning,
+        Message = "Retention operation refused: the tenant passed by the caller does not match the tenant of the request. Operation={Operation}")]
+    internal static partial void RetentionTenantMismatch(this ILogger logger, string operation);
+
+    /// <summary>Tenant enforcement was explicitly disabled in a multi-tenant application.</summary>
+    [LoggerMessage(
+        EventId = 8599,
+        Level = LogLevel.Warning,
+        Message = "Retention tenant context enforcement explicitly disabled (RequireTenantContext=false) in a multi-tenant application. A request without a tenant reads and writes the null-tenant scope.")]
+    internal static partial void RetentionTenantEnforcementOptedOut(this ILogger logger);
 }

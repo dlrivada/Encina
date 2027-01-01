@@ -213,10 +213,10 @@ public sealed class MessagingInfrastructureErrorCategoryTests
     public async Task InboxOrchestrator_WhenTheHandlerThrows_IsInternal()
     {
         var store = Substitute.For<IInboxStore>();
-        store.GetMessageAsync("m-1", Arg.Any<CancellationToken>())
+        store.GetMessageAsync(InboxKey("m-1"), Arg.Any<CancellationToken>())
             .Returns(Right<EncinaError, Option<IInboxMessage>>(Option<IInboxMessage>.None));
         store.AddAsync(Arg.Any<IInboxMessage>(), Arg.Any<CancellationToken>()).Returns(Right<EncinaError, Unit>(unit));
-        store.MarkAsFailedAsync("m-1", Arg.Any<string>(), Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
+        store.MarkAsFailedAsync(InboxKey("m-1"), Arg.Any<string>(), Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
             .Returns(Right<EncinaError, Unit>(unit));
         var orchestrator = NewInbox(store);
 
@@ -232,7 +232,7 @@ public sealed class MessagingInfrastructureErrorCategoryTests
     {
         var store = Substitute.For<IInboxStore>();
         var existing = StoredInbox(retryCount: 3, isProcessed: false, response: null);
-        store.GetMessageAsync("m-1", Arg.Any<CancellationToken>())
+        store.GetMessageAsync(InboxKey("m-1"), Arg.Any<CancellationToken>())
             .Returns(Right<EncinaError, Option<IInboxMessage>>(Option<IInboxMessage>.Some(existing)));
         var orchestrator = NewInbox(store);
 
@@ -249,7 +249,7 @@ public sealed class MessagingInfrastructureErrorCategoryTests
     {
         var store = Substitute.For<IInboxStore>();
         var existing = StoredInbox(retryCount: 0, isProcessed: true, response: "null");
-        store.GetMessageAsync("m-1", Arg.Any<CancellationToken>())
+        store.GetMessageAsync(InboxKey("m-1"), Arg.Any<CancellationToken>())
             .Returns(Right<EncinaError, Option<IInboxMessage>>(Option<IInboxMessage>.Some(existing)));
         var orchestrator = NewInbox(store);
 
@@ -267,7 +267,7 @@ public sealed class MessagingInfrastructureErrorCategoryTests
         var store = Substitute.For<IInboxStore>();
         var cached = new JsonMessageSerializer().Serialize(new { IsSuccess = false, ErrorMessage = "biz.rule" });
         var existing = StoredInbox(retryCount: 0, isProcessed: true, response: cached);
-        store.GetMessageAsync("m-1", Arg.Any<CancellationToken>())
+        store.GetMessageAsync(InboxKey("m-1"), Arg.Any<CancellationToken>())
             .Returns(Right<EncinaError, Option<IInboxMessage>>(Option<IInboxMessage>.Some(existing)));
         var orchestrator = NewInbox(store);
 
@@ -381,6 +381,10 @@ public sealed class MessagingInfrastructureErrorCategoryTests
             new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             options,
             NullLogger<DeadLetterSourceCapture>.Instance);
+
+    // The id the store sees for an InboxRequest sent with no tenant while tenancy is off.
+    private static string InboxKey(string messageId) =>
+        InboxMessageKey.Create(InboxMessageKey.DefaultTenant, typeof(InboxRequest), messageId);
 
     private static InboxOrchestrator NewInbox(IInboxStore store)
     {

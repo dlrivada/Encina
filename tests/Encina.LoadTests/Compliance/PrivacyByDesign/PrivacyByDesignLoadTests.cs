@@ -635,6 +635,7 @@ internal static class PrivacyByDesignLoadTests
             sw.Stop();
             Console.WriteLine($" FAIL ({sw.ElapsedMilliseconds}ms)");
             Console.WriteLine($"    Error: {ex.Message}");
+            LoadTestFailures.Record(name, ex);
         }
     }
 

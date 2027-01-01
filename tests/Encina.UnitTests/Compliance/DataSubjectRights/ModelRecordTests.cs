@@ -17,6 +17,8 @@ public class ModelRecordTests
         {
             EntityType = typeof(string),
             EntityId = "id-1",
+            SubjectId = "subject-1",
+            Origin = PersonalDataOrigin.ApplicationStore,
             FieldName = "Email",
             Category = PersonalDataCategory.Contact,
             IsErasable = true,
@@ -42,6 +44,8 @@ public class ModelRecordTests
         {
             EntityType = typeof(string),
             EntityId = "id-1",
+            SubjectId = "subject-1",
+            Origin = PersonalDataOrigin.ApplicationStore,
             FieldName = "Email",
             Category = PersonalDataCategory.Contact,
             IsErasable = true,

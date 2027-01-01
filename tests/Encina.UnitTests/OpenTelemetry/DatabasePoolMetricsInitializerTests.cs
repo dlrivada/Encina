@@ -48,15 +48,6 @@ public sealed class MetricsInitializerRegistrationTests
     }
 
     [Fact]
-    public void AddEncinaOpenTelemetry_NullServices_ThrowsArgumentNullException()
-    {
-        IServiceCollection services = null!;
-
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaOpenTelemetry());
-    }
-
-    [Fact]
     public void AddEncinaOpenTelemetry_WithConfigureAction_AppliesOptions()
     {
         // Arrange

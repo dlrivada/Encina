@@ -7,7 +7,13 @@ namespace Encina.Marten;
 /// </summary>
 internal static class StreamCollisionDetector
 {
-    private const string StreamPrimaryKeyConstraint = "pkey_mt_streams_id";
+    // The primary key of mt_streams is named after its columns: (id) without conjoined event tenancy, and
+    // (tenant_id, id) with it.
+    private static readonly string[] StreamPrimaryKeyConstraints =
+    [
+        "pkey_mt_streams_id",
+        "pkey_mt_streams_tenant_id_id",
+    ];
 
     private static readonly string[] MartenCollisionTypeNames =
     [
@@ -25,8 +31,8 @@ internal static class StreamCollisionDetector
     /// <c>mt_streams</c> primary key wrapped by a Marten command exception. Both the SQLSTATE and the constraint
     /// name must match: other errors, such as a lock or statement timeout while waiting on an uncommitted row,
     /// mention the same key in their context and are infrastructure failures, not collisions (#3870). The key name
-    /// is that of a store without conjoined event tenancy; with it, the key also carries the tenant column and
-    /// is not matched here.
+    /// is that of a store without conjoined event tenancy; with conjoined tenancy the key also carries the tenant
+    /// column, and both names are accepted (#4857).
     /// </remarks>
     internal static bool IsStreamCollision(Exception ex)
     {
@@ -53,6 +59,6 @@ internal static class StreamCollisionDetector
         exception is PostgresException
         {
             SqlState: PostgresErrorCodes.UniqueViolation,
-            ConstraintName: StreamPrimaryKeyConstraint,
-        };
+            ConstraintName: string constraint,
+        } && Array.IndexOf(StreamPrimaryKeyConstraints, constraint) >= 0;
 }

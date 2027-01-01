@@ -17,6 +17,14 @@ public sealed class GDPRErrorsGuardTests
     }
 
     [Fact]
+    public void RegistryLookupFailed_NullRequestType_ThrowsArgumentNullException()
+    {
+        var act = () => GDPRErrors.RegistryLookupFailed(null!, EncinaErrors.Create("inner.code", "inner failure"));
+
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("requestType");
+    }
+
+    [Fact]
     public void RegistryLookupFailed_ValidInnerError_ReturnsErrorWithRegistryLookupFailedCode()
     {
         var error = GDPRErrors.RegistryLookupFailed(typeof(string), EncinaErrors.Create("inner.code", "inner failure"));

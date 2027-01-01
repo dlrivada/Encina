@@ -46,6 +46,29 @@ public sealed class RetentionOptions
     public TimeSpan? DefaultRetentionPeriod { get; set; }
 
     /// <summary>
+    /// Gets or sets whether retention policy operations and tracked requests require a tenant in the request
+    /// context.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>null</c> (the default) decides from the application: a tenant is required when multi-tenancy is
+    /// registered (<c>AddEncinaTenancy</c>, or a registered <c>MultiTenancyMarker</c>), and policies are not
+    /// scoped by tenant otherwise. <c>false</c> stops refusing a missing tenant, which is logged when the
+    /// application is multi-tenant; <c>true</c> scopes by tenant and requires one in every application.
+    /// </para>
+    /// <para>
+    /// When a tenant is required and missing, the retention pipeline also refuses a request whose response is
+    /// tracked before its handler runs, unless <see cref="EnforcementMode"/> is
+    /// <see cref="RetentionEnforcementMode.Disabled"/>.
+    /// </para>
+    /// <para>
+    /// With tenant scoping, <see cref="DefaultRetentionPeriod"/> is never returned: a missing policy is
+    /// reported as such.
+    /// </para>
+    /// </remarks>
+    public bool? RequireTenantContext { get; set; }
+
+    /// <summary>
     /// Gets or sets the number of days before expiration to generate alerts.
     /// </summary>
     /// <remarks>

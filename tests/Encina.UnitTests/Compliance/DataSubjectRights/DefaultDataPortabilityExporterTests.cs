@@ -220,6 +220,8 @@ public class DefaultDataPortabilityExporterTests
         {
             EntityType = typeof(object),
             EntityId = "entity-001",
+            SubjectId = "subject-1",
+            Origin = PersonalDataOrigin.ApplicationStore,
             FieldName = fieldName,
             Category = category,
             IsErasable = true,

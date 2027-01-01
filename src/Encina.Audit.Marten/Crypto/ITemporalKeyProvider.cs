@@ -108,7 +108,8 @@ public interface ITemporalKeyProvider
     /// keys destroyed.
     /// </param>
     /// <param name="granularity">
-    /// The temporal granularity to use when determining which periods are affected.
+    /// The configured temporal granularity. The end of each period is read from the period's own format, so periods
+    /// written under another granularity are affected too; an undefined value destroys nothing.
     /// </param>
     /// <param name="reference">
     /// Why the keys are destroyed, recorded in the destroyed marker of every period destroyed: an

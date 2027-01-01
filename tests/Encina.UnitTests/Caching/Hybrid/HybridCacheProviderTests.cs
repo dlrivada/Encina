@@ -47,63 +47,7 @@ public sealed class HybridCacheProviderTests : IDisposable
         }
     }
 
-    #region Constructor Tests
-
-    [Fact]
-    public void Constructor_WithNullCache_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var options = Options.Create(new HybridCacheProviderOptions());
-        var logger = NullLogger<HybridCacheProvider>.Instance;
-
-        // Act & Assert
-        Assert.Throws<ArgumentNullException>("cache", () =>
-            new HybridCacheProvider(null!, options, logger));
-    }
-
-    [Fact]
-    public void Constructor_WithNullOptions_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-        services.AddHybridCache();
-        services.AddDistributedMemoryCache();
-        var provider = services.BuildServiceProvider();
-        var cache = provider.GetRequiredService<HybridCache>();
-        var logger = NullLogger<HybridCacheProvider>.Instance;
-
-        // Act & Assert
-        Assert.Throws<ArgumentNullException>("options", () =>
-            new HybridCacheProvider(cache, null!, logger));
-    }
-
-    [Fact]
-    public void Constructor_WithNullLogger_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-        services.AddHybridCache();
-        services.AddDistributedMemoryCache();
-        var provider = services.BuildServiceProvider();
-        var cache = provider.GetRequiredService<HybridCache>();
-        var options = Options.Create(new HybridCacheProviderOptions());
-
-        // Act & Assert
-        Assert.Throws<ArgumentNullException>("logger", () =>
-            new HybridCacheProvider(cache, options, null!));
-    }
-
-    #endregion
-
     #region GetAsync Tests
-
-    [Fact]
-    public async Task GetAsync_WithNullKey_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("key", () =>
-            _sut.GetAsync<string>(null!, CancellationToken.None));
-    }
 
     [Fact]
     public async Task GetAsync_WithCancelledToken_ThrowsOperationCanceledException()
@@ -166,14 +110,6 @@ public sealed class HybridCacheProviderTests : IDisposable
     #endregion
 
     #region SetAsync Tests
-
-    [Fact]
-    public async Task SetAsync_WithNullKey_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("key", () =>
-            _sut.SetAsync(null!, "value", TimeSpan.FromMinutes(5), CancellationToken.None));
-    }
 
     [Fact]
     public async Task SetAsync_WithCancelledToken_ThrowsOperationCanceledException()
@@ -300,14 +236,6 @@ public sealed class HybridCacheProviderTests : IDisposable
     #region RemoveByPatternAsync Tests
 
     [Fact]
-    public async Task RemoveByPatternAsync_WithNullPattern_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("pattern", () =>
-            _sut.RemoveByPatternAsync(null!, CancellationToken.None));
-    }
-
-    [Fact]
     public async Task RemoveByPatternAsync_WithCancelledToken_ThrowsOperationCanceledException()
     {
         // Arrange
@@ -325,14 +253,6 @@ public sealed class HybridCacheProviderTests : IDisposable
     #region RemoveByTagAsync Tests
 
     [Fact]
-    public async Task RemoveByTagAsync_WithNullTag_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("tag", () =>
-            _sut.RemoveByTagAsync(null!, CancellationToken.None));
-    }
-
-    [Fact]
     public async Task RemoveByTagAsync_WithCancelledToken_ThrowsOperationCanceledException()
     {
         // Arrange
@@ -348,14 +268,6 @@ public sealed class HybridCacheProviderTests : IDisposable
     #endregion
 
     #region ExistsAsync Tests
-
-    [Fact]
-    public async Task ExistsAsync_WithNullKey_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("key", () =>
-            _sut.ExistsAsync(null!, CancellationToken.None));
-    }
 
     [Fact]
     public async Task ExistsAsync_WithCancelledToken_ThrowsOperationCanceledException()
@@ -386,30 +298,6 @@ public sealed class HybridCacheProviderTests : IDisposable
     #endregion
 
     #region GetOrSetAsync Tests
-
-    [Fact]
-    public async Task GetOrSetAsync_WithNullKey_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var value = _faker.Lorem.Sentence();
-        var expiration = _faker.CacheExpiration();
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("key", () =>
-            _sut.GetOrSetAsync(null!, _ => Task.FromResult(value), expiration, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task GetOrSetAsync_WithNullFactory_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var key = _keyFaker.Generate();
-        var expiration = _faker.CacheExpiration();
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("factory", () =>
-            _sut.GetOrSetAsync<string>(key, null!, expiration, CancellationToken.None));
-    }
 
     [Fact]
     public async Task GetOrSetAsync_WithCancelledToken_ThrowsOperationCanceledException()
@@ -504,14 +392,6 @@ public sealed class HybridCacheProviderTests : IDisposable
     #region SetWithSlidingExpirationAsync Tests
 
     [Fact]
-    public async Task SetWithSlidingExpirationAsync_WithNullKey_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("key", () =>
-            _sut.SetWithSlidingExpirationAsync(null!, "value", TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), CancellationToken.None));
-    }
-
-    [Fact]
     public async Task SetWithSlidingExpirationAsync_WithCancelledToken_ThrowsOperationCanceledException()
     {
         // Arrange
@@ -563,14 +443,6 @@ public sealed class HybridCacheProviderTests : IDisposable
     #endregion
 
     #region RefreshAsync Tests
-
-    [Fact]
-    public async Task RefreshAsync_WithNullKey_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("key", () =>
-            _sut.RefreshAsync(null!, CancellationToken.None));
-    }
 
     [Fact]
     public async Task RefreshAsync_WithCancelledToken_ThrowsOperationCanceledException()

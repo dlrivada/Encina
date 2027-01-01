@@ -1,5 +1,8 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Reflection;
+using Encina.Diagnostics;
 using Encina.Security.Diagnostics;
 using LanguageExt;
 using Microsoft.Extensions.Logging;
@@ -24,7 +27,7 @@ namespace Encina.Security;
 /// <item><description><see cref="RequireAllRolesAttribute"/> — AND role check</description></item>
 /// <item><description><see cref="RequirePermissionAttribute"/> — permission check via <see cref="IPermissionEvaluator"/></description></item>
 /// <item><description><see cref="RequireClaimAttribute"/> — claim check against principal</description></item>
-/// <item><description><see cref="RequireOwnershipAttribute"/> — resource ownership via <see cref="IResourceOwnershipEvaluator"/></description></item>
+/// <item><description><see cref="RequireOwnershipAttribute"/> — resource ownership: the owner is resolved on the server by <see cref="IResourceOwnerResolver"/> and compared by <see cref="IResourceOwnershipEvaluator"/></description></item>
 /// </list>
 /// </para>
 /// <para>
@@ -41,8 +44,8 @@ namespace Encina.Security;
 /// // Request with multiple security attributes
 /// [DenyAnonymous]
 /// [RequirePermission("orders:read")]
-/// [RequireOwnership("OwnerId")]
-/// public sealed record GetOrderQuery(Guid OrderId, string OwnerId) : IQuery&lt;OrderDto&gt;;
+/// [RequireOwnership("OrderId")]
+/// public sealed record GetOrderQuery(Guid OrderId) : IQuery&lt;OrderDto&gt;;
 /// </code>
 /// </example>
 public sealed class SecurityPipelineBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
@@ -53,27 +56,45 @@ public sealed class SecurityPipelineBehavior<TRequest, TResponse> : IPipelineBeh
     private readonly IResourceOwnershipEvaluator _ownershipEvaluator;
     private readonly SecurityOptions _options;
     private readonly ILogger<SecurityPipelineBehavior<TRequest, TResponse>> _logger;
+    private readonly IResourceOwnerResolver? _ownerResolver;
+
+    private static readonly ConcurrentDictionary<string, PropertyInfo?> ResourceIdPropertyCache = new();
+
+    private const string OwnershipReasonNoResolver = "NoResolver";
+    private const string OwnershipReasonNotAuthenticated = "NotAuthenticated";
+    private const string OwnershipReasonNoUser = "NoUser";
+    private const string OwnershipReasonResourceIdMissing = "ResourceIdMissing";
+    private const string OwnershipReasonResolverThrew = "ResolverThrew";
+    private const string OwnershipReasonResolverFailed = "ResolverFailed";
+    private const string OwnershipReasonOwnerMissing = "OwnerMissing";
+    private const string OwnershipReasonDifferentOwner = "DifferentOwner";
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SecurityPipelineBehavior{TRequest, TResponse}"/> class.
     /// </summary>
     /// <param name="securityContextAccessor">Accessor to get the current security context.</param>
     /// <param name="permissionEvaluator">Evaluator for permission checks.</param>
-    /// <param name="ownershipEvaluator">Evaluator for resource ownership checks.</param>
+    /// <param name="ownershipEvaluator">Evaluator that compares the resolved owner with the current user.</param>
     /// <param name="options">Security configuration options.</param>
     /// <param name="logger">Logger for structured security logging.</param>
+    /// <param name="ownerResolver">
+    /// Resolver that looks up the stored owner of a resource from its identifier. It is optional: when
+    /// the application registers none, every <see cref="RequireOwnershipAttribute"/> check is denied.
+    /// </param>
     public SecurityPipelineBehavior(
         ISecurityContextAccessor securityContextAccessor,
         IPermissionEvaluator permissionEvaluator,
         IResourceOwnershipEvaluator ownershipEvaluator,
         IOptions<SecurityOptions> options,
-        ILogger<SecurityPipelineBehavior<TRequest, TResponse>> logger)
+        ILogger<SecurityPipelineBehavior<TRequest, TResponse>> logger,
+        IResourceOwnerResolver? ownerResolver = null)
     {
         _securityContextAccessor = securityContextAccessor;
         _permissionEvaluator = permissionEvaluator;
         _ownershipEvaluator = ownershipEvaluator;
         _options = options.Value;
         _logger = logger;
+        _ownerResolver = ownerResolver;
     }
 
     /// <inheritdoc />
@@ -406,17 +427,117 @@ public sealed class SecurityPipelineBehavior<TRequest, TResponse> : IPipelineBeh
         Type requestType,
         CancellationToken cancellationToken)
     {
-        var isOwner = await _ownershipEvaluator
-            .IsOwnerAsync(securityContext, request, attribute.OwnerProperty, cancellationToken)
-            .ConfigureAwait(false);
+        var isOwner = await CheckOwnershipAsync(securityContext, attribute, request, requestType, cancellationToken).ConfigureAwait(false);
 
-        if (!isOwner)
+        // One identical response for every denial case: the concrete reason goes only to the log.
+        return isOwner ? null : SecurityErrors.NotOwner(requestType, attribute.ResourceIdProperty, null);
+    }
+
+    private async ValueTask<bool> CheckOwnershipAsync(
+        ISecurityContext securityContext,
+        RequireOwnershipAttribute attribute,
+        TRequest request,
+        Type requestType,
+        CancellationToken cancellationToken)
+    {
+        var requestTypeName = requestType.Name;
+
+        if (_ownerResolver is null)
         {
-            return SecurityErrors.NotOwner(requestType, attribute.OwnerProperty, securityContext.UserId);
+            return DenyOwnership(requestTypeName, OwnershipReasonNoResolver);
         }
 
-        return null;
+        if (!securityContext.IsAuthenticated)
+        {
+            return DenyOwnership(requestTypeName, OwnershipReasonNotAuthenticated);
+        }
+
+        if (string.IsNullOrWhiteSpace(securityContext.UserId))
+        {
+            return DenyOwnership(requestTypeName, OwnershipReasonNoUser);
+        }
+
+        try
+        {
+            var resourceId = ReadResourceId(request, attribute.ResourceIdProperty);
+            if (resourceId is null)
+            {
+                return DenyOwnership(requestTypeName, OwnershipReasonResourceIdMissing);
+            }
+
+            return await ResolveAndEvaluateOwnerAsync(_ownerResolver, securityContext, requestType, resourceId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex) when (ex.CancellationToken == cancellationToken && cancellationToken.IsCancellationRequested)
+        {
+            // The request itself was cancelled: cancellation is not an error and propagates.
+            throw;
+        }
+#pragma warning disable CA1031 // Do not catch general exception types - a failing lookup must deny, never escape
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            return DenyOwnership(requestTypeName, OwnershipReasonResolverThrew, null, ex);
+        }
     }
+
+    private async ValueTask<bool> ResolveAndEvaluateOwnerAsync(
+        IResourceOwnerResolver ownerResolver,
+        ISecurityContext securityContext,
+        Type requestType,
+        object resourceId,
+        CancellationToken cancellationToken)
+    {
+        var requestTypeName = requestType.Name;
+        var resolved = await ownerResolver.ResolveOwnerIdAsync(requestType, resourceId, cancellationToken).ConfigureAwait(false);
+
+        string? ownerId = null;
+        string? failureCode = null;
+        var failed = false;
+        resolved.Match(
+            Right: owner => { ownerId = owner.IfNone(string.Empty); },
+            Left: error => { failed = true; failureCode = error.GetCode().Match(code => code, () => "unknown"); });
+
+        if (failed)
+        {
+            return DenyOwnership(requestTypeName, OwnershipReasonResolverFailed, failureCode);
+        }
+
+        if (string.IsNullOrWhiteSpace(ownerId))
+        {
+            return DenyOwnership(requestTypeName, OwnershipReasonOwnerMissing);
+        }
+
+        var isOwner = await _ownershipEvaluator.IsOwnerAsync(securityContext, ownerId, cancellationToken).ConfigureAwait(false);
+        return isOwner || DenyOwnership(requestTypeName, OwnershipReasonDifferentOwner);
+    }
+
+    private bool DenyOwnership(string requestTypeName, string reason, string? errorCode = null, Exception? exception = null)
+    {
+        _logger.OwnershipCheckDenied(requestTypeName, reason, errorCode, exception?.ForLogging());
+        return false;
+    }
+
+    /// <summary>
+    /// Reads the resource identifier from the request, or returns <c>null</c> when the member is missing,
+    /// null or empty.
+    /// </summary>
+    private static object? ReadResourceId(TRequest request, string propertyName)
+    {
+        var property = ResourceIdPropertyCache.GetOrAdd(
+            propertyName,
+            static name => typeof(TRequest).GetProperty(name, BindingFlags.Public | BindingFlags.Instance));
+
+        var value = property?.GetValue(request);
+        return IsBlankResourceId(value) ? null : value;
+    }
+
+    private static bool IsBlankResourceId(object? value) => value switch
+    {
+        null => true,
+        string text => string.IsNullOrWhiteSpace(text),
+        Guid guid => guid == Guid.Empty,
+        _ => false
+    };
 
     /// <summary>
     /// Maps a security attribute to its corresponding <see cref="EncinaErrorCodes"/> authorization code.

@@ -36,6 +36,11 @@ namespace Encina.Messaging.Outbox;
 /// </list>
 /// </para>
 /// <para>
+/// A cycle that throws, including a cancellation that does not come from the stopping token, is logged
+/// (EventId 11579) and the next one runs after <see cref="OutboxOptions.ProcessingInterval"/>, measured on the
+/// injected <see cref="TimeProvider"/>.
+/// </para>
+/// <para>
 /// After the batch, the outcomes are committed with <see cref="IOutboxStore.SaveChangesAsync"/>. When the
 /// save returns <c>Left</c>, nothing was persisted: the processor logs EventId 11710 instead of the batch
 /// summary (11583) and counts every message of the batch as
@@ -80,7 +85,7 @@ public abstract class OutboxProcessorBase : BackgroundService
     }
 
     /// <summary>
-    /// Gets the time provider used for retry scheduling.
+    /// Gets the time provider used for retry scheduling and for the pause between cycles.
     /// </summary>
     protected TimeProvider TimeProvider { get; }
 
@@ -101,12 +106,13 @@ public abstract class OutboxProcessorBase : BackgroundService
             {
                 await ProcessPendingMessagesAsync(stoppingToken).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            // A cancellation that is not the host stopping (a store timeout) is a failed cycle like any other.
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 MessagingLog.ErrorProcessingOutboxMessages(_logger, ex.ForLogging());
             }
 
-            await Task.Delay(_options.ProcessingInterval, stoppingToken).ConfigureAwait(false);
+            await Task.Delay(_options.ProcessingInterval, TimeProvider, stoppingToken).ConfigureAwait(false);
         }
     }
 
@@ -120,7 +126,7 @@ public abstract class OutboxProcessorBase : BackgroundService
 
     private async Task ProcessPendingMessagesAsync(CancellationToken cancellationToken)
     {
-        using var scope = _serviceProvider.CreateScope();
+        await using var scope = _serviceProvider.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var store = ResolveOutboxStore(services);
         var encina = services.GetRequiredService<IEncina>();

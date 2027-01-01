@@ -47,6 +47,30 @@ public static class DSRErrors
     /// <summary>Error code when no erasure strategy that can erase data is configured.</summary>
     public const string ErasureStrategyNotConfiguredCode = "dsr.erasure_strategy_not_configured";
 
+    /// <summary>
+    /// Error code when a location belongs to another subject than the one the erasure was requested for, or
+    /// names none, so it was not erased.
+    /// </summary>
+    public const string LocationSubjectMismatchCode = "dsr.location_subject_mismatch";
+
+    /// <summary>
+    /// Error code when a location's <see cref="PersonalDataLocation.Origin"/> is not a defined value, so it was
+    /// not erased.
+    /// </summary>
+    public const string LocationOriginUnknownCode = "dsr.location_origin_unknown";
+
+    /// <summary>
+    /// Error code when crypto-shredding was asked to erase a location whose
+    /// <see cref="PersonalDataLocation.Origin"/> is not the event store, so no key was destroyed.
+    /// </summary>
+    public const string LocationOriginNotEventStoreCode = "dsr.location_origin_not_event_store";
+
+    /// <summary>
+    /// Error code when crypto-shredding was asked to erase an event-store location whose entity type neither
+    /// declares nor reaches a <c>[CryptoShredded]</c> property, so no key was destroyed.
+    /// </summary>
+    public const string LocationNotCryptoShreddedCode = "dsr.location_not_crypto_shredded";
+
     /// <summary>Error code when a data export operation fails.</summary>
     public const string ExportFailedCode = "dsr.export_failed";
 
@@ -262,6 +286,60 @@ public static class DSRErrors
             message: "No erasure strategy that can erase personal data is configured, so the field was not erased. "
                 + "Register an IDataErasureStrategy that persists the erasure (with Encina.Marten.GDPR, "
                 + "register it before AddEncinaMartenGdpr).",
+            details: new Dictionary<string, object?>
+            {
+                [MetadataKeyRight] = nameof(DataSubjectRight.Erasure),
+                [MetadataKeyStageDSR] = MetadataKeyStageDSR,
+                ["requirement"] = "article_17_erasure"
+            });
+
+    /// <summary>
+    /// Creates an error when a location's <see cref="PersonalDataLocation.Origin"/> is not a defined value, so
+    /// the field was not erased.
+    /// </summary>
+    /// <returns>An error telling the locator to set a defined origin.</returns>
+    public static EncinaError LocationOriginUnknown() =>
+        EncinaErrors.Create(
+            code: LocationOriginUnknownCode,
+            category: ErrorCategory.Internal,
+            message: "The personal data location has no defined store of origin, so the field was not erased. "
+                + "The locator that produced it must set PersonalDataLocation.Origin to a PersonalDataOrigin value.",
+            details: new Dictionary<string, object?>
+            {
+                [MetadataKeyRight] = nameof(DataSubjectRight.Erasure),
+                [MetadataKeyStageDSR] = MetadataKeyStageDSR,
+                ["requirement"] = "article_17_erasure"
+            });
+
+    /// <summary>
+    /// Creates an error when crypto-shredding was asked to erase an event-store location whose entity type neither
+    /// declares nor reaches a <c>[CryptoShredded]</c> property, so no key was destroyed.
+    /// </summary>
+    /// <returns>An error telling the locator which fields it may report as event-store fields.</returns>
+    public static EncinaError LocationNotCryptoShredded() =>
+        EncinaErrors.Create(
+            code: LocationNotCryptoShreddedCode,
+            category: ErrorCategory.Internal,
+            message: "Crypto-shredding erases only [CryptoShredded] fields, and the entity type of this location has "
+                + "none, so no key was destroyed. A locator must report such a field with the store that holds it.",
+            details: new Dictionary<string, object?>
+            {
+                [MetadataKeyRight] = nameof(DataSubjectRight.Erasure),
+                [MetadataKeyStageDSR] = MetadataKeyStageDSR,
+                ["requirement"] = "article_17_erasure"
+            });
+
+    /// <summary>
+    /// Creates an error when crypto-shredding was asked to erase a location that does not come from the event
+    /// store, so no key was destroyed.
+    /// </summary>
+    /// <returns>An error telling the caller to use the strategy of the store that holds the field.</returns>
+    public static EncinaError LocationOriginNotEventStore() =>
+        EncinaErrors.Create(
+            code: LocationOriginNotEventStoreCode,
+            category: ErrorCategory.Internal,
+            message: "Crypto-shredding erases only fields of the event store, so no key was destroyed. "
+                + "Erase this location with the strategy of the store that holds it.",
             details: new Dictionary<string, object?>
             {
                 [MetadataKeyRight] = nameof(DataSubjectRight.Erasure),

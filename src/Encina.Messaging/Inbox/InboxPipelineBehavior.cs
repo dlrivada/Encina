@@ -10,8 +10,9 @@ namespace Encina.Messaging.Inbox;
 /// <remarks>
 /// <para>
 /// This behavior ensures that requests marked with <see cref="IIdempotentRequest"/> are
-/// processed exactly once, even if received multiple times. It uses the MessageId from
-/// the request context to track processed messages.
+/// processed exactly once, even if received multiple times. It uses the idempotency key of
+/// the request context, scoped by the orchestrator to the tenant, the request type and (for a user
+/// identity) the user, to track processed messages.
 /// </para>
 /// <para>
 /// This is a provider-agnostic implementation that delegates to <see cref="InboxOrchestrator"/>
@@ -80,10 +81,13 @@ public sealed class InboxPipelineBehavior<TRequest, TResponse> : IPipelineBehavi
         }
 
         // Process through orchestrator
+        // Gates tolerate a context with no identity (IRequestContext.Identity); it is anonymous.
+        var identity = context.Identity ?? RequestIdentity.Anonymous;
         var metadata = new InboxMetadata
         {
             CorrelationId = context.CorrelationId,
-            UserId = context.UserId,
+            UserId = identity.UserId,
+            IdentityKind = identity.Kind,
             TenantId = context.TenantId,
             Timestamp = context.Timestamp
         };
@@ -105,7 +109,9 @@ public sealed class InboxPipelineBehavior<TRequest, TResponse> : IPipelineBehavi
 /// <remarks>
 /// <para>
 /// Requests implementing this interface will be tracked in the inbox to ensure exactly-once processing.
-/// The MessageId (from <c>IRequestContext.IdempotencyKey</c>) is used as the deduplication key.
+/// The IdempotencyKey of the request context is scoped to the tenant, the request type and, for a user
+/// identity, the user (see <c>InboxMessageKey</c>); the composed key (64 lower-case hexadecimal characters)
+/// is the deduplication key and the stored MessageId.
 /// </para>
 /// </remarks>
 public interface IIdempotentRequest

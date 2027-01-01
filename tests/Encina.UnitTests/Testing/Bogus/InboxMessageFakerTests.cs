@@ -112,34 +112,10 @@ public sealed class InboxMessageFakerTests
     }
 
     [Fact]
-    public void WithMessageId_Null_ShouldThrow()
-    {
-        Should.Throw<ArgumentNullException>(() => new InboxMessageFaker().WithMessageId(null!));
-    }
-
-    [Fact]
-    public void WithMessageId_Whitespace_ShouldThrow()
-    {
-        Should.Throw<ArgumentException>(() => new InboxMessageFaker().WithMessageId("  "));
-    }
-
-    [Fact]
     public void WithRequestType_ShouldOverride()
     {
         var msg = new InboxMessageFaker().WithRequestType("ProcessOrder").Generate();
         msg.RequestType.ShouldBe("ProcessOrder");
-    }
-
-    [Fact]
-    public void WithRequestType_Null_ShouldThrow()
-    {
-        Should.Throw<ArgumentNullException>(() => new InboxMessageFaker().WithRequestType(null!));
-    }
-
-    [Fact]
-    public void WithRequestType_Whitespace_ShouldThrow()
-    {
-        Should.Throw<ArgumentException>(() => new InboxMessageFaker().WithRequestType(" "));
     }
 
     #endregion

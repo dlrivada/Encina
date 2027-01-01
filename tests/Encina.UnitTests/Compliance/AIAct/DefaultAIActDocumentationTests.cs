@@ -101,10 +101,10 @@ public sealed class DefaultAIActDocumentationTests
     }
 
     [Fact]
-    public void GenerateDocumentationAsync_WithNullSystemId_ThrowsArgumentNullException()
+    public async Task GenerateDocumentationAsync_WithNullSystemId_ThrowsArgumentNullException()
     {
         // Act & Assert
-        Assert.ThrowsAsync<ArgumentNullException>(
+        await Assert.ThrowsAsync<ArgumentNullException>(
             () => _sut.GenerateDocumentationAsync(null!).AsTask());
     }
 

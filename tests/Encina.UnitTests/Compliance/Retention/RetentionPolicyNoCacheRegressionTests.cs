@@ -60,6 +60,7 @@ public sealed class RetentionPolicyNoCacheRegressionTests
         services.AddSingleton(Options.Create(new RetentionOptions()));
         services.AddSingleton<TimeProvider>(new FakeTimeProvider(FixedNow));
         services.AddSingleton<ILogger<DefaultRetentionPolicyService>>(NullLogger<DefaultRetentionPolicyService>.Instance);
+        services.AddSingleton(Substitute.For<IRequestContextAccessor>());
         using var provider = services.BuildServiceProvider();
         var sut = ActivatorUtilities.CreateInstance<DefaultRetentionPolicyService>(provider);
 

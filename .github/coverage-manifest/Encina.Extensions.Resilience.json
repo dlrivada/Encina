@@ -4,7 +4,8 @@
   "totalFiles": 4,
   "targets": {
     "guard": 15,
-    "unit": 60
+    "unit": 60,
+    "integration": 0
   },
   "files": {
     "Behaviors/StandardResiliencePipelineBehavior.cs": {
@@ -13,26 +14,42 @@
         "guard"
       ],
       "defaultRule": "*PipelineBehavior.cs",
-      "reason": "Pipeline behavior with constructor ThrowIfNull guards. IPipelineBehavior contract tested at core level; ContractTests project doesn't reference this package."
+      "reason": "Pipeline behavior with constructor ThrowIfNull guards. IPipelineBehavior contract tested at core level; ContractTests project doesn't reference this package.",
+      "targets": { "integration": 0 },
+      "justifications": {
+        "integration": "The behavior runs an in-process Polly pipeline around the next delegate and talks to no external system."
+      }
     },
     "Configuration/StandardResilienceOptions.cs": {
       "defaultTests": [
         "unit"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO with defaults — no guard clauses"
+      "reason": "Configuration POCO with defaults — no guard clauses",
+      "targets": { "integration": 0 },
+      "justifications": {
+        "integration": "Options class with default values and no I/O."
+      }
     },
     "GlobalSuppressions.cs": {
       "defaultTests": [],
       "defaultRule": "GlobalSuppressions.cs",
-      "reason": "Only [SuppressMessage] attributes — no executable code"
+      "reason": "Only [SuppressMessage] attributes — no executable code",
+      "targets": { "integration": 0 },
+      "justifications": {
+        "integration": "Only assembly attributes, with no executable code."
+      }
     },
     "ServiceCollectionExtensions.cs": {
       "defaultTests": [
         "unit"
       ],
       "defaultRule": "*Extensions.cs",
-      "reason": "DI registration extensions — no ThrowIfNull guards on parameters"
+      "reason": "DI registration extensions — no ThrowIfNull guards on parameters",
+      "targets": { "integration": 0 },
+      "justifications": {
+        "integration": "The file builds in-process Polly pipelines and DI registrations and opens no connection."
+      }
     }
   }
 }

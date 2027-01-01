@@ -47,30 +47,6 @@ public sealed class RedisCacheProviderTests
     #region Constructor Tests
 
     [Fact]
-    public void Constructor_WithNullConnection_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new RedisCacheProvider(null!, Options.Create(_options), _logger));
-    }
-
-    [Fact]
-    public void Constructor_WithNullOptions_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new RedisCacheProvider(_connectionMultiplexer, null!, _logger));
-    }
-
-    [Fact]
-    public void Constructor_WithNullLogger_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new RedisCacheProvider(_connectionMultiplexer, Options.Create(_options), null!));
-    }
-
-    [Fact]
     public void Constructor_WithValidParameters_CreatesInstance()
     {
         // Act
@@ -83,17 +59,6 @@ public sealed class RedisCacheProviderTests
     #endregion
 
     #region GetAsync Tests
-
-    [Fact]
-    public async Task GetAsync_WithNullKey_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var provider = CreateProvider();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            provider.GetAsync<string>(null!, CancellationToken.None));
-    }
 
     [Fact]
     public async Task GetAsync_WhenKeyExists_ReturnsDeserializedValue()
@@ -151,17 +116,6 @@ public sealed class RedisCacheProviderTests
     #region SetAsync Tests
 
     [Fact]
-    public async Task SetAsync_WithNullKey_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var provider = CreateProvider();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            provider.SetAsync(null!, "value", null, CancellationToken.None));
-    }
-
-    [Fact]
     public async Task SetAsync_WithValue_StoresSerializedValue()
     {
         // Arrange
@@ -210,17 +164,6 @@ public sealed class RedisCacheProviderTests
     #region RemoveAsync Tests
 
     [Fact]
-    public async Task RemoveAsync_WithNullKey_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var provider = CreateProvider();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            provider.RemoveAsync(null!, CancellationToken.None));
-    }
-
-    [Fact]
     public async Task RemoveAsync_WithValidKey_DeletesKey()
     {
         // Arrange
@@ -254,17 +197,6 @@ public sealed class RedisCacheProviderTests
     #endregion
 
     #region ExistsAsync Tests
-
-    [Fact]
-    public async Task ExistsAsync_WithNullKey_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var provider = CreateProvider();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            provider.ExistsAsync(null!, CancellationToken.None));
-    }
 
     [Fact]
     public async Task ExistsAsync_WhenKeyExists_ReturnsTrue()
@@ -305,17 +237,6 @@ public sealed class RedisCacheProviderTests
     #endregion
 
     #region RemoveByPatternAsync Tests
-
-    [Fact]
-    public async Task RemoveByPatternAsync_WithNullPattern_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var provider = CreateProvider();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            provider.RemoveByPatternAsync(null!, CancellationToken.None));
-    }
 
     [Fact]
     public async Task RemoveByPatternAsync_WithPattern_RemovesMatchingKeys()
@@ -426,17 +347,6 @@ public sealed class RedisCacheProviderTests
     #region RefreshAsync Tests
 
     [Fact]
-    public async Task RefreshAsync_WithNullKey_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var provider = CreateProvider();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            provider.RefreshAsync(null!, CancellationToken.None));
-    }
-
-    [Fact]
     public async Task RefreshAsync_WhenKeyExists_ReturnsTrue()
     {
         // Arrange
@@ -495,22 +405,6 @@ public sealed class RedisCacheProviderTests
     #endregion
 
     #region SetWithSlidingExpirationAsync Tests
-
-    [Fact]
-    public async Task SetWithSlidingExpirationAsync_WithNullKey_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var provider = CreateProvider();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            provider.SetWithSlidingExpirationAsync(
-                null!,
-                "value",
-                TimeSpan.FromMinutes(5),
-                null,
-                CancellationToken.None));
-    }
 
     [Fact]
     public async Task SetWithSlidingExpirationAsync_WithCancellationRequested_ThrowsOperationCanceledException()

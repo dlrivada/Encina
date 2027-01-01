@@ -22,7 +22,8 @@ namespace Encina.Compliance.DataResidency;
 /// This service runs once at application startup. It discovers all types
 /// decorated with <see cref="DataResidencyAttribute"/> in the configured assemblies,
 /// then creates corresponding residency policies via <see cref="IResidencyPolicyService"/>
-/// for any data categories that don't already have policies.
+/// for any data categories that don't already have policies (see <see cref="SeedPolicyAsync"/>:
+/// in an application that requires tenant context nothing is seeded, #5326).
 /// </para>
 /// <para>
 /// Per GDPR Chapter V (Articles 44-49), controllers should establish explicit residency
@@ -264,53 +265,136 @@ internal sealed class DataResidencyAutoRegistrationHostedService : IHostedServic
         CancellationToken cancellationToken)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
+
+        // Startup policies are tenantless (the precedent of every other compliance module's startup
+        // seeding). A tenant-scoped lookup would never find a tenantless policy, so under an ambient
+        // tenant each start would create another one: nothing is seeded instead.
+        if (HasAmbientTenant(scope.ServiceProvider, _logger))
+        {
+            return 0;
+        }
+
         var policyService = scope.ServiceProvider.GetRequiredService<IResidencyPolicyService>();
         var policiesCreated = 0;
 
         foreach (var discovered in discoveredPolicies)
         {
-            try
-            {
-                // Check if a policy already exists for this category
-                var existingResult = await policyService
-                    .GetPolicyByCategoryAsync(discovered.DataCategory, cancellationToken)
-                    .ConfigureAwait(false);
+            var created = await SeedPolicyAsync(
+                policyService,
+                discovered.DataCategory,
+                discovered.AllowedRegionCodes,
+                discovered.RequireAdequacyDecision,
+                discovered.AllowedTransferBases,
+                _logger,
+                cancellationToken)
+                .ConfigureAwait(false);
 
-                var policyExists = existingResult.IsRight;
-
-                if (policyExists)
-                {
-                    _logger.LogDebug(
-                        "Residency policy already exists for data category '{DataCategory}', skipping",
-                        discovered.DataCategory);
-                    continue;
-                }
-
-                // Create the policy via event-sourced service
-                var createResult = await policyService.CreatePolicyAsync(
-                    dataCategory: discovered.DataCategory,
-                    allowedRegionCodes: discovered.AllowedRegionCodes,
-                    requireAdequacyDecision: discovered.RequireAdequacyDecision,
-                    allowedTransferBases: discovered.AllowedTransferBases,
-                    cancellationToken: cancellationToken)
-                    .ConfigureAwait(false);
-
-                createResult.Match(
-                    Right: _ => policiesCreated++,
-                    Left: error => _logger.LogWarning(
-                        "Failed to auto-register residency policy for '{DataCategory}': {ErrorCode}",
-                        discovered.DataCategory, error.GetCode().IfNone("encina.unknown")));
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(
-                    ex.ForLogging(),
-                    "Failed to auto-register residency policy for '{DataCategory}'",
-                    discovered.DataCategory);
-            }
+            policiesCreated += created ? 1 : 0;
         }
 
         return policiesCreated;
+    }
+
+    /// <summary>
+    /// Whether the startup scope carries an ambient tenant, which makes startup seeding skip (logged):
+    /// startup policies are tenantless, and a tenant-scoped lookup never finds a tenantless policy.
+    /// </summary>
+    internal static bool HasAmbientTenant(IServiceProvider scopeServices, ILogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(scopeServices);
+        ArgumentNullException.ThrowIfNull(logger);
+
+        var ambientTenant = scopeServices.GetService<IRequestContextAccessor>()?.RequestContext?.TenantId;
+        if (string.IsNullOrEmpty(ambientTenant))
+        {
+            return false;
+        }
+
+        logger.ResidencySeedingSkippedAmbientTenant();
+        return true;
+    }
+
+    /// <summary>
+    /// Creates one startup policy when the category has none. Only a
+    /// <see cref="DataResidencyErrors.PolicyNotFoundCode"/> answer of the lookup means "none": any
+    /// other error leaves the store untouched, so a refused or failed lookup never adds a duplicate
+    /// (#5326). Startup runs without a tenant, so in an application that requires tenant context
+    /// nothing is seeded and each tenant's policy is created explicitly.
+    /// </summary>
+    /// <returns><c>true</c> when a policy was created.</returns>
+    internal static async Task<bool> SeedPolicyAsync(
+        IResidencyPolicyService policyService,
+        string dataCategory,
+        IReadOnlyList<string> allowedRegionCodes,
+        bool requireAdequacyDecision,
+        IReadOnlyList<TransferLegalBasis> allowedTransferBases,
+        ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(policyService);
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataCategory);
+        ArgumentNullException.ThrowIfNull(allowedRegionCodes);
+        ArgumentNullException.ThrowIfNull(allowedTransferBases);
+        ArgumentNullException.ThrowIfNull(logger);
+
+        try
+        {
+            var existing = await policyService
+                .GetPolicyByCategoryAsync(dataCategory, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (existing.IsRight)
+            {
+                logger.LogDebug(
+                    "Residency policy already exists for data category '{DataCategory}', skipping", dataCategory);
+                return false;
+            }
+
+            var lookupCode = CodeOf((EncinaError)existing);
+            if (lookupCode != DataResidencyErrors.PolicyNotFoundCode)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                LogNotSeeded(logger, dataCategory, lookupCode);
+                return false;
+            }
+
+            var created = await policyService.CreatePolicyAsync(
+                dataCategory: dataCategory,
+                allowedRegionCodes: allowedRegionCodes,
+                requireAdequacyDecision: requireAdequacyDecision,
+                allowedTransferBases: allowedTransferBases,
+                cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+
+            if (created.IsLeft)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                created.IfLeft(error => LogNotSeeded(logger, dataCategory, CodeOf(error)));
+            }
+
+            return created.IsRight;
+        }
+        catch (Exception ex) when (!(ex is OperationCanceledException && cancellationToken.IsCancellationRequested))
+        {
+            // Cancellation of the stopping token propagates; a timeout-style cancellation that did not
+            // come from the token is a failure of this category and is logged like any other.
+            logger.ResidencySeedingThrew(dataCategory, ex.ForLogging());
+            return false;
+        }
+    }
+
+    private static string CodeOf(EncinaError error) => error.GetCode().IfNone("encina.unknown");
+
+    private static void LogNotSeeded(ILogger logger, string dataCategory, string errorCode)
+    {
+        if (errorCode == DataResidencyErrors.TenantRequiredCode)
+        {
+            logger.ResidencySeedingSkippedNoTenant(dataCategory);
+        }
+        else
+        {
+            logger.ResidencySeedingFailed(dataCategory, errorCode);
+        }
     }
 
     /// <summary>

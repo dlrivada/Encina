@@ -1,3 +1,4 @@
+using Encina.ADO.SqlServer.Repository;
 using Encina.ADO.SqlServer.UnitOfWork;
 using Encina.Messaging.Transactions;
 using NSubstitute;
@@ -208,6 +209,19 @@ public class UnitOfWorkADOGuardTests
         // Act & Assert - Double dispose should be safe
         await uow.DisposeAsync();
         await Should.NotThrowAsync(async () => await uow.DisposeAsync());
+    }
+
+    [Fact]
+    public async Task RepositoryUpdates_NullArguments_ThrowArgumentNullException()
+    {
+        var serviceProvider = Substitute.For<IServiceProvider>();
+        serviceProvider.GetService(typeof(IEntityMapping<TestEntity, Guid>))
+            .Returns(Substitute.For<IEntityMapping<TestEntity, Guid>>());
+        var repository = new UnitOfWorkADO(Substitute.For<IDbTransactionAccessor>(), serviceProvider)
+            .Repository<TestEntity, Guid>();
+
+        (await Should.ThrowAsync<ArgumentNullException>(() => repository.UpdateAsync(null!))).ParamName.ShouldBe("entity");
+        (await Should.ThrowAsync<ArgumentNullException>(() => repository.UpdateRangeAsync(null!))).ParamName.ShouldBe("entities");
     }
 
     public class TestEntity

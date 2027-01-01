@@ -351,13 +351,17 @@ public sealed record IntegrationEventPublishError(
     public static IntegrationEventPublishError SerializationFailed<TEvent>(
         Guid eventId,
         Exception exception)
-        where TEvent : IIntegrationEvent =>
-        new(
+        where TEvent : IIntegrationEvent
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+
+        return new(
             $"Failed to serialize event: {exception.Message}",
             "PUBLISH_SERIALIZATION_FAILED",
             typeof(TEvent),
             eventId,
             exception);
+    }
 
     /// <summary>
     /// Creates an error for when the outbox store fails.
@@ -365,13 +369,17 @@ public sealed record IntegrationEventPublishError(
     public static IntegrationEventPublishError OutboxStoreFailed<TEvent>(
         Guid eventId,
         Exception exception)
-        where TEvent : IIntegrationEvent =>
-        new(
+        where TEvent : IIntegrationEvent
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+
+        return new(
             $"Failed to store event in outbox: {exception.Message}",
             "PUBLISH_OUTBOX_FAILED",
             typeof(TEvent),
             eventId,
             exception);
+    }
 
     /// <summary>
     /// Creates an error for when the message broker fails.
@@ -380,11 +388,15 @@ public sealed record IntegrationEventPublishError(
         Guid eventId,
         string brokerName,
         Exception exception)
-        where TEvent : IIntegrationEvent =>
-        new(
+        where TEvent : IIntegrationEvent
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+
+        return new(
             $"Failed to publish to broker '{brokerName}': {exception.Message}",
             "PUBLISH_BROKER_FAILED",
             typeof(TEvent),
             eventId,
             exception);
+    }
 }

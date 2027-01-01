@@ -71,4 +71,20 @@ internal static class SecurityLogMessages
 
     internal static void MissingSecurityContext(this ILogger logger, string requestType)
         => MissingSecurityContextDef(logger, requestType, null);
+
+    // -- 50608: Ownership check denied (concrete reason, log only; 50605-50607 are reserved for #204) --
+
+    private static readonly Action<ILogger, string, string, string?, Exception?> OwnershipCheckDeniedDef =
+        LoggerMessage.Define<string, string, string?>(
+            LogLevel.Warning,
+            new EventId(50608, nameof(OwnershipCheckDenied)),
+            "Security ownership check denied. RequestType={RequestType}, Reason={Reason}, ErrorCode={ErrorCode}");
+
+    internal static void OwnershipCheckDenied(
+        this ILogger logger,
+        string requestType,
+        string reason,
+        string? errorCode = null,
+        Exception? exception = null)
+        => OwnershipCheckDeniedDef(logger, requestType, reason, errorCode, exception);
 }

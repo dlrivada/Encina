@@ -249,10 +249,22 @@
     },
     "BulkOperations/BulkOperationsEFMySql.cs": {
       "defaultTests": [
+        "unit",
+        "guard",
         "integration"
       ],
       "defaultRule": "*BulkOperations*.cs",
-      "reason": "Bulk operations need real DB"
+      "reason": "Bulk operations need real DB",
+      "targets": {
+        "unit": 2,
+        "guard": 1,
+        "integration": 0
+      },
+      "justifications": {
+        "unit": "Unit tests cover the duplicate-key predicate (measured about 2.2%); the bulk SQL paths need a real MySQL database.",
+        "guard": "Guard tests cover the constructor and predicate null-argument checks (measured about 1.2%), a few lines in a very large file whose SQL paths need a real MySQL database.",
+        "integration": "The MySQL EF bulk integration tests are skipped until Pomelo.EntityFrameworkCore.MySql supports EF Core 10 (measured 0%)."
+      }
     },
     "BulkOperations/BulkOperationsEFPostgreSql.cs": {
       "defaultTests": [
@@ -300,14 +312,16 @@
     "Caching/QueryCacheInterceptor.cs": {
       "defaultTests": [
         "unit",
-        "guard"
+        "guard",
+        "integration"
       ],
       "defaultRule": "*Interceptor.cs",
       "reason": "EF interceptor with mockeable context",
-      "targets": { "unit": 40, "guard": 5 },
+      "targets": { "unit": 50, "guard": 5, "integration": 60 },
       "justifications": {
-        "unit": "Request-context resolution, cache-miss keying and the uncached bypasses run without a database; no integration test touches this file, and its reader materialization on the async path cannot be reached until #1912 (the open bug: the cache is never populated on that path) is fixed (measured 43.7%).",
-        "guard": "Constructor guards only (measured 5.4%)."
+        "unit": "Request-context resolution, cache-miss keying, the command-source gate and the uncached bypasses run without a database; reader materialization on the async path cannot be reached until #1912 (the open bug: the cache is never populated on that path) is fixed (measured 53.1%).",
+        "guard": "Constructor guards only (measured 5.4%).",
+        "integration": "Writes, raw SQL and a cached LINQ query on real SQL Server and PostgreSQL run the command-source gate, lookup, synchronous population and SaveChanges invalidation; error handling, tenant bypasses and async population (#1912) are not driven here (measured 60.7%; MySQL is skipped until Pomelo supports EF Core 10)."
       }
     },
     "Caching/QueryCacheOptions.cs": {
@@ -377,6 +391,37 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks"
+    },
+    "DbContextInterceptorWiring.cs": {
+      "defaultTests": [
+        "unit"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Internal static helper that attaches the audit and soft delete interceptors to registered DbContexts",
+      "targets": { "unit": 100, "guard": 43, "contract": 0, "property": 0, "integration": 0 },
+      "justifications": {
+        "unit": "InterceptorWiringRegistrationTests drive AddDbContext, AddDbContextPool and AddDbContextFactory with SQLite, both registration orders and the interceptor deduplication.",
+        "guard": "DbContextInterceptorWiringGuardTests (in tests/Encina.GuardTests, internal visible) pin the ArgumentNullException on services and the registration of the options configuration; the configuration callback body only runs with a real DbContext and is covered by the unit flag.",
+        "contract": "It is an internal static helper with no public contract to test beyond the unit tests.",
+        "property": "It is an internal static helper with no invariant beyond the unit tests.",
+        "integration": "It is an internal static helper with no database behaviour of its own; the unit tests run it against a real SQLite provider."
+      }
+    },
+    "InterceptorWiringStartupCheck.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Internal hosted service that checks the interceptor wiring at host start",
+      "targets": { "unit": 96, "guard": 3, "contract": 0, "property": 0, "integration": 0 },
+      "justifications": {
+        "unit": "InterceptorWiringRegistrationTests StartupCheck cases drive the derived context, the rejected LogChangesToStore, the options that cannot be built, the repeated registration and the passing case (measured 100%; the target leaves room for the audit log checks of the next change).",
+        "guard": "Internal hosted service whose only guard is the primary constructor; the guard tests reach the registration only.",
+        "contract": "Internal hosted service with no public contract beyond the unit tests.",
+        "property": "Internal hosted service with no invariant beyond the unit tests.",
+        "integration": "It is an internal hosted service whose startup check runs against a real SQLite provider in the unit tests; it has no database behaviour of its own."
+      }
     },
     "Diagnostics/QueryCacheActivitySource.cs": {
       "defaultTests": [
@@ -966,7 +1011,7 @@
       ],
       "defaultRule": "*Extensions.cs",
       "reason": "ServiceCollection extensions with conditional registration",
-      "targets": { "unit": 64, "guard": 60, "integration": 40, "contract": 0, "property": 0 },
+      "targets": { "unit": 76, "guard": 60, "integration": 40, "contract": 0, "property": 0 },
       "justifications": {
         "unit": "Registration paths, including the recoverability, routing slip, content router and scatter-gather flags and the behavior order (#2711), are DI-tested with ValidateOnBuild and ValidateScopes; provider-specific branches need real contexts and other features are covered by their own tests. BreakTheGlassStoreEFTests covers RegisterBreakTheGlassStore in both registration orders.",
         "guard": "Argument checks of the public registration methods and the registration branches, including the recoverability and router flags added in #2711, are covered by the guard tests.",
@@ -1109,10 +1154,10 @@
       ],
       "defaultRule": "*Interceptor.cs",
       "reason": "EF interceptor with mockeable context",
-      "targets": { "unit": 85, "guard": 20 },
+      "targets": { "unit": 93, "guard": 20 },
       "justifications": {
-        "unit": "Soft-delete conversion, deleted-by from the ambient accessor and the 20200 log sentinel are tested; the synchronous override is lightly covered (measured 86%).",
-        "guard": "Constructor guards only (measured 20%)."
+        "unit": "Soft-delete conversion, writing only the soft-delete columns of a stub entity, keeping the owned types of the aggregate, deleted-by from the ambient accessor and the 20200 log sentinel are tested; both the synchronous and the asynchronous override are tested (measured 99%).",
+        "guard": "Constructor guards and the null-context valid-result cases of both overrides (measured 21%)."
       }
     },
     "SoftDelete/SoftDeleteInterceptorOptions.cs": {
@@ -1169,7 +1214,13 @@
         "guard"
       ],
       "defaultRule": "*Factory.cs",
-      "reason": "Factory with creation logic"
+      "reason": "Factory with creation logic",
+      "targets": { "unit": 100, "guard": 60, "integration": 45 },
+      "justifications": {
+        "unit": "Unit tests drive every resolution path (current tenant, explicit id, connection string, design-time ConfigureOptions, unknown, blank and store failure) with substitutes, so every line is reachable.",
+        "guard": "Guard tests cover the constructor, the blank and unknown explicit id and the required-tenant failure of ConfigureOptions; the async current-tenant paths belong to the unit flag (measured 61.5 %).",
+        "integration": "The SQL Server and PostgreSQL cases run the current and explicit id paths with a delegate against real databases; the design-time and no-delegate paths touch no database (measured 47.7 %)."
+      }
     },
     "Transactions/DbContextTransactionAccessor.cs": {
       "defaultTests": [

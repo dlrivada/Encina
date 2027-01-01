@@ -1,6 +1,7 @@
 using Encina.Audit.Marten;
 using Encina.Audit.Marten.Crypto;
 using Encina.IntegrationTests.Infrastructure.Marten.Fixtures;
+using Encina.TestInfrastructure.AuditMarten;
 
 using Marten;
 
@@ -128,8 +129,7 @@ public sealed class MartenTemporalKeyProviderContractTests(MartenFixture fixture
     }
 
     protected override ITemporalKeyProvider CreateProvider() =>
-        new MartenTemporalKeyProvider(
+        AuditMartenTestFactory.CreateTemporalKeyProvider(
             _store!.LightweightSession(),
-            new FakeTimeProvider(KeyCreationTime),
-            NullLogger<MartenTemporalKeyProvider>.Instance);
+            new FakeTimeProvider(KeyCreationTime));
 }

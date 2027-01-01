@@ -33,6 +33,10 @@ public static class ServiceCollectionExtensions
     /// <see cref="IPermissionEvaluator"/> that checks permissions against a database.
     /// </para>
     /// <para>
+    /// <b>Resource ownership:</b>
+    /// <c>IResourceOwnerResolver</c> is not registered; without one every <c>[RequireOwnership]</c> request is denied.
+    /// </para>
+    /// <para>
     /// <b>Health check:</b>
     /// Set <see cref="SecurityOptions.AddHealthCheck"/> to <c>true</c> to register
     /// a health check that verifies all security services are resolvable.

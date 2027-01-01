@@ -375,7 +375,7 @@ public sealed class RedisLockScenarioFactory
                     }
 
                     // Check TTL immediately after acquisition
-                    var lockKey = $"{_context.Options.KeyPrefix}:{resource}";
+                    var lockKey = RedisTtlScenarioKeys.LockStoredKey(_context.Options.KeyPrefix, resource);
                     var ttl = await database.KeyTimeToLiveAsync(lockKey).ConfigureAwait(false);
 
                     // Release the lock immediately

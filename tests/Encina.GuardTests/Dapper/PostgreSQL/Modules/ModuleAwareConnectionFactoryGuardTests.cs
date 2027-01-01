@@ -82,14 +82,14 @@ public class ModuleAwareConnectionFactoryGuardTests
     }
 
     [Fact]
-    public void CreateConnection_NonDevelopmentMode_ReturnUnwrappedConnection()
+    public void CreateConnection_DevelopmentMode_NonDbConnection_ReturnsUnwrapped()
     {
-        // Arrange
+        // Arrange - only a DbConnection is wrapped; any other IDbConnection is returned as-is
         var innerConnection = Substitute.For<IDbConnection>();
         Func<IDbConnection> factory = () => innerConnection;
         var moduleContext = Substitute.For<IModuleExecutionContext>();
         var schemaRegistry = Substitute.For<IModuleSchemaRegistry>();
-        var options = new ModuleIsolationOptions { Strategy = ModuleIsolationStrategy.SchemaWithPermissions };
+        var options = new ModuleIsolationOptions { Strategy = ModuleIsolationStrategy.DevelopmentValidationOnly };
 
         var sut = new ModuleAwareConnectionFactory(factory, moduleContext, schemaRegistry, options);
 
@@ -97,6 +97,6 @@ public class ModuleAwareConnectionFactoryGuardTests
         var connection = sut.CreateConnection();
 
         // Assert
-        connection.ShouldBe(innerConnection, "Non-development mode should return unwrapped connection");
+        connection.ShouldBe(innerConnection);
     }
 }

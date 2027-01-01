@@ -102,7 +102,8 @@ Request → [ProcessingRestrictionPipelineBehavior] → Handler
                        |   +-- No restriction → Proceed to handler
                        |   +-- Restriction + Block mode → Return DSRErrors.RestrictionActive
                        |   +-- Restriction + Warn mode → Log warning, proceed
-                       +-- Store error → Fail-open (log, proceed)
+                       +-- Store error + Block mode → Deny with dsr.store_error
+                       +-- Store error + Warn mode → Log by error code, proceed
 ```
 
 ---
@@ -385,7 +386,7 @@ result.Match(
     Left: error => Console.WriteLine($"Access request failed: {error.GetCode().IfNone("encina.unknown")}"));
 ```
 
-The handler uses `IPersonalDataLocator` to discover all personal data fields decorated with `[PersonalData]` and returns their locations and current values.
+The handler uses `IPersonalDataLocator` to discover all personal data fields decorated with `[PersonalData]` and returns their locations and current values. Each `PersonalDataLocation` also says whose data it is and which store holds it (see [what a locator must set](#what-a-locator-must-set)).
 
 ---
 
@@ -420,6 +421,17 @@ Erasure needs an `IDataErasureStrategy` of your own ([Custom Erasure Strategies]
 | The executor itself failed | `Left` with `dsr.erasure_failed`; no `DataErasedNotification` is published |
 | At least one field could not be erased (`FieldsFailed > 0`) | `Left` with `dsr.erasure_incomplete`. If `FieldsErased > 0`, the Article 19 `DataErasedNotification` for the erased fields is published first. The error details carry the counts `fieldsErased`, `fieldsRetained` and `fieldsFailed`, and `retentionReasons` (one `Type.Field: reason` text per retained field), never a value or an identifier. `DefaultDSRService` records the request as failed (the `RequestsTotal` outcome, the request activity status and the `DSRRequestFailed` log with `dsr.erasure_incomplete`). The executor's own erasure span and its `Erasure completed` log line still use the "completed" wording and carry `FieldsFailed=N`, so read `FieldsFailed` or the `Left` code, not that line |
 | Every field erased or retained | `Right`; fields retained with a reason are a reasoned refusal, not a failure |
+
+### What a Locator Must Set
+
+Every `IPersonalDataLocator` sets two required properties on each `PersonalDataLocation`:
+
+| Property | Value |
+|----------|-------|
+| `SubjectId` | The subject identifier the locator reads from the stored record, in its canonical string form; never copy it from the `subjectId` parameter. The executor compares it ordinally with the requested subject. It is personal data: never log it |
+| `Origin` | `PersonalDataOrigin.EventStore` for the Marten event store, `PersonalDataOrigin.ApplicationStore` for your own tables or collections. Use `EventStore` only for `[CryptoShredded]` fields. With `Encina.Marten.GDPR`, an `EventStore` location whose `EntityType` neither declares a `[CryptoShredded]` property nor reaches one through its properties and their declared types, including `[JsonDerivedType]`, is refused with `dsr.location_not_crypto_shredded`: no key is destroyed, the location is not rerouted to your application strategy, and it counts in `FieldsFailed`. A type that mixes encrypted and plain fields still passes this check. Only owners reachable through declared types count: an owner behind an `object` member or an undeclared derived type is refused. The Marten locator does not locate data it reads back as an untyped value or as the base type. A `[CryptoShredded]` owner reached only through a `[JsonInclude]` field, a resolver modifier or a private `[JsonInclude]` base property is refused today and counted as failed ([#5747](https://github.com/dlrivada/Encina/issues/5747)). |
+
+On erasure, `DefaultDataErasureExecutor` refuses a location whose `SubjectId` is not ordinal-equal to the requested subject (`dsr.location_subject_mismatch`) or whose `Origin` is not a defined value (`dsr.location_origin_unknown`). A refused field is neither erased nor listed as retained: it counts in `FieldsFailed`. Access and portability do not apply this check. With `Encina.Marten.GDPR`, `Origin` also decides how a field is erased ([ADR-034](../architecture/adr/034-crypto-shredding-through-the-stj-contract.md)).
 
 ### Erasure Reasons (Article 17(1))
 
@@ -546,6 +558,7 @@ result.Match(
 3. The subject ID is extracted via `SubjectIdProperty` reflection or `IDataSubjectIdExtractor` fallback
 4. `IDSRRequestStore.HasActiveRestrictionAsync` is called to check for active restriction requests
 5. Based on the enforcement mode, the request is blocked, warned, or allowed
+6. If the lookup itself fails (a `Left`, an exception), the restriction status is unknown and the mode decides the outcome; see [Enforcement Modes](#enforcement-modes). A cancellation requested by the caller is not a failure and propagates
 
 ### Applying a Restriction
 
@@ -652,24 +665,24 @@ services.AddEncinaDataSubjectRights(options =>
 
 ## Enforcement Modes
 
-| Mode | Active Restriction | Use Case |
-|------|-------------------|----------|
-| `Block` | Returns `DSRErrors.RestrictionActive` error | Production (GDPR Article 18 compliant) |
-| `Warn` | Logs warning at `Warning` level, proceeds | Migration/testing phase |
-| `Disabled` | Skips all restriction checks (no-op) | Development environments |
+| Mode | Active Restriction | Lookup fails (store error or exception) | Use Case |
+|------|-------------------|------------------------------------------|----------|
+| `Block` | Returns `DSRErrors.RestrictionActive` error | Denies with `dsr.store_error` (`DSRErrors.StoreErrorCode`); a `dsr.tenant_required` result keeps that code | Production (GDPR Article 18 compliant) |
+| `Warn` | Logs warning at `Warning` level, proceeds | Logs the error code only (an exception through `ForLogging()`: type and stack trace, never its message) and proceeds | Migration/testing phase |
+| `Disabled` | Skips all restriction checks (no-op) | No check runs | Development environments |
 
 ---
 
 ## Multi-tenancy
 
-`DefaultDSRService` reads the ambient tenant from `IRequestContextAccessor.RequestContext.TenantId` and scopes every operation to it (#1963; see [SPEC-002](../specifications/SPEC-002-eu-regulatory-readiness.md) DEC-006 and DEC-009 for the fail-closed rule).
+`DefaultDSRService` reads the ambient tenant from `IRequestContextAccessor.RequestContext.TenantId` and scopes the request-store and restriction operations in the table below to it (#1963; see [SPEC-002](../specifications/SPEC-002-eu-regulatory-readiness.md) DEC-006 and DEC-009 for the fail-closed rule). `HandleAccessAsync`, `HandleErasureAsync` and `HandlePortabilityAsync` are not scoped by the service: they neither check the ambient tenant nor pass it to the locator, the erasure executor or the portability exporter.
 
 | Operation | Tenant behavior |
 |-----------|-----------------|
 | `GetRequestsBySubjectAsync`, `GetPendingRequestsAsync`, `GetOverdueRequestsAsync`, `HasActiveRestrictionAsync` | Filter `DSRRequestReadModel.TenantId` by the ambient tenant |
 | `GetRequestAsync`, `VerifyIdentityAsync`, `StartProcessingAsync`, `CompleteRequestAsync`, `DenyRequestAsync`, `ExtendDeadlineAsync`, `ExpireRequestAsync` | Another tenant's request is `dsr.request_not_found` and is never changed |
 | `SubmitRequestAsync` | Uses the ambient tenant when `tenantId` is `null`; a `tenantId` that contradicts it is refused with `dsr.tenant_required` |
-| `HandleRestrictionAsync` | Records the restriction under the ambient tenant |
+| `HandleRestrictionAsync`, `HandleObjectionAsync` | Record the request under the ambient tenant |
 
 Cache keys are tenant-scoped: `dsr:tenant:{tenantId|-}:request:{id}` and `dsr:tenant:{tenantId|-}:restriction:{subjectId}` (`-` when there is no tenant).
 
@@ -688,7 +701,7 @@ services.AddEncinaDataSubjectRights(options =>
 });
 ```
 
-In `Block` mode, `ProcessingRestrictionPipelineBehavior` blocks a request whose restriction lookup returns `dsr.tenant_required` (it fails closed instead of the usual fail-open on store errors); in `Warn` mode the request proceeds. `DataSubjectRightsHealthCheck` reports `Degraded` (warning "Overdue DSR requests were not checked: the health probe has no tenant context.", data key `overdueRequestCheck` = `skipped: no tenant context`) when the probe has no tenant in a multi-tenant application, because the tenant-scoped overdue query is refused and the Article 12(3) deadline signal is unknown (fail closed for monitoring); single-tenant applications are unaffected. A deadline sweep across tenants needs a per-tenant probe or a system-scope path, which does not exist yet and is tracked as follow-up work.
+In `Block` mode, `ProcessingRestrictionPipelineBehavior` denies a request whose restriction lookup returns `dsr.tenant_required` and keeps that code; every other lookup failure is also denied, with `dsr.store_error` (see [Enforcement Modes](#enforcement-modes)); in `Warn` mode the request proceeds. `DataSubjectRightsHealthCheck` reports `Degraded` (warning "Overdue DSR requests were not checked: the health probe has no tenant context.", data key `overdueRequestCheck` = `skipped: no tenant context`) when the probe has no tenant in a multi-tenant application, because the tenant-scoped overdue query is refused and the Article 12(3) deadline signal is unknown (fail closed for monitoring); single-tenant applications are unaffected. A deadline sweep across tenants needs a per-tenant probe or a system-scope path, which does not exist yet and is tracked as follow-up work.
 
 ---
 
@@ -753,7 +766,7 @@ Log events using `[LoggerMessage]` source generator for zero-allocation structur
 | 8336 | Warning | Processing blocked (Block mode) |
 | 8337 | Warning | Processing allowed despite restriction (Warn mode) |
 | 8344 | Warning | Audit entry recording failed |
-| 8346 | Warning | Restriction check store error (fail-open) |
+| 8346 | Warning | Restriction lookup failed, status unknown (Block denies, Warn proceeds) |
 
 ---
 
@@ -817,6 +830,10 @@ result.Match(
 | `dsr.erasure_failed` | The erasure executor itself failed |
 | `dsr.erasure_incomplete` | The erasure ran and at least one field could not be erased (`FieldsFailed > 0`). Details: `fieldsErased`, `fieldsRetained`, `fieldsFailed`, `retentionReasons` |
 | `dsr.erasure_strategy_not_configured` | Per-field error of the default strategy, seen in the logs; the caller gets `dsr.erasure_incomplete`. Register your own `IDataErasureStrategy` |
+| `dsr.location_subject_mismatch` | Per-field error: the location belongs to another subject, or names none; the caller gets `dsr.erasure_incomplete` |
+| `dsr.location_origin_unknown` | Per-field error: `PersonalDataLocation.Origin` is not a defined value; the caller gets `dsr.erasure_incomplete` |
+| `dsr.location_origin_not_event_store` | Per-field error of `CryptoShredErasureStrategy`: the location is not from the event store, so no key was destroyed |
+| `dsr.location_not_crypto_shredded` | Per-field error of `CryptoShredErasureStrategy`: the `EntityType` of an event-store location neither declares nor reaches a `[CryptoShredded]` property, so no key was destroyed; the caller gets `dsr.erasure_incomplete` |
 | `dsr.export_failed` | Data export failed |
 | `dsr.format_not_supported` | No `IExportFormatWriter` for the requested format |
 | `dsr.deadline_expired` | DSR request deadline exceeded (Article 12(3)) |
@@ -929,7 +946,7 @@ Call `store.UpdateStatusAsync(requestId, DSRRequestStatus.Extended, reason: "Com
 The `InMemoryDSRRequestStore` and `InMemoryDSRAuditStore` use `ConcurrentDictionary` for storage. They are suitable for development and testing only. For production, register a database-backed provider (ADO.NET, Dapper, EF Core, or MongoDB) that provides durable persistence and survives application restarts.
 
 **Q: How does restriction enforcement work at the pipeline level?**
-The `ProcessingRestrictionPipelineBehavior` runs before request handlers. It detects `[RestrictProcessing]`, `[ProcessesPersonalData]`, or `[ProcessingActivity]` attributes on the request type (cached per generic type). It extracts the subject ID and calls `IDSRRequestStore.HasActiveRestrictionAsync`. If a restriction exists, the behavior applies the configured enforcement mode (Block, Warn, or Disabled).
+The `ProcessingRestrictionPipelineBehavior` runs before request handlers. It detects `[RestrictProcessing]`, `[ProcessesPersonalData]`, or `[ProcessingActivity]` attributes on the request type (cached per generic type). It extracts the subject ID and calls `IDSRRequestStore.HasActiveRestrictionAsync`. If a restriction exists, the behavior applies the configured enforcement mode (Block, Warn, or Disabled); if the lookup itself fails, `Block` denies the request and `Warn` logs the error code and proceeds.
 
 **Q: What happens if no `[RestrictProcessing]` or personal data attribute is present?**
 The pipeline behavior skips all restriction checks with zero overhead. Attribute presence is cached statically per closed generic type.
@@ -938,7 +955,7 @@ The pipeline behavior skips all restriction checks with zero overhead. Attribute
 Yes. All service registrations use `TryAdd`, so existing registrations are preserved. Register your custom `IDSRRequestStore`, `IDataErasureStrategy`, or `IPersonalDataLocator` before calling `AddEncinaDataSubjectRights()`. For erasure this is not optional: the default strategy erases nothing.
 
 **Q: What happens if the restriction store fails during a pipeline check?**
-The behavior uses a fail-open strategy: it logs a warning at event ID 8346 and allows the request to proceed. This prevents a store outage from blocking all requests in the system.
+The outcome depends on the enforcement mode. In `Block` mode the restriction status is unknown, so the behavior denies the request with the error code `dsr.store_error`; `Block` is the production mode. In `Warn` mode it logs a warning at event ID 8346 (by error code, never the error message) and lets the request proceed. In `Disabled` mode no check runs. A missing tenant keeps its own code, `dsr.tenant_required`. Cancellation by the caller propagates and is not treated as a store error.
 
 **Q: How are the 8 data subject rights mapped?**
 The `DataSubjectRight` enum covers all eight rights: `Access` (Art. 15), `Rectification` (Art. 16), `Erasure` (Art. 17), `Restriction` (Art. 18), `Portability` (Art. 20), `Objection` (Art. 21), `AutomatedDecisionMaking` (Art. 22), and `Notification` (Art. 19).

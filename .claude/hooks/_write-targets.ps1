@@ -198,23 +198,35 @@ function Get-LaunchArguments($Tokens, $FileToken, [bool]$NoProfile = $false, [bo
     return $result
 }
 
-function Get-NamedArgument($Tokens, [int]$From, [string[]]$Names) {
+function Get-NamedArgument($Tokens, [int]$From, [string[]]$Names, [switch]$Last) {
+    # -Last: the last match wins, as pwsh takes the last -WorkingDirectory it is given (#5518); the value of a match is not
+    # read as an option.
+    $lastValue = $null
     for ($i = $From; $i -lt $Tokens.Count; $i++) {
         $t = $Tokens[$i]
-        if ($t.Quoted -or -not $t.Value.StartsWith('-')) { continue }
-        $name = $t.Value.ToLowerInvariant()
+        # pwsh accepts `/wd` for `-wd`; a `/` token only matches a name that is spelled with `/` (#5518).
+        # pwsh also reads an en dash, an em dash or a horizontal bar (U+2013..U+2015) as the dash of an option.
+        $value = [string]$t.Value -replace '^[\u2013\u2014\u2015]', '-' -replace '^--(?=[A-Za-z])', '-'
+        if ($t.Quoted -or -not ($value.StartsWith('-') -or $value.StartsWith('/'))) { continue }
+        $name = $value.ToLowerInvariant()
         $inline = $null
         $colon = $name.IndexOf(':')
-        if ($colon -gt 0) { $inline = New-CommandToken $t.Value.Substring($colon + 1) $t.Quoted $t.Dynamic $t.Subexpression $t.Bash; $name = $name.Substring(0, $colon) }
+        if ($colon -gt 0) { $inline = New-CommandToken $value.Substring($colon + 1) $t.Quoted $t.Dynamic $t.Subexpression $t.Bash; $name = $name.Substring(0, $colon) }
         foreach ($n in $Names) {
             if ($name -eq $n -or ($name.Length -ge 5 -and $n.StartsWith($name))) {
-                if ($null -ne $inline) { return $inline }
-                if ($i + 1 -lt $Tokens.Count) { return $Tokens[$i + 1] }
-                return $null
+                if (-not $Last) {
+                    if ($null -ne $inline) { return $inline }
+                    if ($i + 1 -lt $Tokens.Count) { return $Tokens[$i + 1] }
+                    return $null
+                }
+                if ($null -ne $inline) { $lastValue = $inline }
+                elseif ($i + 1 -lt $Tokens.Count) { $lastValue = $Tokens[$i + 1]; $i++ }
+                else { $lastValue = $null }
+                break
             }
         }
     }
-    return $null
+    return $lastValue
 }
 
 function Test-NamedArgument($Tokens, [int]$From, [string[]]$Names) {
@@ -331,6 +343,14 @@ function Test-ScriptWritesAreSafe {
     $state =@{ CwdChanged = $false; LaunchDerived = $false }
     $memo = @{}
     $visiting = @{}
+    # $env:NAME resolves from the hook's own environment, and so does [IO.Path]::GetTempPath() (TMP/TEMP, #5518), so a
+    # script that changes the environment is not analysable and its GetTempPath stays unresolved. A change is any
+    # assignment to $env:X or ${env:X} (also `+=`, `??=`, ...), SetEnvironmentVariable, or a reference to the env: drive (a
+    # bare `env:NAME`, `Set-Location env:`) anywhere in a script that has an item or content cmdlet that can set or
+    # remove: a splat over several lines, a variable holding the path or a line continuation cannot hide it. Short aliases
+    # (sc, sp, ac) are not counted, since they match ordinary words; the full cmdlet names and `si`/`ni`/`ri` are.
+    $envChanged = ($Text -match '(?i)SetEnvironmentVariable|\$\{?env:\w+\}?\s*(?:[-+*/.%]|\?\?)?=|\[(?:System\.)?Environment\]::\w*Set\w*') -or
+        (($Text -match '(?i)(?<![\w$])\{?env:') -and ($Text -match '(?i)(?<![\w$.-])(Set-Item|si|New-Item|ni|Set-Variable|sv|New-Variable|nv|Set-Content|Add-Content|Set-ItemProperty|New-ItemProperty|Clear-Item|Remove-Item|ri|Rename-Item|Copy-Item|Move-Item)(?![\w-])'))
 
     function SwR([string[]]$V) { return [pscustomobject]@{ V = $V } }
     function SwKind($Ast, [string]$Name) { return $null -ne $Ast -and $Ast.GetType().Name -eq $Name }
@@ -446,7 +466,9 @@ function Test-ScriptWritesAreSafe {
     function SwInvokeValue($Ast) {
         if (-not (SwKind $Ast.Member 'StringConstantExpressionAst')) { return $null }
         $member = ([string]$Ast.Member.Value).ToLowerInvariant()
-        $argAsts = @($Ast.Arguments)
+        # A call without arguments has a null Arguments collection: @($null) would be one null argument and no
+        # zero-argument call (`[IO.Path]::GetTempPath()`) would resolve (#5518).
+        $argAsts = @($Ast.Arguments | Where-Object { $null -ne $_ })
         $type = SwTypeName $Ast.Expression
         if ($Ast.Static -and $type -in 'io.path', 'path') {
             $values = @(foreach ($a in $argAsts) { $r = SwEval $a; if ($null -eq $r) { return $null }; , @($r.V) })
@@ -461,7 +483,7 @@ function Test-ScriptWritesAreSafe {
                 }
                 return (SwR ([string[]]$acc))
             }
-            if ($member -eq 'gettemppath' -and $values.Count -eq 0) { return (SwR @([IO.Path]::GetTempPath())) }
+            if ($member -eq 'gettemppath' -and $values.Count -eq 0 -and -not $envChanged) { return (SwR @([IO.Path]::GetTempPath())) }
             if ($member -in 'getdirectoryname', 'getfilename', 'getfullpath' -and $values.Count -eq 1) {
                 if ($member -eq 'getfullpath' -and -not (SwBaseKnown)) { return $null }
                 $out = foreach ($v in $values[0]) {
@@ -744,13 +766,20 @@ function Test-ScriptWritesAreSafe {
         if ($null -eq $root -or $parseErrors.Count -gt 0) { return [pscustomobject]@{ Verdict = 'Unknown'; Detail = 'the script does not parse' } }
         $nodes = @($root.FindAll({ param($a) $true }, $true))
         $commands = @($nodes | Where-Object { $_.GetType().Name -eq 'CommandAst' })
+        # The environment is also changed by an assignment whose target list holds `$env:X` (`$env:TMP, $y = ...`), by a
+        # foreach variable `foreach ($env:TMP in ...)` and by `[ref]$env:X`, none of which the text patterns above see (#5518).
+        $holdsEnvVariable = { param($Ast) @($Ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.VariableExpressionAst] -and ([string]$x.VariablePath.UserPath) -match '^(?i)env:' }, $true)).Count -gt 0 }
+        foreach ($n in $nodes) {
+            if ($n -is [System.Management.Automation.Language.AssignmentStatementAst] -and (& $holdsEnvVariable $n.Left)) { $envChanged = $true; break }
+            if ($n -is [System.Management.Automation.Language.ForEachStatementAst] -and (& $holdsEnvVariable $n.Variable)) { $envChanged = $true; break }
+            if ($n -is [System.Management.Automation.Language.ConvertExpressionAst] -and ([string]$n.Type.TypeName.FullName) -ieq 'ref' -and (& $holdsEnvVariable $n.Child)) { $envChanged = $true; break }
+        }
         $functions = @{}
         foreach ($f in @($nodes | Where-Object { $_.GetType().Name -eq 'FunctionDefinitionAst' })) { $functions[$f.Name.ToLowerInvariant()] = $f }
 
         if (@($nodes | Where-Object { $_.GetType().Name -in 'UsingStatementAst', 'TypeDefinitionAst' }).Count -gt 0) { $opaque.Add('a using statement or a class') }
         if ($Text -match '(?i)\bCurrentDirectory\b') { $state.CwdChanged = $true }
-        # $env:NAME resolves from the hook's own environment, so a script that changes the environment is not analysable.
-        if ($Text -match '(?i)SetEnvironmentVariable|\$env:\w+\s*[-+*/.]?=|\b(Set-Item|si|New-Item|ni|Set-Variable|sv|New-Variable|nv)\b[^\r\n]*\benv:') { $opaque.Add('a script that changes the environment') }
+        if ($envChanged) { $opaque.Add('a script that changes the environment') }
         # A function that shadows a command the analysis models (Join-Path) makes its value rules wrong.
         if ($functions.ContainsKey('join-path')) { $opaque.Add('a function named Join-Path') }
         if ($functions.Keys | Where-Object { $_ -in $aliases.Keys -or $_ -in $specs.Keys }) { $opaque.Add('a function that shadows a cmdlet') }
@@ -1558,37 +1587,75 @@ function Get-ShellWrites {
             }
         }
         elseif ($name -in 'pwsh', 'powershell', 'pwsh-preview') {
-            $fileToken = Get-NamedArgument $tokens ($k + 1) @('-file', '-f', '-fi', '-fil')
-            # -Command / -CommandWithArgs / -EncodedCommand by any prefix (`-co`, `-comm`, `-enc`), as pwsh accepts them.
+            # One scan of the host options, in order, up to the script: what follows the script (or the value of -File) is
+            # handed to the script, never read as an option of pwsh (#5518). `-File x`, `-File:x`, `/f:x` and the first
+            # positional `.ps1` are the script; -Command / -CommandWithArgs / -EncodedCommand by any prefix (`-co`, `-comm`,
+            # `-enc`) make the rest of the line a command text, which Get-WrappedCommand reads.
+            $fileToken = $null
             $hasCommandSwitch = $false
-            for ($ci = $k + 1; $ci -lt $tokens.Count; $ci++) {
-                $ct = $tokens[$ci]
-                if ($ct.Quoted -or -not $ct.Value.StartsWith('-')) { continue }
-                $cn = $ct.Value.Substring(1).ToLowerInvariant()
-                $cc = $cn.IndexOf(':'); if ($cc -ge 0) { $cn = $cn.Substring(0, $cc) }
-                if ($cn.Length -ge 1 -and ('command'.StartsWith($cn) -or ($cn.Length -ge 2 -and ('commandwithargs'.StartsWith($cn) -or 'encodedcommand'.StartsWith($cn))) -or $cn -in 'cwa', 'ec', 'e')) { $hasCommandSwitch = $true; break }
-            }
-            if ($null -eq $fileToken -and -not $hasCommandSwitch) {
-                # `pwsh [options] script.ps1`: the first positional argument is the script (skip values of the options that take one).
+            $fileAtIndex = -1
+            if ($true) {
+                # `pwsh [options] script.ps1`: the first positional argument is the script (skip the values of the options that
+                # take one). pwsh accepts an option by any unique prefix, with `-` or `/`, and as `-opt:value` (#5518). An
+                # option that is not one of pwsh's, or an ambiguous prefix, cannot be skipped safely: the script that follows
+                # it is then reported as unresolved (the call is denied), never silently left out of the analysis.
+                $valueOptions = 'configurationname', 'custompipename', 'encodedarguments', 'executionpolicy', 'inputformat', 'outputformat', 'settingsfile', 'version', 'windowstyle', 'workingdirectory'
+                $switchOptions = 'command', 'commandwithargs', 'encodedcommand', 'file', 'help', 'interactive', 'login', 'mta', 'noexit', 'nologo', 'noninteractive', 'noprofile', 'noprofileloadtime', 'sshservermode', 'sta'
+                $optionAliases = @{ ep = 'executionpolicy'; wd = 'workingdirectory'; w = 'windowstyle'; 'if' = 'inputformat'; of = 'outputformat'; f = 'file'; c = 'command'; ec = 'encodedcommand'; config = 'configurationname'; settings = 'settingsfile'; l = 'login'; i = 'interactive'; h = 'help'; '?' = 'help'; nop = 'noprofile'; nol = 'nologo'; noni = 'noninteractive'; v = 'version' }
+                $badOption = $null
                 for ($pi = $k + 1; $pi -lt $tokens.Count; $pi++) {
                     $pt = $tokens[$pi]
-                    if (-not $pt.Quoted -and $pt.Value.StartsWith('-')) {
-                        if ($pt.Value -match '^(?i)-(workingdirectory|wd|executionpolicy|ep|configurationname|config|custompipename|settingsfile|settings|inputformat|if|outputformat|of|windowstyle|w)$') { $pi++ }
+                    # The dash may be an en dash, an em dash or a horizontal bar, and may be doubled (`--version`).
+                    $ptValue = [string]$pt.Value -replace '^[\u2013\u2014\u2015]', '-'
+                    $isOption = -not $pt.Quoted -and -not $pt.Dynamic -and ($ptValue -match '^-' -or $ptValue -match '^/[A-Za-z?][\w?]*(:.*)?$')
+                    if ($isOption) {
+                        $optName = $ptValue.Substring(1).TrimStart('-').ToLowerInvariant()
+                        $inlineValue = $optName.Contains(':')
+                        $inlineText = $null
+                        if ($inlineValue) { $inlineText = $ptValue.Substring($ptValue.IndexOf(':') + 1); $optName = $optName.Substring(0, $optName.IndexOf(':')) }
+                        # The command family ends the host options: the rest of the line is the command text.
+                        if ($optName.Length -ge 1 -and ('command'.StartsWith($optName) -or ($optName.Length -ge 2 -and ('commandwithargs'.StartsWith($optName) -or 'encodedcommand'.StartsWith($optName))) -or $optName -in 'cwa', 'ec', 'e')) { $hasCommandSwitch = $true; break }
+                        $resolved = $optionAliases[$optName]
+                        if ($null -eq $resolved) {
+                            $candidates = @(($valueOptions + $switchOptions) | Where-Object { $_.StartsWith($optName) })
+                            if ($optName -in $valueOptions + $switchOptions) { $resolved = $optName }
+                            elseif ($optName.Length -ge 1 -and $candidates.Count -eq 1) { $resolved = $candidates[0] }
+                        }
+                        if ($null -eq $resolved) { $badOption = $pt; break }
+                        # `/f:x.ps1`, `/file:x.ps1`: the inline value is the script; `-File x.ps1`: the next token is.
+                        if ($resolved -eq 'file') {
+                            if ($inlineValue) { $fileToken = New-CommandToken $inlineText $false $false $false $Bash; $fileAtIndex = $pi + 1 }
+                            elseif ($pi + 1 -lt $tokens.Count) { $fileToken = $tokens[$pi + 1]; $fileAtIndex = $pi + 1 }
+                            else { $badOption = $pt }
+                            break
+                        }
+                        if ($resolved -in $valueOptions -and -not $inlineValue) { $pi++ }
                         continue
                     }
-                    if ($pt.Value -match '(?i)\.ps1$') { $fileToken = $pt }
+                    if ($pt.Value -match '(?i)\.ps1$') { $fileToken = $pt; $fileAtIndex = $pi; break }
+                    # A first positional that is not a .ps1 and may still be an option or a script path the hook cannot read
+                    # (quoted, a variable, or starting with a dash): the script behind it is not seen, so fail closed.
+                    if ($pt.Quoted -or $pt.Dynamic -or $pt.Subexpression -or $ptValue -match '^-') { $badOption = $pt }
                     break
+                }
+                if ($null -eq $fileToken -and $null -ne $badOption) {
+                    $scripts.Add([pscustomobject]@{ Full = $null; Raw = $badOption.Value; Kind = 'pwsh'; Base = $(if ($baseUnsure) { $null } else { $current }); Dynamic = $false })
                 }
             }
             if ($null -ne $fileToken) {
                 # #2892: -WorkingDirectory changes where the script's relative targets resolve; an unresolvable one leaves Base unknown.
                 $scriptBase = if ($baseUnsure) { $null } else { $current }
                 # Only the host options before the script file count: what follows is handed to the script.
-                $fileAt = $tokens.Count
-                for ($fi = 0; $fi -lt $tokens.Count; $fi++) { if ([object]::ReferenceEquals($tokens[$fi], $fileToken)) { $fileAt = $fi; break } }
-                $hostTokens = @($tokens | Select-Object -First $fileAt)
-                $wdToken = Get-NamedArgument $hostTokens ($k + 1) @('-workingdirectory', '-wd')
-                if ($null -ne $wdToken) { $scriptBase = Resolve-TargetPath $wdToken $current $Bash }
+                $hostTokens = @($tokens | Select-Object -First $fileAtIndex)
+                $wdToken = Get-NamedArgument $hostTokens ($k + 1) @(foreach ($lead in '-', '/') { "${lead}wd"; foreach ($n in 2..16) { $lead + 'workingdirectory'.Substring(0, $n) } }) -Last
+                if ($null -ne $wdToken) {
+                    # A working directory moves the base only when it is an existing directory: pwsh fails the change otherwise
+                    # and runs where it was, so the relative targets are still judged against the original base. A value the
+                    # hook cannot resolve leaves the base unknown.
+                    $wdFull = Resolve-TargetPath $wdToken $current $Bash
+                    if ([string]::IsNullOrEmpty($wdFull)) { $scriptBase = $null }
+                    elseif (Test-Path -LiteralPath $wdFull -PathType Container) { $scriptBase = $wdFull }
+                }
                 # #3240: -NoProfile (or -nop) before the file: no profile runs, so no $PSDefaultParameterValues can
                 # change the script's parameter defaults.
                 # Every other host token must be a flag that takes no value, so -NoProfile cannot be the value of an

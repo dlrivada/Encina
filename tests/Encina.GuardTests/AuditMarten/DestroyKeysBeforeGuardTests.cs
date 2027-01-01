@@ -1,6 +1,7 @@
 using Encina.Audit.Marten;
 using Encina.Audit.Marten.Crypto;
 using Encina.Audit.Marten.Events;
+using Encina.TestInfrastructure.AuditMarten;
 
 using Marten;
 
@@ -18,8 +19,7 @@ public sealed class DestroyKeysBeforeGuardTests
     public async Task Marten_InvalidReference_ReturnsLeftWithoutQuerying()
     {
         var session = Substitute.For<IDocumentSession>();
-        var sut = new MartenTemporalKeyProvider(
-            session, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+        var sut = AuditMartenTestFactory.CreateTemporalKeyProvider(session);
 
         var result = await sut.DestroyKeysBeforeAsync(DateTime.UtcNow, TemporalKeyGranularity.Monthly, Invalid);
 

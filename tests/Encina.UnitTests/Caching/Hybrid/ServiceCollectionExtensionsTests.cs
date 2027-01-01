@@ -177,17 +177,6 @@ public sealed class ServiceCollectionExtensionsTests
     }
 
     [Fact]
-    public void AddEncinaHybridCacheWithOptions_WithNullConfigureHybridCache_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = CreateServicesWithLogging();
-
-        // Act & Assert
-        Assert.Throws<ArgumentNullException>("configureHybridCache", () =>
-            services.AddEncinaHybridCacheWithOptions(null!));
-    }
-
-    [Fact]
     public void AddEncinaHybridCacheWithOptions_ConfiguresHybridCacheOptions()
     {
         // Arrange

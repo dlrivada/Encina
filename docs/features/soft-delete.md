@@ -35,6 +35,14 @@ builder.Services.AddEncinaEntityFrameworkCore<AppDbContext>(config =>
 });
 ```
 
+> **Note:**
+>
+> - `UseSoftDelete = true` is all that is needed. Encina attaches `SoftDeleteInterceptor` to `AppDbContext` itself, so do not call `AddInterceptors` for it by hand.
+> - This works when `AppDbContext` is registered with `AddDbContext`, `AddDbContextPool` or `AddDbContextFactory`, in any registration order. A context you build with `new` and your own options is not covered.
+> - If your `AddDbContext` registered before `AddEncinaEntityFrameworkCore` already attaches `SoftDeleteInterceptor`, Encina does not attach it a second time. If your own `AddDbContext` configuration runs after `AddEncinaEntityFrameworkCore` and attaches the same interceptor instance, EF Core runs it twice.
+> - Contexts that Encina builds itself in the tenant, sharding and reference-table factories (`TenantDbContextFactory`, `ShardedDbContextFactory`, `ShardedReadWriteDbContextFactory`, `ReferenceTableStoreFactoryEF`) start from empty options and do not get `SoftDeleteInterceptor`. Tracked by [#5714](https://github.com/dlrivada/Encina/issues/5714).
+> - With `UseSoftDelete` enabled, the host fails at start (hosted service `InterceptorWiringStartupCheck`) naming `UseSoftDelete` when `SoftDeleteInterceptor` is not in the resolved options of the context type given to `AddEncinaEntityFrameworkCore`. If you register the context as `AddDbContext<TService, TImplementation>`, pass the implementation type. The check runs only in a host that runs hosted services.
+
 ### Entity Implementation
 
 Choose one of these approaches based on your needs:
@@ -140,6 +148,8 @@ await context.SaveChangesAsync();
 
 // Result: IsDeleted = true, DeletedAtUtc = now, DeletedBy = currentUser
 ```
+
+Removing a stub entity (`context.Orders.Remove(new Order { Id = id })`) writes at most `IsDeleted`, `DeletedAtUtc` and `DeletedBy` (the last two only when `TrackDeletedAt` and `TrackDeletedBy` are on and, for `DeletedBy`, a user is known); the other columns keep their stored values instead of being overwritten with the stub's defaults.
 
 ### Manual Soft Delete (via Domain Method)
 
@@ -290,6 +300,12 @@ services.AddEncinaEntityFrameworkCore<AppDbContext>(config =>
     };
 });
 ```
+
+**Notes**
+
+- When an entity that implements `ISoftDeletableEntity` is soft-deleted, its owned types (the same aggregate, nested owned types included) are not deleted: they stay as stored, with their columns kept, not erased, and only the owner carries the deleted flag.
+- Entities of other types that EF Core cascades to (for example a child table with a required foreign key and cascade delete) are not converted. A dependent that does not implement `ISoftDeletableEntity` is physically deleted while the parent row stays. Delete or detach such dependents yourself, or use a delete behavior that does not cascade. Whether to convert or reject them is tracked in a follow-up issue.
+- The host start check proves that a `SoftDeleteInterceptor` is attached to the context, not which options it carries. An interceptor you attach yourself (for example one resolved from the container, which has the options of the first `AddEncinaEntityFrameworkCore` registration) keeps its own options. Let Encina attach it.
 
 ## Provider Support
 

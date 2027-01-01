@@ -18,6 +18,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 using Shouldly;
 
@@ -184,6 +185,8 @@ public sealed class DSRLoggerErrorMessageLeakTests
         {
             EntityType = typeof(object),
             EntityId = "entity-1",
+            SubjectId = "subject-1",
+            Origin = PersonalDataOrigin.ApplicationStore,
             FieldName = "Email",
             Category = PersonalDataCategory.Contact,
             IsErasable = true,
@@ -296,6 +299,48 @@ public sealed class DSRLoggerErrorMessageLeakTests
         logs.ShouldAllBe(r => !r.Message.Contains(SentinelMessage));
     }
 
+    [Theory]
+    [InlineData(DSREnforcementMode.Block)]
+    [InlineData(DSREnforcementMode.Warn)]
+    public async Task Handle_RestrictionStoreThrows_LogsNoMessageAndCarriesEnforcementMode(DSREnforcementMode mode)
+    {
+        var dsrService = Substitute.For<IDSRService>();
+        dsrService.HasActiveRestrictionAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Throws(new InvalidOperationException(SentinelMessage));
+
+        var options = Options.Create(new DataSubjectRightsOptions { RestrictionEnforcementMode = mode });
+        var logger = new FakeLogger<ProcessingRestrictionPipelineBehavior<RestrictedCommand, Unit>>();
+        var extractor = Substitute.For<IDataSubjectIdExtractor>();
+        var sut = new ProcessingRestrictionPipelineBehavior<RestrictedCommand, Unit>(dsrService, extractor, options, logger);
+
+        var result = await sut.Handle(
+            new RestrictedCommand("customer-1"),
+            Substitute.For<IRequestContext>(),
+            () => ValueTask.FromResult<Either<EncinaError, Unit>>(unit),
+            CancellationToken.None);
+
+        if (mode == DSREnforcementMode.Block)
+        {
+            result.IsLeft.ShouldBeTrue();
+            result.IfLeft(e => e.Message.ShouldNotContain(SentinelMessage));
+            result.IfLeft(e => e.ToString().ShouldNotContain(SentinelMessage));
+        }
+        else
+        {
+            result.IsRight.ShouldBeTrue();
+        }
+
+        var logs = logger.Collector.GetSnapshot();
+        logs.ShouldNotBeEmpty();
+        logs.ShouldAllBe(r => !r.Message.Contains(SentinelMessage));
+        logs.ShouldAllBe(r => r.Exception == null || !r.Exception.Message.Contains(SentinelMessage));
+        logs.ShouldAllBe(r => r.Exception == null || !r.Exception.ToString().Contains(SentinelMessage));
+
+        var storeError = logs.Single(r => r.Id.Id == 8346);
+        storeError.Message.ShouldContain($"EnforcementMode={mode}");
+        storeError.Message.ShouldContain("dsr.store_error");
+    }
+
     #endregion
 
     #region CompositePersonalDataLocator — inline LogWarning
@@ -311,6 +356,8 @@ public sealed class DSRLoggerErrorMessageLeakTests
         {
             EntityType = typeof(object),
             EntityId = "entity-1",
+            SubjectId = "subject-1",
+            Origin = PersonalDataOrigin.ApplicationStore,
             FieldName = "Email",
             Category = PersonalDataCategory.Contact,
             IsErasable = true,

@@ -1,0 +1,1 @@
+- `AddEncinaEntityFrameworkCore` with `UseTenancy = true` keeps the configured `TenancyOptions` of `AddEncinaTenancy`, in either registration order; it no longer registers its own `IOptions<TenancyOptions>` instance. (#5733)

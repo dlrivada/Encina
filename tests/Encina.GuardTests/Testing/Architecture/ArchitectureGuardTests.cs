@@ -218,6 +218,19 @@ public sealed class ArchitectureGuardTests
         rule.ShouldNotBeNull();
     }
 
+    [Theory]
+    [InlineData(null, "MyApp.Application", "MyApp.Infrastructure", "domainNamespace")]
+    [InlineData("MyApp.Domain", null, "MyApp.Infrastructure", "applicationNamespace")]
+    [InlineData("MyApp.Domain", "MyApp.Application", null, "infrastructureNamespace")]
+    public void CleanArchitectureLayersShouldBeSeparated_NullNamespace_ThrowsNamingTheParameter(
+        string? domain, string? application, string? infrastructure, string expectedParamName)
+    {
+        var exception = Should.Throw<ArgumentNullException>(() =>
+            EncinaArchitectureRules.CleanArchitectureLayersShouldBeSeparated(domain!, application!, infrastructure!));
+
+        exception.ParamName.ShouldBe(expectedParamName);
+    }
+
     // ─── EncinaArchitectureRulesBuilder ───
 
     [Fact]
@@ -295,6 +308,15 @@ public sealed class ArchitectureGuardTests
     {
         var result = EventIdUniquenessRule.ExtractEventIds([TestAssembly]);
         result.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void AssertEveryLoggerMessageHasEventId_NullAssemblies_Throws()
+    {
+        var exception = Should.Throw<ArgumentNullException>(() =>
+            EventIdUniquenessRule.AssertEveryLoggerMessageHasEventId(null!));
+
+        exception.ParamName.ShouldBe("assemblies");
     }
 
     [Fact]

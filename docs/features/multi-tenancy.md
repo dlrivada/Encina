@@ -436,7 +436,7 @@ services.AddEncinaMongoDBWithTenancy(
     {
         tenancy.AutoFilterTenantQueries = true;
         tenancy.AutoAssignTenantId = true;
-        tenancy.RequireTenantContext = true;            // Default: Left (Repository.TenantRequired) without a tenant
+        tenancy.RequireTenantContext = true;            // Default: a tenant is required (see below)
         tenancy.TenantFieldName = "TenantId";           // MongoDB field name
         tenancy.EnableDatabasePerTenant = true;         // Optional: separate DBs
         tenancy.DatabaseNamePattern = "{baseName}_{tenantId}";
@@ -451,6 +451,23 @@ services.AddTenantAwareRepository<Order, Guid>(mapping =>
            .MapField(o => o.Total));
 ```
 
+`IMongoCollectionFactory.GetCollectionAsync`, `GetCollectionForTenantAsync` and `GetDatabaseNameAsync` return `ValueTask<Either<EncinaError, T>>`:
+
+- When `EnableDatabasePerTenant` is `true`, a tenant id that the tenant store does not know returns `Left` with `tenancy.tenant_not_found`. When it is `false`, the store is not consulted.
+- A blank tenant id returns `Left` with `tenancy.tenant_required` while `RequireTenantContext` is `true`. When it is `false`, the default database is used. `GetCollectionForTenantAsync` throws `ArgumentException` for a null or empty `tenantId`.
+
+Resolving a tenant-aware repository from the container refuses the same tenants: a blank tenant id while `RequireTenantContext` is `true`, and an unknown one only when `EnableDatabasePerTenant` is `true`. It throws `InvalidOperationException` with the error code in its message. For a database-per-tenant tenant, it names the database from `DatabaseNamePattern` only and ignores a database named in the tenant's connection string, which `IMongoCollectionFactory` uses.
+
+Register a global collection, or any entity without a tenant id, with the plain `AddEncinaRepository`, not with `AddTenantAwareRepository`: a tenant-aware registration requires a tenant even for an entity without `HasTenantId`. The plain repository uses the default database. Register each entity one way only.
+
+```csharp
+services.AddEncinaRepository<Product, Guid>(config =>
+{
+    config.CollectionName = "products";
+    config.IdProperty = p => p.Id;
+});
+```
+
 ---
 
 ## Tenant Resolution (ASP.NET Core)
@@ -461,7 +478,7 @@ Encina provides four built-in tenant resolvers. The verified claim always wins; 
 
 | Resolver | Priority | Authoritative | Enabled by default | Source | Example |
 | -------- | -------- | :-----------: | :----------------: | ------ | ------- |
-| **ClaimTenantResolver** | 110 | yes | yes | JWT Claim | `tenant_id: acme` |
+| **ClaimTenantResolver** | 110 | yes | yes | Claim of an authenticated identity | `tenant_id: acme` |
 | **HeaderTenantResolver** | 100 | no | no | HTTP Header | `X-Tenant-ID: acme` |
 | **RouteTenantResolver** | 120 | no | no | Route Parameter | `/api/{tenant}/orders` |
 | **SubdomainTenantResolver** | 130 | no | no | Subdomain | `acme.example.com` |
@@ -472,7 +489,11 @@ How the `TenantResolverChain` combines them (`ITenantResolver.IsAuthoritative`):
 2. Every non-authoritative resolver still runs. A non-empty value that differs from the authoritative tenant is a tenant mismatch, and `TenantResolutionMiddleware` answers `403 Forbidden` (`application/problem+json`, title "Tenant mismatch", no tenant values) without calling the rest of the pipeline.
 3. With no claim, the first non-empty non-authoritative value by priority is the tenant.
 
+`ClaimTenantResolver` reads the tenant only from the authenticated identities of the request, using the claim types in `RequestIdentityOptions.TenantIdClaimTypes` (default: `tenant_id`, `tid` and `RequestIdentityOptions.TenantIdentifierClaimType`). Any one of these claim types is enough: a token that carries only `tid` (for example, the directory id that Microsoft Entra ID issues) supplies the tenant, so a header, route or subdomain value that differs from it, when its resolver is enabled and reads it, is a tenant mismatch. An application that selects the tenant another way narrows `RequestIdentityOptions.TenantIdClaimTypes` to the claim types it does use for the tenant (the list cannot be empty); to stop reading the Entra ID directory id, leave out both `tid` and `RequestIdentityOptions.TenantIdentifierClaimType`. While `ClaimResolver.Enabled` is `true` (the default) and those claims carry different values, whether in several identities, in one identity or across claim types (a `tid` and a `tenant_id` that disagree in one token), `TenantResolutionMiddleware` answers the same `403 Forbidden` "Tenant mismatch", and no header, route or subdomain value replaces the claim. When `UseEncinaContext()` runs first, it refuses such a request before tenant resolution, also with `403 Forbidden` (title "Forbidden"). On a connection request (listed below) that middleware binds no identity, so the "Tenant mismatch" answer comes from `TenantResolutionMiddleware`.
+
 The priority of a resolver therefore orders it only within its own group (authoritative or not); it never lets a header outrank a claim. When no tenant is resolved and `TenancyOptions.RequireTenant` is `true` (the default), the middleware answers `400 Bad Request` unless `TenancyAspNetCoreOptions.Return400WhenTenantRequired` is turned off.
+
+Change from earlier pre-1.0 behaviour: with the former default claim type (`tenant_id`), a request whose only tenant value is a `tid` claim used to get that `400` when a tenant was required; the claim now supplies the tenant, which is still subject to tenant validation when `TenancyOptions.ValidateTenantOnRequest` is `true`.
 
 ### Configuration
 
@@ -493,7 +514,6 @@ services.AddEncinaTenancyAspNetCore(options =>
 
     // Claim-based resolution (authenticated users)
     options.ClaimResolver.Enabled = true;
-    options.ClaimResolver.ClaimType = "tenant_id";
     options.ClaimResolver.Priority = 110;
 
     // Route-based resolution
@@ -516,6 +536,18 @@ app.UseEncinaContext();      // optional (Encina.AspNetCore): user, correlation 
 app.UseTenantResolution();   // adds the tenant to the ambient request context
 app.UseAuthorization();
 ```
+
+The claim types that carry the tenant are part of the request identity, not of the resolver: `ClaimResolverOptions` has `Enabled` and `Priority`, and its former `ClaimType` option was removed (pre-1.0 breaking change). To use only a custom claim type, replace the default list:
+
+```csharp
+services.AddEncinaRequestIdentity(o =>
+{
+    o.TenantIdClaimTypes.Clear();
+    o.TenantIdClaimTypes.Add("org_id");
+});
+```
+
+A `ClaimResolver:ClaimType` key left in bound configuration (`appsettings.json`) is ignored by default configuration binding; set that claim type in `RequestIdentityOptions.TenantIdClaimTypes`, replacing the default list as shown above.
 
 The header is honored only when `HttpContext.Connection.RemoteIpAddress` is inside `HeaderResolver.TrustedProxies` or `HeaderResolver.TrustAnyPeer` is `true`; otherwise it is ignored.
 
@@ -540,6 +572,8 @@ The decision is recorded in [#2399](https://github.com/dlrivada/Encina/issues/23
 When `UseEncinaContext()` runs after `UseTenantResolution()`, the resolved tenant is not carried over: the handlers get the principal's tenant claim or, without a claim, the `TenantIdHeader` value only when `TrustTenantIdHeader` is enabled (off by default), whatever `HeaderResolver.TrustedProxies` or `TrustAnyPeer` decided (see above).
 
 ### Custom Tenant Resolver
+
+A custom resolver returns `null` only when there is no tenant, and throws when it detects conflicting values; `TenantResolutionMiddleware` does not catch that exception, so the application's exception handling decides the response. `ClaimTenantResolver.ResolveAsync` throws `InvalidOperationException` on conflicting claims, and code that wraps it should not catch that exception. With the built-in `ClaimTenantResolver` registered and enabled, the chain checks for conflicting claims before it asks any resolver for a value, and the middleware answers `403 Forbidden`.
 
 ```csharp
 // Implement ITenantResolver for custom logic
@@ -856,11 +890,16 @@ It depends on your configuration. The option is declared by the provider tenancy
 ```csharp
 // MongoDB: strict mode (recommended for production; the default)
 tenancy.RequireTenantContext = true;
-// → The operation returns a Left with error code Repository.TenantRequired (no exception is thrown)
+// → Resolving a tenant-aware repository from the container throws InvalidOperationException
+//   (tenancy.tenant_required) before any operation runs, also in shared-database mode and for
+//   entities without a tenant id. IMongoCollectionFactory returns Left (tenancy.tenant_required).
 
-// MongoDB: lenient mode (useful for development/migration)
+// MongoDB: application-wide opt-out, applies to every entity of the application
 tenancy.RequireTenantContext = false;
-// → Operations run without the tenant filter (DANGEROUS in production!)
+// → Without a tenant, reads, updates and deletes of tenant entities run without the tenant
+//   filter or ownership check, and inserts get no tenant id (DANGEROUS in production!).
+//   ListAsync returns every tenant's rows in the database in use: IMongoCollectionFactory
+//   and the container use the default database
 
 // Dapper and ADO.NET: strict mode (the default)
 tenancy.ThrowOnMissingTenantContext = true;
@@ -931,6 +970,8 @@ services.AddTenantAwareRepository<Product, Guid>(mapping =>
            // No HasTenantId() = no tenant filtering
            .MapProperty(p => p.Name));
 ```
+
+On MongoDB, do not register a global entity with `AddTenantAwareRepository`: it requires a tenant even without `HasTenantId`. Use the plain `AddEncinaRepository`, as shown in [MongoDB](#mongodb), and register each entity one way only.
 
 ---
 

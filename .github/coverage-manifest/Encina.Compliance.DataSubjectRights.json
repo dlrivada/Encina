@@ -1,7 +1,7 @@
 {
   "package": "Encina.Compliance.DataSubjectRights",
   "generated": "2026-03-27T12:05:17Z",
-  "totalFiles": 63,
+  "totalFiles": 64,
   "targets": {
     "contract": 15,
     "guard": 20,
@@ -21,7 +21,7 @@
         "unit": 0
       },
       "justifications": {
-        "unit": "Interface with no executable code; the behavior is covered through DefaultDataErasureExecutor."
+        "unit": "Public interface that declares members with no bodies, so it holds no executable statement."
       }
     },
     "Abstractions/IDataErasureStrategy.cs": {
@@ -32,7 +32,7 @@
         "unit": 0
       },
       "justifications": {
-        "unit": "The file is an interface with no executable lines; its behaviour is covered through the strategy and executor tests."
+        "unit": "Public interface that declares members with no bodies, so it holds no executable statement."
       }
     },
     "Abstractions/IDataPortabilityExporter.cs": {
@@ -56,7 +56,7 @@
         "unit": 0
       },
       "justifications": {
-        "unit": "The file is an interface with no executable lines; its behaviour is covered through DefaultDSRService tests."
+        "unit": "Public interface that declares members with no bodies, so it holds no executable statement."
       }
     },
     "Abstractions/IExportFormatWriter.cs": {
@@ -73,7 +73,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 0,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "Public interface that declares members with no bodies, so it holds no executable statement.",
+        "guard": "Public interface that declares members with no bodies, so no method or constructor with a body takes a reference-type parameter."
+      }
     },
     "Aggregates/DSRRequestAggregate.cs": {
       "defaultTests": [
@@ -169,7 +177,7 @@
         "unit": 0
       },
       "justifications": {
-        "unit": "The file holds source-generated logger delegates that Cobertura reports without executable lines; the deny messages are asserted through the telemetry test."
+        "unit": "Internal static class of [LoggerMessage] partial method declarations with no bodies; the generated bodies are attributed to the generator output, not to this file."
       }
     },
     "DSRAutoRegistrationDescriptor.cs": {
@@ -205,11 +213,11 @@
       "reason": "Static error factory methods",
       "targets": {
         "unit": 100,
-        "guard": 7
+        "guard": 11
       },
       "justifications": {
         "unit": "Every factory is a pure function asserted for its code and message.",
-        "guard": "Guard tests reach the null check and the code of ErasureIncomplete, 20 of 239 lines (8.37%); the other factories are pure functions covered by the unit flag."
+        "guard": "Guard tests reach the null check and the code of ErasureIncomplete and the refusal factory of the crypto-shredding strategy, 29 of 259 lines (11.20%); the other factories are pure functions covered by the unit flag."
       }
     },
     "DSRMartenExtensions.cs": {
@@ -229,13 +237,13 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 100,
-        "guard": 9,
-        "integration": 72
+        "guard": 65,
+        "integration": 75
       },
       "justifications": {
-        "unit": "Unit tests drive the failure paths and assert the activity status carries only the error code (measured 100.00%).",
-        "guard": "Guard tests reach only the constructor argument checks (measured 9.85%).",
-        "integration": "The integration tests run the erasure against real stores (measured 72.73%)."
+        "unit": "Unit tests drive the failure and refusal paths and assert the codes logged and tagged (measured 100.00%).",
+        "guard": "Guard tests reach the argument checks and the refusal of locations of another subject or of no defined origin (measured 65.33%).",
+        "integration": "The integration tests run the erasure against real stores (measured 75.33%)."
       }
     },
     "Erasure/HardDeleteErasureStrategy.cs": {
@@ -367,7 +375,7 @@
         "unit": 0
       },
       "justifications": {
-        "unit": "The enum declaration has no executable lines; its values are exercised through the extension, aggregate and service tests."
+        "unit": "Enum declaration only, so it holds no executable statement."
       }
     },
     "Model/DSRRejectionReasonExtensions.cs": {
@@ -462,7 +470,31 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 90
+      },
+      "justifications": {
+        "unit": "Unit tests set and read every property of the record (measured 100.00%).",
+        "guard": "Guard tests construct the record in the executor and strategy refusal tests (measured 90.00%)."
+      }
+    },
+    "Model/PersonalDataOrigin.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 0,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "Enum declaration only, so it holds no executable statement.",
+        "guard": "Enum declaration with no method or constructor, so no parameter exists to guard."
+      }
     },
     "Model/PortabilityResponse.cs": {
       "defaultTests": [
@@ -530,13 +562,13 @@
       "reason": "Mediator pipeline with mockeable next delegate",
       "targets": {
         "unit": 100,
-        "guard": 10,
-        "contract": 76
+        "guard": 33,
+        "contract": 81
       },
       "justifications": {
-        "unit": "Every enforcement mode, subject extraction path, store-error fail-open (asserting the activity status carries only the error code) and the tenant-required fail-closed branch is unit tested, which reaches 142 of 142 lines.",
-        "guard": "Guard tests reach only the constructor and Handle null checks (15 of 142 lines); the pipeline bodies take no further arguments to guard and are unit tested.",
-        "contract": "Contract tests run the behavior for blocked, warned, allowed and tenant-required requests, which reaches 108 of 142 lines; the remaining 34 lines are the subject-id extraction conversions for non-string and strongly typed ids and the missing-subject branches, which the unit flag covers."
+        "unit": "Every enforcement mode, subject extraction path, the failed-lookup branches (store error and exception, Block denies with dsr.store_error, Warn proceeds, caller cancellation propagates) and the tenant-required fail-closed branch is unit tested, which reaches 153 of 153 lines.",
+        "guard": "Guard tests reach the constructor and Handle null checks and the caller-cancellation propagation during the restriction lookup, which reaches 52 of 153 lines; the remaining enforcement and extraction bodies are unit tested.",
+        "contract": "Contract tests run the behavior for blocked, warned, allowed, tenant-required, store-failure and store-exception requests, which reaches 124 of 153 lines; the remaining 29 lines are the subject-id extraction conversions for non-string and strongly typed ids and the missing-subject branches, which the unit flag covers."
       }
     },
     "Projections/DSRRequestProjection.cs": {

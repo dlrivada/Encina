@@ -1,0 +1,1 @@
+- `ContentRouter` now fails routing with `content_router.condition_evaluation_failed` when a route condition throws, instead of skipping the route and falling through to a later route, the default route or an empty result. A condition that observes the cancellation of the caller's token returns `content_router.cancelled`. (#3808)

@@ -233,6 +233,30 @@ public sealed class EncryptionPropertyTests
 
     #endregion
 
+    #region Key Derivation Invariants
+
+    [Property(MaxTest = 50)]
+    public bool DeriveFieldKey_SameTenantAndPurpose_SameKey_DifferentPair_DifferentKey(
+        NonEmptyString tenantA, NonEmptyString tenantB, NonEmptyString purposeA, NonEmptyString purposeB)
+    {
+        var master = new byte[32];
+        RandomNumberGenerator.Fill(master);
+        var a = new EncryptionContext { TenantId = tenantA.Get, Purpose = purposeA.Get };
+        var b = new EncryptionContext { TenantId = tenantB.Get, Purpose = purposeB.Get };
+
+        var keyA = AesGcmFieldEncryptor.DeriveFieldKey(master, a);
+        var keyA2 = AesGcmFieldEncryptor.DeriveFieldKey(master, a);
+        var keyB = AesGcmFieldEncryptor.DeriveFieldKey(master, b);
+
+        var samePair = string.IsNullOrWhiteSpace(tenantA.Get) && string.IsNullOrWhiteSpace(tenantB.Get)
+            ? purposeA.Get == purposeB.Get
+            : tenantA.Get == tenantB.Get && purposeA.Get == purposeB.Get;
+
+        return keyA.SequenceEqual(keyA2) && keyA.SequenceEqual(keyB) == samePair;
+    }
+
+    #endregion
+
     #region Error Code Invariants
 
     [Property(MaxTest = 50)]

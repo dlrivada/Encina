@@ -1,9 +1,9 @@
 using Encina.Audit.Marten;
-using Encina.Audit.Marten.Crypto;
 using Encina.Audit.Marten.Projections;
 using Encina.IntegrationTests.Infrastructure.Marten.Fixtures;
 using Encina.IntegrationTests.Security.Audit;
 using Encina.Security.Audit;
+using Encina.TestInfrastructure.AuditMarten;
 
 using JasperFx.Events.Daemon;
 
@@ -180,7 +180,7 @@ public sealed class MartenOperationAuditStoreUtcFilterIntegrationTests(MartenFix
         SkipWhenUnavailable();
 
         var session = _store!.LightweightSession();
-        var keys = new MartenTemporalKeyProvider(session, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+        var keys = AuditMartenTestFactory.CreateTemporalKeyProvider(session);
         var readStore = new MartenReadAuditStore(
             session,
             new AuditEventEncryptor(keys, _options, NullLogger<AuditEventEncryptor>.Instance),
@@ -214,7 +214,7 @@ public sealed class MartenOperationAuditStoreUtcFilterIntegrationTests(MartenFix
     private MartenOperationAuditStore CreateStore()
     {
         var session = _store!.LightweightSession();
-        var keys = new MartenTemporalKeyProvider(session, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+        var keys = AuditMartenTestFactory.CreateTemporalKeyProvider(session);
 
         return new MartenOperationAuditStore(
             session,
