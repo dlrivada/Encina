@@ -1,3 +1,4 @@
+using Encina.Validation;
 using LanguageExt;
 using Xunit;
 
@@ -335,19 +336,24 @@ public static class EitherAssertions
     }
 
     /// <summary>
-    /// Returns whether the property name is in the error message or in its <c>PropertyName</c> metadata entry.
+    /// Returns whether the property name is the <see cref="ValidationError.PropertyName"/> of one of the field errors
+    /// (see <see cref="ValidationErrorExtensions.GetValidationErrors(EncinaError)"/>), is in the error message,
+    /// or is in its <c>PropertyName</c> metadata entry. Comparisons ignore case.
     /// </summary>
     internal static bool ErrorMentionsProperty(EncinaError error, string propertyName)
-    {
-        if (error.Message.Contains(propertyName, StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
+        => ListsFieldError(error, propertyName)
+            || error.Message.Contains(propertyName, StringComparison.OrdinalIgnoreCase)
+            || HasPropertyNameMetadata(error, propertyName);
 
-        return error.GetMetadata().Any(m =>
+    // Object-level errors have a null PropertyName and must not match a null argument.
+    private static bool ListsFieldError(EncinaError error, string propertyName)
+        => error.GetValidationErrors().Any(e =>
+            e.PropertyName?.Equals(propertyName, StringComparison.OrdinalIgnoreCase) is true);
+
+    private static bool HasPropertyNameMetadata(EncinaError error, string propertyName)
+        => error.GetMetadata().Any(m =>
             m.Key.Equals("PropertyName", StringComparison.OrdinalIgnoreCase) &&
             m.Value?.ToString()?.Equals(propertyName, StringComparison.OrdinalIgnoreCase) is true);
-    }
 
     /// <summary>
     /// Asserts that the result is a validation error for a specific property and returns an <see cref="AndConstraint{T}"/> for fluent chaining.

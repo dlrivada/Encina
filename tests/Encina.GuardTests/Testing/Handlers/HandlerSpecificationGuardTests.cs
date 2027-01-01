@@ -60,6 +60,17 @@ public class HandlerSpecificationGuardTests
         }
 
         [Fact]
+        public async Task NullPropertyNameWithObjectLevelError_Throws()
+        {
+            var spec = new TestHandlerSpec();
+            spec.ReturnObjectLevelValidationError = true;
+            await spec.CallWhen();
+
+            Should.Throw<ArgumentNullException>(() =>
+                spec.CallThenValidationError([null!]));
+        }
+
+        [Fact]
         public async Task EmptyPropertyNames_Throws()
         {
             var spec = new TestHandlerSpec();
@@ -275,11 +286,22 @@ public class HandlerSpecificationGuardTests
     {
         public bool ThrowOnHandle { get; set; }
         public bool ReturnError { get; set; }
+        public bool ReturnObjectLevelValidationError { get; set; }
 
         public Task<LanguageExt.Either<EncinaError, string>> Handle(TestRequest request, CancellationToken ct)
         {
             if (ThrowOnHandle)
                 throw new InvalidOperationException("Test exception");
+
+            if (ReturnObjectLevelValidationError)
+                return Task.FromResult<LanguageExt.Either<EncinaError, string>>(
+                    LanguageExt.Prelude.Left<EncinaError, string>(EncinaErrors.Validation(
+                        "Validation failed",
+                        new Dictionary<string, object?>
+                        {
+                            [EncinaErrorMetadataKeys.ValidationErrors] =
+                                new[] { new global::Encina.Validation.ValidationError(null, "The request is not valid") },
+                        })));
 
             if (ReturnError)
                 return Task.FromResult<LanguageExt.Either<EncinaError, string>>(
@@ -305,6 +327,12 @@ public class HandlerSpecificationGuardTests
         {
             get => _handler.ReturnError;
             set => _handler.ReturnError = value;
+        }
+
+        public bool ReturnObjectLevelValidationError
+        {
+            get => _handler.ReturnObjectLevelValidationError;
+            set => _handler.ReturnObjectLevelValidationError = value;
         }
 
         protected override TestRequest CreateRequest() => new();
