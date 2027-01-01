@@ -184,21 +184,22 @@ public sealed class DefaultCacheKeyGenerator : ICacheKeyGenerator
             var placeholder = $"{{{property.Name}}}";
             if (result.Contains(placeholder, StringComparison.Ordinal))
             {
-                var value = property.GetValue(request);
-                var stringValue = value switch
-                {
-                    null => "null",
-                    Guid g => g.ToString("N"),
-                    DateTime dt => dt.ToString("yyyyMMddHHmmss", System.Globalization.CultureInfo.InvariantCulture),
-                    DateTimeOffset dto => dto.ToString("yyyyMMddHHmmss", System.Globalization.CultureInfo.InvariantCulture),
-                    _ => value.ToString() ?? "null"
-                };
+                var stringValue = FormatPlaceholderValue(property.GetValue(request));
                 result = result.Replace(placeholder, stringValue, StringComparison.Ordinal);
             }
         }
 
         return result;
     }
+
+    private static string FormatPlaceholderValue(object? value) => value switch
+    {
+        null => "null",
+        Guid g => g.ToString("N"),
+        DateTime dt => dt.ToString("yyyyMMddHHmmss", System.Globalization.CultureInfo.InvariantCulture),
+        DateTimeOffset dto => dto.ToString("yyyyMMddHHmmss", System.Globalization.CultureInfo.InvariantCulture),
+        _ => value.ToString() ?? "null"
+    };
 
     private static string ComputeRequestHash<TRequest>(TRequest request)
     {

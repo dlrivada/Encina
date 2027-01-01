@@ -113,6 +113,22 @@ public class DefaultCacheKeyGeneratorGuardTests
         ex.ParamName.ShouldBe("context");
     }
 
+    /// <summary>
+    /// Verifies that GeneratePatternFromTemplate accepts a null request and keeps the placeholders.
+    /// </summary>
+    [Fact]
+    public void GeneratePatternFromTemplate_NullRequest_KeepsTheTemplate()
+    {
+        // Arrange
+        var generator = new DefaultCacheKeyGenerator(Options.Create(new CachingOptions { KeyPrefix = "test" }));
+
+        // Act
+        var pattern = generator.GeneratePatternFromTemplate<TestQuery>("q:{Id}", null!, CreateContext());
+
+        // Assert
+        pattern.ShouldBe("test:t:tenant1:q:{Id}");
+    }
+
     private static IRequestContext CreateContext()
     {
         var context = Substitute.For<IRequestContext>();
