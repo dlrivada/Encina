@@ -807,19 +807,32 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
         var isObject = typeInfo.Kind == JsonTypeInfoKind.Object;
         if (isObject)
         {
-            foreach (var info in typeInfo.Properties)
-            {
-                // Properties, and public fields the serializer includes ([JsonInclude]).
-                if (info.AttributeProvider is MemberInfo { MemberType: MemberTypes.Property or MemberTypes.Field } member)
-                {
-                    byMember[(member.DeclaringType!, member.MetadataToken)] = info.Name;
-                    byKey[info.Name] = member;
-                }
-            }
+            MapMembers(typeInfo, byMember, byKey);
         }
 
         return new JsonKeys(byMember, byKey, isObject);
     }
+
+    private static void MapMembers(
+        JsonTypeInfo typeInfo,
+        Dictionary<(Type Declaring, int Token), string> byMember,
+        Dictionary<string, MemberInfo> byKey)
+    {
+        foreach (var info in typeInfo.Properties)
+        {
+            if (AsPropertyOrField(info) is { } member)
+            {
+                byMember[(member.DeclaringType!, member.MetadataToken)] = info.Name;
+                byKey[info.Name] = member;
+            }
+        }
+    }
+
+    // Properties, and public fields the serializer includes ([JsonInclude]).
+    private static MemberInfo? AsPropertyOrField(JsonPropertyInfo info) =>
+        info.AttributeProvider as MemberInfo is { MemberType: MemberTypes.Property or MemberTypes.Field } member
+            ? member
+            : null;
 
     /// <summary>The JSON keys the serializer uses for the properties of one type.</summary>
     private sealed record JsonKeys(
