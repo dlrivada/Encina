@@ -64,6 +64,15 @@ public class AuditAndComplianceGuardTests
 
     #endregion
 
+    #region AuditLogDocument
+
+    [Fact]
+    public void AuditLogDocument_FromEntry_NullEntry_Throws()
+        => Should.Throw<ArgumentNullException>(() => AuditLogDocument.FromEntry(null!))
+            .ParamName.ShouldBe("entry");
+
+    #endregion
+
     #region AuditLogStoreMongoDB
 
     [Fact]

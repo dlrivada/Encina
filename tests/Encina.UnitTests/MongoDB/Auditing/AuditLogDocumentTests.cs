@@ -41,14 +41,6 @@ public sealed class AuditLogDocumentTests
     }
 
     [Fact]
-    public void FromEntry_NullEntry_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            AuditLogDocument.FromEntry(null!));
-    }
-
-    [Fact]
     public void FromEntry_EntryWithNullOptionalFields_MapsCorrectly()
     {
         // Arrange

@@ -1,4 +1,3 @@
-using Encina.DomainModeling.Auditing;
 using Encina.MongoDB;
 using Encina.MongoDB.Auditing;
 using Microsoft.Extensions.Logging;
@@ -14,42 +13,6 @@ namespace Encina.UnitTests.MongoDB.Auditing;
 public sealed class AuditLogStoreMongoDBTests
 {
     #region Constructor Tests
-
-    [Fact]
-    public void Constructor_NullMongoClient_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var options = Options.Create(new EncinaMongoDbOptions());
-        var logger = Substitute.For<ILogger<AuditLogStoreMongoDB>>();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new AuditLogStoreMongoDB(null!, options, logger));
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var mongoClient = Substitute.For<IMongoClient>();
-        var logger = Substitute.For<ILogger<AuditLogStoreMongoDB>>();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new AuditLogStoreMongoDB(mongoClient, null!, logger));
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var mongoClient = Substitute.For<IMongoClient>();
-        var options = Options.Create(new EncinaMongoDbOptions());
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new AuditLogStoreMongoDB(mongoClient, options, null!));
-    }
 
     [Fact]
     public void Constructor_ValidParameters_CreatesInstance()

@@ -16,14 +16,6 @@ public sealed class ServiceCollectionExtensionsTests
     }
 
     [Fact]
-    public void AddEncinaMongoDB_NullConfigure_ShouldThrow()
-    {
-        var services = new ServiceCollection();
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaMongoDB(null!));
-    }
-
-    [Fact]
     public void AddEncinaMongoDB_ReturnsSameCollection()
     {
         var services = new ServiceCollection();

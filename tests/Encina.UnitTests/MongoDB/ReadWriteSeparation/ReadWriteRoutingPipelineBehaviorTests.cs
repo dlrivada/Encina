@@ -25,51 +25,6 @@ public sealed class ReadWriteRoutingPipelineBehaviorTests
     }
 
     [Fact]
-    public void Constructor_ThrowsOnNullLogger()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new ReadWriteRoutingPipelineBehavior<TestQuery, string>(null!));
-    }
-
-    [Fact]
-    public async Task Handle_ThrowsOnNullRequest()
-    {
-        // Arrange
-        var behavior = new ReadWriteRoutingPipelineBehavior<TestQuery, string>(_queryLogger);
-        RequestHandlerCallback<string> nextStep = () => ValueTask.FromResult(Either<EncinaError, string>.Right("result"));
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await behavior.Handle(null!, _context, nextStep, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task Handle_ThrowsOnNullContext()
-    {
-        // Arrange
-        var behavior = new ReadWriteRoutingPipelineBehavior<TestQuery, string>(_queryLogger);
-        var request = new TestQuery();
-        RequestHandlerCallback<string> nextStep = () => ValueTask.FromResult(Either<EncinaError, string>.Right("result"));
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await behavior.Handle(request, null!, nextStep, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task Handle_ThrowsOnNullNextStep()
-    {
-        // Arrange
-        var behavior = new ReadWriteRoutingPipelineBehavior<TestQuery, string>(_queryLogger);
-        var request = new TestQuery();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await behavior.Handle(request, _context, null!, CancellationToken.None));
-    }
-
-    [Fact]
     public async Task Handle_SetsReadIntentForQuery()
     {
         // Arrange
