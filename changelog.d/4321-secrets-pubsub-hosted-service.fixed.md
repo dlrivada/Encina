@@ -1,0 +1,2 @@
+- `SecretCachePubSubHostedService` (`Encina.Security.Secrets`) no longer swallows the cancellation of the host start: a start cancelled while subscribing to the invalidation channel now propagates instead of being logged as a failed subscription.
+- The host stop is no longer blocked by a pub/sub unsubscribe that never completes: `StopAsync` returns when its token is cancelled and logs the abandoned unsubscribe as a warning.
