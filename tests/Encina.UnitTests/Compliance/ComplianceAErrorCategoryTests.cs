@@ -43,6 +43,7 @@ public sealed class ComplianceAErrorCategoryTests
         yield return R("AIAct.PipelineBlocked", AIActErrors.PipelineBlocked("r", "why"), AIActErrors.PipelineBlockedCode, ErrorCategory.Forbidden, 403);
         yield return R("AIAct.SystemNotRegistered", AIActErrors.SystemNotRegistered(RequestType, "s"), AIActErrors.SystemNotRegisteredCode, ErrorCategory.Internal, 500);
         yield return R("AIAct.ValidatorError", AIActErrors.ValidatorError(RequestType, EncinaErrors.Create("x.y", "inner")), AIActErrors.ValidatorErrorCode, ErrorCategory.Internal, 500);
+        yield return R("AIAct.HumanOversightNotConfigured", AIActErrors.HumanOversightNotConfigured(RequestType, "s"), AIActErrors.HumanOversightNotConfiguredCode, ErrorCategory.Internal, 500);
         yield return R("AIAct.HumanOversightRequired (held D30)", AIActErrors.HumanOversightRequired(RequestType, "s"), AIActErrors.HumanOversightRequiredCode, ErrorCategory.Internal, 500);
         yield return R("AIAct.TransparencyRequired (held D30)", AIActErrors.TransparencyRequired(RequestType, "s"), AIActErrors.TransparencyRequiredCode, ErrorCategory.Internal, 500);
 
@@ -180,8 +181,8 @@ public sealed class ComplianceAErrorCategoryTests
     [Fact]
     public void Rows_CoverEveryCategorizedCall()
     {
-        // One row per declared call: 98 categorized by #3733 plus the 2 already categorized consent calls
-        // (11 calls stay uncategorized for #3420).
-        Rows().Count().ShouldBe(100);
+        // One row per declared call: 98 categorized by #3733, the 2 already categorized consent calls and the
+        // AI Act missing-gate call added by #4685 (11 calls stay uncategorized for #3420).
+        Rows().Count().ShouldBe(101);
     }
 }
