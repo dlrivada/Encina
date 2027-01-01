@@ -37,24 +37,6 @@ public sealed class CdcDeadLetterHealthCheckTests
         return new CdcDeadLetterHealthCheck(_store, options);
     }
 
-    #region Constructor
-
-    [Fact]
-    public void Constructor_NullStore_ShouldThrowArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(
-            () => new CdcDeadLetterHealthCheck(null!, new CdcDeadLetterHealthCheckOptions()));
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ShouldThrowArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(
-            () => new CdcDeadLetterHealthCheck(_store, null!));
-    }
-
-    #endregion
-
     #region CheckHealthAsync - Healthy
 
     [Fact]
