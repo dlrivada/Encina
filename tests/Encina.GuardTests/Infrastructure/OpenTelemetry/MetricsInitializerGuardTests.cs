@@ -1,4 +1,8 @@
 using System.Reflection;
+using Encina.Database;
+using Encina.OpenTelemetry;
+using Encina.OpenTelemetry.Cdc;
+using Encina.OpenTelemetry.MessagingStores;
 using Encina.OpenTelemetry.Migrations;
 using Encina.OpenTelemetry.Modules;
 using Encina.OpenTelemetry.QueryCache;
@@ -13,7 +17,7 @@ using Microsoft.Extensions.Hosting;
 namespace Encina.GuardTests.Infrastructure.OpenTelemetry;
 
 /// <summary>
-/// Issue #4316: the metrics initializers take no checked arguments, so their guard surface is
+/// Issues #4315 and #4316: the metrics initializers take no checked arguments, so their guard surface is
 /// "a missing optional dependency is a valid input": start and stop succeed and create only what the
 /// registrations call for.
 /// </summary>
@@ -95,5 +99,48 @@ public sealed class MetricsInitializerGuardTests
         (await StartThenStopAsync(new ModuleMetricsInitializer(provider))).ShouldBeTrue();
         (await StartThenStopAsync(new QueryCacheMetricsInitializer())).ShouldBeTrue();
         (await StartThenStopAsync(new RepositoryMetricsInitializer())).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task DatabasePoolMetricsInitializer_WithoutAHealthMonitor_CreatesNothing()
+    {
+        await using var provider = Provider();
+
+        (await StartThenStopAsync(new DatabasePoolMetricsInitializer(provider))).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ShardedCdcMetricsInitializer_WithoutCallbacks_CreatesNothing()
+    {
+        await using var provider = Provider();
+
+        (await StartThenStopAsync(new ShardedCdcMetricsInitializer(provider))).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task DatabasePoolMetricsInitializer_WithAHealthMonitor_CreatesMetrics()
+    {
+        var monitor = Substitute.For<IDatabaseHealthMonitor>();
+        monitor.GetPoolStatistics().Returns(ConnectionPoolStats.CreateEmpty());
+        await using var provider = Provider(services => services.AddSingleton(monitor));
+
+        (await StartThenStopAsync(new DatabasePoolMetricsInitializer(provider))).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ShardedCdcMetricsInitializer_WithCallbacks_CreatesMetrics()
+    {
+        await using var provider = Provider(services =>
+            services.AddSingleton(new ShardedCdcMetricsCallbacks(() => 0, () => [])));
+
+        (await StartThenStopAsync(new ShardedCdcMetricsInitializer(provider))).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task MessagingStoreMetricsInitializer_WithoutCallbacks_CreatesMetrics()
+    {
+        await using var provider = Provider();
+
+        (await StartThenStopAsync(new MessagingStoreMetricsInitializer(provider))).ShouldBeTrue();
     }
 }
