@@ -355,10 +355,12 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
+        "unit": 99,
         "guard": 25
       },
       "justifications": {
-        "guard": "DomainDslGuardTests reach the builder rule checks, the DSL extension checks, the range checks of the value types and the MissingValue and ValidationFailed errors behind the null-value results (measured 27.98% in Release); the BusinessRulesViolated and InvalidState errors, value-type operators and range operations check no argument and stay uncovered."
+        "unit": "DomainDslTests run every builder, error factory, extension and value-type member (measured 99.4% in Release, 2027-01-01); the one uncovered line is the unreachable Right arm of the rule check inside AggregateBuilder.Build, which is only matched after IsLeft.",
+        "guard": "DomainDslGuardTests reach the builder rule checks, the DSL extension checks, the range checks of the value types and the MissingValue and ValidationFailed errors behind the null-value results (measured 28.92% in Release); the BusinessRulesViolated and InvalidState errors, value-type operators and range operations check no argument and stay uncovered."
       }
     },
     "DomainEventCollector.cs": {
@@ -509,10 +511,12 @@
       "defaultRule": "*Extensions.cs",
       "reason": "Static extension methods that map domain events to integration events",
       "targets": {
+        "unit": 100,
         "guard": 15
       },
       "justifications": {
-        "guard": "IntegrationEventMappingGuardTests call MapTo, MapToAsync, MapAll, MapAllAsync and Compose with null arguments and assert None from TryMapTo (measured 15.0% in Release, 2026-12-22); the mapping bodies and error factories belong to the unit flag."
+        "unit": "IntegrationEventExtensionsTests run every mapping extension, the composite mapper and every error factory (measured 100% in Release, 2027-01-01).",
+        "guard": "IntegrationEventMappingGuardTests call MapTo, MapToAsync, MapAll, MapAllAsync and Compose with null arguments (measured 16.88% in Release, 2027-01-01); the mapping bodies and error factories belong to the unit flag."
       }
     },
     "IReadAuditable.cs": {
@@ -672,10 +676,12 @@
       "defaultRule": "*Mapper.cs",
       "reason": "Data mapping logic",
       "targets": {
+        "unit": 100,
         "guard": 10
       },
       "justifications": {
-        "guard": "ResultMapperGuardTests reach the mapper extension and registration null checks and the TryMap null result (measured 11.11% in Release); the mapping loops, composition, error factories and assembly scanning stay uncovered."
+        "unit": "ResultMapperTests run every mapper extension on both sides, the composed mapper, every MappingError factory and the registration methods including the partially loadable assembly (measured 100% in Release, 2027-01-01).",
+        "guard": "ResultMapperGuardTests reach the mapper extension and registration null checks (measured 11.02% in Release); the mapping loops, composition, error factories and assembly scanning stay uncovered."
       }
     },
     "Sharding/IShardedSpecificationSupport.cs": {
