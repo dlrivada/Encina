@@ -856,8 +856,8 @@ jobs:
           --pr ${{ github.event.pull_request.number }}
 
   # ADR-038 points 3, 4, 5 and 9 (#6057): a pull request from a release/* head fails ci-result while a
-  # blocking item of its profile fails or is unanswered. Forks are not excluded: without the App secret the
-  # facts that need it carry an error and the gate fails closed. A skipped job counts as passing in ci-result.
+  # blocking item of its profile fails or is unanswered. Forks are not excluded: they get no App secret, so
+  # the facts that need it (rc and final) carry an error and fail closed. A skipped job passes in ci-result.
   # ci-full-on-sha reads the head commit: run CI Full by hand on the release branch, then re-run this job.
   release-readiness:
     name: Release readiness
