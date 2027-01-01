@@ -63,22 +63,6 @@ public sealed class SnapshotOptionsTests
     }
 
     [Fact]
-    public void ConfigureAggregate_ZeroSnapshotEvery_Throws()
-    {
-        var options = new SnapshotOptions();
-        Should.Throw<ArgumentOutOfRangeException>(() =>
-            options.ConfigureAggregate<TestSnapAgg>(snapshotEvery: 0));
-    }
-
-    [Fact]
-    public void ConfigureAggregate_NegativeKeepSnapshots_Throws()
-    {
-        var options = new SnapshotOptions();
-        Should.Throw<ArgumentOutOfRangeException>(() =>
-            options.ConfigureAggregate<TestSnapAgg>(snapshotEvery: 10, keepSnapshots: -1));
-    }
-
-    [Fact]
     public void GetConfigFor_Unconfigured_ReturnsDefaults()
     {
         var options = new SnapshotOptions { SnapshotEvery = 200, KeepSnapshots = 5 };

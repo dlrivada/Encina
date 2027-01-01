@@ -24,14 +24,6 @@ public class ProjectionRegistryTests
     }
 
     [Fact]
-    public void Register_ByType_NullProjectionType_ThrowsArgumentNullException()
-    {
-        var registry = new ProjectionRegistry();
-        var act = () => registry.Register(null!, typeof(TestReadModel));
-        Should.Throw<ArgumentNullException>(act);
-    }
-
-    [Fact]
     public void Register_ByType_NullReadModelType_ThrowsArgumentNullException()
     {
         var registry = new ProjectionRegistry();

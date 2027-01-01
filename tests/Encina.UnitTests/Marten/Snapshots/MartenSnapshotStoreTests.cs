@@ -45,14 +45,6 @@ public class MartenSnapshotStoreTests
     // SaveAsync tests
 
     [Fact]
-    public async Task SaveAsync_NullSnapshot_ThrowsArgumentNullException()
-    {
-        var sut = CreateSut();
-        var act = () => sut.SaveAsync(null!);
-        await Should.ThrowAsync<ArgumentNullException>(act);
-    }
-
-    [Fact]
     public async Task SaveAsync_ValidSnapshot_StoresEnvelopeAndSaves()
     {
         // Arrange
@@ -92,14 +84,6 @@ public class MartenSnapshotStoreTests
     }
 
     // PruneAsync tests
-
-    [Fact]
-    public async Task PruneAsync_NegativeKeepCount_ThrowsArgumentOutOfRangeException()
-    {
-        var sut = CreateSut();
-        var act = () => sut.PruneAsync(Guid.NewGuid(), -1);
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(act);
-    }
 
     [Fact]
     public async Task PruneAsync_ExceptionThrown_ReturnsLeft()

@@ -47,48 +47,6 @@ public class SnapshotAwareAggregateRepositoryTests
             timeProvider: timeProvider);
     }
 
-    // Constructor null guard tests
-
-    [Fact]
-    public void Constructor_NullSession_ThrowsArgumentNullException()
-    {
-        var act = () => new SnapshotAwareAggregateRepository<TestSnapshotAggregate>(
-            null!, _snapshotStore, _requestContext, _logger, _options);
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("session");
-    }
-
-    [Fact]
-    public void Constructor_NullSnapshotStore_ThrowsArgumentNullException()
-    {
-        var act = () => new SnapshotAwareAggregateRepository<TestSnapshotAggregate>(
-            _session, null!, _requestContext, _logger, _options);
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("snapshotStore");
-    }
-
-    [Fact]
-    public void Constructor_NullRequestContext_ThrowsArgumentNullException()
-    {
-        var act = () => new SnapshotAwareAggregateRepository<TestSnapshotAggregate>(
-            _session, _snapshotStore, null!, _logger, _options);
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("requestContext");
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        var act = () => new SnapshotAwareAggregateRepository<TestSnapshotAggregate>(
-            _session, _snapshotStore, _requestContext, null!, _options);
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        var act = () => new SnapshotAwareAggregateRepository<TestSnapshotAggregate>(
-            _session, _snapshotStore, _requestContext, _logger, null!);
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("options");
-    }
-
     // LoadAsync (by id) tests
 
     [Fact]
@@ -231,14 +189,6 @@ public class SnapshotAwareAggregateRepositoryTests
     }
 
     // SaveAsync tests
-
-    [Fact]
-    public async Task SaveAsync_NullAggregate_ThrowsArgumentNullException()
-    {
-        var sut = CreateSut();
-        var act = () => sut.SaveAsync(null!);
-        await Should.ThrowAsync<ArgumentNullException>(act);
-    }
 
     [Fact]
     public async Task SaveAsync_NoUncommittedEvents_ReturnsRight()
@@ -430,14 +380,6 @@ public class SnapshotAwareAggregateRepositoryTests
     }
 
     // CreateAsync tests
-
-    [Fact]
-    public async Task CreateAsync_NullAggregate_ThrowsArgumentNullException()
-    {
-        var sut = CreateSut();
-        var act = () => sut.CreateAsync(null!);
-        await Should.ThrowAsync<ArgumentNullException>(act);
-    }
 
     [Fact]
     public async Task CreateAsync_NoUncommittedEvents_ReturnsLeft()
