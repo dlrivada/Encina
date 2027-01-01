@@ -365,8 +365,8 @@
         "guard": 75
       },
       "justifications": {
-        "unit": "Unit tests drive creation, the multi-tenancy skip, the existing-policy skip, every lookup failure, cancellation and create failures through a substituted policy service (measured 98.36%).",
-        "guard": "Guard tests reach the constructor with and without options, StopAsync, the empty-policy path, the skip under multi-tenancy and the cancelled-token path through the lookup and the create; the remaining lines are the success and failure outcomes, which the unit tests own (measured 75.41%)."
+        "unit": "Unit tests drive creation, the multi-tenancy skip, the existing-policy skip, every lookup failure, cancellation and create failures through a substituted policy service, and the opt-out log service in the same file at host start (measured 98.46% before the opt-out service moved in).",
+        "guard": "Guard tests reach the constructor with and without options, StopAsync, the empty-policy path, the skip under multi-tenancy, the cancelled-token path through the lookup and the create, and the opt-out log service in the same file; the remaining lines are the success and failure outcomes, which the unit tests own (measured 76.92% before the opt-out service moved in)."
       }
     },
     "RetentionMartenExtensions.cs": {
@@ -401,22 +401,6 @@
       ],
       "defaultRule": "*Validator.cs",
       "reason": "Validation logic with invariants"
-    },
-    "RetentionTenantOptOutHostedService.cs": {
-      "defaultTests": [
-        "unit",
-        "guard"
-      ],
-      "defaultRule": "*HostedService.cs",
-      "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
-      "targets": {
-        "unit": 95,
-        "guard": 95
-      },
-      "justifications": {
-        "unit": "Unit tests build the host with the opt-out and nothing to seed, which runs the constructor, StartAsync and StopAsync.",
-        "guard": "Guard tests reach the three constructor null checks, StartAsync and StopAsync, which is the whole class."
-      }
     },
     "RetentionValidationPipelineBehavior.cs": {
       "defaultTests": [
