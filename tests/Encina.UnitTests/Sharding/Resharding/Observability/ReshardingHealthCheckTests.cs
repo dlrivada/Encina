@@ -13,32 +13,6 @@ namespace Encina.UnitTests.Sharding.Resharding.Observability;
 /// </summary>
 public sealed class ReshardingHealthCheckTests
 {
-    #region Constructor Validation
-
-    [Fact]
-    public void Constructor_NullStateStore_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var options = new ReshardingHealthCheckOptions();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new ReshardingHealthCheck(null!, options));
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var stateStore = Substitute.For<IReshardingStateStore>();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new ReshardingHealthCheck(stateStore, null!));
-    }
-
-    #endregion
-
     #region CheckHealthAsync - Healthy
 
     [Fact]

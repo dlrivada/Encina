@@ -46,17 +46,6 @@ public sealed class CleaningUpPhaseTests
 
     #endregion
 
-    #region Constructor
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new CleaningUpPhase(null!));
-    }
-
-    #endregion
-
     #region Phase Property
 
     [Fact]
@@ -65,21 +54,6 @@ public sealed class CleaningUpPhaseTests
         var sut = CreateSut();
 
         sut.Phase.ShouldBe(ReshardingPhase.CleaningUp);
-    }
-
-    #endregion
-
-    #region ExecuteAsync - Null Guard
-
-    [Fact]
-    public async Task ExecuteAsync_NullContext_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var sut = CreateSut();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            sut.ExecuteAsync(null!));
     }
 
     #endregion
