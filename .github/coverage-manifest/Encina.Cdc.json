@@ -348,7 +348,12 @@
         "guard"
       ],
       "defaultRule": "*Dispatcher.cs",
-      "reason": "Dispatcher with constructor null guards and mockeable dependencies"
+      "reason": "Dispatcher with constructor null guards and mockeable dependencies",
+      "targets": { "unit": 95, "guard": 20 },
+      "justifications": {
+        "unit": "CdcDispatcherTests, CdcDispatcherPayloadTests and CdcDispatcherScopeTests drive every dispatch operation, the per-event scope, interceptors and failure paths through the real dispatcher (measured 99.17% on 2026-12-24, #5226).",
+        "guard": "Guard tests reach the constructor and argument checks and the path where the event scope cannot be created; routing and payload handling stay with the unit flag (measured 23.97% on 2026-12-24, #5226)."
+      }
     },
     "Processing/CdcProcessor.cs": {
       "defaultTests": [
