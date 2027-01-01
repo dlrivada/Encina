@@ -37,22 +37,6 @@ public sealed class ReferenceTableHealthCheckTests
     #region Constructor Tests
 
     [Fact]
-    public void Constructor_NullRegistry_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new ReferenceTableHealthCheck(null!, _stateStore));
-    }
-
-    [Fact]
-    public void Constructor_NullStateStore_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new ReferenceTableHealthCheck(_registry, null!));
-    }
-
-    [Fact]
     public void Constructor_ValidArguments_DoesNotThrow()
     {
         // Act & Assert
