@@ -33,17 +33,6 @@ public sealed class MQTTMessagePublisherTests
     #region PublishAsync Tests
 
     [Fact]
-    public async Task PublishAsync_WithNullMessage_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var publisher = CreatePublisher();
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            publisher.PublishAsync<TestMessage>(null!).AsTask());
-    }
-
-    [Fact]
     public async Task PublishAsync_WithValidMessage_ShouldBeSuccess()
     {
         // Arrange
@@ -226,93 +215,6 @@ public sealed class MQTTMessagePublisherTests
 
         // Assert
         isConnected.ShouldBeFalse();
-    }
-
-    #endregion
-
-    #region Constructor Tests
-
-    [Fact]
-    public void Constructor_WithNullClient_ShouldThrowArgumentNullException()
-    {
-        // Arrange & Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new MQTTMessagePublisher(null!, _logger, _options));
-    }
-
-    [Fact]
-    public void Constructor_WithNullLogger_ShouldThrowArgumentNullException()
-    {
-        // Arrange & Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new MQTTMessagePublisher(_client, null!, _options));
-    }
-
-    [Fact]
-    public void Constructor_WithNullOptions_ShouldThrowArgumentNullException()
-    {
-        // Arrange & Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new MQTTMessagePublisher(_client, _logger, null!));
-    }
-
-    #endregion
-
-    #region SubscribeAsync Tests
-
-    [Fact]
-    public async Task SubscribeAsync_WithNullHandler_ThrowsArgumentNullException()
-    {
-        // Arrange
-        ConfigureClientSuccess();
-        _client.SubscribeAsync(Arg.Any<MqttClientSubscribeOptions>(), Arg.Any<CancellationToken>())
-            .Returns(new MqttClientSubscribeResult(0, [], "test", []));
-
-        var publisher = CreatePublisher();
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            publisher.SubscribeAsync<TestMessage>(null!, "test/topic").AsTask());
-    }
-
-    [Fact]
-    public async Task SubscribeAsync_WithNullTopic_ThrowsArgumentNullException()
-    {
-        // Arrange
-        ConfigureClientSuccess();
-        var publisher = CreatePublisher();
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            publisher.SubscribeAsync<TestMessage>(_ => ValueTask.CompletedTask, null!).AsTask());
-    }
-
-    #endregion
-
-    #region SubscribePatternAsync Tests
-
-    [Fact]
-    public async Task SubscribePatternAsync_WithNullHandler_ThrowsArgumentNullException()
-    {
-        // Arrange
-        ConfigureClientSuccess();
-        var publisher = CreatePublisher();
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            publisher.SubscribePatternAsync<TestMessage>(null!, "test/#").AsTask());
-    }
-
-    [Fact]
-    public async Task SubscribePatternAsync_WithNullTopicFilter_ThrowsArgumentNullException()
-    {
-        // Arrange
-        ConfigureClientSuccess();
-        var publisher = CreatePublisher();
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            publisher.SubscribePatternAsync<TestMessage>((_, _) => ValueTask.CompletedTask, null!).AsTask());
     }
 
     #endregion

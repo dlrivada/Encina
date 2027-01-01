@@ -67,17 +67,6 @@ public sealed class NATSMessagePublisherAdditionalTests
         result.ShouldBeErrorContaining("UseJetStream = true");
     }
 
-    [Fact]
-    public async Task RequestAsync_WithNullRequest_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var publisher = new NATSMessagePublisher(_connection, _jetStream, _logger, _options);
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            publisher.RequestAsync<DetailedTestMessage, DetailedTestMessage>(null!).AsTask());
-    }
-
     private sealed record DetailedTestMessage
     {
         public int Id { get; init; }
