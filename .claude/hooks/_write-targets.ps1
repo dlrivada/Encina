@@ -347,7 +347,8 @@ function Test-ScriptHasWriteApi([string]$Text) {
 #   3. No such assignment can fail and leave the variable empty: every part of its value is a literal, a path built from
 #      literals or a known variable. Resolve-Path counts only for a folder that holds the script or the root of a checkout,
 #      both of which exist, and Join-Path fails only on a missing drive, whose path fails rule 4.
-#   4. Every combination of those values is a full path, and each must be under artifacts/ of a checkout.
+#   4. Every combination of those values is a path .NET and PowerShell read alike, and each must be under artifacts/ of a
+#      checkout.
 # Anything outside the form leaves the script unresolved, as before. A value read from a record (`$i.Id`) may appear only in
 # the last segment of a target.
 $script:ClosedNodes = 'ScriptBlockAst', 'NamedBlockAst', 'StatementBlockAst', 'ParamBlockAst', 'ParameterAst', 'AttributeAst', 'NamedAttributeArgumentAst', 'TypeConstraintAst',
@@ -574,7 +575,17 @@ function Test-ClosedScript($Root, [hashtable]$Launch, [string]$ScriptFull, [stri
         $path = $Value.Replace($mark, '')
         if ([string]::IsNullOrWhiteSpace($path) -or $path -match '^~|^\\\\|^//|[*?\[\]<>|"]|^[A-Za-z]:(?![\\/])' -or $path.IndexOf(':') -eq 0 -or $path.LastIndexOf(':') -gt 1) { return $null }
         if ([IO.Path]::DirectorySeparatorChar -eq '\' -and $path -match '^[\\/]') { return $null }
-        return Get-FullPath $path $Base
+        # .NET and PowerShell read a path alike only when no folder name ends in a dot or a space (.NET drops them) and no
+        # `..` climbs above the root (.NET stops there, PowerShell reports an error and returns the root).
+        if (-not [IO.Path]::IsPathRooted($path)) { if ([string]::IsNullOrWhiteSpace($Base)) { return $null }; $path = "$Base/$path" }
+        $depth = 0
+        foreach ($segment in ($path -replace '^[A-Za-z]:', '') -split '[\\/]') {
+            if ($segment -in '', '.') { continue }
+            if ($segment -eq '..') { if (--$depth -lt 0) { return $null }; continue }
+            if ($segment -match '[. ]\z') { return $null }
+            $depth++
+        }
+        return Get-FullPath $path $null
     }
 
     $parameters = @(if ($null -ne $Root.ParamBlock) { $Root.ParamBlock.Parameters | ForEach-Object { Get-Key $_.Name } })

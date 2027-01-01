@@ -945,6 +945,10 @@ a record with a type name | $r = [pscustomobject]@{ PSTypeName = 'ifacts' }; Set
 a record key with a hidden character | $r = @{ "I<shy>d" = 'ifacts' }; Set-Content "<main>\art$($r.Id)" 'src/'
 a record property with a hidden character | $r = @{ Id = 'ifacts' }; Set-Content "<main>\art$($r.'I<shy>d')" 'src/'
 a variable name that only folds to the one read | $<kelvin>dir = 'sub'; $root = (Resolve-Path $PSScriptRoot).Path; Set-Content "$root\$kdir\..\..\src\a.cs" 'x'
+Resolve-Path of a path that climbs above the drive | $r = (Resolve-Path '<climb>\artifacts\t').Path; Set-Content "$r\src\x.cs" 'x'
+Resolve-Path of a folder written with trailing dots | $r = (Resolve-Path '<main>...').Path; Set-Content "$r\..\Encina\artifacts\x.txt" 'src/'
+a target that climbs above the drive | <items>; foreach ($i in $items) { Set-Content "<climb>\artifacts\t\$($i.n).md" 'src/' }
+a folder name that ends in a space | <items>; foreach ($i in $items) { Set-Content "<main>\artifacts\t \$($i.n).md" 'src/' }
 a second target that only the older rules resolve | $q = '<main>\artifacts\q.md'; '<main>\src\q.cs' | Tee-Object -Variable q | Out-Null; Set-Content $q 'x'; <items>; foreach ($i in $items) { Set-Content "<main>\artifacts\$($i.n).md" 'x' }
 '@
 # The allowed scripts the lines above differ from by one construct each (<loop>, and the defaulted parameter unchanged).
@@ -956,7 +960,7 @@ $deniedScripts = "control loop | <loop>`n" + $deniedScripts
 foreach ($group in @($deniedDefaults, "param(`$Out = (Join-Path `$PSScriptRoot 'out'))`n<body>`nSet-Content `"`$Out\x.cs`" 'x'`n"), @($deniedScripts, '<body>')) {
     foreach ($line in $group[0].Trim() -split '\r?\n') {
         $label, $body = $line -split ' \| ', 2
-        $body = $body.Replace('<shy>', [string][char]0xAD).Replace('<kelvin>', [string][char]0x212A).Replace('<require>; ', "#requires -Modules Pester`n").Replace('<loop>', $plainLoop).Replace('<items>', "`$items = @(@{ n = 'a' })").Replace('<main>', $main)
+        $body = $body.Replace('<climb>', "$main$('\..' * 20)$($main.Substring(2))").Replace('<shy>', [string][char]0xAD).Replace('<kelvin>', [string][char]0x212A).Replace('<require>; ', "#requires -Modules Pester`n").Replace('<loop>', $plainLoop).Replace('<items>', "`$items = @(@{ n = 'a' })").Replace('<main>', $main)
         $deniedPath[$label] = Join-Path $main "artifacts\t\b$($deniedPath.Count).ps1"
         Set-Content -LiteralPath $deniedPath[$label] -Value $group[1].Replace('<body>', $body) -NoNewline
     }
