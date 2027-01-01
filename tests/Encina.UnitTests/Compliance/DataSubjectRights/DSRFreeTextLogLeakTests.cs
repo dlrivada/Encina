@@ -6,6 +6,7 @@ using Encina.Compliance.DataSubjectRights.Abstractions;
 using Encina.Compliance.DataSubjectRights.Aggregates;
 using Encina.Compliance.DataSubjectRights.Projections;
 using Encina.Compliance.DataSubjectRights.Services;
+using Encina.Compliance.GDPR;
 using Encina.Marten;
 using Encina.Marten.Projections;
 
