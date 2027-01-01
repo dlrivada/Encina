@@ -75,6 +75,12 @@ public sealed class TenancyArgumentGuardTests
         Should.Throw<ArgumentNullException>(() => new ServiceCollection().AddTenantStore(null!))
             .ParamName.ShouldBe("factory");
 
+    // Equivalent mutant: without the check, services.Configure throws the same type and ParamName.
+    [Fact]
+    public void ConfigureTenantConnections_NullServices_Throws() =>
+        Should.Throw<ArgumentNullException>(() => ((IServiceCollection)null!).ConfigureTenantConnections(_ => { }))
+            .ParamName.ShouldBe("services");
+
     [Fact]
     public void ConfigureTenantConnections_NullConfigure_Throws() =>
         Should.Throw<ArgumentNullException>(() => new ServiceCollection().ConfigureTenantConnections(null!))

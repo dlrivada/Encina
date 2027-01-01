@@ -56,14 +56,6 @@ public sealed class ServiceCollectionExtensionsExtendedTests
     #region ConfigureTenantConnections Tests
 
     [Fact]
-    public void ConfigureTenantConnections_WithNullServices_ThrowsArgumentNullException()
-    {
-        IServiceCollection? services = null;
-        Should.Throw<ArgumentNullException>(() =>
-            services!.ConfigureTenantConnections(_ => { }));
-    }
-
-    [Fact]
     public void ConfigureTenantConnections_AppliesConfiguration()
     {
         // Arrange

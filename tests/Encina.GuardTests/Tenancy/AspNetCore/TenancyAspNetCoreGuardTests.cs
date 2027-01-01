@@ -25,14 +25,16 @@ public sealed class TenancyAspNetCoreGuardTests
     public void ClaimTenantResolver_NullOptions_Throws()
     {
         Should.Throw<ArgumentNullException>(() =>
-            new ClaimTenantResolver(null!, Substitute.For<IRequestIdentityFactory>()));
+            new ClaimTenantResolver(null!, Substitute.For<IRequestIdentityFactory>()))
+            .ParamName.ShouldBe("options");
     }
 
     [Fact]
     public void ClaimTenantResolver_NullIdentityFactory_Throws()
     {
         Should.Throw<ArgumentNullException>(() =>
-            new ClaimTenantResolver(Options.Create(new TenancyAspNetCoreOptions()), null!));
+            new ClaimTenantResolver(Options.Create(new TenancyAspNetCoreOptions()), null!))
+            .ParamName.ShouldBe("identityFactory");
     }
 
     [Fact]
@@ -46,8 +48,8 @@ public sealed class TenancyAspNetCoreGuardTests
     public async Task ClaimTenantResolver_NullContext_Throws()
     {
         var sut = new ClaimTenantResolver(Options.Create(new TenancyAspNetCoreOptions()), Substitute.For<IRequestIdentityFactory>());
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => sut.ResolveAsync(null!).AsTask());
+        (await Should.ThrowAsync<ArgumentNullException>(
+            () => sut.ResolveAsync(null!).AsTask())).ParamName.ShouldBe("context");
     }
 
     [Fact]
@@ -66,14 +68,16 @@ public sealed class TenancyAspNetCoreGuardTests
     public void HeaderTenantResolver_NullOptions_Throws()
     {
         Should.Throw<ArgumentNullException>(() =>
-            new HeaderTenantResolver(null!, NullLogger<HeaderTenantResolver>.Instance));
+            new HeaderTenantResolver(null!, NullLogger<HeaderTenantResolver>.Instance))
+            .ParamName.ShouldBe("options");
     }
 
     [Fact]
     public void HeaderTenantResolver_NullLogger_Throws()
     {
         Should.Throw<ArgumentNullException>(() =>
-            new HeaderTenantResolver(Options.Create(new TenancyAspNetCoreOptions()), null!));
+            new HeaderTenantResolver(Options.Create(new TenancyAspNetCoreOptions()), null!))
+            .ParamName.ShouldBe("logger");
     }
 
     [Fact]
@@ -87,8 +91,8 @@ public sealed class TenancyAspNetCoreGuardTests
     public async Task HeaderTenantResolver_NullContext_Throws()
     {
         var sut = new HeaderTenantResolver(Options.Create(new TenancyAspNetCoreOptions()), NullLogger<HeaderTenantResolver>.Instance);
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => sut.ResolveAsync(null!).AsTask());
+        (await Should.ThrowAsync<ArgumentNullException>(
+            () => sut.ResolveAsync(null!).AsTask())).ParamName.ShouldBe("context");
     }
 
     // ─── RouteTenantResolver guards ───
@@ -97,7 +101,8 @@ public sealed class TenancyAspNetCoreGuardTests
     public void RouteTenantResolver_NullOptions_Throws()
     {
         Should.Throw<ArgumentNullException>(() =>
-            new RouteTenantResolver(null!));
+            new RouteTenantResolver(null!))
+            .ParamName.ShouldBe("options");
     }
 
     [Fact]
@@ -111,8 +116,8 @@ public sealed class TenancyAspNetCoreGuardTests
     public async Task RouteTenantResolver_NullContext_Throws()
     {
         var sut = new RouteTenantResolver(Options.Create(new TenancyAspNetCoreOptions()));
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => sut.ResolveAsync(null!).AsTask());
+        (await Should.ThrowAsync<ArgumentNullException>(
+            () => sut.ResolveAsync(null!).AsTask())).ParamName.ShouldBe("context");
     }
 
     // ─── SubdomainTenantResolver guards ───
@@ -121,7 +126,8 @@ public sealed class TenancyAspNetCoreGuardTests
     public void SubdomainTenantResolver_NullOptions_Throws()
     {
         Should.Throw<ArgumentNullException>(() =>
-            new SubdomainTenantResolver(null!));
+            new SubdomainTenantResolver(null!))
+            .ParamName.ShouldBe("options");
     }
 
     [Fact]
@@ -135,8 +141,8 @@ public sealed class TenancyAspNetCoreGuardTests
     public async Task SubdomainTenantResolver_NullContext_Throws()
     {
         var sut = new SubdomainTenantResolver(Options.Create(new TenancyAspNetCoreOptions()));
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => sut.ResolveAsync(null!).AsTask());
+        (await Should.ThrowAsync<ArgumentNullException>(
+            () => sut.ResolveAsync(null!).AsTask())).ParamName.ShouldBe("context");
     }
 
     // ─── ApplicationBuilderExtensions guard ───
@@ -145,7 +151,8 @@ public sealed class TenancyAspNetCoreGuardTests
     public void UseTenantResolution_NullApp_Throws()
     {
         Should.Throw<ArgumentNullException>(() =>
-            ApplicationBuilderExtensions.UseTenantResolution(null!));
+            ApplicationBuilderExtensions.UseTenantResolution(null!))
+            .ParamName.ShouldBe("app");
     }
 
     // ─── TenantResolutionMiddleware guards ───
@@ -170,13 +177,20 @@ public sealed class TenancyAspNetCoreGuardTests
         var logger = NullLogger<TenantResolutionMiddleware>.Instance;
         var scopes = Substitute.For<IInternalRequestContextScopeFactory>();
 
-        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(null!, [], tenancy, aspNetCore, store, logger, scopes));
-        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(next, null!, tenancy, aspNetCore, store, logger, scopes));
-        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(next, [], null!, aspNetCore, store, logger, scopes));
-        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(next, [], tenancy, null!, store, logger, scopes));
-        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(next, [], tenancy, aspNetCore, null!, logger, scopes));
-        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(next, [], tenancy, aspNetCore, store, null!, scopes));
-        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(next, [], tenancy, aspNetCore, store, logger, null!));
+        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(null!, [], tenancy, aspNetCore, store, logger, scopes))
+            .ParamName.ShouldBe("next");
+        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(next, null!, tenancy, aspNetCore, store, logger, scopes))
+            .ParamName.ShouldBe("resolvers");
+        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(next, [], null!, aspNetCore, store, logger, scopes))
+            .ParamName.ShouldBe("tenancyOptions");
+        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(next, [], tenancy, null!, store, logger, scopes))
+            .ParamName.ShouldBe("aspNetCoreOptions");
+        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(next, [], tenancy, aspNetCore, null!, logger, scopes))
+            .ParamName.ShouldBe("tenantStore");
+        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(next, [], tenancy, aspNetCore, store, null!, scopes))
+            .ParamName.ShouldBe("logger");
+        Should.Throw<ArgumentNullException>(() => new TenantResolutionMiddleware(next, [], tenancy, aspNetCore, store, logger, null!))
+            .ParamName.ShouldBe("scopes");
     }
 
     [Fact]
@@ -184,8 +198,9 @@ public sealed class TenancyAspNetCoreGuardTests
     {
         var sut = CreateMiddleware();
 
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            sut.InvokeAsync(null!, Substitute.For<IRequestContextAccessor>(), TimeProvider.System));
+        (await Should.ThrowAsync<ArgumentNullException>(() =>
+            sut.InvokeAsync(null!, Substitute.For<IRequestContextAccessor>(), TimeProvider.System)))
+            .ParamName.ShouldBe("context");
     }
 
     [Fact]
@@ -193,8 +208,9 @@ public sealed class TenancyAspNetCoreGuardTests
     {
         var sut = CreateMiddleware();
 
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            sut.InvokeAsync(new DefaultHttpContext(), null!, TimeProvider.System));
+        (await Should.ThrowAsync<ArgumentNullException>(() =>
+            sut.InvokeAsync(new DefaultHttpContext(), null!, TimeProvider.System)))
+            .ParamName.ShouldBe("contextAccessor");
     }
 
     [Fact]
@@ -202,8 +218,9 @@ public sealed class TenancyAspNetCoreGuardTests
     {
         var sut = CreateMiddleware();
 
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            sut.InvokeAsync(new DefaultHttpContext(), Substitute.For<IRequestContextAccessor>(), null!));
+        (await Should.ThrowAsync<ArgumentNullException>(() =>
+            sut.InvokeAsync(new DefaultHttpContext(), Substitute.For<IRequestContextAccessor>(), null!)))
+            .ParamName.ShouldBe("timeProvider");
     }
 
     // ─── HealthCheckBuilderExtensions guard ───
@@ -212,7 +229,8 @@ public sealed class TenancyAspNetCoreGuardTests
     public void AddEncinaTenancy_NullBuilder_Throws()
     {
         Should.Throw<ArgumentNullException>(() =>
-            global::Encina.Tenancy.AspNetCore.Health.HealthCheckBuilderExtensions.AddEncinaTenancy(null!));
+            global::Encina.Tenancy.AspNetCore.Health.HealthCheckBuilderExtensions.AddEncinaTenancy(null!))
+            .ParamName.ShouldBe("builder");
     }
 
     [Fact]
@@ -226,11 +244,22 @@ public sealed class TenancyAspNetCoreGuardTests
 
     // ─── ServiceCollectionExtensions guards ───
 
+    // Equivalent mutant: without the check, services.Configure throws the same type and ParamName.
     [Fact]
     public void AddEncinaTenancyAspNetCore_NullServices_Throws()
     {
         Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddEncinaTenancyAspNetCore(_ => { }));
+            ((IServiceCollection)null!).AddEncinaTenancyAspNetCore(_ => { }))
+            .ParamName.ShouldBe("services");
+    }
+
+    // Equivalent mutant: the overload delegates to the checked one, whose framework call throws the same type and ParamName.
+    [Fact]
+    public void AddEncinaTenancyAspNetCore_OneArgument_NullServices_Throws()
+    {
+        Should.Throw<ArgumentNullException>(() =>
+            ((IServiceCollection)null!).AddEncinaTenancyAspNetCore())
+            .ParamName.ShouldBe("services");
     }
 
     [Fact]
@@ -238,7 +267,8 @@ public sealed class TenancyAspNetCoreGuardTests
     {
         var services = new ServiceCollection();
         Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaTenancyAspNetCore(null!));
+            services.AddEncinaTenancyAspNetCore(null!))
+            .ParamName.ShouldBe("configure");
     }
 
     [Fact]
@@ -252,19 +282,23 @@ public sealed class TenancyAspNetCoreGuardTests
         result.ShouldNotBeNull();
     }
 
+    // Equivalent mutant: without the check, TryAddEnumerable throws the same type and ParamName.
     [Fact]
     public void AddTenantResolver_NullServices_Throws()
     {
         Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddTenantResolver<HeaderTenantResolver>());
+            ((IServiceCollection)null!).AddTenantResolver<HeaderTenantResolver>())
+            .ParamName.ShouldBe("services");
     }
 
+    // Equivalent mutant: without the check, AddSingleton throws the same type and ParamName.
     [Fact]
     public void AddTenantResolverInstance_NullServices_Throws()
     {
         var resolver = Substitute.For<ITenantResolver>();
         Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddTenantResolver(resolver));
+            ((IServiceCollection)null!).AddTenantResolver(resolver))
+            .ParamName.ShouldBe("services");
     }
 
     [Fact]
@@ -272,14 +306,17 @@ public sealed class TenancyAspNetCoreGuardTests
     {
         var services = new ServiceCollection();
         Should.Throw<ArgumentNullException>(() =>
-            services.AddTenantResolver((ITenantResolver)null!));
+            services.AddTenantResolver((ITenantResolver)null!))
+            .ParamName.ShouldBe("resolver");
     }
 
+    // Equivalent mutant: without the check, AddSingleton throws the same type and ParamName.
     [Fact]
     public void AddTenantResolverFactory_NullServices_Throws()
     {
         Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddTenantResolver(_ => Substitute.For<ITenantResolver>()));
+            ((IServiceCollection)null!).AddTenantResolver(_ => Substitute.For<ITenantResolver>()))
+            .ParamName.ShouldBe("services");
     }
 
     [Fact]
@@ -287,7 +324,8 @@ public sealed class TenancyAspNetCoreGuardTests
     {
         var services = new ServiceCollection();
         Should.Throw<ArgumentNullException>(() =>
-            services.AddTenantResolver((Func<IServiceProvider, ITenantResolver>)null!));
+            services.AddTenantResolver((Func<IServiceProvider, ITenantResolver>)null!))
+            .ParamName.ShouldBe("factory");
     }
 
     // ─── TenancyAspNetCoreOptions defaults ───
