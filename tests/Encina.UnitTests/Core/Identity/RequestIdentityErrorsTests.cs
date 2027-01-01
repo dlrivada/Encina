@@ -25,4 +25,20 @@ public sealed class RequestIdentityErrorsTests
 
         second.ShouldBeSameAs(first);
     }
+
+    [Fact]
+    public async Task ACancelledScope_ReturnsThePreallocatedInstanceOnEveryCall()
+    {
+        var host = new ScopeTestHost();
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        var first = await host.Factory.RunAsServiceAsync(ScopeTestHost.Job, ScopeTestHost.Capture, cancellationToken: cts.Token);
+        var second = await host.Factory.RunAsServiceAsync(ScopeTestHost.Job, ScopeTestHost.Capture, cancellationToken: cts.Token);
+
+        first.IsLeft.ShouldBeTrue();
+        second.IsLeft.ShouldBeTrue();
+        first.IfLeft(error => error.ShouldBeSameAs(RequestIdentityErrors.ScopeCancelled));
+        second.IfLeft(error => error.ShouldBeSameAs(RequestIdentityErrors.ScopeCancelled));
+    }
 }
