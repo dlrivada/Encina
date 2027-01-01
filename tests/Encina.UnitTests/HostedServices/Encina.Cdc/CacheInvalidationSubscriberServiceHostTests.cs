@@ -18,7 +18,7 @@ public sealed class CacheInvalidationSubscriberServiceHostTests
 {
     private const int InvalidationFailedEventId = 11810;
     private const int StoppedEventId = 11811;
-    private const int UnsubscribeFailedEventId = 11854;
+    private const int UnsubscribeFailedEventId = 11898;
 
     private readonly ICacheProvider _cache = Substitute.For<ICacheProvider>();
     private readonly IPubSubProvider _pubSub = Substitute.For<IPubSubProvider>();

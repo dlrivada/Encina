@@ -1,1 +1,1 @@
-- `Encina.Cdc`: the cache invalidation subscriber no longer makes the host stop throw when unsubscribing from the pub/sub channel fails; it logs a warning (EventId 11854) and completes the stop (#4297).
+- `Encina.Cdc`: the cache invalidation subscriber no longer makes the host stop throw when unsubscribing from the pub/sub channel fails; it logs a warning (EventId 11898) and completes the stop (#4297).
