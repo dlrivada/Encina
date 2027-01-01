@@ -807,7 +807,8 @@ static class Evaluators
             new("nuget-listing", "packageId:s;pattern:s", (i, v) => [Req($"nuget:{S(i, "packageId")}", "nuget", ("packageId", S(i, "packageId")))], NugetListing),
             new("release-asset", "namePattern:s;minCount:i", (i, v) => [Req($"release:v{v}", "release", ("tag", $"v{v}"))], ReleaseAsset),
             new("exclusive-dirs", "globs:s[]", (i, v) => [Req($"dirs:{string.Join('|', Ss(i, "globs"))}", "dirs", ("globs", string.Join('|', Ss(i, "globs"))))], ExclusiveDirs),
-            new("alias", "item:s", (i, v) => [], (i, c) => Outcome.Fail("alias is resolved by the engine")),
+            new("empty-json-array", "path:s", (i, v) => [Req($"json-array:{S(i, "path")}", "json-array", ("path", S(i, "path")))], EmptyJsonArray),
+            new("alias", "item:s",(i, v) => [], (i, c) => Outcome.Fail("alias is resolved by the engine")),
         };
         return list.ToDictionary(d => d.Name, StringComparer.Ordinal);
     }
@@ -1084,6 +1085,13 @@ static class Evaluators
         var hits = J.Strs(v?["assets"]).Count(a => rx.IsMatch(a));
         var min = i.Params["minCount"]!.GetValue<int>();
         return hits >= min ? Outcome.Pass($"release v{c.Version} exists with {hits} matching asset(s) (needs {min})") : Outcome.Fail($"release v{c.Version} has {hits} asset(s) matching /{rx}/, needs {min}");
+    }
+
+    static Outcome EmptyJsonArray(Item i, EvalCtx c)
+    {
+        var path = S(i, "path");
+        if (J.Int(c.Value($"json-array:{path}")?["count"]) is not { } n) return Outcome.Fail($"fact for {path} has no 'count'");
+        return n == 0 ? Outcome.Pass($"{path} has no entries") : Outcome.Fail($"{path} has {n} {(n == 1 ? "entry" : "entries")}");
     }
 
     static Outcome ExclusiveDirs(Item i, EvalCtx c)
@@ -1695,6 +1703,13 @@ static class Collectors
                 var rel = A(r, "path");
                 var m = Regex.Match(File.ReadAllText(Full(rel)), @"Verified on \*\*(\d{4}-\d{2}-\d{2})\*\*");
                 return (new JsonObject { ["date"] = m.Success ? m.Groups[1].Value : null }, Src(rel));
+            }
+            case "json-array":
+            {
+                // A missing file or invalid JSON throws, and the fact records an error: fail closed.
+                var rel = A(r, "path");
+                var array = JsonNode.Parse(File.ReadAllText(Full(rel))) as JsonArray ?? throw new CollectException($"{rel} is not a JSON array", Src(rel));
+                return (new JsonObject { ["count"] = array.Count }, Src(rel));
             }
             case "dirs":
             {
