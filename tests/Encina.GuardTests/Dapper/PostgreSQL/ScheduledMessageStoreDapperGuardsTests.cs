@@ -143,16 +143,17 @@ public class ScheduledMessageStoreDapperGuardsTests
     }
 
     /// <summary>
-    /// Verifies that MarkAsFailedAsync throws ArgumentException when errorMessage is empty.
+    /// Verifies that MarkAsFailedAsync throws ArgumentException when errorMessage is empty or whitespace.
     /// </summary>
-    [Fact]
-    public async Task MarkAsFailedAsync_EmptyErrorMessage_ThrowsArgumentException()
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task MarkAsFailedAsync_BlankErrorMessage_ThrowsArgumentException(string errorMessage)
     {
         // Arrange
         var connection = Substitute.For<IDbConnection>();
         var store = new ScheduledMessageStoreDapper(connection);
         var messageId = Guid.NewGuid();
-        var errorMessage = string.Empty;
 
         // Act & Assert
         var act = () => store.MarkAsFailedAsync(messageId, errorMessage, null);

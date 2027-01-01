@@ -49,7 +49,7 @@ public sealed class OutboxStoreEF : IOutboxStore
 
         if (message is not OutboxMessage efMessage)
         {
-            return EncinaErrors.Create("outbox.invalid_type",
+            return EncinaErrors.Create("outbox.invalid_type", ErrorCategory.Internal,
                 $"OutboxStoreEF requires messages of type {nameof(OutboxMessage)}, got {message.GetType().Name}");
         }
 

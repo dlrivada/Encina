@@ -4,6 +4,7 @@ using Encina.Compliance.BreachNotification.Abstractions;
 using Encina.Compliance.BreachNotification.Detection;
 using Encina.Compliance.BreachNotification.Model;
 using Encina.Diagnostics;
+using Encina.Recoverability;
 
 using LanguageExt;
 
@@ -42,6 +43,18 @@ namespace Encina.Compliance.BreachNotification;
 /// <see cref="BreachDetectionEnforcementMode.Block"/> returns an error if a breach is detected,
 /// <see cref="BreachDetectionEnforcementMode.Warn"/> logs a warning but returns the response,
 /// <see cref="BreachDetectionEnforcementMode.Disabled"/> skips all breach detection entirely.
+/// When rules fail and no other rule found a breach, detection is incomplete: Block mode returns
+/// <c>breach.detection_rules_failed</c> and Warn mode logs and returns the response.
+/// </para>
+/// <para>
+/// Every error this behavior itself produces after the handler has completed declares itself permanent
+/// (<see cref="OutboundErrorMetadataKeys.Transient"/> is <see langword="false"/>), including an error
+/// from a custom <see cref="IBreachDetector"/>, so that recoverability does not retry it. An error
+/// returned by the handler itself is passed through unchanged when the behavior does not replace it.
+/// </para>
+/// <para>
+/// Detection also runs when the handler returned a <c>Left</c>. So in Block mode a detected breach, or a
+/// failed or incomplete detection, replaces that <c>Left</c> with a permanent error of this behavior.
 /// </para>
 /// </remarks>
 /// <example>
@@ -103,6 +116,11 @@ public sealed class BreachDetectionPipelineBehavior<TRequest, TResponse> : IPipe
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// For a monitored request, detection runs after <paramref name="nextStep"/> even when the handler returned
+    /// a <c>Left</c>. In Block mode a detected breach, or a failed or incomplete detection, replaces that
+    /// <c>Left</c> with a permanent error of this behavior.
+    /// </remarks>
     public async ValueTask<Either<EncinaError, TResponse>> Handle(
         TRequest request,
         IRequestContext context,
@@ -136,13 +154,21 @@ public sealed class BreachDetectionPipelineBehavior<TRequest, TResponse> : IPipe
         var securityEvent = SecurityEventFactory.Create(
             request, attrInfo.EventType, attrInfo.Source, context, _timeProvider);
 
+        // The tenant of the request; an empty tenant counts as none (#5302)
+        var tenantId = string.IsNullOrEmpty(context.TenantId) ? null : context.TenantId;
+
         // Step 5: Run breach detection
         try
         {
-            return await DetectAndEnforceAsync(requestTypeName, securityEvent, result, cancellationToken)
+            return await DetectAndEnforceAsync(requestTypeName, tenantId, securityEvent, result, cancellationToken)
                 .ConfigureAwait(false);
         }
-        catch (Exception ex)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning("Breach detection abandoned for '{RequestType}'", requestTypeName);
+            throw;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             return HandleUnhandledException(ex, requestTypeName, result);
         }
@@ -150,6 +176,7 @@ public sealed class BreachDetectionPipelineBehavior<TRequest, TResponse> : IPipe
 
     private async ValueTask<Either<EncinaError, TResponse>> DetectAndEnforceAsync(
         string requestTypeName,
+        string? tenantId,
         SecurityEvent securityEvent,
         Either<EncinaError, TResponse> result,
         CancellationToken cancellationToken)
@@ -160,25 +187,48 @@ public sealed class BreachDetectionPipelineBehavior<TRequest, TResponse> : IPipe
         // If detection itself failed
         if (detectResult.IsLeft)
         {
-            return HandleDetectionFailure((EncinaError)detectResult, requestTypeName, result);
+            return HandleDetectionFailure(
+                BreachNotificationErrors.AsPermanent((EncinaError)detectResult), requestTypeName, result);
         }
 
-        var breaches = detectResult.Match(
-            Right: r => r,
-            Left: _ => (IReadOnlyList<PotentialBreach>)[]);
+        var detection = (BreachDetectionResult)detectResult;
 
-        // No breaches detected — return the original response
-        if (breaches.Count == 0)
+        // No breaches: "no breach" only if every rule could be evaluated
+        if (detection.Breaches.Count == 0)
+        {
+            return HandleNoBreaches(detection, requestTypeName, result);
+        }
+
+        if (detection.HasFailedRules)
+        {
+            _logger.LogWarning(
+                "Breach detection for '{RequestType}' could not evaluate rules [{FailedRuleNames}]",
+                requestTypeName, string.Join(", ", detection.FailedRuleNames));
+        }
+
+        return await EnforceBreachesAsync(requestTypeName, tenantId, detection.Breaches, result, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private Either<EncinaError, TResponse> HandleNoBreaches(
+        BreachDetectionResult detection,
+        string requestTypeName,
+        Either<EncinaError, TResponse> result)
+    {
+        if (!detection.HasFailedRules)
         {
             return result;
         }
 
-        return await EnforceBreachesAsync(requestTypeName, breaches, result, cancellationToken)
-            .ConfigureAwait(false);
+        return HandleDetectionFailure(
+            BreachNotificationErrors.DetectionRulesFailed(requestTypeName, detection.FailedRuleNames),
+            requestTypeName,
+            result);
     }
 
     private async ValueTask<Either<EncinaError, TResponse>> EnforceBreachesAsync(
         string requestTypeName,
+        string? tenantId,
         IReadOnlyList<PotentialBreach> breaches,
         Either<EncinaError, TResponse> result,
         CancellationToken cancellationToken)
@@ -192,7 +242,7 @@ public sealed class BreachDetectionPipelineBehavior<TRequest, TResponse> : IPipe
             requestTypeName, breaches.Count, ruleNames);
 
         // Record each detected breach via the event-sourced service
-        await RecordBreachesAsync(requestTypeName, breaches, cancellationToken).ConfigureAwait(false);
+        await RecordBreachesAsync(requestTypeName, tenantId, breaches, cancellationToken).ConfigureAwait(false);
 
         // Block mode — return error to the caller
         if (_options.EnforcementMode == BreachDetectionEnforcementMode.Block)
@@ -207,6 +257,7 @@ public sealed class BreachDetectionPipelineBehavior<TRequest, TResponse> : IPipe
 
     private async ValueTask RecordBreachesAsync(
         string requestTypeName,
+        string? tenantId,
         IReadOnlyList<PotentialBreach> breaches,
         CancellationToken cancellationToken)
     {
@@ -218,6 +269,7 @@ public sealed class BreachDetectionPipelineBehavior<TRequest, TResponse> : IPipe
                 detectedByRule: breach.DetectionRuleName,
                 estimatedAffectedSubjects: 0,
                 description: $"Auto-detected by pipeline for request '{requestTypeName}'",
+                tenantId: tenantId,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
         }
     }

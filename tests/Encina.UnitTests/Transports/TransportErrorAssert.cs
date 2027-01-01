@@ -19,9 +19,9 @@ internal static class TransportErrorAssert
     internal static EncinaError LeftOf<T>(Either<EncinaError, T> result)
     {
         result.IsLeft.ShouldBeTrue();
-        EncinaError error = default;
+        EncinaError? error = null;
         _ = result.IfLeft(e => error = e);
-        return error;
+        return error!;
     }
 
     /// <summary>Asserts the code, the declared category and the status that category maps to.</summary>

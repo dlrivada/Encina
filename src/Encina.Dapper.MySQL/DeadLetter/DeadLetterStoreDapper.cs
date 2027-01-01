@@ -154,7 +154,7 @@ public sealed class DeadLetterStoreDapper : IDeadLetterStore
             var parameters = new DynamicParameters();
             parameters.Add("Id", messageId);
             parameters.Add("NowUtc", UtcNow());
-            parameters.Add("ClaimExpiredBeforeUtc", claimExpiredBeforeUtc);
+            parameters.Add("ClaimExpiredBeforeUtc", ToUtcInstant(claimExpiredBeforeUtc));
 
             return await ExecuteAsync(
                 $@"UPDATE {_tableName} SET ReplayClaimedAtUtc = @NowUtc
@@ -310,8 +310,15 @@ public sealed class DeadLetterStoreDapper : IDeadLetterStore
         }
 
         conditions.Add(condition);
-        parameters.Add(name, instant);
+        parameters.Add(name, ToUtcInstant(instant));
     }
+
+    // The columns hold UTC instants, so a Local value is written as the equivalent UTC instant.
+    private static DateTime ToUtcInstant(DateTime value)
+        => value.Kind == DateTimeKind.Local ? value.ToUniversalTime() : value;
+
+    private static DateTime? ToUtcInstant(DateTime? value)
+        => value is { } instant ? ToUtcInstant(instant) : null;
 
     private static DynamicParameters ToParameters(IDeadLetterMessage message)
     {
@@ -327,11 +334,11 @@ public sealed class DeadLetterStoreDapper : IDeadLetterStore
         parameters.Add("SourceMessageId", message.SourceMessageId);
         parameters.Add("TenantId", message.TenantId);
         parameters.Add("TotalRetryAttempts", message.TotalRetryAttempts);
-        parameters.Add("FirstFailedAtUtc", message.FirstFailedAtUtc);
-        parameters.Add("DeadLetteredAtUtc", message.DeadLetteredAtUtc);
-        parameters.Add("ExpiresAtUtc", message.ExpiresAtUtc);
-        parameters.Add("ReplayClaimedAtUtc", message.ReplayClaimedAtUtc);
-        parameters.Add("ReplayedAtUtc", message.ReplayedAtUtc);
+        parameters.Add("FirstFailedAtUtc", ToUtcInstant(message.FirstFailedAtUtc));
+        parameters.Add("DeadLetteredAtUtc", ToUtcInstant(message.DeadLetteredAtUtc));
+        parameters.Add("ExpiresAtUtc", ToUtcInstant(message.ExpiresAtUtc));
+        parameters.Add("ReplayClaimedAtUtc", ToUtcInstant(message.ReplayClaimedAtUtc));
+        parameters.Add("ReplayedAtUtc", ToUtcInstant(message.ReplayedAtUtc));
         parameters.Add("ReplayResult", message.ReplayResult);
         return parameters;
     }

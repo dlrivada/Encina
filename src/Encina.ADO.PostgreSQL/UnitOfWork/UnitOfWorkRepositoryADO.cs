@@ -452,7 +452,8 @@ internal sealed class UnitOfWorkRepositoryADO<TEntity, TId> : IFunctionalReposit
             await ExecuteNonQueryAsync(command, cancellationToken).ConfigureAwait(false);
             return Right<EncinaError, TEntity>(entity);
         }
-        catch (Exception ex) when (IsDuplicateKeyException(ex))
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) when (PostgresUniqueViolation.IsUniqueViolation(ex))
         {
             var id = _mapping.GetId(entity);
             return Left<EncinaError, TEntity>(RepositoryErrors.AlreadyExists<TEntity, TId>(id));
@@ -618,7 +619,8 @@ internal sealed class UnitOfWorkRepositoryADO<TEntity, TId> : IFunctionalReposit
 
             return Right<EncinaError, IReadOnlyList<TEntity>>(entityList);
         }
-        catch (Exception ex) when (IsDuplicateKeyException(ex))
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) when (PostgresUniqueViolation.IsUniqueViolation(ex))
         {
             return Left<EncinaError, IReadOnlyList<TEntity>>(
                 RepositoryErrors.AlreadyExists<TEntity>("One or more entities already exist"));
@@ -964,20 +966,6 @@ internal sealed class UnitOfWorkRepositoryADO<TEntity, TId> : IFunctionalReposit
             return await npgsqlReader.ReadAsync(cancellationToken).ConfigureAwait(false);
 
         return await Task.Run(reader.Read, cancellationToken).ConfigureAwait(false);
-    }
-
-    private static bool IsDuplicateKeyException(Exception ex)
-    {
-        // PostgreSQL unique violation error code is 23505
-        if (ex is PostgresException pgEx)
-        {
-            return pgEx.SqlState == "23505";
-        }
-
-        var message = ex.Message;
-        return message.Contains("duplicate key", StringComparison.OrdinalIgnoreCase)
-            || message.Contains("23505", StringComparison.OrdinalIgnoreCase)
-            || message.Contains("unique constraint", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <inheritdoc/>

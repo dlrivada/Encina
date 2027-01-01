@@ -542,7 +542,7 @@ public sealed class PersistentPolicyAdministrationPointAuditTests
         result.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe("store.failed"));
         await _store.Received(1).SavePolicySetAsync(Arg.Any<PolicySet>(), Arg.Any<CancellationToken>());
         await _auditStore.Received(2).RecordAsync(Arg.Any<OperationAuditEntry>(), Arg.Any<CancellationToken>());
-        logger.Events.Count(e => e.Id == 9094).ShouldBe(1);
+        logger.Events.Count(e => e.Id == 51644).ShouldBe(1);
     }
 
     [Fact]
@@ -571,7 +571,7 @@ public sealed class PersistentPolicyAdministrationPointAuditTests
         result.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe("store.failed"));
         await _store.Received(1).SavePolicySetAsync(Arg.Any<PolicySet>(), Arg.Any<CancellationToken>());
         calls.ShouldBe(2);
-        logger.Events.Count(e => e.Id == 9095).ShouldBe(1);
+        logger.Events.Count(e => e.Id == 51645).ShouldBe(1);
     }
 
     [Fact]
@@ -618,7 +618,7 @@ public sealed class PersistentPolicyAdministrationPointAuditTests
         (await sut.AddPolicySetAsync(CreatePolicySet("b"))).IsRight.ShouldBeTrue();
 
         // Assert
-        logger.Events.Count(e => e.Id == 9097 && e.Level == Microsoft.Extensions.Logging.LogLevel.Warning).ShouldBe(1);
+        logger.Events.Count(e => e.Id == 51647 && e.Level == Microsoft.Extensions.Logging.LogLevel.Warning).ShouldBe(1);
     }
 
     private sealed class CapturingLogger<T> : Microsoft.Extensions.Logging.ILogger<T>

@@ -50,7 +50,7 @@ public sealed class MartenReadModelRepository<TReadModel> : IReadModelRepository
 
                 return Left<EncinaError, TReadModel>( // NOSONAR S6966: LanguageExt Left is a pure function
                     EncinaErrors.Create(
-                        ProjectionErrorCodes.ReadModelNotFound,
+                        ProjectionErrorCodes.ReadModelNotFound, ErrorCategory.NotFound,
                         $"Read model {typeof(TReadModel).Name} with ID {id} was not found."));
             }
 
@@ -64,7 +64,7 @@ public sealed class MartenReadModelRepository<TReadModel> : IReadModelRepository
 
             return Left<EncinaError, TReadModel>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    ProjectionErrorCodes.QueryFailed,
+                    ProjectionErrorCodes.QueryFailed, ErrorCategory.Internal,
                     ex,
                     $"Failed to load read model {typeof(TReadModel).Name} with ID {id}."));
         }
@@ -97,7 +97,7 @@ public sealed class MartenReadModelRepository<TReadModel> : IReadModelRepository
 
             return Left<EncinaError, IReadOnlyList<TReadModel>>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    ProjectionErrorCodes.QueryFailed,
+                    ProjectionErrorCodes.QueryFailed, ErrorCategory.Internal,
                     ex,
                     $"Failed to load read models of type {typeof(TReadModel).Name}."));
         }
@@ -128,7 +128,7 @@ public sealed class MartenReadModelRepository<TReadModel> : IReadModelRepository
 
             return Left<EncinaError, IReadOnlyList<TReadModel>>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    ProjectionErrorCodes.QueryFailed,
+                    ProjectionErrorCodes.QueryFailed, ErrorCategory.Internal,
                     ex,
                     $"Failed to query read models of type {typeof(TReadModel).Name}."));
         }
@@ -158,7 +158,7 @@ public sealed class MartenReadModelRepository<TReadModel> : IReadModelRepository
 
             return Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    ProjectionErrorCodes.StoreFailed,
+                    ProjectionErrorCodes.StoreFailed, ErrorCategory.Internal,
                     ex,
                     $"Failed to store read model {typeof(TReadModel).Name} with ID {readModel.Id}."));
         }
@@ -189,7 +189,7 @@ public sealed class MartenReadModelRepository<TReadModel> : IReadModelRepository
 
             return Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    ProjectionErrorCodes.StoreFailed,
+                    ProjectionErrorCodes.StoreFailed, ErrorCategory.Internal,
                     ex,
                     $"Failed to store read models of type {typeof(TReadModel).Name}."));
         }
@@ -217,7 +217,7 @@ public sealed class MartenReadModelRepository<TReadModel> : IReadModelRepository
 
             return Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    ProjectionErrorCodes.DeleteFailed,
+                    ProjectionErrorCodes.DeleteFailed, ErrorCategory.Internal,
                     ex,
                     $"Failed to delete read model {typeof(TReadModel).Name} with ID {id}."));
         }
@@ -249,7 +249,7 @@ public sealed class MartenReadModelRepository<TReadModel> : IReadModelRepository
 
             return Left<EncinaError, long>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    ProjectionErrorCodes.DeleteFailed,
+                    ProjectionErrorCodes.DeleteFailed, ErrorCategory.Internal,
                     ex,
                     $"Failed to delete all read models of type {typeof(TReadModel).Name}."));
         }
@@ -272,7 +272,7 @@ public sealed class MartenReadModelRepository<TReadModel> : IReadModelRepository
         {
             return Left<EncinaError, bool>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    ProjectionErrorCodes.QueryFailed,
+                    ProjectionErrorCodes.QueryFailed, ErrorCategory.Internal,
                     ex,
                     $"Failed to check existence of read model {typeof(TReadModel).Name} with ID {id}."));
         }
@@ -294,7 +294,7 @@ public sealed class MartenReadModelRepository<TReadModel> : IReadModelRepository
         {
             return Left<EncinaError, long>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    ProjectionErrorCodes.QueryFailed,
+                    ProjectionErrorCodes.QueryFailed, ErrorCategory.Internal,
                     ex,
                     $"Failed to count read models of type {typeof(TReadModel).Name}."));
         }
@@ -319,7 +319,7 @@ public sealed class MartenReadModelRepository<TReadModel> : IReadModelRepository
         {
             return Left<EncinaError, long>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
-                    ProjectionErrorCodes.QueryFailed,
+                    ProjectionErrorCodes.QueryFailed, ErrorCategory.Internal,
                     ex,
                     $"Failed to count read models of type {typeof(TReadModel).Name} with predicate."));
         }

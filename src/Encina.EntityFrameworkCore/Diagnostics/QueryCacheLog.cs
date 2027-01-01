@@ -8,7 +8,7 @@ namespace Encina.EntityFrameworkCore.Diagnostics;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Event IDs are allocated in the 2400-2449 range reserved for query cache
+/// Event IDs are allocated in the 20100-20149 range reserved for query cache
 /// (see <c>EventIdRanges.EntityFrameworkCoreQueryCache</c>).
 /// </para>
 /// <para>
@@ -26,7 +26,7 @@ public static partial class QueryCacheLog
     /// <param name="entityType">The type name of the entity being looked up.</param>
     /// <param name="queryHash">The hash identifying the cached query.</param>
     [LoggerMessage(
-        EventId = 2400,
+        EventId = 20100,
         Level = LogLevel.Debug,
         Message = "Cache lookup for {EntityType} (QueryHash: {QueryHash})")]
     public static partial void CacheLookup(
@@ -41,7 +41,7 @@ public static partial class QueryCacheLog
     /// <param name="entityType">The type name of the entity found in cache.</param>
     /// <param name="queryHash">The hash identifying the cached query.</param>
     [LoggerMessage(
-        EventId = 2401,
+        EventId = 20101,
         Level = LogLevel.Debug,
         Message = "Cache hit for {EntityType} (QueryHash: {QueryHash})")]
     public static partial void CacheHit(
@@ -56,7 +56,7 @@ public static partial class QueryCacheLog
     /// <param name="entityType">The type name of the entity not found in cache.</param>
     /// <param name="queryHash">The hash identifying the query that missed the cache.</param>
     [LoggerMessage(
-        EventId = 2402,
+        EventId = 20102,
         Level = LogLevel.Debug,
         Message = "Cache miss for {EntityType} (QueryHash: {QueryHash})")]
     public static partial void CacheMiss(
@@ -71,7 +71,7 @@ public static partial class QueryCacheLog
     /// <param name="entityType">The type name of the entity being cached.</param>
     /// <param name="queryHash">The hash identifying the query being cached.</param>
     [LoggerMessage(
-        EventId = 2403,
+        EventId = 20103,
         Level = LogLevel.Debug,
         Message = "Populating cache for {EntityType} (QueryHash: {QueryHash})")]
     public static partial void CachePopulating(
@@ -86,7 +86,7 @@ public static partial class QueryCacheLog
     /// <param name="entityType">The type name of the entity whose cache was evicted.</param>
     /// <param name="reason">The reason for the cache eviction.</param>
     [LoggerMessage(
-        EventId = 2404,
+        EventId = 20104,
         Level = LogLevel.Debug,
         Message = "Cache eviction for {EntityType} (Reason: {Reason})")]
     public static partial void CacheEviction(
@@ -101,7 +101,7 @@ public static partial class QueryCacheLog
     /// <param name="entityType">The type name of the entity involved in the failed cache operation.</param>
     /// <param name="errorMessage">The error message describing the failure.</param>
     [LoggerMessage(
-        EventId = 2405,
+        EventId = 20105,
         Level = LogLevel.Warning,
         Message = "Cache operation failed for {EntityType}: {ErrorMessage}")]
     public static partial void CacheOperationFailed(

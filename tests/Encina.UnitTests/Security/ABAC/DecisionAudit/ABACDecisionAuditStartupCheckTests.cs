@@ -14,8 +14,8 @@ using Shouldly;
 namespace Encina.UnitTests.Security.ABAC.DecisionAudit;
 
 /// <summary>
-/// The decision audit startup check (#751 Phase 4): Critical 9087 and a failed start without an
-/// operation audit store, Warning 9086 for the in-memory store, Warning 9084 for BestEffort, and a
+/// The decision audit startup check (#751 Phase 4): Critical 51637 and a failed start without an
+/// operation audit store, Warning 51636 for the in-memory store, Warning 51634 for BestEffort, and a
 /// no-op that never resolves the store while the audit is disabled.
 /// </summary>
 public sealed class ABACDecisionAuditStartupCheckTests
@@ -65,7 +65,7 @@ public sealed class ABACDecisionAuditStartupCheckTests
 
         ex.Message.ShouldContain("IOperationAuditStore");
         var record = logs.GetSnapshot().Single();
-        record.Id.Id.ShouldBe(9087);
+        record.Id.Id.ShouldBe(51637);
         record.Level.ShouldBe(LogLevel.Critical);
     }
 
@@ -78,7 +78,7 @@ public sealed class ABACDecisionAuditStartupCheckTests
         await check.StartAsync(CancellationToken.None);
 
         var record = logs.GetSnapshot().Single();
-        record.Id.Id.ShouldBe(9086);
+        record.Id.Id.ShouldBe(51636);
         record.Level.ShouldBe(LogLevel.Warning);
     }
 
@@ -97,7 +97,7 @@ public sealed class ABACDecisionAuditStartupCheckTests
         await check.StartAsync(CancellationToken.None);
 
         var record = logs.GetSnapshot().Single();
-        record.Id.Id.ShouldBe(9084);
+        record.Id.Id.ShouldBe(51634);
         record.Level.ShouldBe(LogLevel.Warning);
     }
 
@@ -115,7 +115,7 @@ public sealed class ABACDecisionAuditStartupCheckTests
 
         await check.StartAsync(CancellationToken.None);
 
-        logs.GetSnapshot().Select(r => r.Id.Id).ShouldBe([9086, 9084], ignoreOrder: true);
+        logs.GetSnapshot().Select(r => r.Id.Id).ShouldBe([51636, 51634], ignoreOrder: true);
     }
 
     [Fact]

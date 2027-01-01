@@ -298,9 +298,8 @@ internal sealed class DebeziumKafkaConnector : ICdcConnector, IDisposable
         {
             BootstrapServers = options.BootstrapServers,
             GroupId = options.GroupId,
-            AutoOffsetReset = options.AutoOffsetReset == "latest"
-                ? Confluent.Kafka.AutoOffsetReset.Latest
-                : Confluent.Kafka.AutoOffsetReset.Earliest,
+            AutoOffsetReset = DebeziumKafkaOptionValues.ParseAutoOffsetReset(options.AutoOffsetReset)
+                ?? Confluent.Kafka.AutoOffsetReset.Earliest,
             EnableAutoCommit = false,
             SessionTimeoutMs = options.SessionTimeoutMs,
             MaxPollIntervalMs = options.MaxPollIntervalMs
@@ -312,34 +311,18 @@ internal sealed class DebeziumKafkaConnector : ICdcConnector, IDisposable
 
     private static void ApplySecurity(ConsumerConfig config, DebeziumKafkaOptions options)
     {
-        if (!string.IsNullOrEmpty(options.SecurityProtocol))
+        if (DebeziumKafkaOptionValues.ParseSecurityProtocol(options.SecurityProtocol) is { } protocol)
         {
-            config.SecurityProtocol = MapSecurityProtocol(options.SecurityProtocol);
+            config.SecurityProtocol = protocol;
         }
 
-        if (!string.IsNullOrEmpty(options.SaslMechanism))
+        if (DebeziumKafkaOptionValues.ParseSaslMechanism(options.SaslMechanism) is { } mechanism)
         {
-            config.SaslMechanism = MapSaslMechanism(options.SaslMechanism);
+            config.SaslMechanism = mechanism;
         }
 
         ApplyCredentials(config, options);
     }
-
-    private static Confluent.Kafka.SecurityProtocol MapSecurityProtocol(string value) => value switch
-    {
-        "SSL" => Confluent.Kafka.SecurityProtocol.Ssl,
-        "SASL_PLAINTEXT" => Confluent.Kafka.SecurityProtocol.SaslPlaintext,
-        "SASL_SSL" => Confluent.Kafka.SecurityProtocol.SaslSsl,
-        _ => Confluent.Kafka.SecurityProtocol.Plaintext
-    };
-
-    private static Confluent.Kafka.SaslMechanism MapSaslMechanism(string value) => value switch
-    {
-        "SCRAM-SHA-256" => Confluent.Kafka.SaslMechanism.ScramSha256,
-        "SCRAM-SHA-512" => Confluent.Kafka.SaslMechanism.ScramSha512,
-        "GSSAPI" => Confluent.Kafka.SaslMechanism.Gssapi,
-        _ => Confluent.Kafka.SaslMechanism.Plain
-    };
 
     private static void ApplyCredentials(ConsumerConfig config, DebeziumKafkaOptions options)
     {
@@ -423,4 +406,83 @@ internal sealed class DebeziumKafkaConnector : ICdcConnector, IDisposable
         _consumer.Dispose();
         _disposed = true;
     }
+}
+
+/// <summary>
+/// Parses the text settings of <see cref="DebeziumKafkaOptions"/> into the Confluent.Kafka enums. Registration
+/// validation and consumer configuration both use it, so they cannot disagree.
+/// </summary>
+/// <remarks>
+/// Matching ignores case and treats <c>-</c> and <c>_</c> as the same separator. A <c>null</c> or empty value
+/// means "not configured"; any other unrecognized text throws, never falling back to a default.
+/// </remarks>
+internal static class DebeziumKafkaOptionValues
+{
+    private static readonly (string Name, SecurityProtocol Value)[] SecurityProtocols =
+    [
+        ("PLAINTEXT", SecurityProtocol.Plaintext),
+        ("SSL", SecurityProtocol.Ssl),
+        ("SASL_PLAINTEXT", SecurityProtocol.SaslPlaintext),
+        ("SASL_SSL", SecurityProtocol.SaslSsl)
+    ];
+
+    private static readonly (string Name, SaslMechanism Value)[] SaslMechanisms =
+    [
+        ("PLAIN", SaslMechanism.Plain),
+        ("SCRAM-SHA-256", SaslMechanism.ScramSha256),
+        ("SCRAM-SHA-512", SaslMechanism.ScramSha512),
+        ("GSSAPI", SaslMechanism.Gssapi)
+    ];
+
+    private static readonly (string Name, AutoOffsetReset Value)[] AutoOffsetResets =
+    [
+        ("earliest", AutoOffsetReset.Earliest),
+        ("latest", AutoOffsetReset.Latest)
+    ];
+
+    /// <summary>Parses <see cref="DebeziumKafkaOptions.SecurityProtocol"/>.</summary>
+    public static SecurityProtocol? ParseSecurityProtocol(string? value) =>
+        Parse(value, SecurityProtocols, nameof(DebeziumKafkaOptions.SecurityProtocol));
+
+    /// <summary>Parses <see cref="DebeziumKafkaOptions.SaslMechanism"/>.</summary>
+    public static SaslMechanism? ParseSaslMechanism(string? value) =>
+        Parse(value, SaslMechanisms, nameof(DebeziumKafkaOptions.SaslMechanism));
+
+    /// <summary>Parses <see cref="DebeziumKafkaOptions.AutoOffsetReset"/>.</summary>
+    public static AutoOffsetReset? ParseAutoOffsetReset(string? value) =>
+        Parse(value, AutoOffsetResets, nameof(DebeziumKafkaOptions.AutoOffsetReset));
+
+    /// <summary>Throws <see cref="ArgumentException"/> for the first unrecognized value.</summary>
+    public static void Validate(DebeziumKafkaOptions options)
+    {
+        ParseSecurityProtocol(options.SecurityProtocol);
+        ParseSaslMechanism(options.SaslMechanism);
+        ParseAutoOffsetReset(options.AutoOffsetReset);
+    }
+
+    private static T? Parse<T>(string? value, (string Name, T Value)[] accepted, string propertyName)
+        where T : struct, Enum
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return null;
+        }
+
+        var normalized = Normalize(value);
+        foreach (var (name, parsed) in accepted)
+        {
+            if (string.Equals(Normalize(name), normalized, StringComparison.OrdinalIgnoreCase))
+            {
+                return parsed;
+            }
+        }
+
+        // The rejected text is not echoed: a credential pasted into the wrong setting must not reach logs.
+        throw new ArgumentException(
+            $"{nameof(DebeziumKafkaOptions)}.{propertyName} has an unrecognized value. Accepted values " +
+            $"(case-insensitive, '-' and '_' are interchangeable): {string.Join(", ", accepted.Select(a => a.Name))}.",
+            propertyName);
+    }
+
+    private static string Normalize(string value) => value.Replace('-', '_');
 }

@@ -41,6 +41,10 @@ public static class AccessElevationDenials
     /// <see langword="true"/> when the error code is exactly one of the definite-denial codes;
     /// <see langword="false"/> for every other code, including an error without a code.
     /// </returns>
-    public static bool IsOverridable(EncinaError denial) =>
-        denial.GetCode().Match(Some: code => Overridable.Contains(code), None: () => false);
+    /// <exception cref="ArgumentNullException"><paramref name="denial"/> is <c>null</c>.</exception>
+    public static bool IsOverridable(EncinaError denial)
+    {
+        ArgumentNullException.ThrowIfNull(denial);
+        return denial.GetCode().Match(Some: code => Overridable.Contains(code), None: () => false);
+    }
 }

@@ -20,6 +20,7 @@ public static class RequestIdentityErrors
     public static EncinaError ScopeConflict(IdentityKind ambientKind, IdentityKind requestedKind)
         => EncinaErrors.Create(
             RequestIdentityErrorCodes.ScopeConflict,
+            ErrorCategory.Forbidden,
             "The requested identity would replace the ambient caller identity; a dispatch cannot swap the identity of the request it runs in.",
             details: Kinds(ambientKind, requestedKind));
 
@@ -31,6 +32,7 @@ public static class RequestIdentityErrors
     public static EncinaError UnknownServiceIdentity(string serviceName)
         => EncinaErrors.Create(
             RequestIdentityErrorCodes.UnknownServiceIdentity,
+            ErrorCategory.Internal,
             "The service identity is not declared; declare it at startup with AddEncinaServiceIdentity.",
             details: new Dictionary<string, object?> { ["serviceName"] = serviceName });
 
@@ -42,6 +44,7 @@ public static class RequestIdentityErrors
     public static EncinaError ReservedServiceIdentity(string serviceName)
         => EncinaErrors.Create(
             RequestIdentityErrorCodes.ReservedServiceIdentity,
+            ErrorCategory.Internal,
             "Service identities with the 'encina.' prefix are built into Encina packages and cannot be opened by application code.",
             details: new Dictionary<string, object?> { ["serviceName"] = serviceName });
 
@@ -54,6 +57,7 @@ public static class RequestIdentityErrors
     public static EncinaError TenantConflict(IdentityKind ambientKind, IdentityKind requestedKind)
         => EncinaErrors.Create(
             RequestIdentityErrorCodes.TenantConflict,
+            ErrorCategory.Forbidden,
             "The requested tenant differs from the tenant of the caller; a cross-tenant operation opens its own identity scope.",
             details: Kinds(ambientKind, requestedKind));
 
@@ -65,6 +69,7 @@ public static class RequestIdentityErrors
     public static EncinaError InboundTenantConflict()
         => EncinaErrors.Create(
             RequestIdentityErrorCodes.InboundTenantConflict,
+            ErrorCategory.Forbidden,
             "The tenant of the request is ambiguous: it disagrees with the tenant of the caller; the request is refused.");
 
     /// <summary>
@@ -75,6 +80,7 @@ public static class RequestIdentityErrors
     public static EncinaError ConflictingTenantClaims()
         => EncinaErrors.Create(
             RequestIdentityErrorCodes.ConflictingTenantClaims,
+            ErrorCategory.Forbidden,
             "The tenant claims of the principal are ambiguous: they carry different tenant values; the scope is refused.");
 
     /// <summary>
@@ -84,6 +90,7 @@ public static class RequestIdentityErrors
     public static EncinaError MissingSubjectClaim()
         => EncinaErrors.Create(
             RequestIdentityErrorCodes.MissingSubjectClaim,
+            ErrorCategory.Forbidden,
             "The authenticated principal carries no subject claim; the scope is refused.");
 
     /// <summary>
@@ -93,6 +100,7 @@ public static class RequestIdentityErrors
     public static EncinaError MalformedSubjectClaim()
         => EncinaErrors.Create(
             RequestIdentityErrorCodes.MalformedSubjectClaim,
+            ErrorCategory.Forbidden,
             "The subject claim of the authenticated principal is malformed; the scope is refused.");
 
     /// <summary>
@@ -103,6 +111,7 @@ public static class RequestIdentityErrors
     public static EncinaError ReservedSubjectClaim()
         => EncinaErrors.Create(
             RequestIdentityErrorCodes.ReservedSubjectClaim,
+            ErrorCategory.Forbidden,
             "The subject claim of the authenticated principal uses a reserved prefix; the scope is refused.");
 
     /// <summary>
@@ -113,6 +122,7 @@ public static class RequestIdentityErrors
     public static EncinaError ConflictingSubjectClaims()
         => EncinaErrors.Create(
             RequestIdentityErrorCodes.ConflictingSubjectClaims,
+            ErrorCategory.Forbidden,
             "The subject claims of the principal are ambiguous: they carry different subject values; the scope is refused.");
 
     /// <summary>
@@ -120,7 +130,7 @@ public static class RequestIdentityErrors
     /// </summary>
     /// <returns>An <see cref="EncinaError"/> with code <see cref="RequestIdentityErrorCodes.UnsupportedAccessor"/>.</returns>
     public static EncinaError UnsupportedAccessor()
-        => EncinaErrors.Create(RequestIdentityErrorCodes.UnsupportedAccessor, UnsupportedAccessorMessage);
+        => EncinaErrors.Create(RequestIdentityErrorCodes.UnsupportedAccessor, ErrorCategory.Internal, UnsupportedAccessorMessage);
 
     /// <summary>
     /// Creates the error returned when a persisted identity cannot be rebuilt.
@@ -130,6 +140,7 @@ public static class RequestIdentityErrors
     public static EncinaError InvalidPersistedIdentity(string reason)
         => EncinaErrors.Create(
             RequestIdentityErrorCodes.InvalidPersistedIdentity,
+            ErrorCategory.Internal,
             "The persisted identity of the message cannot be rebuilt; the message must not run.",
             details: new Dictionary<string, object?> { ["reason"] = reason });
 

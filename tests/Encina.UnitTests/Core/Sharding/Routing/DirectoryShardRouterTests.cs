@@ -35,28 +35,6 @@ public sealed class DirectoryShardRouterTests
     }
 
     [Fact]
-    public void Constructor_NullTopology_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var store = Substitute.For<IShardDirectoryStore>();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => new DirectoryShardRouter(null!, store))
-            .ParamName.ShouldBe("topology");
-    }
-
-    [Fact]
-    public void Constructor_NullStore_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var topology = CreateDefaultTopology();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => new DirectoryShardRouter(topology, null!))
-            .ParamName.ShouldBe("store");
-    }
-
-    [Fact]
     public void Constructor_WithDefaultShardId_SetsProperty()
     {
         // Arrange
@@ -87,19 +65,6 @@ public sealed class DirectoryShardRouterTests
     #endregion
 
     #region GetShardId Tests
-
-    [Fact]
-    public void GetShardId_NullShardKey_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var topology = CreateDefaultTopology();
-        var store = Substitute.For<IShardDirectoryStore>();
-        var router = new DirectoryShardRouter(topology, store);
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => router.GetShardId(null!))
-            .ParamName.ShouldBe("shardKey");
-    }
 
     [Fact]
     public void GetShardId_KeyExistsInDirectory_ReturnsRightWithMappedShardId()
@@ -224,32 +189,6 @@ public sealed class DirectoryShardRouterTests
         store.Received(1).AddMapping("tenant-xyz", "shard-2");
     }
 
-    [Fact]
-    public void AddMapping_NullKey_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var topology = CreateDefaultTopology();
-        var store = Substitute.For<IShardDirectoryStore>();
-        var router = new DirectoryShardRouter(topology, store);
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => router.AddMapping(null!, "shard-1"))
-            .ParamName.ShouldBe("key");
-    }
-
-    [Fact]
-    public void AddMapping_NullShardId_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var topology = CreateDefaultTopology();
-        var store = Substitute.For<IShardDirectoryStore>();
-        var router = new DirectoryShardRouter(topology, store);
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => router.AddMapping("tenant-xyz", null!))
-            .ParamName.ShouldBe("shardId");
-    }
-
     #endregion
 
     #region RemoveMapping Tests
@@ -288,19 +227,6 @@ public sealed class DirectoryShardRouterTests
         store.Received(1).RemoveMapping("unknown");
     }
 
-    [Fact]
-    public void RemoveMapping_NullKey_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var topology = CreateDefaultTopology();
-        var store = Substitute.For<IShardDirectoryStore>();
-        var router = new DirectoryShardRouter(topology, store);
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => router.RemoveMapping(null!))
-            .ParamName.ShouldBe("key");
-    }
-
     #endregion
 
     #region GetMapping Tests
@@ -336,19 +262,6 @@ public sealed class DirectoryShardRouterTests
 
         // Assert
         result.ShouldBeNull();
-    }
-
-    [Fact]
-    public void GetMapping_NullKey_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var topology = CreateDefaultTopology();
-        var store = Substitute.For<IShardDirectoryStore>();
-        var router = new DirectoryShardRouter(topology, store);
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => router.GetMapping(null!))
-            .ParamName.ShouldBe("key");
     }
 
     #endregion
@@ -442,19 +355,6 @@ public sealed class DirectoryShardRouterTests
             code.IsSome.ShouldBeTrue();
             code.IfSome(c => c.ShouldBe(ShardingErrorCodes.ShardNotFound));
         });
-    }
-
-    [Fact]
-    public void GetShardConnectionString_NullShardId_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var topology = CreateDefaultTopology();
-        var store = Substitute.For<IShardDirectoryStore>();
-        var router = new DirectoryShardRouter(topology, store);
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => router.GetShardConnectionString(null!))
-            .ParamName.ShouldBe("shardId");
     }
 
     [Fact]

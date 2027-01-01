@@ -11,7 +11,8 @@ namespace Encina.Compliance.Consent.Abstractions;
 /// Provides a clean API for granting, withdrawing, renewing, and querying consent.
 /// The implementation wraps the event-sourced <c>ConsentAggregate</c> via
 /// <c>IAggregateRepository&lt;ConsentAggregate&gt;</c>, handling aggregate loading,
-/// command execution, persistence, and cache management.
+/// command execution and persistence. Reads come from the inline projection, which is
+/// consistent with the write (read-after-write); there is no cache (#4953).
 /// </para>
 /// <para>
 /// Consent is the legal basis for data processing under GDPR Article 6(1)(a).
@@ -77,8 +78,7 @@ public interface IConsentService
     /// record; an optimistic concurrency conflict while recording on an existing record is retried
     /// on the reloaded record (up to five attempts, so up to five concurrent writes on one key are
     /// all recorded), and a conflict that persists is returned unchanged
-    /// (<c>marten.concurrency_conflict</c>) so the caller can retry. The cache entries of the
-    /// consent are invalidated after the grant is saved.
+    /// (<c>marten.concurrency_conflict</c>) so the caller can retry.
     /// </para>
     /// <para>
     /// <b>The most recent act wins, by the act's own timestamp.</b> <paramref name="occurredAtUtc"/>

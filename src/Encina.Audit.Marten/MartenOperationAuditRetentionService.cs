@@ -2,6 +2,8 @@ using Encina.Audit.Marten.Diagnostics;
 using Encina.Diagnostics;
 using Encina.Security.Audit;
 
+using LanguageExt;
+
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -62,49 +64,61 @@ internal sealed class MartenOperationAuditRetentionService : BackgroundService
             _options.PurgeIntervalHours,
             retentionDays);
 
-        using var timer = new PeriodicTimer(TimeSpan.FromHours(_options.PurgeIntervalHours));
-
-        while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
+        try
         {
-            await ExecutePurgeCycleAsync(stoppingToken).ConfigureAwait(false);
-        }
+            using var timer = new PeriodicTimer(TimeSpan.FromHours(_options.PurgeIntervalHours), _timeProvider);
 
-        MartenAuditLog.RetentionServiceStopped(_logger);
+            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
+            {
+                await ExecutePurgeCycleAsync(stoppingToken).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            MartenAuditLog.RetentionServiceStopped(_logger);
+        }
     }
 
+    // A failed cycle is logged and the next tick retries. A cancellation by the stopping token is not a failure and
+    // propagates (ADR-052).
     private async Task ExecutePurgeCycleAsync(CancellationToken cancellationToken)
     {
         try
         {
-            var cutoffUtc = _timeProvider.GetUtcNow().UtcDateTime - _options.RetentionPeriod;
-
-            using var scope = _serviceProvider.CreateScope();
-            var auditStore = scope.ServiceProvider.GetRequiredService<IOperationAuditStore>();
-
-            var result = await auditStore.PurgeEntriesAsync(cutoffUtc, cancellationToken)
-                .ConfigureAwait(false);
-
-            result.Match(
-                Right: destroyedCount =>
-                {
-                    MartenAuditLog.RetentionCycleCompleted(_logger, destroyedCount);
-                },
-                Left: error =>
-                {
-                    MartenAuditLog.RecordFailed(
-                        _logger,
-                        Guid.Empty,
-                        error.GetCode().IfNone("encina.unknown"),
-                        null);
-                });
+            await PurgeExpiredEntriesAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            // Normal shutdown — do not log as error
-        }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             MartenAuditLog.RetentionCycleFailed(_logger, ex.ForLogging());
         }
+    }
+
+    private async Task PurgeExpiredEntriesAsync(CancellationToken cancellationToken)
+    {
+        var cutoffUtc = _timeProvider.GetUtcNow().UtcDateTime - _options.RetentionPeriod;
+
+        await using var scope = _serviceProvider.CreateAsyncScope();
+        var auditStore = scope.ServiceProvider.GetRequiredService<IOperationAuditStore>();
+
+        var result = await auditStore.PurgeEntriesAsync(cutoffUtc, cancellationToken)
+            .ConfigureAwait(false);
+
+        // A Left returned because the host is stopping is not a failure; a completed purge is still reported.
+        if (result.IsLeft)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        _ = result.Match(
+            Right: destroyedCount =>
+            {
+                MartenAuditLog.RetentionCycleCompleted(_logger, destroyedCount);
+                return Unit.Default;
+            },
+            Left: error =>
+            {
+                MartenAuditLog.RetentionPurgeReturnedError(_logger, error.GetCode().IfNone("encina.unknown"));
+                return Unit.Default;
+            });
     }
 }

@@ -192,17 +192,20 @@
     "Outbox/OutboxStoreDapper.cs": {
       "defaultTests": [
         "integration",
-        "guard"
+        "guard",
+        "contract"
       ],
       "defaultRule": "*StoreDapper.cs",
       "reason": "Dapper store with raw SQL — needs real database",
       "targets": {
         "integration": 92,
-        "guard": 10
+        "guard": 10,
+        "contract": 80
       },
       "justifications": {
         "integration": "The store tests and the outbox atomicity tests on a real database run every query, the enlisted add and the requeue paths; the uncovered lines are provider error branches.",
-        "guard": "Only the argument checks are guard-reachable."
+        "guard": "Only the argument checks are guard-reachable.",
+        "contract": "Contract tests run the real store over a connection that raises on every use: argument checks, the Left with each operation's error code and cancellation are reached (measured 84.7%); the SQL results and the chunked requeue transaction need a real database and belong to the integration flag."
       }
     },
     "Pagination/CursorPaginationHelper.cs": {
@@ -260,7 +263,17 @@
         "contract"
       ],
       "defaultRule": "*PipelineBehavior.cs",
-      "reason": "Mediator pipeline with mockeable next delegate"
+      "reason": "Mediator pipeline with mockeable next delegate",
+      "targets": {
+        "unit": 17,
+        "guard": 28,
+        "contract": 92
+      },
+      "justifications": {
+        "unit": "Only the registration tests reach this file today (measured 17%); the SQL Server sibling shows the routing paths can be unit tested.",
+        "guard": "Guard tests reach the constructor guards and the three null checks of Handle (measured 28%).",
+        "contract": "Contract tests drive Handle with real command, query and passthrough requests (measured 92%)."
+      }
     },
     "ReadWriteSeparation/ReadWriteSeparationHealthCheck.cs": {
       "defaultTests": [
@@ -288,15 +301,46 @@
     },
     "Repository/FunctionalRepositoryDapper.cs": {
       "defaultTests": [
+        "unit",
+        "guard",
         "integration"
       ],
       "defaultRule": "*RepositoryDapper.cs",
-      "reason": "Dapper repository — needs real database"
+      "reason": "Dapper repository — needs real database",
+      "targets": {
+        "unit": 26,
+        "guard": 13,
+        "integration": 38
+      },
+      "justifications": {
+        "unit": "Unit tests run the Add and AddRange insert paths and the duplicate-key mapping through a fake connection (measured about 27%); the other SQL paths need a real database.",
+        "guard": "Guard tests cover the constructor and the AddAsync and AddRangeAsync null-argument checks (measured about 13.7%); the other methods are not guard-tested yet.",
+        "integration": "MySQL integration tests run CRUD, specification and duplicate-key paths against a real server (measured about 42%)."
+      }
     },
     "Repository/IEntityMapping.cs": {
       "defaultTests": [],
       "defaultRule": "^I[A-Z].*\\.cs$",
       "reason": "Interfaces have no implementation to test"
+    },
+    "Repository/MySqlUniqueViolation.cs": {
+      "defaultTests": [
+        "unit",
+        "guard",
+        "integration"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Internal static helper, pure logic",
+      "targets": {
+        "unit": 100,
+        "guard": 12,
+        "integration": 80
+      },
+      "justifications": {
+        "unit": "Unit tests cover every branch: direct, nested-aggregate, other error number and message-only exceptions.",
+        "guard": "Guard tests cover the null-argument check of IsUniqueViolation (CI measured 12.5%); the rest is the exception-chain walk covered by unit tests.",
+        "integration": "The real-MySQL duplicate-key integration tests of the three Dapper repositories run the helper against a MySqlException raised by the server (measured about 90%)."
+      }
     },
     "Repository/SpecificationSqlBuilder.cs": {
       "defaultTests": [
@@ -341,7 +385,7 @@
       "reason": "Dapper store with raw SQL — needs real database",
       "targets": {
         "integration": 72,
-        "guard": 8
+        "guard": 14
       },
       "justifications": {
         "integration": "The saga store tests on a real database run every query but not the empty-result and error branches of the enlisted calls.",
@@ -373,7 +417,7 @@
       "reason": "Dapper store with raw SQL — needs real database",
       "targets": {
         "integration": 90,
-        "guard": 9
+        "guard": 18
       },
       "justifications": {
         "integration": "The scheduled message store tests on a real database run every query; the uncovered lines are provider error branches.",
@@ -390,12 +434,12 @@
       "reason": "Dead letter message data holder with expiry and replay-state logic",
       "targets": {
         "unit": 100,
-        "guard": 75,
+        "guard": 84,
         "integration": 90
       },
       "justifications": {
         "unit": "Unit tests cover every property, the replay state and IsExpiredAt, so the whole file is covered.",
-        "guard": "The guard suite covers the argument checks of the message, and the plain property accessors have no guard surface.",
+        "guard": "The factory guard theory builds a message through the factory, which reaches the mapped accessors; the remaining members (ReplayClaimedAtUtc, ReplayResult, IsExpiredAt) perform no argument check, so guard tests do not reach them.",
         "integration": "Every integration run persists and reads back messages on a real database, which exercises the full property mapping."
       }
     },
@@ -409,12 +453,12 @@
       "reason": "Dead letter message factory that maps DeadLetterData to a message",
       "targets": {
         "unit": 100,
-        "guard": 90,
+        "guard": 100,
         "integration": 90
       },
       "justifications": {
         "unit": "Unit tests map every DeadLetterData field and the null check, so the whole file is covered.",
-        "guard": "The guard theory covers the argument validation of the factory, which is its only branch surface.",
+        "guard": "The guard theories run the null-data check and a valid mapping, which together execute the whole factory.",
         "integration": "Every integration test creates dead letter messages through the factory against a real database."
       }
     },
@@ -427,8 +471,8 @@
       "defaultRule": "*StoreDapper.cs",
       "reason": "Dapper dead letter store with raw SQL, unit-tested on an SQLite stand-in plus a real-database integration contract",
       "targets": {
-        "unit": 95,
-        "guard": 8,
+        "unit": 98,
+        "guard": 11,
         "integration": 92
       },
       "justifications": {
@@ -584,10 +628,22 @@
     },
     "Tenancy/TenantAwareFunctionalRepositoryDapper.cs": {
       "defaultTests": [
+        "unit",
+        "guard",
         "integration"
       ],
       "defaultRule": "*RepositoryDapper.cs",
-      "reason": "Dapper repository — needs real database"
+      "reason": "Dapper repository — needs real database",
+      "targets": {
+        "unit": 19,
+        "guard": 8,
+        "integration": 36
+      },
+      "justifications": {
+        "unit": "Unit tests run the Add and AddRange insert paths and the duplicate-key mapping through a fake connection (measured about 19.7%); the other SQL paths need a real database.",
+        "guard": "Guard tests cover the constructor and the AddAsync and AddRangeAsync null-argument checks (measured about 8.6%); the other methods are not guard-tested yet.",
+        "integration": "MySQL integration tests run CRUD, specification and duplicate-key paths against a real server (measured about 39%)."
+      }
     },
     "Tenancy/TenantAwareSpecificationSqlBuilder.cs": {
       "defaultTests": [
@@ -694,10 +750,22 @@
     },
     "UnitOfWork/UnitOfWorkRepositoryDapper.cs": {
       "defaultTests": [
+        "unit",
+        "guard",
         "integration"
       ],
       "defaultRule": "*RepositoryDapper.cs",
-      "reason": "Dapper repository — needs real database"
+      "reason": "Dapper repository — needs real database",
+      "targets": {
+        "unit": 21,
+        "guard": 11,
+        "integration": 20
+      },
+      "justifications": {
+        "unit": "Unit tests run the Add and AddRange insert paths and the duplicate-key mapping through a fake connection (measured about 21.7%); the other SQL paths need a real database.",
+        "guard": "Guard tests cover the constructor and the null-argument checks of every public method that has one (measured about 13.8%); the SQL paths need a real database.",
+        "integration": "The unit-of-work integration tests only call AddAsync (commit and rollback) and AddRangeAsync (plus the new duplicate-key tests), which is why it measures about 22% against a real server."
+      }
     }
   }
 }

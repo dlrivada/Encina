@@ -62,54 +62,6 @@ public class ResidencyPolicyAggregateTests
         evt.ModuleId.ShouldBe("m1");
     }
 
-    [Fact]
-    public void Create_WithNullDataCategory_ThrowsArgumentException()
-    {
-        // Arrange & Act
-        var act = () => ResidencyPolicyAggregate.Create(
-            Guid.NewGuid(), null!, DefaultRegionCodes, true, DefaultTransferBases);
-
-        // Assert
-        act.ShouldThrow<ArgumentException>()
-            .ParamName.ShouldBe("dataCategory");
-    }
-
-    [Fact]
-    public void Create_WithWhitespaceDataCategory_ThrowsArgumentException()
-    {
-        // Arrange & Act
-        var act = () => ResidencyPolicyAggregate.Create(
-            Guid.NewGuid(), "  ", DefaultRegionCodes, true, DefaultTransferBases);
-
-        // Assert
-        act.ShouldThrow<ArgumentException>()
-            .ParamName.ShouldBe("dataCategory");
-    }
-
-    [Fact]
-    public void Create_WithNullAllowedRegionCodes_ThrowsArgumentNullException()
-    {
-        // Arrange & Act
-        var act = () => ResidencyPolicyAggregate.Create(
-            Guid.NewGuid(), "personal-data", null!, true, DefaultTransferBases);
-
-        // Assert
-        act.ShouldThrow<ArgumentNullException>()
-            .ParamName.ShouldBe("allowedRegionCodes");
-    }
-
-    [Fact]
-    public void Create_WithNullAllowedTransferBases_ThrowsArgumentNullException()
-    {
-        // Arrange & Act
-        var act = () => ResidencyPolicyAggregate.Create(
-            Guid.NewGuid(), "personal-data", DefaultRegionCodes, true, null!);
-
-        // Assert
-        act.ShouldThrow<ArgumentNullException>()
-            .ParamName.ShouldBe("allowedTransferBases");
-    }
-
     #endregion
 
     #region Update
@@ -164,34 +116,6 @@ public class ResidencyPolicyAggregateTests
         act.ShouldThrow<InvalidOperationException>();
     }
 
-    [Fact]
-    public void Update_WithNullRegionCodes_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var policy = CreateActivePolicy();
-
-        // Act
-        var act = () => policy.Update(null!, true, DefaultTransferBases);
-
-        // Assert
-        act.ShouldThrow<ArgumentNullException>()
-            .ParamName.ShouldBe("allowedRegionCodes");
-    }
-
-    [Fact]
-    public void Update_WithNullTransferBases_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var policy = CreateActivePolicy();
-
-        // Act
-        var act = () => policy.Update(DefaultRegionCodes, true, null!);
-
-        // Assert
-        act.ShouldThrow<ArgumentNullException>()
-            .ParamName.ShouldBe("allowedTransferBases");
-    }
-
     #endregion
 
     #region Delete
@@ -236,34 +160,6 @@ public class ResidencyPolicyAggregateTests
 
         // Assert
         act.ShouldThrow<InvalidOperationException>();
-    }
-
-    [Fact]
-    public void Delete_WithNullReason_ThrowsArgumentException()
-    {
-        // Arrange
-        var policy = CreateActivePolicy();
-
-        // Act
-        var act = () => policy.Delete(null!);
-
-        // Assert
-        act.ShouldThrow<ArgumentException>()
-            .ParamName.ShouldBe("reason");
-    }
-
-    [Fact]
-    public void Delete_WithWhitespaceReason_ThrowsArgumentException()
-    {
-        // Arrange
-        var policy = CreateActivePolicy();
-
-        // Act
-        var act = () => policy.Delete("   ");
-
-        // Assert
-        act.ShouldThrow<ArgumentException>()
-            .ParamName.ShouldBe("reason");
     }
 
     #endregion

@@ -19,7 +19,6 @@ These benchmarks tested in-memory data structure performance, not the actual con
 The event-sourced consent system's performance is dominated by:
 - PostgreSQL event stream appends (write path)
 - Marten projection materialization (read path)
-- Cache hit/miss ratios (ICacheProvider)
 
 Benchmarking these with BenchmarkDotNet requires a real PostgreSQL instance,
 making them integration-level benchmarks rather than micro-benchmarks.
@@ -44,7 +43,7 @@ When Marten benchmarking infrastructure is available:
 1. **ConsentServiceBenchmarks**: Benchmark `IConsentService.GrantConsentAsync` and
    `HasValidConsentAsync` against a real PostgreSQL instance
 2. **ConsentValidatorBenchmarks**: Benchmark `IConsentValidator.ValidateAsync` with
-   varying numbers of purposes and cache states
+   varying numbers of purposes
 3. **ConsentProjectionBenchmarks**: Benchmark projection materialization latency
 
 Use `[GlobalSetup]` to start a Testcontainers PostgreSQL instance and configure Marten.

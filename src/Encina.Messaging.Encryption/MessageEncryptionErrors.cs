@@ -54,6 +54,7 @@ public static class MessageEncryptionErrors
     public static EncinaError EncryptionFailed(string? messageType = null, Exception? exception = null) =>
         EncinaErrors.Create(
             code: EncryptionFailedCode,
+            category: ErrorCategory.Internal,
             message: messageType is not null
                 ? $"Message encryption failed for type '{messageType}'."
                 : "Message encryption failed.",
@@ -77,6 +78,7 @@ public static class MessageEncryptionErrors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: DecryptionFailedCode,
+            category: ErrorCategory.Internal,
             message: messageType is not null
                 ? $"Message decryption failed for type '{messageType}' with key '{keyId}'."
                 : $"Message decryption failed with key '{keyId}'.",
@@ -96,6 +98,7 @@ public static class MessageEncryptionErrors
     public static EncinaError KeyNotFound(string keyId) =>
         EncinaErrors.Create(
             code: KeyNotFoundCode,
+            category: ErrorCategory.Internal,
             message: $"Message encryption key '{keyId}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -111,6 +114,7 @@ public static class MessageEncryptionErrors
     public static EncinaError InvalidPayload(string? reason = null) =>
         EncinaErrors.Create(
             code: InvalidPayloadCode,
+            category: ErrorCategory.Internal,
             message: reason is not null
                 ? $"Invalid encrypted message payload: {reason}."
                 : "Invalid or corrupted encrypted message payload.",
@@ -128,6 +132,7 @@ public static class MessageEncryptionErrors
     public static EncinaError UnsupportedVersion(int version) =>
         EncinaErrors.Create(
             code: UnsupportedVersionCode,
+            category: ErrorCategory.Internal,
             message: $"Encrypted message payload version '{version}' is not supported.",
             details: new Dictionary<string, object?>
             {
@@ -144,6 +149,7 @@ public static class MessageEncryptionErrors
     public static EncinaError TenantKeyResolutionFailed(string tenantId, Exception? exception = null) =>
         EncinaErrors.Create(
             code: TenantKeyResolutionFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Failed to resolve encryption key for tenant '{tenantId}'.",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -161,6 +167,7 @@ public static class MessageEncryptionErrors
     public static EncinaError SerializationFailed(string? messageType = null, Exception? exception = null) =>
         EncinaErrors.Create(
             code: SerializationFailedCode,
+            category: ErrorCategory.Internal,
             message: messageType is not null
                 ? $"Failed to serialize message of type '{messageType}'."
                 : "Failed to serialize message.",
@@ -180,6 +187,7 @@ public static class MessageEncryptionErrors
     public static EncinaError DeserializationFailed(string? messageType = null, Exception? exception = null) =>
         EncinaErrors.Create(
             code: DeserializationFailedCode,
+            category: ErrorCategory.Internal,
             message: messageType is not null
                 ? $"Failed to deserialize message of type '{messageType}'."
                 : "Failed to deserialize message.",
@@ -197,8 +205,10 @@ public static class MessageEncryptionErrors
     /// <param name="exception">The exception that caused the failure, if any.</param>
     /// <returns>An error indicating the provider is unavailable.</returns>
     public static EncinaError ProviderUnavailable(string? reason = null, Exception? exception = null) =>
+        // pending decision (#3737 D23: split by cause, then Unavailable for the transient cause only; see #4738)
         EncinaErrors.Create(
             code: ProviderUnavailableCode,
+            category: ErrorCategory.Internal,
             message: reason is not null
                 ? $"Message encryption provider is unavailable: {reason}."
                 : "Message encryption provider is unavailable or misconfigured.",

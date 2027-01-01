@@ -104,6 +104,10 @@ public sealed class MartenOperationAuditHealthCheck : IHealthCheck
                         ["error"] = ErrorCode(error)
                     }));
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             // Only the exception type: the message and the exception object can carry personal data.

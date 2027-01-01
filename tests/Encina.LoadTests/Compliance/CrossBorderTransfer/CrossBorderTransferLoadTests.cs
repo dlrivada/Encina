@@ -343,6 +343,7 @@ internal static class CrossBorderTransferLoadTests
     private static async Task PipelineValidation_ConcurrentChecks_MaintainsThroughput()
     {
         var services = new ServiceCollection();
+        services.AddLogging();
         services.AddEncina(config =>
             config.RegisterServicesFromAssemblyContaining<TransferLoadTestCommand>());
 
@@ -621,6 +622,7 @@ internal static class CrossBorderTransferLoadTests
             sw.Stop();
             Console.WriteLine($" FAIL ({sw.ElapsedMilliseconds}ms)");
             Console.WriteLine($"    Error: {ex.Message}");
+            LoadTestFailures.Record(name, ex);
         }
     }
 

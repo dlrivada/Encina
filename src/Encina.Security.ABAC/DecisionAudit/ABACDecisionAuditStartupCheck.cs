@@ -10,8 +10,8 @@ namespace Encina.Security.ABAC.DecisionAudit;
 
 /// <summary>
 /// Checks the prerequisites of the decision audit when the host starts, so an enabled audit can never
-/// silently skip the audit: no <see cref="IOperationAuditStore"/> is a Critical log (EventId 9087) and a
-/// failed start, an in-memory store is a Warning (9086) and <c>BestEffort</c> is a Warning (9084).
+/// silently skip the audit: no <see cref="IOperationAuditStore"/> is a Critical log (EventId 51637) and a
+/// failed start, an in-memory store is a Warning (51636) and <c>BestEffort</c> is a Warning (51634).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -22,7 +22,7 @@ namespace Encina.Security.ABAC.DecisionAudit;
 /// because database stores are scoped.
 /// </para>
 /// <para>
-/// The in-memory warning (9086) tests the resolved store with <c>is InMemoryOperationAuditStore</c>:
+/// The in-memory warning (51636) tests the resolved store with <c>is InMemoryOperationAuditStore</c>:
 /// an in-memory store wrapped by a decorator is not detected and raises no warning.
 /// </para>
 /// </remarks>

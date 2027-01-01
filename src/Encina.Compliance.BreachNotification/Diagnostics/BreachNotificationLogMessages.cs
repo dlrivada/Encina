@@ -8,9 +8,7 @@ namespace Encina.Compliance.BreachNotification.Diagnostics;
 /// <remarks>
 /// <para>
 /// Uses the <c>[LoggerMessage]</c> source generator for zero-allocation logging in hot paths.
-/// Event IDs are allocated in the 8700-8799 range to avoid collisions with other
-/// Encina subsystems (GDPR uses 8100-8199, Consent uses 8200-8299, DSR uses 8300-8399,
-/// Anonymization uses 8400-8499, Retention uses 8500-8599, DataResidency uses 8600-8699).
+/// Event IDs are allocated in the 8700-8799 range (see <c>EventIdRanges.ComplianceBreachNotification</c>).
 /// </para>
 /// <para>
 /// Allocation blocks:
@@ -22,8 +20,7 @@ namespace Encina.Compliance.BreachNotification.Diagnostics;
 /// <item><term>8740-8749</term><description>Deadline monitoring</description></item>
 /// <item><term>8750-8759</term><description>Health check</description></item>
 /// <item><term>8760-8769</term><description>Event stream / audit</description></item>
-/// <item><term>8770-8779</term><description>Cache operations</description></item>
-/// <item><term>8780-8799</term><description>Service operations</description></item>
+/// <item><term>8780-8799</term><description>Service operations and tenant isolation</description></item>
 /// </list>
 /// </para>
 /// </remarks>
@@ -280,6 +277,20 @@ internal static partial class BreachNotificationLogMessages
         Message = "Breach deadline monitor cycle cancelled due to service shutdown")]
     internal static partial void DeadlineMonitorCycleCancelled(this ILogger logger);
 
+    /// <summary>Publishing a deadline warning returned an error; only the error code is logged.</summary>
+    [LoggerMessage(
+        EventId = 8748,
+        Level = LogLevel.Warning,
+        Message = "Failed to publish the deadline warning for breach '{BreachId}': {ErrorCode}")]
+    internal static partial void DeadlineWarningPublishFailed(this ILogger logger, string breachId, string errorCode);
+
+    /// <summary>Publishing a deadline warning threw; the exception is passed through ForLogging().</summary>
+    [LoggerMessage(
+        EventId = 8749,
+        Level = LogLevel.Warning,
+        Message = "Failed to publish the deadline warning for breach '{BreachId}'")]
+    internal static partial void DeadlineWarningPublishThrew(this ILogger logger, Exception exception, string breachId);
+
     // ========================================================================
     // Health check log messages (8750-8759)
     // ========================================================================
@@ -329,38 +340,6 @@ internal static partial class BreachNotificationLogMessages
         Level = LogLevel.Debug,
         Message = "Breach event stream queried. BreachId={BreachId}, EventCount={EventCount}")]
     internal static partial void EventStreamQueried(this ILogger logger, string breachId, int eventCount);
-
-    // ========================================================================
-    // Cache operations log messages (8770-8779)
-    // ========================================================================
-
-    /// <summary>Breach read model cache hit during a query operation.</summary>
-    [LoggerMessage(
-        EventId = 8770,
-        Level = LogLevel.Debug,
-        Message = "Breach cache hit. CacheKey={CacheKey}")]
-    internal static partial void BreachCacheHit(this ILogger logger, string cacheKey);
-
-    /// <summary>Breach read model cache miss during a query operation.</summary>
-    [LoggerMessage(
-        EventId = 8771,
-        Level = LogLevel.Debug,
-        Message = "Breach cache miss. CacheKey={CacheKey}")]
-    internal static partial void BreachCacheMiss(this ILogger logger, string cacheKey);
-
-    /// <summary>Breach read model cache entry invalidated.</summary>
-    [LoggerMessage(
-        EventId = 8772,
-        Level = LogLevel.Debug,
-        Message = "Breach cache invalidated. CacheKey={CacheKey}")]
-    internal static partial void BreachCacheInvalidated(this ILogger logger, string cacheKey);
-
-    /// <summary>Breach read model cache set (populated after miss).</summary>
-    [LoggerMessage(
-        EventId = 8773,
-        Level = LogLevel.Debug,
-        Message = "Breach cache set. CacheKey={CacheKey}")]
-    internal static partial void BreachCacheSet(this ILogger logger, string cacheKey);
 
     // ========================================================================
     // Service operations log messages (8780-8799)
@@ -442,4 +421,46 @@ internal static partial class BreachNotificationLogMessages
         Level = LogLevel.Debug,
         Message = "Breach service operation completed. Operation={Operation}, BreachId={BreachId}")]
     internal static partial void BreachServiceOperationCompleted(this ILogger logger, string operation, string? breachId);
+
+    /// <summary>Deadline warnings could not be published because no <c>IEncina</c> is registered (deadline monitoring, block 8740-8749 is full).</summary>
+    [LoggerMessage(
+        EventId = 8792,
+        Level = LogLevel.Warning,
+        Message = "Deadline warnings were not published: no IEncina is registered but PublishNotifications is enabled. Breaches with a pending warning: {BreachCount}")]
+    internal static partial void DeadlineWarningsSkippedNoEncina(this ILogger logger, int breachCount);
+
+    /// <summary>Publishing a deadline warning did not finish within its time bound and was abandoned (deadline monitoring).</summary>
+    [LoggerMessage(
+        EventId = 8793,
+        Level = LogLevel.Warning,
+        Message = "Publishing the deadline warning for breach '{BreachId}' timed out after {TimeoutSeconds}s and was abandoned; the next cycle publishes it again")]
+    internal static partial void DeadlineWarningPublishTimedOut(this ILogger logger, string breachId, int timeoutSeconds);
+
+    /// <summary>A caller passed a tenant that contradicts the tenant of the request context.</summary>
+    [LoggerMessage(
+        EventId = 8794,
+        Level = LogLevel.Warning,
+        Message = "Breach operation refused: the explicit tenant does not match the ambient tenant. Operation={Operation}")]
+    internal static partial void BreachTenantMismatch(this ILogger logger, string operation);
+
+    /// <summary>A breach was recorded with no tenant while the application requires one.</summary>
+    [LoggerMessage(
+        EventId = 8795,
+        Level = LogLevel.Warning,
+        Message = "Breach recorded without a tenant although a tenant is required. BreachId={BreachId}")]
+    internal static partial void BreachRecordedWithoutTenant(this ILogger logger, string breachId);
+
+    /// <summary>A multi-tenant application explicitly disabled the tenant requirement.</summary>
+    [LoggerMessage(
+        EventId = 8796,
+        Level = LogLevel.Warning,
+        Message = "Breach notification tenant context requirement explicitly disabled (RequireTenantContext=false) while Encina.Tenancy is registered. A breach recorded without a tenant is no longer reported.")]
+    internal static partial void BreachTenantEnforcementOptedOut(this ILogger logger);
+
+    /// <summary>A cancellation callback of the application threw when an abandoned deadline warning was cancelled.</summary>
+    [LoggerMessage(
+        EventId = 8797,
+        Level = LogLevel.Warning,
+        Message = "Cancelling an abandoned deadline warning publish for breach '{BreachId}' failed in a cancellation callback")]
+    internal static partial void DeadlineWarningCancellationFailed(this ILogger logger, Exception exception, string breachId);
 }

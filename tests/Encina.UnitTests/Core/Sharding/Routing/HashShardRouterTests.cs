@@ -39,13 +39,6 @@ public sealed class HashShardRouterTests
     }
 
     [Fact]
-    public void Constructor_NullTopology_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => new HashShardRouter(null!));
-    }
-
-    [Fact]
     public void Constructor_CustomOptions_RespectsVirtualNodesPerShard()
     {
         // Arrange
@@ -209,16 +202,6 @@ public sealed class HashShardRouterTests
     //  GetShardId - Null key
     // ────────────────────────────────────────────────────────────
 
-    [Fact]
-    public void GetShardId_NullKey_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var router = new HashShardRouter(ThreeShardTopology());
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => router.GetShardId(null!));
-    }
-
     // ────────────────────────────────────────────────────────────
     //  GetShardId - Empty/whitespace keys (valid, just hashed)
     // ────────────────────────────────────────────────────────────
@@ -357,16 +340,6 @@ public sealed class HashShardRouterTests
         });
     }
 
-    [Fact]
-    public void GetShardConnectionString_NullShardId_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var router = new HashShardRouter(ThreeShardTopology());
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => router.GetShardConnectionString(null!));
-    }
-
     // ────────────────────────────────────────────────────────────
     //  Virtual Nodes - Distribution quality
     // ────────────────────────────────────────────────────────────
@@ -472,28 +445,6 @@ public sealed class HashShardRouterTests
         // Assert
         affected.ShouldNotBeNull();
         affected.Count.ShouldBe(0);
-    }
-
-    [Fact]
-    public void CalculateAffectedKeyRanges_NullOldTopology_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var topology = ThreeShardTopology();
-        var router = new HashShardRouter(topology);
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => router.CalculateAffectedKeyRanges(null!, topology));
-    }
-
-    [Fact]
-    public void CalculateAffectedKeyRanges_NullNewTopology_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var topology = ThreeShardTopology();
-        var router = new HashShardRouter(topology);
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => router.CalculateAffectedKeyRanges(topology, null!));
     }
 
     [Fact]

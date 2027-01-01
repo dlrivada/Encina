@@ -212,6 +212,97 @@ public sealed class ConnectionExtensionsTests
         connection.Edges[3].Cursor.ShouldBe("next"); // Last
     }
 
+    [Fact]
+    public void ToConnection_FromPaginatedResult_SingleItem_OnlyNextCursor_UsesNextCursor()
+    {
+        var result = new CursorPaginatedResult<TestProduct>
+        {
+            Items = [new TestProduct(1, "A")],
+            NextCursor = "next",
+            PreviousCursor = null,
+            HasNextPage = true,
+            HasPreviousPage = false
+        };
+
+        var connection = result.ToConnection();
+
+        connection.Edges.Count.ShouldBe(1);
+        connection.Edges[0].Cursor.ShouldBe("next");
+        connection.PageInfo.StartCursor.ShouldBeNull();
+        connection.PageInfo.EndCursor.ShouldBe("next");
+    }
+
+    [Fact]
+    public void ToConnection_FromPaginatedResult_SingleItem_BothCursors_UsesPreviousCursor()
+    {
+        var result = new CursorPaginatedResult<TestProduct>
+        {
+            Items = [new TestProduct(1, "A")],
+            NextCursor = "next",
+            PreviousCursor = "prev",
+            HasNextPage = true,
+            HasPreviousPage = true
+        };
+
+        var connection = result.ToConnection();
+
+        connection.Edges[0].Cursor.ShouldBe("prev");
+    }
+
+    [Fact]
+    public void ToConnection_FromPaginatedResult_NoCursors_EdgesGetEmptyCursor()
+    {
+        var result = new CursorPaginatedResult<TestProduct>
+        {
+            Items = [new TestProduct(1, "A"), new TestProduct(2, "B"), new TestProduct(3, "C")],
+            NextCursor = null,
+            PreviousCursor = null,
+            HasNextPage = false,
+            HasPreviousPage = false
+        };
+
+        var connection = result.ToConnection();
+
+        connection.Edges.Select(e => e.Cursor).ShouldBe([string.Empty, string.Empty, string.Empty]);
+        connection.PageInfo.StartCursor.ShouldBeNull();
+        connection.PageInfo.EndCursor.ShouldBeNull();
+    }
+
+    [Fact]
+    public void ToConnection_FromPaginatedResult_OnlyPreviousCursor_LastAndMiddleFallBackToPrevious()
+    {
+        var result = new CursorPaginatedResult<TestProduct>
+        {
+            Items = [new TestProduct(1, "A"), new TestProduct(2, "B"), new TestProduct(3, "C")],
+            NextCursor = null,
+            PreviousCursor = "prev",
+            HasNextPage = false,
+            HasPreviousPage = true
+        };
+
+        var connection = result.ToConnection();
+
+        connection.Edges.Select(e => e.Cursor).ShouldBe(["prev", "prev", "prev"]);
+    }
+
+    [Fact]
+    public void ToConnection_FromPaginatedResult_OnlyNextCursor_FirstFallsBackToNext()
+    {
+        var result = new CursorPaginatedResult<TestProduct>
+        {
+            Items = [new TestProduct(1, "A"), new TestProduct(2, "B")],
+            NextCursor = "next",
+            PreviousCursor = null,
+            HasNextPage = true,
+            HasPreviousPage = false
+        };
+
+        var connection = result.ToConnection();
+
+        connection.Edges.Select(e => e.Cursor).ShouldBe(["next", "next"]);
+        connection.Edges.Select(e => e.Node.Id).ShouldBe([1, 2]);
+    }
+
     #endregion
 
     #region Map Tests

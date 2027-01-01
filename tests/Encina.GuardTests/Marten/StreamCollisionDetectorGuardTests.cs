@@ -1,4 +1,5 @@
 using Encina.Marten;
+using Npgsql;
 
 namespace Encina.GuardTests.Marten;
 
@@ -10,7 +11,14 @@ public sealed class StreamCollisionDetectorGuardTests
 {
     private sealed class StreamIdCollisionException(string message, Exception? inner = null) : Exception(message, inner);
 
-    private sealed class PostgresException(string message) : Exception(message);
+    private static PostgresException Postgres(string sqlState) =>
+        new("error", "ERROR", "ERROR", sqlState, constraintName: "pkey_mt_streams_id");
+
+    [Fact]
+    public void IsStreamCollision_NullException_ReturnsFalse()
+    {
+        StreamCollisionDetector.IsStreamCollision(null!).ShouldBeFalse();
+    }
 
     [Fact]
     public void IsStreamCollision_MartenCollisionTypeName_ReturnsTrue()
@@ -29,7 +37,13 @@ public sealed class StreamCollisionDetectorGuardTests
     [Fact]
     public void IsStreamCollision_PostgresViolationOfTheStreamsPrimaryKey_ReturnsTrue()
     {
-        StreamCollisionDetector.IsStreamCollision(new PostgresException("23505 pkey_mt_streams_id")).ShouldBeTrue();
+        StreamCollisionDetector.IsStreamCollision(Postgres("23505")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void IsStreamCollision_PostgresTimeoutNamingTheStreamsPrimaryKey_ReturnsFalse()
+    {
+        StreamCollisionDetector.IsStreamCollision(Postgres("55P03")).ShouldBeFalse();
     }
 
     [Fact]

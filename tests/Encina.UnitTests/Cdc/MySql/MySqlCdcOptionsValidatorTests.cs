@@ -1,6 +1,8 @@
+using System.Text.Json;
 using Encina.Cdc.MySql;
 using Encina.UnitTests.Validation.Endpoints;
 using Microsoft.Extensions.Logging;
+using MySqlCdc.Constants;
 using Shouldly;
 
 namespace Encina.UnitTests.Cdc.MySql;
@@ -11,12 +13,20 @@ namespace Encina.UnitTests.Cdc.MySql;
 /// </summary>
 public sealed class MySqlCdcOptionsValidatorTests
 {
-    private static MySqlCdcOptions Options(string hostname, string connectionString, bool local = false) => new()
-    {
-        Hostname = hostname,
-        ConnectionString = connectionString,
-        AllowLocalEndpoints = local,
-    };
+    private static MySqlCdcOptions Options(
+        string hostname,
+        string connectionString,
+        bool local = false,
+        MySqlCdcReplicationTransportSecurity? transport = MySqlCdcReplicationTransportSecurity.Unencrypted) => new()
+        {
+            Hostname = hostname,
+            ConnectionString = connectionString,
+            AllowLocalEndpoints = local,
+            ReplicationTransportSecurity = transport,
+        };
+
+    private static MySqlCdcOptions Remote(MySqlCdcReplicationTransportSecurity? transport) =>
+        Options("mysql.example.com", "Server=mysql.example.com", transport: transport);
 
     [Theory]
     [InlineData("Server=mysql.example.com;Database=app")]
@@ -94,6 +104,77 @@ public sealed class MySqlCdcOptionsValidatorTests
         sut.Validate(null, options).Succeeded.ShouldBeTrue();
 
         logs.Count(12000, LogLevel.Warning).ShouldBe(1);
+    }
+
+    [Fact]
+    public void Validate_NoReplicationTransportChoice_Fails()
+    {
+        var options = Options(
+            "mysql.example.com",
+            "Server=mysql.example.com;User=cdc;Password=topsecret",
+            transport: null);
+        options.Username = "replica-user";
+        options.Password = "topsecret";
+
+        var result = new MySqlCdcOptionsValidator().Validate(null, options);
+
+        result.Failed.ShouldBeTrue();
+        result.FailureMessage.ShouldStartWith("MySqlCdcOptions.ReplicationTransportSecurity");
+        result.FailureMessage.ShouldContain("EncryptedWithoutCertificateValidation (TLS; the server certificate is not validated)");
+        result.FailureMessage.ShouldContain("Unencrypted");
+        result.FailureMessage.ShouldNotContain("mysql.example.com");
+        result.FailureMessage.ShouldNotContain("replica-user");
+        result.FailureMessage.ShouldNotContain("topsecret");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    public void Validate_UndefinedReplicationTransportChoice_Fails(int value)
+    {
+        var result = new MySqlCdcOptionsValidator()
+            .Validate(null, Remote((MySqlCdcReplicationTransportSecurity)value));
+
+        result.Failed.ShouldBeTrue();
+        result.FailureMessage.ShouldStartWith("MySqlCdcOptions.ReplicationTransportSecurity has an undefined value");
+        result.FailureMessage.ShouldNotContain("mysql.example.com");
+    }
+
+    [Theory]
+    [InlineData(MySqlCdcReplicationTransportSecurity.EncryptedWithoutCertificateValidation, SslMode.Require)]
+    [InlineData(MySqlCdcReplicationTransportSecurity.Unencrypted, SslMode.Disabled)]
+    public void ToSslMode_DefinedChoice_MapsToTheClientMode(
+        MySqlCdcReplicationTransportSecurity choice,
+        SslMode expected)
+    {
+        MySqlCdcOptionsValidator.ToSslMode(choice).ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    [InlineData(3)]
+    public void ToSslMode_NoValidChoice_ReturnsNull(int? value)
+    {
+        MySqlCdcOptionsValidator.ToSslMode((MySqlCdcReplicationTransportSecurity?)value).ShouldBeNull();
+    }
+
+    [Fact]
+    public void Options_SerializedAndFormatted_ContainNeitherPasswordNorConnectionString()
+    {
+        var options = Remote(MySqlCdcReplicationTransportSecurity.EncryptedWithoutCertificateValidation);
+        options.ConnectionString = "Server=mysql.example.com;Password=connection-secret";
+        options.Password = "replication-secret";
+
+        var serialized = JsonSerializer.Serialize(options);
+        var formatted = options.ToString();
+
+        foreach (var text in new[] { serialized, formatted })
+        {
+            text.ShouldNotContain("replication-secret");
+            text.ShouldNotContain("connection-secret");
+            text.ShouldNotContain(options.ConnectionString);
+        }
     }
 
     [Fact]

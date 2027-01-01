@@ -188,7 +188,7 @@ PR 2 starts after PR 1 and holds exactly these 15 files:
 |---|------|--------|
 | 1 | `src/Encina.Caching/Tenancy/CacheTenantPolicy.cs` | modify (`int? MaxMemoryMb`; `Validate()` rule of Design Choice 5) |
 | 2 | `src/Encina.Caching/Tenancy/TenantCacheUsageTracker.cs` | modify (bytes per key, running total per tenant under the tenant's own lock) |
-| 3 | `src/Encina.Caching/Tenancy/TenantCacheGovernor.cs` | modify (takes the internal `CacheEntrySizer` through its internal constructor and measures when the policy has `MaxMemoryMb`) |
+| 3 | `src/Encina.Caching/Tenancy/TenantCacheGovernor.cs` | modify (takes the internal `CacheEntrySizer` through a public constructor on the internal class (Microsoft DI cannot call an internal constructor) and measures when the policy has `MaxMemoryMb`) |
 | 4 | `src/Encina.Caching/Tenancy/ITenantCacheGovernor.cs` | modify (`TryAdmit` becomes `ValueTask<bool> TryAdmitAsync<T>(..., T entry, CancellationToken)`) |
 | 5 | `src/Encina.Caching/Behaviors/QueryCachingPipelineBehavior.cs` | modify (passes the entry to `TryAdmitAsync`; no constructor change, so no new guard surface) |
 | 6 | `src/Encina.Caching/Diagnostics/CacheTenantMemoryLog.cs` | new (EventIds 524-525) |
@@ -397,7 +397,8 @@ Coverage targets (per flag; each row's test file is in the pull request that set
 | `Encina.Caching/Tenancy/CacheEntrySizer.cs` (PR 1) | 100 | 0 | 0 | 0 | Three branches (a length, a `Left`, an exception) driven by a substitute codec; internal, no `InternalsVisibleTo` for the guard project |
 | `Encina.Caching/Diagnostics/CacheTenantMemoryLog.cs` (PR 2) | 90 | 0 | 0 | 0 | Generated bodies run in the quota tests |
 | `Encina.Caching/Tenancy/CacheTenantPolicy.cs`, `TenantCacheUsageTracker.cs` (PR 2) | 100 | 0 | 0 | 0 | Validation and accounting are pure logic driven by unit tests; records and internal types, no guard surface |
-| `Encina.Caching/Tenancy/TenantCacheGovernor.cs`, `ITenantCacheGovernor.cs` (PR 2) | 95 | 0 | 0 | 40 | Every decision is driven by the quota tests; the integration 40 is the Redis test of PR 3 and is set in PR 3, the pull request that adds that test file; internal governor |
+| `Encina.Caching/Tenancy/TenantCacheGovernor.cs` (PR 2) | 95 | 0 | 0 | 40 | Every decision is driven by the quota tests; the integration 40 is the Redis test of PR 3 and is set in PR 3, the pull request that adds that test file; internal governor |
+| `Encina.Caching/Tenancy/ITenantCacheGovernor.cs` (PR 2) | 100 | 0 | 0 | 0 | The value #275 sets for the interface and its result type (the larger applies, `target-ratchet`); the interface has no executable lines of its own beyond the result type already covered by the governor tests |
 | `Encina.Caching/Diagnostics/CachePatternMetrics.TenantPolicies.cs` (PR 2 reason, PR 3 gauge) | 90 | 0 | 0 | 0 | The reason branch runs in the quota tests (PR 2) and the gauge callback in the metrics test (PR 3) |
 | `Encina.Caching/Behaviors/QueryCachingPipelineBehavior.cs` (PR 2) | 98 | 20 | 0 | 0 | The manifest has these exact values today and they are kept; the changed call is unit tested in PR 2 |
 | `Encina.Caching/ServiceCollectionExtensions.cs` (PR 1) | 60 | 30 | 10 | 0 | No per-file row exists on main, so the package targets (unit 60, guard 30, contract 10) apply and are not lowered; the new registration line is run by the DI test |

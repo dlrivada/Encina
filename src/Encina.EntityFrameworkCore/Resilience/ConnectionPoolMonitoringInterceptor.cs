@@ -122,7 +122,7 @@ public sealed partial class ConnectionPoolMonitoringInterceptor : DbConnectionIn
     private static partial class Log
     {
         [LoggerMessage(
-            EventId = 3049,
+            EventId = 20199,
             Level = LogLevel.Warning,
             Message = "Database connection failed.")]
         public static partial void ConnectionFailed(

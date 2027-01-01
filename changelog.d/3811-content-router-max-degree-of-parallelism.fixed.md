@@ -1,0 +1,1 @@
+- `ContentRouterOptions.MaxDegreeOfParallelism` now throws `ArgumentOutOfRangeException` for 0 and for values below -1 when it is set, instead of failing every parallel routing call later (#3811).

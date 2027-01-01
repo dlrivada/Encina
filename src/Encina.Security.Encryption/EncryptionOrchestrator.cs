@@ -300,29 +300,38 @@ internal sealed class EncryptionOrchestrator : IEncryptionOrchestrator
 
         try
         {
-            if (!int.TryParse(parts[2], out var algorithmInt) || !Enum.IsDefined(typeof(EncryptionAlgorithm), algorithmInt))
-            {
-                return null;
-            }
-
-            var algorithm = (EncryptionAlgorithm)algorithmInt;
-            var keyId = parts[3];
-            var nonce = Convert.FromBase64String(parts[4]);
-            var tag = Convert.FromBase64String(parts[5]);
-            var ciphertext = Convert.FromBase64String(parts[6]);
-
-            return new EncryptedValue
-            {
-                Algorithm = algorithm,
-                KeyId = keyId,
-                Nonce = [.. nonce],
-                Tag = [.. tag],
-                Ciphertext = [.. ciphertext]
-            };
+            return ParseEncryptedValueParts(parts);
         }
         catch (FormatException)
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Builds an <see cref="EncryptedValue"/> from the seven already-split envelope parts;
+    /// returns <c>null</c> for an unknown algorithm and throws <see cref="FormatException"/> for invalid Base64.
+    /// </summary>
+    private static EncryptedValue? ParseEncryptedValueParts(string[] parts)
+    {
+        if (!int.TryParse(parts[2], out var algorithmInt) || !Enum.IsDefined(typeof(EncryptionAlgorithm), algorithmInt))
+        {
+            return null;
+        }
+
+        var algorithm = (EncryptionAlgorithm)algorithmInt;
+        var keyId = parts[3];
+        var nonce = Convert.FromBase64String(parts[4]);
+        var tag = Convert.FromBase64String(parts[5]);
+        var ciphertext = Convert.FromBase64String(parts[6]);
+
+        return new EncryptedValue
+        {
+            Algorithm = algorithm,
+            KeyId = keyId,
+            Nonce = [.. nonce],
+            Tag = [.. tag],
+            Ciphertext = [.. ciphertext]
+        };
     }
 }

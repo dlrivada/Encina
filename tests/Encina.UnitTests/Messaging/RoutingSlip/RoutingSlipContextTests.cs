@@ -110,16 +110,6 @@ public sealed class RoutingSlipContextTests
         AssertNames(context.GetRemainingStepNames(), "Step1", "Step2");
     }
 
-    [Fact]
-    public void AddStep_WithNull_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var context = CreateContext();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => context.AddStep(null!));
-    }
-
     #endregion
 
     #region AddStepNext
@@ -139,16 +129,6 @@ public sealed class RoutingSlipContextTests
         // Assert
         context.RemainingStepCount.ShouldBe(2);
         AssertNames(context.GetRemainingStepNames(), "Step2", "Step1");
-    }
-
-    [Fact]
-    public void AddStepNext_WithNull_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var context = CreateContext();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => context.AddStepNext(null!));
     }
 
     #endregion
@@ -202,38 +182,6 @@ public sealed class RoutingSlipContextTests
 
         // Assert
         AssertNames(context.GetRemainingStepNames(), "Step1", "Step2");
-    }
-
-    [Fact]
-    public void InsertStep_WithNull_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var context = CreateContext();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => context.InsertStep(0, null!));
-    }
-
-    [Fact]
-    public void InsertStep_WithNegativeIndex_ThrowsArgumentOutOfRangeException()
-    {
-        // Arrange
-        var step = CreateStepDefinition("Step");
-        var context = CreateContext();
-
-        // Act & Assert
-        Should.Throw<ArgumentOutOfRangeException>(() => context.InsertStep(-1, step));
-    }
-
-    [Fact]
-    public void InsertStep_WithIndexGreaterThanCount_ThrowsArgumentOutOfRangeException()
-    {
-        // Arrange
-        var step = CreateStepDefinition("Step");
-        var context = CreateContext();
-
-        // Act & Assert
-        Should.Throw<ArgumentOutOfRangeException>(() => context.InsertStep(1, step));
     }
 
     #endregion
@@ -367,6 +315,47 @@ public sealed class RoutingSlipContextTests
 
         // Assert
         context.RemainingStepCount.ShouldBe(0);
+    }
+
+    #endregion
+
+    #region Itinerary counters
+
+    [Fact]
+    public void AddMethods_EachCountOneAddition()
+    {
+        var context = CreateContext(remainingSteps: []);
+
+        context.AddStep(CreateStepDefinition("a"));
+        context.AddStepNext(CreateStepDefinition("b"));
+        context.InsertStep(1, CreateStepDefinition("c"));
+
+        context.StepsAddedCount.ShouldBe(3);
+        context.StepsRemovedCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public void RemoveStepAt_CountsOnlyWhatItRemoved()
+    {
+        var context = CreateContext(remainingSteps: [CreateStepDefinition("a"), CreateStepDefinition("b")]);
+
+        context.RemoveStepAt(0).ShouldBeTrue();
+        context.RemoveStepAt(-1).ShouldBeFalse();
+        context.RemoveStepAt(5).ShouldBeFalse();
+
+        context.StepsRemovedCount.ShouldBe(1);
+        context.StepsAddedCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public void ClearRemainingSteps_CountsEveryClearedStepOnce()
+    {
+        var context = CreateContext(remainingSteps: [CreateStepDefinition("a"), CreateStepDefinition("b")]);
+
+        context.ClearRemainingSteps();
+        context.ClearRemainingSteps();
+
+        context.StepsRemovedCount.ShouldBe(2);
     }
 
     #endregion

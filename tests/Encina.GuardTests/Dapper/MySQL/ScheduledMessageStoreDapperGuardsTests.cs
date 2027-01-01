@@ -75,4 +75,102 @@ public class ScheduledMessageStoreDapperGuardsTests
         var ex = await Should.ThrowAsync<ArgumentNullException>(act);
         ex.ParamName.ShouldBe("errorMessage");
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Constructor_BlankTableName_ThrowsArgumentException(string tableName)
+    {
+        var connection = Substitute.For<IDbConnection>();
+
+        var act = () => new ScheduledMessageStoreDapper(connection, tableName);
+
+        Should.Throw<ArgumentException>(act).ParamName.ShouldBe("tableName");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task MarkAsFailedAsync_BlankErrorMessage_ThrowsArgumentException(string errorMessage)
+    {
+        var store = CreateStore();
+
+        var act = () => store.MarkAsFailedAsync(Guid.NewGuid(), errorMessage, null);
+
+        (await Should.ThrowAsync<ArgumentException>(act)).ParamName.ShouldBe("errorMessage");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task GetDueMessagesAsync_InvalidBatchSize_ThrowsArgumentException(int batchSize)
+    {
+        var store = CreateStore();
+
+        var act = () => store.GetDueMessagesAsync(batchSize, 3);
+
+        (await Should.ThrowAsync<ArgumentException>(act)).ParamName.ShouldBe("batchSize");
+    }
+
+    [Fact]
+    public async Task GetDueMessagesAsync_NegativeMaxRetries_ThrowsArgumentException()
+    {
+        var store = CreateStore();
+
+        var act = () => store.GetDueMessagesAsync(10, -1);
+
+        (await Should.ThrowAsync<ArgumentException>(act)).ParamName.ShouldBe("maxRetries");
+    }
+
+    [Fact]
+    public async Task MarkAsProcessedAsync_EmptyMessageId_ThrowsArgumentException()
+    {
+        var store = CreateStore();
+
+        var act = () => store.MarkAsProcessedAsync(Guid.Empty);
+
+        (await Should.ThrowAsync<ArgumentException>(act)).ParamName.ShouldBe("messageId");
+    }
+
+    [Fact]
+    public async Task MarkAsFailedAsync_EmptyMessageId_ThrowsArgumentException()
+    {
+        var store = CreateStore();
+
+        var act = () => store.MarkAsFailedAsync(Guid.Empty, "Error", null);
+
+        (await Should.ThrowAsync<ArgumentException>(act)).ParamName.ShouldBe("messageId");
+    }
+
+    [Fact]
+    public async Task RescheduleRecurringMessageAsync_EmptyMessageId_ThrowsArgumentException()
+    {
+        var store = CreateStore();
+
+        var act = () => store.RescheduleRecurringMessageAsync(Guid.Empty, DateTime.UtcNow.AddHours(1));
+
+        (await Should.ThrowAsync<ArgumentException>(act)).ParamName.ShouldBe("messageId");
+    }
+
+    [Fact]
+    public async Task RescheduleRecurringMessageAsync_PastScheduledTime_ThrowsArgumentException()
+    {
+        var store = CreateStore();
+
+        var act = () => store.RescheduleRecurringMessageAsync(Guid.NewGuid(), DateTime.UtcNow.AddHours(-1));
+
+        (await Should.ThrowAsync<ArgumentException>(act)).ParamName.ShouldBe("nextScheduledAtUtc");
+    }
+
+    [Fact]
+    public async Task CancelAsync_EmptyMessageId_ThrowsArgumentException()
+    {
+        var store = CreateStore();
+
+        var act = () => store.CancelAsync(Guid.Empty);
+
+        (await Should.ThrowAsync<ArgumentException>(act)).ParamName.ShouldBe("messageId");
+    }
+
+    private static ScheduledMessageStoreDapper CreateStore() => new(Substitute.For<IDbConnection>());
 }

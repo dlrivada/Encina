@@ -60,17 +60,6 @@ public class DefaultPseudonymizerTests
     #region Constructor Tests
 
     [Fact]
-    public void Constructor_NullKeyProvider_ThrowsArgumentNullException()
-    {
-        // Act
-        var act = () => new DefaultPseudonymizer(null!);
-
-        // Assert
-        Should.Throw<ArgumentNullException>(act)
-            .ParamName.ShouldBe("keyProvider");
-    }
-
-    [Fact]
     public void Constructor_ValidKeyProvider_DoesNotThrow()
     {
         // Arrange
@@ -183,37 +172,6 @@ public class DefaultPseudonymizerTests
         person.Age.ShouldBe(30);
     }
 
-    [Fact]
-    public async Task PseudonymizeAsync_NullData_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var keyProvider = CreateMockKeyProvider();
-        var sut = new DefaultPseudonymizer(keyProvider);
-
-        // Act
-        var act = async () => await sut.PseudonymizeAsync<TestPerson>(null!, TestKeyId);
-
-        // Assert
-        (await Should.ThrowAsync<ArgumentNullException>(act))
-            .ParamName.ShouldBe("data");
-    }
-
-    [Fact]
-    public async Task PseudonymizeAsync_NullKeyId_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var keyProvider = CreateMockKeyProvider();
-        var sut = new DefaultPseudonymizer(keyProvider);
-        var person = new TestPerson { Name = "John", Email = "john@test.com", Age = 30 };
-
-        // Act
-        var act = async () => await sut.PseudonymizeAsync(person, null!);
-
-        // Assert
-        (await Should.ThrowAsync<ArgumentNullException>(act))
-            .ParamName.ShouldBe("keyId");
-    }
-
     #endregion
 
     #region DepseudonymizeAsync Tests
@@ -309,21 +267,6 @@ public class DefaultPseudonymizerTests
         error.GetCode().Match(
             Some: code => code.ShouldBe(AnonymizationErrors.KeyNotFoundCode),
             None: () => Assert.Fail("Expected error code"));
-    }
-
-    [Fact]
-    public async Task DepseudonymizeAsync_NullData_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var keyProvider = CreateMockKeyProvider();
-        var sut = new DefaultPseudonymizer(keyProvider);
-
-        // Act
-        var act = async () => await sut.DepseudonymizeAsync<TestPerson>(null!, TestKeyId);
-
-        // Assert
-        (await Should.ThrowAsync<ArgumentNullException>(act))
-            .ParamName.ShouldBe("data");
     }
 
     #endregion
@@ -458,22 +401,6 @@ public class DefaultPseudonymizerTests
             None: () => Assert.Fail("Expected error code"));
     }
 
-    [Fact]
-    public async Task PseudonymizeValueAsync_NullValue_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var keyProvider = CreateMockKeyProvider();
-        var sut = new DefaultPseudonymizer(keyProvider);
-
-        // Act
-        var act = async () => await sut.PseudonymizeValueAsync(
-            null!, TestKeyId, PseudonymizationAlgorithm.Aes256Gcm);
-
-        // Assert
-        (await Should.ThrowAsync<ArgumentNullException>(act))
-            .ParamName.ShouldBe("value");
-    }
-
     #endregion
 
     #region DepseudonymizeValueAsync Tests
@@ -563,21 +490,6 @@ public class DefaultPseudonymizerTests
         error.GetCode().Match(
             Some: code => code.ShouldBe(AnonymizationErrors.KeyNotFoundCode),
             None: () => Assert.Fail("Expected error code"));
-    }
-
-    [Fact]
-    public async Task DepseudonymizeValueAsync_NullPseudonym_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var keyProvider = CreateMockKeyProvider();
-        var sut = new DefaultPseudonymizer(keyProvider);
-
-        // Act
-        var act = async () => await sut.DepseudonymizeValueAsync(null!, TestKeyId);
-
-        // Assert
-        (await Should.ThrowAsync<ArgumentNullException>(act))
-            .ParamName.ShouldBe("pseudonym");
     }
 
     #endregion

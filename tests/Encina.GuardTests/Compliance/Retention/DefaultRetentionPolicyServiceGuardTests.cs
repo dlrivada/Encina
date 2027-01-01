@@ -18,10 +18,11 @@ public sealed class DefaultRetentionPolicyServiceGuardTests
     private readonly IReadModelRepository<RetentionPolicyReadModel> _readModelRepository =
         Substitute.For<IReadModelRepository<RetentionPolicyReadModel>>();
 
-    private readonly ICacheProvider _cache = Substitute.For<ICacheProvider>();
-
     private readonly IOptions<RetentionOptions> _options =
-        Substitute.For<IOptions<RetentionOptions>>();
+        Options.Create(new RetentionOptions());
+
+    private readonly IRequestContextAccessor _requestContextAccessor =
+        Substitute.For<IRequestContextAccessor>();
 
     private readonly TimeProvider _timeProvider = TimeProvider.System;
 
@@ -39,10 +40,10 @@ public sealed class DefaultRetentionPolicyServiceGuardTests
         var act = () => new DefaultRetentionPolicyService(
             null!,
             _readModelRepository,
-            _cache,
             _options,
             _timeProvider,
-            _logger);
+            _logger,
+            _requestContextAccessor);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("repository");
     }
@@ -56,29 +57,12 @@ public sealed class DefaultRetentionPolicyServiceGuardTests
         var act = () => new DefaultRetentionPolicyService(
             _repository,
             null!,
-            _cache,
             _options,
             _timeProvider,
-            _logger);
+            _logger,
+            _requestContextAccessor);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("readModelRepository");
-    }
-
-    /// <summary>
-    /// Verifies that the constructor throws ArgumentNullException when cache is null.
-    /// </summary>
-    [Fact]
-    public void Constructor_NullCache_ThrowsArgumentNullException()
-    {
-        var act = () => new DefaultRetentionPolicyService(
-            _repository,
-            _readModelRepository,
-            null!,
-            _options,
-            _timeProvider,
-            _logger);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("cache");
     }
 
     /// <summary>
@@ -90,10 +74,10 @@ public sealed class DefaultRetentionPolicyServiceGuardTests
         var act = () => new DefaultRetentionPolicyService(
             _repository,
             _readModelRepository,
-            _cache,
             null!,
             _timeProvider,
-            _logger);
+            _logger,
+            _requestContextAccessor);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("options");
     }
@@ -107,10 +91,10 @@ public sealed class DefaultRetentionPolicyServiceGuardTests
         var act = () => new DefaultRetentionPolicyService(
             _repository,
             _readModelRepository,
-            _cache,
             _options,
             null!,
-            _logger);
+            _logger,
+            _requestContextAccessor);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("timeProvider");
     }
@@ -124,10 +108,68 @@ public sealed class DefaultRetentionPolicyServiceGuardTests
         var act = () => new DefaultRetentionPolicyService(
             _repository,
             _readModelRepository,
-            _cache,
             _options,
             _timeProvider,
+            null!,
+            _requestContextAccessor);
+
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
+    }
+
+    [Fact]
+    public void Constructor_NullRequestContextAccessor_ThrowsArgumentNullException()
+    {
+        var act = () => new DefaultRetentionPolicyService(
+            _repository,
+            _readModelRepository,
+            _options,
+            _timeProvider,
+            _logger,
             null!);
+
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("requestContextAccessor");
+    }
+
+    [Fact]
+    public void Constructor_NullTenancySignals_Succeeds()
+    {
+        var sut = new DefaultRetentionPolicyService(
+            _repository,
+            _readModelRepository,
+            _options,
+            _timeProvider,
+            _logger,
+            _requestContextAccessor,
+            tenantProvider: null,
+            multiTenancy: null);
+
+        sut.ShouldNotBeNull();
+    }
+
+    #endregion
+
+    #region RetentionTenantScope Guards
+
+    [Fact]
+    public void TenantScope_NullRequestContextAccessor_ThrowsArgumentNullException()
+    {
+        var act = () => new RetentionTenantScope(null!, new RetentionOptions(), false, _logger);
+
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("requestContextAccessor");
+    }
+
+    [Fact]
+    public void TenantScope_NullOptions_ThrowsArgumentNullException()
+    {
+        var act = () => new RetentionTenantScope(_requestContextAccessor, null!, false, _logger);
+
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("options");
+    }
+
+    [Fact]
+    public void TenantScope_NullLogger_ThrowsArgumentNullException()
+    {
+        var act = () => new RetentionTenantScope(_requestContextAccessor, new RetentionOptions(), false, null!);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
     }

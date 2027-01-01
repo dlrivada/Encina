@@ -40,7 +40,7 @@ public sealed class SecurityContext : ISecurityContext
         var opts = options ?? new SecurityOptions();
 
         User = principal;
-        IsAuthenticated = principal?.Identity?.IsAuthenticated ?? false;
+        IsAuthenticated = IsPrincipalAuthenticated(principal);
 
         if (principal is null)
         {
@@ -51,22 +51,30 @@ public sealed class SecurityContext : ISecurityContext
             return;
         }
 
-        UserId = principal.FindFirst(opts.UserIdClaimType)?.Value
-              ?? principal.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-
+        UserId = ResolveUserId(principal, opts);
         TenantId = principal.FindFirst(opts.TenantIdClaimType)?.Value;
-
-        Roles = principal.FindAll(opts.RoleClaimType)
-            .Concat(principal.FindAll(ClaimTypes.Role))
-            .Select(c => c.Value)
-            .Where(v => !string.IsNullOrEmpty(v))
-            .ToImmutableHashSet(StringComparer.OrdinalIgnoreCase);
-
-        Permissions = principal.FindAll(opts.PermissionClaimType)
-            .Select(c => c.Value)
-            .Where(v => !string.IsNullOrEmpty(v))
-            .ToImmutableHashSet(StringComparer.OrdinalIgnoreCase);
+        Roles = ResolveRoles(principal, opts);
+        Permissions = ResolvePermissions(principal, opts);
     }
+
+    private static bool IsPrincipalAuthenticated(ClaimsPrincipal? principal)
+        => principal?.Identity?.IsAuthenticated ?? false;
+
+    private static string? ResolveUserId(ClaimsPrincipal principal, SecurityOptions opts)
+        => principal.FindFirst(opts.UserIdClaimType)?.Value
+        ?? principal.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+    private static ImmutableHashSet<string> ResolveRoles(ClaimsPrincipal principal, SecurityOptions opts)
+        => ToValueSet(principal.FindAll(opts.RoleClaimType).Concat(principal.FindAll(ClaimTypes.Role)));
+
+    private static ImmutableHashSet<string> ResolvePermissions(ClaimsPrincipal principal, SecurityOptions opts)
+        => ToValueSet(principal.FindAll(opts.PermissionClaimType));
+
+    private static ImmutableHashSet<string> ToValueSet(IEnumerable<Claim> claims)
+        => claims
+            .Select(c => c.Value)
+            .Where(v => !string.IsNullOrEmpty(v))
+            .ToImmutableHashSet(StringComparer.OrdinalIgnoreCase);
 
     /// <inheritdoc />
     public ClaimsPrincipal? User { get; }

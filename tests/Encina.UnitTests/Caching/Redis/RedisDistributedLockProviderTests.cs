@@ -38,27 +38,6 @@ public sealed class RedisDistributedLockProviderTests
     #region Constructor Tests
 
     [Fact]
-    public void Constructor_WithNullConnection_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new RedisDistributedLockProvider(null!, Options.Create(_options), _logger));
-    }
-
-    [Fact]
-    public void Constructor_WithNullOptions_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new RedisDistributedLockProvider(_connectionMultiplexer, null!, _logger));
-    }
-
-    [Fact]
-    public void Constructor_WithNullLogger_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new RedisDistributedLockProvider(_connectionMultiplexer, Options.Create(_options), null!));
-    }
-
-    [Fact]
     public void Constructor_WithValidParameters_CreatesInstance()
     {
         var provider = CreateProvider();
@@ -68,15 +47,6 @@ public sealed class RedisDistributedLockProviderTests
     #endregion
 
     #region TryAcquireAsync Tests
-
-    [Fact]
-    public async Task TryAcquireAsync_WithNullResource_ThrowsArgumentNullException()
-    {
-        var provider = CreateProvider();
-
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            provider.TryAcquireAsync(null!, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100), CancellationToken.None));
-    }
 
     [Fact]
     public async Task TryAcquireAsync_WithCancellationRequested_ThrowsOperationCanceledException()
@@ -197,7 +167,7 @@ public sealed class RedisDistributedLockProviderTests
 
         // Assert - the failure is logged by exception type only, never by its message
         var entry = logger.Collector.GetSnapshot().Single(r => r.Level == LogLevel.Warning);
-        entry.Id.Id.ShouldBe(3615);
+        entry.Id.Id.ShouldBe(30115);
         entry.Message.ShouldContain("resource: resource ");
         entry.Message.ShouldContain(nameof(RedisConnectionException));
         entry.Message.ShouldNotContain("connection lost");
@@ -227,15 +197,6 @@ public sealed class RedisDistributedLockProviderTests
     #endregion
 
     #region IsLockedAsync Tests
-
-    [Fact]
-    public async Task IsLockedAsync_WithNullResource_ThrowsArgumentNullException()
-    {
-        var provider = CreateProvider();
-
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            provider.IsLockedAsync(null!, CancellationToken.None));
-    }
 
     [Fact]
     public async Task IsLockedAsync_WithCancellationRequested_ThrowsOperationCanceledException()
@@ -277,15 +238,6 @@ public sealed class RedisDistributedLockProviderTests
     #endregion
 
     #region ExtendAsync Tests
-
-    [Fact]
-    public async Task ExtendAsync_WithNullResource_ThrowsArgumentNullException()
-    {
-        var provider = CreateProvider();
-
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            provider.ExtendAsync(null!, TimeSpan.FromSeconds(30), CancellationToken.None));
-    }
 
     [Fact]
     public async Task ExtendAsync_WithCancellationRequested_ThrowsOperationCanceledException()

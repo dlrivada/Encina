@@ -140,37 +140,7 @@ public sealed class BulkheadManager : IBulkheadManager, IDisposable
 
             try
             {
-                // Try to acquire with timeout
-                var timeout = TimeSpan.FromMilliseconds(config.QueueTimeoutMs);
-                using var timeoutCts = new CancellationTokenSource(timeout);
-                using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(
-                    cancellationToken, timeoutCts.Token);
-
-                bool acquired;
-                try
-                {
-                    acquired = await _semaphore.WaitAsync(timeout, linkedCts.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
-                {
-                    Interlocked.Increment(ref _totalRejected);
-                    return BulkheadAcquireResult.RejectedQueueTimeout(GetMetrics());
-                }
-                catch (OperationCanceledException)
-                {
-                    Interlocked.Increment(ref _totalRejected);
-                    return BulkheadAcquireResult.RejectedCancelled(GetMetrics());
-                }
-
-                if (!acquired)
-                {
-                    Interlocked.Increment(ref _totalRejected);
-                    return BulkheadAcquireResult.RejectedQueueTimeout(GetMetrics());
-                }
-
-                Interlocked.Increment(ref _totalAcquired);
-                var releaser = new BulkheadReleaser(_semaphore);
-                return BulkheadAcquireResult.Acquired(releaser, GetMetrics());
+                return await WaitForPermitAsync(config, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
@@ -180,6 +150,43 @@ public sealed class BulkheadManager : IBulkheadManager, IDisposable
                     Interlocked.Decrement(ref _currentQueuedCount);
                 }
             }
+        }
+
+        private async ValueTask<BulkheadAcquireResult> WaitForPermitAsync(
+            BulkheadAttribute config,
+            CancellationToken cancellationToken)
+        {
+            // Try to acquire with timeout
+            var timeout = TimeSpan.FromMilliseconds(config.QueueTimeoutMs);
+            using var timeoutCts = new CancellationTokenSource(timeout);
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken, timeoutCts.Token);
+
+            bool acquired;
+            try
+            {
+                acquired = await _semaphore.WaitAsync(timeout, linkedCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
+            {
+                Interlocked.Increment(ref _totalRejected);
+                return BulkheadAcquireResult.RejectedQueueTimeout(GetMetrics());
+            }
+            catch (OperationCanceledException)
+            {
+                Interlocked.Increment(ref _totalRejected);
+                return BulkheadAcquireResult.RejectedCancelled(GetMetrics());
+            }
+
+            if (!acquired)
+            {
+                Interlocked.Increment(ref _totalRejected);
+                return BulkheadAcquireResult.RejectedQueueTimeout(GetMetrics());
+            }
+
+            Interlocked.Increment(ref _totalAcquired);
+            var releaser = new BulkheadReleaser(_semaphore);
+            return BulkheadAcquireResult.Acquired(releaser, GetMetrics());
         }
 
         public BulkheadMetrics GetMetrics()

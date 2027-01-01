@@ -1,0 +1,1 @@
+- Encina.OpenTelemetry: the messaging enricher pipeline behavior registered by `AddEncinaOpenTelemetry` is declared `[StreamNeutral]`, so applications that add it are no longer refused on every `IEncina.Stream` call (#5002).

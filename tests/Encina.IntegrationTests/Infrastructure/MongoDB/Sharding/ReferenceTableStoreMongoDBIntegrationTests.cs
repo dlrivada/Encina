@@ -11,7 +11,8 @@ using Xunit;
 namespace Encina.IntegrationTests.Infrastructure.MongoDB.Sharding;
 
 /// <summary>
-/// Integration tests for <see cref="ReferenceTableStoreMongoDB"/> using real MongoDB via Testcontainers.
+/// Integration tests for <see cref="ReferenceTableStoreMongoDB"/> and
+/// <see cref="ReferenceTableStoreFactoryMongoDB"/> using real MongoDB via Testcontainers.
 /// </summary>
 [Collection(MongoDbTestCollection.Name)]
 [Trait("Category", "Integration")]
@@ -296,6 +297,134 @@ public sealed class ReferenceTableStoreMongoDBIntegrationTests : IAsyncLifetime
         hash2.ShouldNotBeNull();
         hash1.ShouldNotBe(hash2);
     }
+
+    #endregion
+
+    #region Factory Tests
+
+    [Fact]
+    public async Task Factory_CreateForShard_ShouldReturnWorkingStore()
+    {
+        SkipIfNotAvailable();
+        var databaseName = NewShardDatabaseName();
+        using var factory = new ReferenceTableStoreFactoryMongoDB();
+
+        try
+        {
+            // Act
+            var store = factory.CreateForShard(ShardConnectionString(databaseName));
+            var upserted = await store.UpsertAsync(
+                new[] { new ReferenceCountry { Id = "PT", Name = "Portugal", IsoCode = "PRT" } });
+            var read = await store.GetAllAsync<ReferenceCountry>();
+
+            // Assert
+            store.ShouldBeOfType<ReferenceTableStoreMongoDB>();
+            upserted.ShouldBeSuccess().ShouldBe(1);
+            var country = read.ShouldBeSuccess().ShouldHaveSingleItem();
+            country.Id.ShouldBe("PT");
+            country.Name.ShouldBe("Portugal");
+            country.IsoCode.ShouldBe("PRT");
+        }
+        finally
+        {
+            await _fixture.Client!.DropDatabaseAsync(databaseName);
+        }
+    }
+
+    [Fact]
+    public async Task Factory_CreatedStores_ShouldWriteAndReadOnlyTheirOwnDatabase()
+    {
+        SkipIfNotAvailable();
+        var database1 = NewShardDatabaseName();
+        var database2 = NewShardDatabaseName();
+        using var factory = new ReferenceTableStoreFactoryMongoDB();
+
+        try
+        {
+            var store1 = factory.CreateForShard(ShardConnectionString(database1));
+            var store2 = factory.CreateForShard(ShardConnectionString(database2));
+
+            // Act
+            var upserted1 = await store1.UpsertAsync(
+                new[] { new ReferenceCountry { Id = "A1", Name = "Alpha", IsoCode = "ALP" } });
+            var upserted2 = await store2.UpsertAsync(
+                new[] { new ReferenceCountry { Id = "B1", Name = "Beta", IsoCode = "BET" } });
+
+            // Assert
+            upserted1.ShouldBeSuccess().ShouldBe(1);
+            upserted2.ShouldBeSuccess().ShouldBe(1);
+
+            var country1 = (await store1.GetAllAsync<ReferenceCountry>()).ShouldBeSuccess().ShouldHaveSingleItem();
+            var country2 = (await store2.GetAllAsync<ReferenceCountry>()).ShouldBeSuccess().ShouldHaveSingleItem();
+            country1.Id.ShouldBe("A1");
+            country1.Name.ShouldBe("Alpha");
+            country2.Id.ShouldBe("B1");
+            country2.Name.ShouldBe("Beta");
+
+            // Read each database directly, so the isolation does not rely on the store under test.
+            var document1 = (await ReadDatabaseAsync(database1)).ShouldHaveSingleItem();
+            var document2 = (await ReadDatabaseAsync(database2)).ShouldHaveSingleItem();
+            document1.Id.ShouldBe("A1");
+            document1.Name.ShouldBe("Alpha");
+            document2.Id.ShouldBe("B1");
+            document2.Name.ShouldBe("Beta");
+        }
+        finally
+        {
+            await _fixture.Client!.DropDatabaseAsync(database1);
+            await _fixture.Client!.DropDatabaseAsync(database2);
+        }
+    }
+
+    [Fact]
+    public async Task Factory_CreateForShard_WithoutDatabaseName_ShouldUseEncinaDatabase()
+    {
+        SkipIfNotAvailable();
+        const string defaultDatabaseName = "encina";
+        var collection = _fixture.Client!.GetDatabase(defaultDatabaseName)
+            .GetCollection<ReferenceCountry>(nameof(ReferenceCountry));
+        await collection.DeleteManyAsync(Builders<ReferenceCountry>.Filter.Empty);
+        using var factory = new ReferenceTableStoreFactoryMongoDB();
+
+        try
+        {
+            // Act
+            var store = factory.CreateForShard(ShardConnectionString(databaseName: null));
+            var upserted = await store.UpsertAsync(
+                new[] { new ReferenceCountry { Id = "NO", Name = "Norway", IsoCode = "NOR" } });
+
+            // Assert
+            upserted.ShouldBeSuccess().ShouldBe(1);
+            var country = (await ReadDatabaseAsync(defaultDatabaseName)).ShouldHaveSingleItem();
+            country.Id.ShouldBe("NO");
+            country.Name.ShouldBe("Norway");
+        }
+        finally
+        {
+            await collection.DeleteManyAsync(Builders<ReferenceCountry>.Filter.Empty);
+        }
+    }
+
+    private static string NewShardDatabaseName() => $"reftable_shard_{Guid.NewGuid():N}";
+
+    private string ShardConnectionString(string? databaseName)
+    {
+        // The container user lives in "admin"; without authSource the driver would authenticate
+        // against the database named in the connection string.
+        var builder = new MongoUrlBuilder(_fixture.ConnectionString)
+        {
+            DatabaseName = databaseName,
+            AuthenticationSource = "admin"
+        };
+
+        return builder.ToMongoUrl().ToString();
+    }
+
+    private async Task<List<ReferenceCountry>> ReadDatabaseAsync(string databaseName) =>
+        await _fixture.Client!.GetDatabase(databaseName)
+            .GetCollection<ReferenceCountry>(nameof(ReferenceCountry))
+            .Find(Builders<ReferenceCountry>.Filter.Empty)
+            .ToListAsync();
 
     #endregion
 }

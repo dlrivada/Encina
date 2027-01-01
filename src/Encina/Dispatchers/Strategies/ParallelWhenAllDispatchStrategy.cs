@@ -5,7 +5,8 @@ namespace Encina.Dispatchers.Strategies;
 
 /// <summary>
 /// Dispatches notifications to all handlers in parallel, waiting for all to complete.
-/// Errors are aggregated into a single <see cref="EncinaError"/> containing all failure details.
+/// Several errors are aggregated into a single <see cref="EncinaError"/> that carries each handler's
+/// type and error code, never its message; a single error is returned unchanged.
 /// </summary>
 /// <remarks>
 /// <para>Suitable when all handlers must attempt execution regardless of individual failures.</para>
@@ -107,6 +108,7 @@ internal sealed class ParallelWhenAllDispatchStrategy : INotificationDispatchStr
         {
             var error = EncinaErrors.Create(
                 EncinaErrorCodes.NotificationCancelled,
+                ErrorCategory.Cancelled,
                 $"Handler {handler.GetType().Name} was cancelled.",
                 ex);
             return (handler, Left<EncinaError, Unit>(error)); // NOSONAR S6966: LanguageExt Left is a pure function
@@ -115,6 +117,7 @@ internal sealed class ParallelWhenAllDispatchStrategy : INotificationDispatchStr
         {
             var error = EncinaErrors.FromException(
                 EncinaErrorCodes.NotificationException,
+                ErrorCategory.Internal,
                 ex,
                 $"Handler {handler.GetType().Name} threw an unexpected exception.");
             return (handler, Left<EncinaError, Unit>(error)); // NOSONAR S6966: LanguageExt Left is a pure function
@@ -135,8 +138,8 @@ internal sealed class ParallelWhenAllDispatchStrategy : INotificationDispatchStr
         var errorDetails = errors.Select(e => new Dictionary<string, object?>
         {
             ["handler"] = e.Handler.GetType().FullName,
-            ["code"] = e.Error.GetEncinaCode(),
-            ["message"] = e.Error.Message
+            // Only the code: EncinaError.Message can carry personal data (#2112).
+            ["code"] = e.Error.GetCode().IfNone("encina.unknown")
         }).ToList();
 
         var metadata = new Dictionary<string, object?>
@@ -149,6 +152,7 @@ internal sealed class ParallelWhenAllDispatchStrategy : INotificationDispatchStr
 
         return EncinaErrors.Create(
             EncinaErrorCodes.NotificationMultipleFailures,
+            ErrorCategory.Internal, // the derived category comes with #4246
             message,
             details: metadata);
     }

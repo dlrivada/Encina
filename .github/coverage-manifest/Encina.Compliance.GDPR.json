@@ -136,7 +136,13 @@
         "unit"
       ],
       "defaultRule": "*Errors.cs",
-      "reason": "Static error factory methods"
+      "reason": "Static error factory methods",
+      "targets": {
+        "unit": 100
+      },
+      "justifications": {
+        "unit": "The category tests call the serialization-failed factory and assert code, category and status."
+      }
     },
     "Export/RoPAExportMetadata.cs": {
       "defaultTests": [
@@ -195,11 +201,11 @@
       "reason": "Static error factory methods",
       "targets": {
         "unit": 100,
-        "guard": 20
+        "guard": 26
       },
       "justifications": {
         "unit": "Unit tests build every factory, including ProcessingActivityStoreError with an exception (measured 100%).",
-        "guard": "Guard tests cover the null checks of the exception-taking factory (measured 20.9%)."
+        "guard": "Guard tests reach the null checks and the RegistryLookupFailed requestType and innerError checks (measured 27.32% in Release); the other error factories are covered by the unit tests."
       }
     },
     "GDPROptions.cs": {

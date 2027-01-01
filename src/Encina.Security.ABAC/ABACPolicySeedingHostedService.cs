@@ -23,7 +23,7 @@ namespace Encina.Security.ABAC;
 /// records <c>service:encina.abac.policy-seeding</c> as the actor of every seeded change. When the
 /// scope cannot be opened, a cancelled start surfaces as <see cref="OperationCanceledException"/>
 /// and any other refusal as <see cref="InvalidOperationException"/> carrying the error code only.
-/// EventId 9096 logs the summary (seeded and total counts).
+/// EventId 51646 logs the summary (seeded and total counts).
 /// </para>
 /// <para>
 /// The service is automatically registered when either seed list contains entries
@@ -200,9 +200,9 @@ internal sealed partial class ABACPolicySeedingHostedService : IHostedService
             $"ABAC seeding failed for {kind} '{id}' with error code '{errorCode}'; the application cannot start with a partial policy set.");
     }
 
-    // EventId 9096 (see EventIdRanges.SecurityABAC): the seeding summary. Counts only.
+    // EventId 51646 (see EventIdRanges.SecurityABAC): the seeding summary. Counts only.
     [LoggerMessage(
-        EventId = 9096,
+        EventId = 51646,
         Level = LogLevel.Information,
         Message = "ABAC policy seeding completed under the built-in service identity: {SeededPolicySets}/{TotalPolicySets} policy set(s), {SeededPolicies}/{TotalPolicies} standalone policy(ies)")]
     private static partial void LogSeedingCompleted(

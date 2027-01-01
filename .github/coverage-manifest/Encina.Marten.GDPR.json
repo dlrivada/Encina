@@ -25,7 +25,15 @@
         "guard"
       ],
       "defaultRule": "*Provider.cs",
-      "reason": "Provider implementation with mockeable deps"
+      "reason": "Provider implementation with mockeable deps",
+      "targets": {
+        "unit": 0,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "Public interface that declares members with no bodies, so it holds no executable statement.",
+        "guard": "Public interface that declares members with no bodies, so no method or constructor with a body takes a reference-type parameter."
+      }
     },
     "Attributes/CryptoShreddedAttribute.cs": {
       "defaultTests": [
@@ -88,7 +96,15 @@
         "unit"
       ],
       "defaultRule": "*Errors.cs",
-      "reason": "Static error factory methods"
+      "reason": "Static error factory methods",
+      "targets": {
+        "unit": 100,
+        "guard": 72
+      },
+      "justifications": {
+        "unit": "The error category tests call every factory and assert code, category and HTTP status; measured 100%.",
+        "guard": "Guard tests reach the factories through the key provider and engine argument checks, including deletion without keys; measured 72.31%."
+      }
     },
     "CryptoShreddingOptions.cs": {
       "defaultTests": [
@@ -124,7 +140,7 @@
         "unit": 94
       },
       "justifications": {
-        "unit": "Unit tests start the validator over real Marten options for every infrastructure problem including the locator rule in both registration orders; the uncovered lines are the type-load-failure and polymorphic-contract branches of the scan (measured 94.96%)."
+        "unit": "Unit tests start the validator over real Marten options for every infrastructure problem including the locator rule in both registration orders, and the key-store rule (the in-memory store fails outside Development, warns in Development, and PostgreSQL passes, with ValidateOnStartup off), covered by InMemoryKeyStoreStartupTests; the uncovered lines are the type-load-failure and polymorphic-contract branches of the scan (measured 95.21%)."
       }
     },
     "CryptoShreddingValidationDescriptor.cs": {
@@ -170,14 +186,36 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 42,
+        "contract": 92,
+        "integration": 89
+      },
+      "justifications": {
+        "unit": "Unit tests cover success, key-store failure, already-forgotten subject and the origin refusal (measured 100.00%).",
+        "guard": "Guard tests reach the argument checks and the refusal of a location that is not from the event store (measured 42.86%).",
+        "contract": "Contract tests run the strategy against the in-memory key provider (measured 92.86%).",
+        "integration": "Integration tests erase subjects in a real PostgreSQL store (measured 89.29%)."
+      }
     },
     "Erasure/CryptoShredRoutingErasureStrategy.cs": {
       "defaultTests": [
         "unit"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 87,
+        "integration": 68
+      },
+      "justifications": {
+        "unit": "Unit tests drive every route: event store, application store with and without inner strategy, undefined origin (measured 100.00%).",
+        "guard": "Guard tests resolve the router through AddEncinaMartenGdpr and reach the null check and the unroutable locations (measured 87.50%).",
+        "integration": "Integration tests resolve the router from the container and erase through it (measured 68.75%)."
+      }
     },
     "Events/SubjectForgottenEvent.cs": {
       "defaultTests": [
@@ -209,7 +247,21 @@
         "guard"
       ],
       "defaultRule": "*Provider.cs",
-      "reason": "Provider implementation with mockeable deps"
+      "reason": "Provider implementation with mockeable deps",
+      "targets": {
+        "unit": 86,
+        "guard": 79,
+        "contract": 77,
+        "property": 78,
+        "integration": 49
+      },
+      "justifications": {
+        "unit": "Unit tests run every operation including the no-keys and forgotten paths; the rest is cancellation and catch branches (measured 86.81%).",
+        "guard": "Guard and happy-path guard tests cover the argument checks and the main flows including deletion without keys (measured 79.67%).",
+        "contract": "The provider contract tests create, rotate and delete keys and assert the no-keys and repeated-deletion rules (measured 78.02%).",
+        "property": "Property tests run create, rotate and erase under random subjects and concurrency (measured 78.57%).",
+        "integration": "The serializer and forget-subject integration tests use this provider for reads, creation and erasure (measured 49.45%)."
+      }
     },
     "KeyStore/PostgreSqlSubjectKeyProvider.cs": {
       "defaultTests": [
@@ -217,7 +269,21 @@
         "guard"
       ],
       "defaultRule": "*Provider.cs",
-      "reason": "Provider implementation with mockeable deps"
+      "reason": "Provider implementation with mockeable deps",
+      "targets": {
+        "unit": 45,
+        "guard": 7,
+        "contract": 46,
+        "property": 1,
+        "integration": 91
+      },
+      "justifications": {
+        "unit": "A substituted Marten store reaches argument, forgotten-marker and failure paths; the LINQ and transaction paths need a real database (measured 45.45%).",
+        "guard": "Guard tests reach only the constructor and argument checks, which run before any database call (measured 7.11%).",
+        "contract": "The deletion contract tests run the provider against a real PostgreSQL instance (measured 46.64%).",
+        "property": "Property tests reach only the pure advisory lock key computation (measured 1.19%).",
+        "integration": "PostgreSQL integration tests exercise key creation, rotation, erasure with and without keys, and concurrency; the rest is failure branches (measured 91.3%)."
+      }
     },
     "KeyStore/SubjectForgottenMarker.cs": {
       "defaultTests": [
@@ -249,7 +315,17 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 79,
+        "guard": 16,
+        "integration": 81
+      },
+      "justifications": {
+        "unit": "Unit tests drive the field walk, the unsupported serializer and the query failure (measured 79.63%).",
+        "guard": "Guard tests reach the constructor and subject id checks (measured 16.67%).",
+        "integration": "Integration tests locate fields in a real PostgreSQL event store (measured 81.48%)."
+      }
     },
     "Metadata/CryptoShreddedContractRules.cs": {
       "defaultTests": [
@@ -345,7 +421,13 @@
         "guard"
       ],
       "defaultRule": "*Record.cs",
-      "reason": "Data record"
+      "reason": "Data record",
+      "targets": {
+        "unit": 100
+      },
+      "justifications": {
+        "unit": "SubjectEncryptionKeySerializationTests serialize a key-bearing instance, assert no key bytes and a ToString without the key; the type is a record with one attribute and a ToString, measured 100%."
+      }
     },
     "Model/SubjectStatus.cs": {
       "defaultTests": [
@@ -466,7 +548,17 @@
         "guard"
       ],
       "defaultRule": "*Extensions.cs",
-      "reason": "ServiceCollection extensions with conditional registration"
+      "reason": "ServiceCollection extensions with conditional registration",
+      "targets": {
+        "unit": 95,
+        "guard": 71,
+        "integration": 80
+      },
+      "justifications": {
+        "unit": "Unit tests resolve every registration with ValidateOnBuild and ValidateScopes (measured 95.65%).",
+        "guard": "Guard tests reach the null services check and build the registration to resolve the router (measured 71.74%).",
+        "integration": "Integration tests register the package against a real PostgreSQL store (measured 80.43%)."
+      }
     }
   }
 }

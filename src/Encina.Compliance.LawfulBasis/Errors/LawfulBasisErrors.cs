@@ -38,8 +38,11 @@ public static class LawfulBasisErrors
     /// <summary>Error code when a LIA has already been decided (approved or rejected).</summary>
     public const string LIAAlreadyDecidedCode = "lawfulbasis.lia_already_decided";
 
-    /// <summary>Error code for invalid aggregate state transitions.</summary>
+    /// <summary>Error code for a state transition the aggregate rejects.</summary>
     public const string InvalidStateTransitionCode = "lawfulbasis.invalid_state_transition";
+
+    /// <summary>Error code for an argument the aggregate rejects.</summary>
+    public const string InvalidParameterCode = "lawfulbasis.invalid_parameter";
 
     /// <summary>Error code when a store or repository operation fails.</summary>
     public const string StoreErrorCode = "lawfulbasis.store_error";
@@ -54,6 +57,7 @@ public static class LawfulBasisErrors
     public static EncinaError RegistrationNotFound(Guid id) =>
         EncinaErrors.Create(
             code: RegistrationNotFoundCode,
+            category: ErrorCategory.NotFound,
             message: $"Lawful basis registration '{id}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -69,6 +73,7 @@ public static class LawfulBasisErrors
     public static EncinaError RegistrationAlreadyRevoked(Guid id) =>
         EncinaErrors.Create(
             code: RegistrationAlreadyRevokedCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D15: narrow the catch to the domain command, then Conflict; see #4689)
             message: $"Lawful basis registration '{id}' has already been revoked.",
             details: new Dictionary<string, object?>
             {
@@ -86,6 +91,7 @@ public static class LawfulBasisErrors
     public static EncinaError LIANotFound(Guid id) =>
         EncinaErrors.Create(
             code: LIANotFoundCode,
+            category: ErrorCategory.NotFound,
             message: $"Legitimate Interest Assessment '{id}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -102,6 +108,7 @@ public static class LawfulBasisErrors
     public static EncinaError LIANotFoundByReference(string reference) =>
         EncinaErrors.Create(
             code: LIANotFoundByReferenceCode,
+            category: ErrorCategory.NotFound,
             message: $"Legitimate Interest Assessment with reference '{reference}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -118,6 +125,7 @@ public static class LawfulBasisErrors
     public static EncinaError LIAAlreadyDecided(Guid id) =>
         EncinaErrors.Create(
             code: LIAAlreadyDecidedCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D15: narrow the catch to the domain command, then Conflict; see #4689)
             message: $"Legitimate Interest Assessment '{id}' has already been decided (approved or rejected).",
             details: new Dictionary<string, object?>
             {
@@ -128,14 +136,37 @@ public static class LawfulBasisErrors
     // --- Generic errors ---
 
     /// <summary>
-    /// Creates an error for an invalid aggregate state transition.
+    /// Creates an error for an argument that the aggregate rejects, such as a blank or missing value.
+    /// </summary>
+    /// <param name="parameterName">The name of the rejected parameter.</param>
+    /// <param name="operation">The attempted operation.</param>
+    /// <returns>An <see cref="ErrorCategory.Validation"/> error with code <see cref="InvalidParameterCode"/>.</returns>
+    /// <remarks>The message is fixed text: it never carries an exception message or an argument value.</remarks>
+    public static EncinaError InvalidParameter(string parameterName, string operation) =>
+        EncinaErrors.Create(
+            code: InvalidParameterCode,
+            category: ErrorCategory.Validation,
+            message: $"Invalid parameter '{parameterName}' for lawful basis operation '{operation}'.",
+            details: new Dictionary<string, object?>
+            {
+                ["parameterName"] = parameterName,
+                ["operation"] = operation,
+                [MetadataKeyStage] = MetadataKeyStage
+            });
+
+    /// <summary>
+    /// Creates an error for a state transition that the aggregate rejects.
     /// </summary>
     /// <param name="operation">The attempted operation.</param>
     /// <param name="reason">Explanation of why the transition is not valid.</param>
     /// <returns>An error indicating the state transition is not valid.</returns>
+    /// <remarks>
+    /// An argument the aggregate rejects is not a transition: it answers <see cref="InvalidParameterCode"/>.
+    /// </remarks>
     public static EncinaError InvalidStateTransition(string operation, string reason) =>
         EncinaErrors.Create(
             code: InvalidStateTransitionCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D15: narrow the catch to the domain command, then Conflict; see #4689)
             message: $"Invalid state transition during '{operation}': {reason}",
             details: new Dictionary<string, object?>
             {
@@ -153,6 +184,7 @@ public static class LawfulBasisErrors
     public static EncinaError StoreError(string operation, Exception exception) =>
         EncinaErrors.Create(
             code: StoreErrorCode,
+            category: ErrorCategory.Internal,
             message: $"Lawful basis store operation '{operation}' failed: {exception.Message}",
             exception: exception,
             details: new Dictionary<string, object?>

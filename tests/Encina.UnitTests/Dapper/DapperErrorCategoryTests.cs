@@ -54,9 +54,9 @@ public sealed class DapperErrorCategoryTests
     private static EncinaError LeftOf<T>(Either<EncinaError, T> result)
     {
         result.IsLeft.ShouldBeTrue();
-        EncinaError error = default;
+        EncinaError? error = default;
         _ = result.IfLeft(e => error = e);
-        return error;
+        return (EncinaError)error!;
     }
 
     private static T RightOf<T>(Either<EncinaError, T> result)

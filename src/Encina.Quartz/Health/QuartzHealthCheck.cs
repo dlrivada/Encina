@@ -27,6 +27,8 @@ public sealed class QuartzHealthCheck : EncinaHealthCheck
         ProviderHealthCheckOptions? options)
         : base(options?.Name ?? DefaultName, options?.Tags ?? ["encina", "scheduling", "quartz", "ready"])
     {
+        ArgumentNullException.ThrowIfNull(serviceProvider);
+
         _serviceProvider = serviceProvider;
         _options = options ?? new ProviderHealthCheckOptions();
     }

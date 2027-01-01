@@ -33,9 +33,9 @@ public sealed class EfCoreShardingErrorCategoryTests : IDisposable
     private static EncinaError LeftOf<T>(Either<EncinaError, T> result)
     {
         result.IsLeft.ShouldBeTrue();
-        EncinaError error = default;
+        EncinaError? error = default;
         _ = result.IfLeft(e => error = e);
-        return error;
+        return (EncinaError)error!;
     }
 
     private static void AssertCategory(EncinaError error, string expectedCode, ErrorCategory expectedCategory)

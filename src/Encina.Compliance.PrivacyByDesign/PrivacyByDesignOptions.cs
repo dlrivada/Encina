@@ -96,6 +96,27 @@ public sealed class PrivacyByDesignOptions
         }
     }
 
+    /// <summary>
+    /// Gets or sets whether a purpose that is not in the <see cref="IPurposeRegistry"/> may be validated
+    /// from the <c>[PurposeLimitation]</c> attributes of the request instead of failing.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The registry is the record of a purpose, its legal basis, its allowed fields and its expiry.
+    /// By default (<see langword="false"/>) a declared purpose that is not registered is a failure: it
+    /// denies the request in <see cref="PrivacyByDesignEnforcementMode.Block"/> mode and logs a warning in
+    /// <see cref="PrivacyByDesignEnforcementMode.Warn"/> mode, whatever the attributes say, so a typo or a
+    /// lost registration is visible at once.
+    /// </para>
+    /// <para>
+    /// Set this to <see langword="true"/> only when purposes are declared exclusively with
+    /// <c>[PurposeLimitation]</c> attributes and no registry entry exists. Each validation that takes this
+    /// path is logged by error code. A failed registry lookup is never covered by this option: it always
+    /// fails the validation.
+    /// </para>
+    /// </remarks>
+    public bool AllowUnregisteredPurposeAttributeFallback { get; set; }
+
     // --- Data Minimization ---
 
     /// <summary>

@@ -157,8 +157,7 @@ public static class PactExtensions
                 // Explicitly handle 204 NoContent - no body to deserialize
                 if (response.StatusCode == System.Net.HttpStatusCode.NoContent)
                 {
-                    return Either<EncinaError, TResponse>.Left(
-                        EncinaErrors.Create(PactDeserializationErrorCode, "No content to deserialize"));
+                    return Either<EncinaError, TResponse>.Left(DeserializationError("No content to deserialize"));
                 }
 
                 var content = await response.Content.ReadFromJsonAsync<TResponse>(
@@ -167,18 +166,14 @@ public static class PactExtensions
 
                 return content is not null
                     ? Either<EncinaError, TResponse>.Right(content)
-                    : Either<EncinaError, TResponse>.Left(
-                        EncinaErrors.Create(PactDeserializationErrorCode, "Failed to deserialize response"));
+                    : Either<EncinaError, TResponse>.Left(DeserializationError("Failed to deserialize response"));
             }
 
             var errorContent = await response.Content.ReadFromJsonAsync<PactErrorResponse>(
                 DefaultJsonOptions,
                 cancellationToken).ConfigureAwait(false);
 
-            return Either<EncinaError, TResponse>.Left(
-                EncinaErrors.Create(
-                    errorContent?.ErrorCode ?? "pact.error",
-                    errorContent?.ErrorMessage ?? "Unknown error"));
+            return Either<EncinaError, TResponse>.Left(RemoteError(errorContent));
         }
         catch (OperationCanceledException)
         {
@@ -187,20 +182,31 @@ public static class PactExtensions
         }
         catch (JsonException ex)
         {
-            return Either<EncinaError, TResponse>.Left(
-                EncinaErrors.Create(PactDeserializationErrorCode, $"JSON deserialization failed: {ex.Message}"));
+            return Either<EncinaError, TResponse>.Left(DeserializationError($"JSON deserialization failed: {ex.Message}"));
         }
         catch (NotSupportedException ex)
         {
-            return Either<EncinaError, TResponse>.Left(
-                EncinaErrors.Create(PactDeserializationErrorCode, $"Unsupported content type: {ex.Message}"));
+            return Either<EncinaError, TResponse>.Left(DeserializationError($"Unsupported content type: {ex.Message}"));
         }
         catch (HttpRequestException ex)
         {
-            return Either<EncinaError, TResponse>.Left(
-                EncinaErrors.Create("pact.network", $"Network/IO error during response read: {ex.Message}"));
+            return Either<EncinaError, TResponse>.Left(NetworkError($"Network/IO error during response read: {ex.Message}"));
         }
     }
+
+    private static EncinaError DeserializationError(string message) =>
+        EncinaErrors.Create(PactDeserializationErrorCode, ErrorCategory.Internal, message);
+
+    private static EncinaError NetworkError(string message) =>
+        EncinaErrors.Create("pact.network", ErrorCategory.Internal, message);
+
+    // The code is the remote one when the provider sent a non-blank one (the categorized factory rejects a blank
+    // code, and this method must return Left, never throw); the category is fixed (ADR-062 R4).
+    private static EncinaError RemoteError(PactErrorResponse? errorContent) =>
+        EncinaErrors.Create(
+            string.IsNullOrWhiteSpace(errorContent?.ErrorCode) ? "pact.error" : errorContent.ErrorCode,
+            ErrorCategory.Internal,
+            errorContent?.ErrorMessage ?? "Unknown error");
 }
 
 /// <summary>

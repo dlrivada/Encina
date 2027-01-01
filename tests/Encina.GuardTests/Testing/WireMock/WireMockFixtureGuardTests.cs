@@ -32,7 +32,8 @@ public sealed class WireMockFixtureGuardTests : IAsyncLifetime
     [InlineData("   ")]
     public void VerifyCallMade_InvalidPath_Throws(string? path)
     {
-        Should.Throw<ArgumentException>(() => _fixture.VerifyCallMade(path!, times: 1, method: "GET"));
+        Should.Throw<ArgumentException>(() => _fixture.VerifyCallMade(path!, times: 1, method: "GET"))
+            .ParamName.ShouldBe("path");
     }
 
     [Theory]
@@ -41,7 +42,8 @@ public sealed class WireMockFixtureGuardTests : IAsyncLifetime
     [InlineData("   ")]
     public void VerifyNoCallsMade_InvalidPath_Throws(string? path)
     {
-        Should.Throw<ArgumentException>(() => _fixture.VerifyNoCallsMade(path!, method: "GET"));
+        Should.Throw<ArgumentException>(() => _fixture.VerifyNoCallsMade(path!, method: "GET"))
+            .ParamName.ShouldBe("path");
     }
 
     [Fact]
@@ -83,15 +85,16 @@ public sealed class WireMockFixtureGuardTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(null, "/path")]
-    [InlineData("", "/path")]
-    [InlineData("   ", "/path")]
-    [InlineData("GET", null)]
-    [InlineData("GET", "")]
-    [InlineData("GET", "   ")]
-    public void Refit_Stub_InvalidMethodOrPath_Throws(string? method, string? path)
+    [InlineData(null, "/path", "method")]
+    [InlineData("", "/path", "method")]
+    [InlineData("   ", "/path", "method")]
+    [InlineData("GET", null, "path")]
+    [InlineData("GET", "", "path")]
+    [InlineData("GET", "   ", "path")]
+    public void Refit_Stub_InvalidMethodOrPath_Throws(string? method, string? path, string expectedParamName)
     {
-        Should.Throw<ArgumentException>(() => _refit.Stub(method!, path!));
+        Should.Throw<ArgumentException>(() => _refit.Stub(method!, path!))
+            .ParamName.ShouldBe(expectedParamName);
     }
 
     [Theory]
@@ -100,7 +103,8 @@ public sealed class WireMockFixtureGuardTests : IAsyncLifetime
     [InlineData("   ")]
     public void Refit_StubError_InvalidPath_Throws(string? path)
     {
-        Should.Throw<ArgumentException>(() => _refit.StubError(path!, 500));
+        Should.Throw<ArgumentException>(() => _refit.StubError(path!, 500))
+            .ParamName.ShouldBe("path");
     }
 
     [Theory]
@@ -117,13 +121,15 @@ public sealed class WireMockFixtureGuardTests : IAsyncLifetime
     [InlineData("   ")]
     public void Refit_StubDelay_InvalidPath_Throws(string? path)
     {
-        Should.Throw<ArgumentException>(() => _refit.StubDelay(path!, TimeSpan.FromMilliseconds(1), new { }));
+        Should.Throw<ArgumentException>(() => _refit.StubDelay(path!, TimeSpan.FromMilliseconds(1), new { }))
+            .ParamName.ShouldBe("path");
     }
 
     [Fact]
     public void Refit_StubDelay_NullResponse_Throws()
     {
-        Should.Throw<ArgumentNullException>(() => _refit.StubDelay("/path", TimeSpan.FromMilliseconds(1), null!));
+        Should.Throw<ArgumentNullException>(() => _refit.StubDelay("/path", TimeSpan.FromMilliseconds(1), null!))
+            .ParamName.ShouldBe("response");
     }
 
     [Theory]
@@ -141,7 +147,8 @@ public sealed class WireMockFixtureGuardTests : IAsyncLifetime
     [InlineData("   ")]
     public void Refit_VerifyCallMade_InvalidPath_Throws(string? path)
     {
-        Should.Throw<ArgumentException>(() => _refit.VerifyCallMade(path!));
+        Should.Throw<ArgumentException>(() => _refit.VerifyCallMade(path!))
+            .ParamName.ShouldBe("path");
     }
 
     [Theory]

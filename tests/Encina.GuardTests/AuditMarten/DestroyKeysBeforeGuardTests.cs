@@ -1,6 +1,7 @@
 using Encina.Audit.Marten;
 using Encina.Audit.Marten.Crypto;
 using Encina.Audit.Marten.Events;
+using Encina.TestInfrastructure.AuditMarten;
 
 using Marten;
 
@@ -18,8 +19,7 @@ public sealed class DestroyKeysBeforeGuardTests
     public async Task Marten_InvalidReference_ReturnsLeftWithoutQuerying()
     {
         var session = Substitute.For<IDocumentSession>();
-        var sut = new MartenTemporalKeyProvider(
-            session, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+        var sut = AuditMartenTestFactory.CreateTemporalKeyProvider(session);
 
         var result = await sut.DestroyKeysBeforeAsync(DateTime.UtcNow, TemporalKeyGranularity.Monthly, Invalid);
 
@@ -42,9 +42,23 @@ public sealed class DestroyKeysBeforeGuardTests
     {
         var sut = new InMemoryTemporalKeyProvider(TimeProvider.System, NullLogger<InMemoryTemporalKeyProvider>.Instance);
 
+        (await sut.GetOrCreateKeyAsync("2000-01")).IsRight.ShouldBeTrue();
+
         var result = await sut.DestroyKeysBeforeAsync(DateTime.UtcNow, TemporalKeyGranularity.Monthly, reference: null);
 
         result.IsRight.ShouldBeTrue();
+        ((int)result).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task InMemory_CancelledToken_ThrowsOperationCanceledException()
+    {
+        var sut = new InMemoryTemporalKeyProvider(TimeProvider.System, NullLogger<InMemoryTemporalKeyProvider>.Instance);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
+            await sut.DestroyKeysBeforeAsync(DateTime.UtcNow, TemporalKeyGranularity.Monthly, cancellationToken: cts.Token));
     }
 
     [Theory]

@@ -34,21 +34,6 @@ public class DefaultAnonymizerTests
         return mock;
     }
 
-    #region Constructor
-
-    [Fact]
-    public void Constructor_NullTechniques_ThrowsArgumentNullException()
-    {
-        // Act
-        var act = () => new DefaultAnonymizer(null!);
-
-        // Assert
-        Should.Throw<ArgumentNullException>(act)
-            .ParamName.ShouldBe("techniques");
-    }
-
-    #endregion
-
     #region AnonymizeAsync
 
     [Fact]
@@ -200,36 +185,6 @@ public class DefaultAnonymizerTests
         person.Name.ShouldBe("Alice");
     }
 
-    [Fact]
-    public async Task AnonymizeAsync_NullData_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var anonymizer = new DefaultAnonymizer([]);
-        var profile = CreateProfile();
-
-        // Act
-        var act = async () => await anonymizer.AnonymizeAsync<TestPerson>(null!, profile);
-
-        // Assert
-        (await Should.ThrowAsync<ArgumentNullException>(act))
-            .ParamName.ShouldBe("data");
-    }
-
-    [Fact]
-    public async Task AnonymizeAsync_NullProfile_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var anonymizer = new DefaultAnonymizer([]);
-        var person = new TestPerson { Name = "Alice", Email = "alice@test.com", Age = 30 };
-
-        // Act
-        var act = async () => await anonymizer.AnonymizeAsync(person, null!);
-
-        // Assert
-        (await Should.ThrowAsync<ArgumentNullException>(act))
-            .ParamName.ShouldBe("profile");
-    }
-
     #endregion
 
     #region AnonymizeFieldsAsync
@@ -368,21 +323,6 @@ public class DefaultAnonymizerTests
             Left: _ => Assert.Fail("Expected Right"));
     }
 
-    [Fact]
-    public async Task AnonymizeFieldsAsync_NullData_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var anonymizer = new DefaultAnonymizer([]);
-        var profile = CreateProfile();
-
-        // Act
-        var act = async () => await anonymizer.AnonymizeFieldsAsync<TestPerson>(null!, profile);
-
-        // Assert
-        (await Should.ThrowAsync<ArgumentNullException>(act))
-            .ParamName.ShouldBe("data");
-    }
-
     #endregion
 
     #region IsAnonymizedAsync
@@ -453,20 +393,6 @@ public class DefaultAnonymizerTests
         result.Match(
             Right: v => v.ShouldBeFalse(),
             Left: _ => Assert.Fail("Expected Right"));
-    }
-
-    [Fact]
-    public async Task IsAnonymizedAsync_NullData_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var anonymizer = new DefaultAnonymizer([]);
-
-        // Act
-        var act = async () => await anonymizer.IsAnonymizedAsync<TestPerson>(null!);
-
-        // Assert
-        (await Should.ThrowAsync<ArgumentNullException>(act))
-            .ParamName.ShouldBe("data");
     }
 
     #endregion

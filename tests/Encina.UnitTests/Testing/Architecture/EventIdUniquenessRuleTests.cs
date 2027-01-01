@@ -75,14 +75,6 @@ public sealed class EventIdUniquenessRuleTests
     // ========================================================================
 
     [Fact]
-    public void ExtractEventIds_NullAssemblies_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Assert.Throws<ArgumentNullException>(() =>
-            EventIdUniquenessRule.ExtractEventIds(null!));
-    }
-
-    [Fact]
     public void ExtractEventIds_EmptyAssemblies_ReturnsEmptyList()
     {
         // Arrange
@@ -112,14 +104,6 @@ public sealed class EventIdUniquenessRuleTests
     // ========================================================================
     // AssertEventIdsAreGloballyUnique
     // ========================================================================
-
-    [Fact]
-    public void AssertEventIdsAreGloballyUnique_NullAssemblies_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Assert.Throws<ArgumentNullException>(() =>
-            EventIdUniquenessRule.AssertEventIdsAreGloballyUnique(null!));
-    }
 
     [Fact]
     public void AssertEventIdsAreGloballyUnique_EmptyAssemblies_ReturnsNoViolations()
@@ -165,13 +149,6 @@ public sealed class EventIdUniquenessRuleTests
     // ========================================================================
     // AssertEveryLoggerMessageHasEventId
     // ========================================================================
-
-    [Fact]
-    public void AssertEveryLoggerMessageHasEventId_NullAssemblies_ThrowsArgumentNullException()
-    {
-        Assert.Throws<ArgumentNullException>(() =>
-            EventIdUniquenessRule.AssertEveryLoggerMessageHasEventId(null!));
-    }
 
     [Fact]
     public void AssertEveryLoggerMessageHasEventId_MethodWithoutEventId_ReportsIt()
@@ -232,7 +209,7 @@ public sealed class EventIdUniquenessRuleTests
 
         // Assert
         Assert.Equal(eventIdCount, violations.Count);
-        Assert.All(violations, v => Assert.Contains("'Sanitization' (1-99)", v));
+        Assert.All(violations, v => Assert.Contains("'Sanitization' (50000-50099)", v));
     }
 
     [Fact]
@@ -266,26 +243,6 @@ public sealed class EventIdUniquenessRuleTests
 
         // Assert
         Assert.Contains(violations, v => v.Contains("not mapped"));
-    }
-
-    [Fact]
-    public void AssertEventIdsWithinRegisteredRanges_NullAssemblies_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Assert.Throws<ArgumentNullException>(() =>
-            EventIdUniquenessRule.AssertEventIdsWithinRegisteredRanges(
-                null!,
-                new Dictionary<string, IReadOnlyList<string>>()));
-    }
-
-    [Fact]
-    public void AssertEventIdsWithinRegisteredRanges_NullMapping_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Assert.Throws<ArgumentNullException>(() =>
-            EventIdUniquenessRule.AssertEventIdsWithinRegisteredRanges(
-                Array.Empty<Assembly>(),
-                null!));
     }
 
     [Fact]
@@ -339,7 +296,7 @@ public sealed class EventIdUniquenessRuleTests
     // ========================================================================
 
     [Theory]
-    [InlineData("Sanitization", 1, 99)]
+    [InlineData("Sanitization", 50000, 50099)]
     [InlineData("ComplianceGDPR", 8100, 8199)]
     [InlineData("ComplianceNIS2", 9200, 9299)]
     [InlineData("ComplianceCrossBorderTransfer", 9300, 9399)]

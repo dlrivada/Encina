@@ -1,6 +1,7 @@
 using Encina.Caching;
 using Encina.Caching.Redis;
 using Encina.DistributedLock;
+using Microsoft.Extensions.Options;
 using StackExchange.Redis;
 
 namespace Encina.UnitTests.Caching.Redis;
@@ -24,28 +25,6 @@ public sealed class ServiceCollectionExtensionsTests
     #region AddEncinaRedisCache(IConnectionMultiplexer) Tests
 
     [Fact]
-    public void AddEncinaRedisCache_WithMultiplexer_NullServices_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection? services = null;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services!.AddEncinaRedisCache(_connectionMultiplexer));
-    }
-
-    [Fact]
-    public void AddEncinaRedisCache_WithMultiplexer_NullMultiplexer_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaRedisCache((IConnectionMultiplexer)null!));
-    }
-
-    [Fact]
     public void AddEncinaRedisCache_WithMultiplexer_RegistersServices()
     {
         // Arrange
@@ -65,62 +44,6 @@ public sealed class ServiceCollectionExtensionsTests
     #endregion
 
     #region AddEncinaRedisCache(IConnectionMultiplexer, Action, Action) Tests
-
-    [Fact]
-    public void AddEncinaRedisCache_WithMultiplexerAndOptions_NullServices_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection? services = null;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services!.AddEncinaRedisCache(
-                _connectionMultiplexer,
-                _ => { },
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaRedisCache_WithMultiplexerAndOptions_NullMultiplexer_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaRedisCache(
-                (IConnectionMultiplexer)null!,
-                _ => { },
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaRedisCache_WithMultiplexerAndOptions_NullCacheOptions_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaRedisCache(
-                _connectionMultiplexer,
-                null!,
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaRedisCache_WithMultiplexerAndOptions_NullLockOptions_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaRedisCache(
-                _connectionMultiplexer,
-                _ => { },
-                null!));
-    }
 
     [Fact]
     public void AddEncinaRedisCache_WithMultiplexerAndOptions_RegistersServices()
@@ -147,36 +70,20 @@ public sealed class ServiceCollectionExtensionsTests
     #region AddEncinaRedisCache(string) Tests
 
     [Fact]
-    public void AddEncinaRedisCache_WithConnectionString_NullServices_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection? services = null;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services!.AddEncinaRedisCache("localhost:6379"));
-    }
-
-    [Fact]
-    public void AddEncinaRedisCache_WithConnectionString_NullConnectionString_ThrowsArgumentException()
+    public void AddEncinaRedisCache_WithConnectionString_RegistersServicesWithoutConnecting()
     {
         // Arrange
         var services = new ServiceCollection();
 
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaRedisCache((string)null!));
-    }
+        // Act
+        var result = services.AddEncinaRedisCache("localhost:6379");
 
-    [Fact]
-    public void AddEncinaRedisCache_WithConnectionString_EmptyConnectionString_ThrowsArgumentException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentException>(() =>
-            services.AddEncinaRedisCache(string.Empty));
+        // Assert
+        result.ShouldBe(services);
+        services.ShouldContain(sd => sd.ServiceType == typeof(IConnectionMultiplexer) && sd.ImplementationFactory != null);
+        services.ShouldContain(sd => sd.ServiceType == typeof(ICacheProvider));
+        services.ShouldContain(sd => sd.ServiceType == typeof(IPubSubProvider));
+        services.ShouldContain(sd => sd.ServiceType == typeof(IDistributedLockProvider));
     }
 
     #endregion
@@ -184,73 +91,24 @@ public sealed class ServiceCollectionExtensionsTests
     #region AddEncinaRedisCache(string, Action, Action) Tests
 
     [Fact]
-    public void AddEncinaRedisCache_WithConnectionStringAndOptions_NullServices_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection? services = null;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services!.AddEncinaRedisCache(
-                "localhost:6379",
-                _ => { },
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaRedisCache_WithConnectionStringAndOptions_NullConnectionString_ThrowsArgumentException()
+    public void AddEncinaRedisCache_WithConnectionStringAndOptions_AppliesBothOptions()
     {
         // Arrange
         var services = new ServiceCollection();
 
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaRedisCache(
-                (string)null!,
-                _ => { },
-                _ => { }));
-    }
+        // Act
+        var result = services.AddEncinaRedisCache(
+            "localhost:6379",
+            options => options.KeyPrefix = "cache:",
+            options => options.KeyPrefix = "lock:");
 
-    [Fact]
-    public void AddEncinaRedisCache_WithConnectionStringAndOptions_EmptyConnectionString_ThrowsArgumentException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
+        // Assert
+        result.ShouldBe(services);
+        services.ShouldContain(sd => sd.ServiceType == typeof(IConnectionMultiplexer) && sd.ImplementationFactory != null);
 
-        // Act & Assert
-        Should.Throw<ArgumentException>(() =>
-            services.AddEncinaRedisCache(
-                string.Empty,
-                _ => { },
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaRedisCache_WithConnectionStringAndOptions_NullCacheOptions_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaRedisCache(
-                "localhost:6379",
-                null!,
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaRedisCache_WithConnectionStringAndOptions_NullLockOptions_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaRedisCache(
-                "localhost:6379",
-                _ => { },
-                null!));
+        using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IOptions<RedisCacheOptions>>().Value.KeyPrefix.ShouldBe("cache:");
+        provider.GetRequiredService<IOptions<RedisLockOptions>>().Value.KeyPrefix.ShouldBe("lock:");
     }
 
     #endregion

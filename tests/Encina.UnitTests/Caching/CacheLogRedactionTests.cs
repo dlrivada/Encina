@@ -107,9 +107,9 @@ public sealed class CacheLogRedactionTests
         await sut.Handle(new PerUserQuery("q"), Caller(), Fresh, CancellationToken.None);   // hit
 
         var snapshot = logger.Collector.GetSnapshot();
-        snapshot.ShouldContain(r => r.Id.Id == 3508);
-        snapshot.ShouldContain(r => r.Id.Id == 3509);
-        snapshot.ShouldContain(r => r.Id.Id == 3510);
+        snapshot.ShouldContain(r => r.Id.Id == 30008);
+        snapshot.ShouldContain(r => r.Id.Id == 30009);
+        snapshot.ShouldContain(r => r.Id.Id == 30010);
         snapshot.ShouldAllBe(r => r.Message.Contains(":t:***:u:***:PerUserQuery:"));
         ShouldHoldNoIdentifier(logger);
     }
@@ -123,7 +123,7 @@ public sealed class CacheLogRedactionTests
 
         await sut.Handle(new PerUserQuery("q"), Caller(), Fresh, CancellationToken.None);
 
-        var warning = logger.Collector.GetSnapshot().Single(r => r.Id.Id == 3511);
+        var warning = logger.Collector.GetSnapshot().Single(r => r.Id.Id == 30011);
         warning.Message.ShouldContain(":t:***:u:***:PerUserQuery:");
         // ForLogging(): type and stack trace only, never the message.
         (warning.Exception?.ToString() ?? string.Empty).ShouldNotContain(UserId);
@@ -139,7 +139,7 @@ public sealed class CacheLogRedactionTests
 
         await sut.Handle(new PerUserQuery("q"), Caller(), Fresh, CancellationToken.None);
 
-        logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 3511);
+        logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 30011);
         ShouldHoldNoIdentifier(logger);
     }
 
@@ -186,8 +186,8 @@ public sealed class CacheLogRedactionTests
         await sut.Handle(new ChangeOrder("7"), Caller(), Fresh, CancellationToken.None);
 
         var snapshot = logger.Collector.GetSnapshot();
-        snapshot.ShouldContain(r => r.Id.Id == 3500);
-        snapshot.ShouldContain(r => r.Id.Id == 3501);
+        snapshot.ShouldContain(r => r.Id.Id == 30000);
+        snapshot.ShouldContain(r => r.Id.Id == 30001);
         snapshot.ShouldAllBe(r => r.Message.Contains(":t:***:orders:7:*"));
         ShouldHoldNoIdentifier(logger);
     }
@@ -316,7 +316,7 @@ public sealed class CacheLogRedactionTests
 
         var snapshot = logger.Collector.GetSnapshot();
         snapshot.Count.ShouldBe(3);
-        snapshot.ShouldContain(r => r.Id.Id == 3610 && r.Message.Contains("cache:invalidate", StringComparison.Ordinal));
+        snapshot.ShouldContain(r => r.Id.Id == 30110 && r.Message.Contains("cache:invalidate", StringComparison.Ordinal));
         snapshot.ShouldContain(r => r.Message.Contains("t:***", StringComparison.Ordinal));
         ShouldHoldNoIdentifier(logger);
     }

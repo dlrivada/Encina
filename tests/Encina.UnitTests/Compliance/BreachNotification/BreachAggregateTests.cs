@@ -240,49 +240,6 @@ public class BreachAggregateTests
         // Assert
         aggregate.Status.ShouldBe(BreachStatus.Detected);
     }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void Detect_NullOrWhiteSpaceNature_ThrowsArgumentException(string? nature)
-    {
-        // Act
-        var act = () => BreachAggregate.Detect(
-            DefaultId, nature!, BreachSeverity.High, "rule-1", 100, "desc", null, Now);
-
-        // Assert
-        Should.Throw<ArgumentException>(act);
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void Detect_NullOrWhiteSpaceDetectedByRule_ThrowsArgumentException(string? rule)
-    {
-        // Act
-        var act = () => BreachAggregate.Detect(
-            DefaultId, "nature", BreachSeverity.High, rule!, 100, "desc", null, Now);
-
-        // Assert
-        Should.Throw<ArgumentException>(act);
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void Detect_NullOrWhiteSpaceDescription_ThrowsArgumentException(string? description)
-    {
-        // Act
-        var act = () => BreachAggregate.Detect(
-            DefaultId, "nature", BreachSeverity.High, "rule-1", 100, description!, null, Now);
-
-        // Assert
-        Should.Throw<ArgumentException>(act);
-    }
-
     #endregion
 
     #region Assess
@@ -389,41 +346,6 @@ public class BreachAggregateTests
         evt.TenantId.ShouldBe("tenant-1");
         evt.ModuleId.ShouldBe("module-1");
     }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void Assess_NullOrWhiteSpaceAssessmentSummary_ThrowsArgumentException(string? summary)
-    {
-        // Arrange
-        var aggregate = CreateDetectedAggregate();
-
-        // Act
-        var act = () => aggregate.Assess(
-            BreachSeverity.High, 500, summary!, "user-1", Now.AddHours(1));
-
-        // Assert
-        Should.Throw<ArgumentException>(act);
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void Assess_NullOrWhiteSpaceAssessedByUserId_ThrowsArgumentException(string? userId)
-    {
-        // Arrange
-        var aggregate = CreateDetectedAggregate();
-
-        // Act
-        var act = () => aggregate.Assess(
-            BreachSeverity.High, 500, "Summary.", userId!, Now.AddHours(1));
-
-        // Assert
-        Should.Throw<ArgumentException>(act);
-    }
-
     #endregion
 
     #region ReportToDPA
@@ -529,75 +451,6 @@ public class BreachAggregateTests
         evt.TenantId.ShouldBe("tenant-1");
         evt.ModuleId.ShouldBe("module-1");
     }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void ReportToDPA_NullOrWhiteSpaceAuthorityName_ThrowsArgumentException(string? name)
-    {
-        // Arrange
-        var aggregate = CreateDetectedAggregate();
-
-        // Act
-        var act = () => aggregate.ReportToDPA(
-            name!, "contact", "summary", "user-1", Now.AddHours(1));
-
-        // Assert
-        Should.Throw<ArgumentException>(act);
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void ReportToDPA_NullOrWhiteSpaceContactInfo_ThrowsArgumentException(string? contact)
-    {
-        // Arrange
-        var aggregate = CreateDetectedAggregate();
-
-        // Act
-        var act = () => aggregate.ReportToDPA(
-            "AEPD", contact!, "summary", "user-1", Now.AddHours(1));
-
-        // Assert
-        Should.Throw<ArgumentException>(act);
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void ReportToDPA_NullOrWhiteSpaceReportSummary_ThrowsArgumentException(string? summary)
-    {
-        // Arrange
-        var aggregate = CreateDetectedAggregate();
-
-        // Act
-        var act = () => aggregate.ReportToDPA(
-            "AEPD", "contact", summary!, "user-1", Now.AddHours(1));
-
-        // Assert
-        Should.Throw<ArgumentException>(act);
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void ReportToDPA_NullOrWhiteSpaceReportedByUserId_ThrowsArgumentException(string? userId)
-    {
-        // Arrange
-        var aggregate = CreateDetectedAggregate();
-
-        // Act
-        var act = () => aggregate.ReportToDPA(
-            "AEPD", "contact", "summary", userId!, Now.AddHours(1));
-
-        // Assert
-        Should.Throw<ArgumentException>(act);
-    }
-
     #endregion
 
     #region NotifySubjects
@@ -682,41 +535,6 @@ public class BreachAggregateTests
         evt.NotifiedByUserId.ShouldBe("user-notifier-1");
         evt.NotifiedAtUtc.ShouldBe(notifiedAt);
     }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void NotifySubjects_NullOrWhiteSpaceCommunicationMethod_ThrowsArgumentException(string? method)
-    {
-        // Arrange
-        var aggregate = CreateAuthorityNotifiedAggregate();
-
-        // Act
-        var act = () => aggregate.NotifySubjects(
-            100, method!, SubjectNotificationExemption.None, "user-1", Now.AddHours(1));
-
-        // Assert
-        Should.Throw<ArgumentException>(act);
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void NotifySubjects_NullOrWhiteSpaceNotifiedByUserId_ThrowsArgumentException(string? userId)
-    {
-        // Arrange
-        var aggregate = CreateAuthorityNotifiedAggregate();
-
-        // Act
-        var act = () => aggregate.NotifySubjects(
-            100, "email", SubjectNotificationExemption.None, userId!, Now.AddHours(1));
-
-        // Assert
-        Should.Throw<ArgumentException>(act);
-    }
-
     #endregion
 
     #region AddPhasedReport
@@ -878,39 +696,6 @@ public class BreachAggregateTests
         // Assert
         aggregate.PhasedReportCount.ShouldBe(1);
     }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void AddPhasedReport_NullOrWhiteSpaceReportContent_ThrowsArgumentException(string? content)
-    {
-        // Arrange
-        var aggregate = CreateDetectedAggregate();
-
-        // Act
-        var act = () => aggregate.AddPhasedReport(content!, "user-1", Now.AddHours(1));
-
-        // Assert
-        Should.Throw<ArgumentException>(act);
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void AddPhasedReport_NullOrWhiteSpaceSubmittedByUserId_ThrowsArgumentException(string? userId)
-    {
-        // Arrange
-        var aggregate = CreateDetectedAggregate();
-
-        // Act
-        var act = () => aggregate.AddPhasedReport("Content.", userId!, Now.AddHours(1));
-
-        // Assert
-        Should.Throw<ArgumentException>(act);
-    }
-
     #endregion
 
     #region Contain
@@ -1034,39 +819,6 @@ public class BreachAggregateTests
         evt.TenantId.ShouldBe("tenant-1");
         evt.ModuleId.ShouldBe("module-1");
     }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void Contain_NullOrWhiteSpaceContainmentMeasures_ThrowsArgumentException(string? measures)
-    {
-        // Arrange
-        var aggregate = CreateDetectedAggregate();
-
-        // Act
-        var act = () => aggregate.Contain(measures!, "user-1", Now.AddHours(1));
-
-        // Assert
-        Should.Throw<ArgumentException>(act);
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void Contain_NullOrWhiteSpaceContainedByUserId_ThrowsArgumentException(string? userId)
-    {
-        // Arrange
-        var aggregate = CreateDetectedAggregate();
-
-        // Act
-        var act = () => aggregate.Contain("Measures.", userId!, Now.AddHours(1));
-
-        // Assert
-        Should.Throw<ArgumentException>(act);
-    }
-
     #endregion
 
     #region Close
@@ -1156,39 +908,6 @@ public class BreachAggregateTests
         evt.ClosedByUserId.ShouldBe("user-closer-1");
         evt.ClosedAtUtc.ShouldBe(closedAt);
     }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void Close_NullOrWhiteSpaceResolutionSummary_ThrowsArgumentException(string? summary)
-    {
-        // Arrange
-        var aggregate = CreateSubjectsNotifiedAggregate();
-
-        // Act
-        var act = () => aggregate.Close(summary!, "user-1", Now.AddDays(1));
-
-        // Assert
-        Should.Throw<ArgumentException>(act);
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void Close_NullOrWhiteSpaceClosedByUserId_ThrowsArgumentException(string? userId)
-    {
-        // Arrange
-        var aggregate = CreateSubjectsNotifiedAggregate();
-
-        // Act
-        var act = () => aggregate.Close("Summary.", userId!, Now.AddDays(1));
-
-        // Assert
-        Should.Throw<ArgumentException>(act);
-    }
-
     #endregion
 
     #region Invalid State Transitions

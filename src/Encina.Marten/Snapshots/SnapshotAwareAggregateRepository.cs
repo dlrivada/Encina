@@ -104,6 +104,7 @@ public sealed class SnapshotAwareAggregateRepository<TAggregate> : IAggregateRep
             return Left<EncinaError, TAggregate>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
                     MartenErrorCodes.LoadFailed,
+                    ErrorCategory.Internal,
                     ex,
                     $"Failed to load aggregate {typeof(TAggregate).Name} with ID {id}."));
         }
@@ -137,6 +138,7 @@ public sealed class SnapshotAwareAggregateRepository<TAggregate> : IAggregateRep
             return Left<EncinaError, TAggregate>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
                     MartenErrorCodes.LoadFailed,
+                    ErrorCategory.Internal,
                     ex,
                     $"Failed to load aggregate {typeof(TAggregate).Name} with ID {id} at version {version}."));
         }
@@ -219,6 +221,7 @@ public sealed class SnapshotAwareAggregateRepository<TAggregate> : IAggregateRep
             return Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
                     MartenErrorCodes.ConcurrencyConflict,
+                    ErrorCategory.Conflict,
                     $"Concurrency conflict saving aggregate {typeof(TAggregate).Name} with ID {aggregate.Id}. " +
                     $"Expected stream version {expectedVersion} but the stream has been modified by another process.",
                     ex,
@@ -231,6 +234,7 @@ public sealed class SnapshotAwareAggregateRepository<TAggregate> : IAggregateRep
             return Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
                     MartenErrorCodes.SaveFailed,
+                    ErrorCategory.Internal,
                     ex,
                     $"Failed to save aggregate {typeof(TAggregate).Name} with ID {aggregate.Id}."));
         }
@@ -251,6 +255,7 @@ public sealed class SnapshotAwareAggregateRepository<TAggregate> : IAggregateRep
                 return Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                     EncinaErrors.Create(
                         MartenErrorCodes.NoEventsToCreate,
+                        ErrorCategory.Internal,
                         "Cannot create aggregate without any events."));
             }
 
@@ -286,6 +291,7 @@ public sealed class SnapshotAwareAggregateRepository<TAggregate> : IAggregateRep
             return Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
                     MartenErrorCodes.StreamAlreadyExists,
+                    ErrorCategory.AlreadyExists,
                     ex,
                     $"Stream already exists for aggregate {typeof(TAggregate).Name} with ID {aggregate.Id}."));
         }
@@ -296,6 +302,7 @@ public sealed class SnapshotAwareAggregateRepository<TAggregate> : IAggregateRep
             return Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.FromException(
                     MartenErrorCodes.CreateFailed,
+                    ErrorCategory.Internal,
                     ex,
                     $"Failed to create aggregate {typeof(TAggregate).Name} with ID {aggregate.Id}."));
         }
@@ -328,6 +335,7 @@ public sealed class SnapshotAwareAggregateRepository<TAggregate> : IAggregateRep
                 return Left<EncinaError, TAggregate>( // NOSONAR S6966: LanguageExt Left is a pure function
                     EncinaErrors.Create(
                         MartenErrorCodes.AggregateNotFound,
+                        ErrorCategory.NotFound,
                         $"Aggregate {typeof(TAggregate).Name} with ID {id} was not found."));
             }
 
@@ -342,6 +350,7 @@ public sealed class SnapshotAwareAggregateRepository<TAggregate> : IAggregateRep
                 return Left<EncinaError, TAggregate>( // NOSONAR S6966: LanguageExt Left is a pure function
                     EncinaErrors.Create(
                         MartenErrorCodes.AggregateNotFound,
+                        ErrorCategory.NotFound,
                         $"Stream {id} does not belong to aggregate {typeof(TAggregate).Name}: replaying it did not yield an aggregate with that identifier."));
             }
 

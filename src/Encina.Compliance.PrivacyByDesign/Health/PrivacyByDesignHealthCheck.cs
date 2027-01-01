@@ -83,7 +83,6 @@ public sealed class PrivacyByDesignHealthCheck : IHealthCheck
     private Task<HealthCheckResult> RunChecks()
     {
         var data = new Dictionary<string, object>();
-        var warnings = new List<string>();
 
         using var scope = _serviceProvider.CreateScope();
         var scopedProvider = scope.ServiceProvider;
@@ -97,58 +96,83 @@ public sealed class PrivacyByDesignHealthCheck : IHealthCheck
                 + "Call AddEncinaPrivacyByDesign() in DI setup."));
         }
 
-        data["enforcementMode"] = options.EnforcementMode.ToString();
-        data["privacyLevel"] = options.PrivacyLevel.ToString();
-        data["minimizationScoreThreshold"] = options.MinimizationScoreThreshold;
+        AddOptionsData(data, options);
 
         // 2. Verify validator is resolvable
-        var validator = scopedProvider.GetService<IPrivacyByDesignValidator>();
-        if (validator is null)
+        if (!TryRecordServiceType<IPrivacyByDesignValidator>(scopedProvider, data, "validatorType"))
         {
             return Task.FromResult(HealthCheckResult.Unhealthy(
                 "IPrivacyByDesignValidator is not registered.",
                 data: data));
         }
 
-        data["validatorType"] = validator.GetType().Name;
-
         // 3. Verify purpose registry is resolvable
-        var purposeRegistry = scopedProvider.GetService<IPurposeRegistry>();
-        if (purposeRegistry is null)
+        if (!TryRecordServiceType<IPurposeRegistry>(scopedProvider, data, "purposeRegistryType"))
         {
             return Task.FromResult(HealthCheckResult.Unhealthy(
                 "IPurposeRegistry is not registered.",
                 data: data));
         }
 
-        data["purposeRegistryType"] = purposeRegistry.GetType().Name;
+        // 4. Verify analyzer is resolvable (optional: a missing analyzer degrades the result)
+        var warnings = CheckAnalyzer(scopedProvider, data);
 
-        // 4. Verify analyzer is resolvable
-        var analyzer = scopedProvider.GetService<IDataMinimizationAnalyzer>();
-        if (analyzer is null)
+        return Task.FromResult(BuildResult(data, warnings));
+    }
+
+    private static void AddOptionsData(Dictionary<string, object> data, PrivacyByDesignOptions options)
+    {
+        data["enforcementMode"] = options.EnforcementMode.ToString();
+        data["privacyLevel"] = options.PrivacyLevel.ToString();
+        data["minimizationScoreThreshold"] = options.MinimizationScoreThreshold;
+    }
+
+    // Resolves the service; when present, records its concrete type name under dataKey.
+    private static bool TryRecordServiceType<TService>(
+        IServiceProvider provider,
+        Dictionary<string, object> data,
+        string dataKey)
+        where TService : class
+    {
+        var service = provider.GetService<TService>();
+        if (service is null)
+        {
+            return false;
+        }
+
+        data[dataKey] = service.GetType().Name;
+        return true;
+    }
+
+    private static List<string> CheckAnalyzer(IServiceProvider provider, Dictionary<string, object> data)
+    {
+        var warnings = new List<string>();
+
+        if (!TryRecordServiceType<IDataMinimizationAnalyzer>(provider, data, "analyzerType"))
         {
             warnings.Add(
                 "IDataMinimizationAnalyzer is not registered. "
                 + "Data minimization analysis will not be available.");
         }
-        else
-        {
-            data["analyzerType"] = analyzer.GetType().Name;
-        }
 
+        return warnings;
+    }
+
+    private HealthCheckResult BuildResult(Dictionary<string, object> data, List<string> warnings)
+    {
         var status = warnings.Count == 0 ? "Healthy" : "Degraded";
         _logger.PbDHealthCheckCompleted(status, warnings.Count);
 
         if (warnings.Count > 0)
         {
             data["warnings"] = warnings;
-            return Task.FromResult(HealthCheckResult.Degraded(
+            return HealthCheckResult.Degraded(
                 $"Privacy by Design infrastructure has warnings: {string.Join("; ", warnings)}",
-                data: data));
+                data: data);
         }
 
-        return Task.FromResult(HealthCheckResult.Healthy(
+        return HealthCheckResult.Healthy(
             "Privacy by Design infrastructure is fully configured.",
-            data: data));
+            data: data);
     }
 }

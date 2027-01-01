@@ -1,5 +1,6 @@
 using Encina.EntityFrameworkCore.DeadLetter;
 using Encina.Messaging.DeadLetter;
+using Encina.UnitTests.Support;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -30,6 +31,7 @@ internal sealed class DeadLetterTestDbContext : DbContext
 /// Unit tests for <see cref="DeadLetterMessageConfiguration"/>: the model it builds must keep the schema of the
 /// 029 scripts of the ADO.NET and Dapper providers (table, key, indexes, lengths, required columns).
 /// </summary>
+[Collection(ProcessTimeZoneIsolation.Name)]
 public sealed class DeadLetterMessageConfigurationTests : IDisposable
 {
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
@@ -154,10 +156,17 @@ public sealed class DeadLetterMessageConfigurationTests : IDisposable
             .ShouldNotBeNull().GetValueConverter().ShouldNotBeNull();
         var local = new DateTime(2026, 3, 15, 12, 0, 0, DateTimeKind.Local);
 
+        // On a UTC machine (CI) a local instant equals its UTC one, so the conversion only shows under another zone.
+        using var zone = new ProcessTimeZoneOverride();
+        var expected = local.ToUniversalTime();
+        ProcessTimeZoneOverride.SkipWhenLocalIsUtc(expected);
+
+        expected.Ticks.ShouldNotBe(local.Ticks);
+
         var written = (DateTime)converter.ConvertToProvider(local)!;
 
         written.Kind.ShouldBe(DateTimeKind.Utc);
-        written.ShouldBe(local.ToUniversalTime());
+        written.ShouldBe(expected);
     }
 
     [Fact]

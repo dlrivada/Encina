@@ -83,8 +83,10 @@ public static class ServiceCollectionExtensions
     /// </example>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> is null.</exception>
     /// <exception cref="OptionsValidationException">
-    /// Thrown when <see cref="MartenOperationAuditOptions.RetentionPolicyId"/> is set but empty or whitespace. The
-    /// same validation runs again at host startup (<c>ValidateOnStart</c>).
+    /// Thrown when <see cref="MartenOperationAuditOptions.RetentionPolicyId"/> is set but empty or whitespace, or
+    /// <see cref="MartenOperationAuditOptions.EnableAutoPurge"/> is true and
+    /// <see cref="MartenOperationAuditOptions.PurgeIntervalHours"/> is outside 1 to 1193. The same validation runs
+    /// again at host startup (<c>ValidateOnStart</c>).
     /// </exception>
     public static IServiceCollection AddEncinaAuditMarten(
         this IServiceCollection services,

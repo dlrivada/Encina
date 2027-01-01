@@ -327,7 +327,13 @@ public sealed class DeadLetterStoreADO : IDeadLetterStore
     {
         var parameter = command.CreateParameter();
         parameter.ParameterName = name;
-        parameter.Value = value ?? DBNull.Value;
+        // The columns hold UTC instants, so a Local value is written as the equivalent UTC instant.
+        parameter.Value = value switch
+        {
+            null => DBNull.Value,
+            DateTime { Kind: DateTimeKind.Local } local => local.ToUniversalTime(),
+            _ => value
+        };
         if (value is DateTime)
         {
             parameter.DbType = DbType.DateTime2;

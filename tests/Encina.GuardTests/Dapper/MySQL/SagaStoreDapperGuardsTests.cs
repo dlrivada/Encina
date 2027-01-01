@@ -74,4 +74,64 @@ public class SagaStoreDapperGuardsTests
         var ex = await Should.ThrowAsync<ArgumentNullException>(act);
         ex.ParamName.ShouldBe("sagaState");
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Constructor_BlankTableName_ThrowsArgumentException(string tableName)
+    {
+        var connection = Substitute.For<IDbConnection>();
+
+        var act = () => new SagaStoreDapper(connection, tableName);
+
+        Should.Throw<ArgumentException>(act).ParamName.ShouldBe("tableName");
+    }
+
+    [Fact]
+    public async Task GetAsync_EmptySagaId_ThrowsArgumentException()
+    {
+        var store = CreateStore();
+
+        var act = () => store.GetAsync(Guid.Empty);
+
+        (await Should.ThrowAsync<ArgumentException>(act)).ParamName.ShouldBe("sagaId");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task GetStuckSagasAsync_InvalidOlderThan_ThrowsArgumentException(int seconds)
+    {
+        var store = CreateStore();
+
+        var act = () => store.GetStuckSagasAsync(TimeSpan.FromSeconds(seconds), 10);
+
+        (await Should.ThrowAsync<ArgumentException>(act)).ParamName.ShouldBe("olderThan");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task GetStuckSagasAsync_InvalidBatchSize_ThrowsArgumentException(int batchSize)
+    {
+        var store = CreateStore();
+
+        var act = () => store.GetStuckSagasAsync(TimeSpan.FromMinutes(30), batchSize);
+
+        (await Should.ThrowAsync<ArgumentException>(act)).ParamName.ShouldBe("batchSize");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task GetExpiredSagasAsync_InvalidBatchSize_ThrowsArgumentException(int batchSize)
+    {
+        var store = CreateStore();
+
+        var act = () => store.GetExpiredSagasAsync(batchSize);
+
+        (await Should.ThrowAsync<ArgumentException>(act)).ParamName.ShouldBe("batchSize");
+    }
+
+    private static SagaStoreDapper CreateStore() => new(Substitute.For<IDbConnection>());
 }

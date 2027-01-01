@@ -27,7 +27,7 @@ namespace Encina.Caching;
 /// <para>
 /// A request marked <see cref="CacheAttribute.VaryByUser"/> is cached only for an authenticated
 /// <see cref="IdentityKind.User"/>. Any other identity (anonymous, a service) bypasses the cache with
-/// no read and no write, and logs a Debug message (EventId 3512) with the identity kind only.
+/// no read and no write, and logs a Debug message (EventId 30012) with the identity kind only.
 /// </para>
 /// <para>
 /// The identity is read once per request and the key is built from that snapshot. Because an
@@ -38,7 +38,7 @@ namespace Encina.Caching;
 /// <para>
 /// When multi-tenancy is enabled (the <see cref="MultiTenancyMarker"/> is registered) and the request
 /// context carries no tenant, a request that varies by tenant (the default) bypasses the cache with no
-/// read and no write, and logs a Debug message (EventId 3513) with the request type only. Without
+/// read and no write, and logs a Debug message (EventId 30013) with the request type only. Without
 /// multi-tenancy the behavior is unchanged.
 /// </para>
 /// </remarks>
@@ -288,7 +288,7 @@ public sealed partial class QueryCachingPipelineBehavior<TRequest, TResponse> : 
     }
 
     [LoggerMessage(
-        EventId = 3508,
+        EventId = 30008,
         Level = LogLevel.Debug,
         Message = "Cache hit for {RequestType} with key {CacheKey} (CorrelationId: {CorrelationId})")]
     private static partial void LogCacheHit(
@@ -298,7 +298,7 @@ public sealed partial class QueryCachingPipelineBehavior<TRequest, TResponse> : 
         string correlationId);
 
     [LoggerMessage(
-        EventId = 3509,
+        EventId = 30009,
         Level = LogLevel.Debug,
         Message = "Cache miss for {RequestType} with key {CacheKey} (CorrelationId: {CorrelationId})")]
     private static partial void LogCacheMiss(
@@ -308,7 +308,7 @@ public sealed partial class QueryCachingPipelineBehavior<TRequest, TResponse> : 
         string correlationId);
 
     [LoggerMessage(
-        EventId = 3510,
+        EventId = 30010,
         Level = LogLevel.Debug,
         Message = "Cached {RequestType} with key {CacheKey} for {Duration}s (CorrelationId: {CorrelationId})")]
     private static partial void LogCacheSet(
@@ -319,7 +319,7 @@ public sealed partial class QueryCachingPipelineBehavior<TRequest, TResponse> : 
         string correlationId);
 
     [LoggerMessage(
-        EventId = 3511,
+        EventId = 30011,
         Level = LogLevel.Warning,
         Message = "Cache error for {RequestType} with key {CacheKey}")]
     private static partial void LogCacheError(
@@ -329,7 +329,7 @@ public sealed partial class QueryCachingPipelineBehavior<TRequest, TResponse> : 
         Exception exception);
 
     [LoggerMessage(
-        EventId = 3512,
+        EventId = 30012,
         Level = LogLevel.Debug,
         Message = "{RequestType} varies by user but the request identity is {IdentityKind}, not an authenticated user; the cache is bypassed (no read, no write)")]
     private static partial void LogVaryByUserBypassed(
@@ -338,7 +338,7 @@ public sealed partial class QueryCachingPipelineBehavior<TRequest, TResponse> : 
         IdentityKind identityKind);
 
     [LoggerMessage(
-        EventId = 3513,
+        EventId = 30013,
         Level = LogLevel.Debug,
         Message = "{RequestType} varies by tenant but multi-tenancy is enabled and the request context has no tenant; the cache is bypassed (no read, no write)")]
     private static partial void LogTenantMissingBypassed(

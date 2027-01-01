@@ -194,6 +194,8 @@ public static class EncinaErrorExtensions
     /// <returns>The error code if available.</returns>
     public static Option<string> GetCode(this EncinaError error)
     {
+        ArgumentNullException.ThrowIfNull(error);
+
         return error.MetadataException.Match(
             Some: ex => ex switch
             {
@@ -219,6 +221,8 @@ public static class EncinaErrorExtensions
     /// </example>
     public static ErrorCategory GetCategory(this EncinaError error)
     {
+        ArgumentNullException.ThrowIfNull(error);
+
         return error.MetadataException.Match(
             Some: CategoryOf,
             None: () => ErrorCategory.Internal);
@@ -246,6 +250,8 @@ public static class EncinaErrorExtensions
     /// </remarks>
     public static Option<Exception> GetCause(this EncinaError error)
     {
+        ArgumentNullException.ThrowIfNull(error);
+
         return error.Exception.Filter(ex => ex is not EncinaException);
     }
 
@@ -256,6 +262,8 @@ public static class EncinaErrorExtensions
     /// <returns>The error details dictionary, or empty if not available.</returns>
     public static IReadOnlyDictionary<string, object?> GetDetails(this EncinaError error)
     {
+        ArgumentNullException.ThrowIfNull(error);
+
         var details = error.MetadataException.MatchUnsafe(
             ex => ex switch
             {
@@ -274,7 +282,10 @@ public static class EncinaErrorExtensions
     /// <returns>The error metadata dictionary, or empty if not available.</returns>
     /// <remarks>This is an alias for <see cref="GetDetails"/>.</remarks>
     public static IReadOnlyDictionary<string, object?> GetMetadata(this EncinaError error)
-        => GetDetails(error);
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return GetDetails(error);
+    }
 
     // Internal method for compatibility
     internal static string GetEncinaCode(this EncinaError error)

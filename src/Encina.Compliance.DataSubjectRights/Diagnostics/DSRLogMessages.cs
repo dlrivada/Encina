@@ -8,10 +8,7 @@ namespace Encina.Compliance.DataSubjectRights.Diagnostics;
 /// <remarks>
 /// <para>
 /// Uses the <c>[LoggerMessage]</c> source generator for zero-allocation logging in hot paths.
-/// Event IDs are allocated in the 8300-8349 range to avoid collisions with other
-/// Encina subsystems (GDPR uses 8100-8199, Consent uses 8200-8259,
-/// LawfulBasis uses 8350-8399, Anonymization uses 8400-8499, Retention uses 8500-8599,
-/// CrossBorderTransfer uses 9300-9359, ProcessorAgreements uses 9400-9499).
+/// Event IDs are allocated in the 8300-8349 range (see <c>EventIdRanges.ComplianceDSR</c>).
 /// </para>
 /// </remarks>
 internal static partial class DSRLogMessages
@@ -229,12 +226,12 @@ internal static partial class DSRLogMessages
     // Rectification (8334)
     // ========================================================================
 
-    /// <summary>Rectification completed for a subject's field.</summary>
+    /// <summary>Rectification refused because no rectification mechanism is configured.</summary>
     [LoggerMessage(
         EventId = 8334,
-        Level = LogLevel.Information,
-        Message = "Rectification completed. FieldName={FieldName}")]
-    internal static partial void RectificationCompleted(this ILogger logger, string fieldName);
+        Level = LogLevel.Warning,
+        Message = "Rectification refused: no mechanism that can rectify personal data is configured")]
+    internal static partial void RectificationRefused(this ILogger logger);
 
     // ========================================================================
     // Restriction (8335-8337)
@@ -337,12 +334,15 @@ internal static partial class DSRLogMessages
     // Restriction service error (8346)
     // ========================================================================
 
-    /// <summary>Failed to check restriction status — proceeding without check (fail-open).</summary>
+    /// <summary>
+    /// The restriction lookup failed, so the restriction status is unknown: Block mode denies the
+    /// request, Warn mode proceeds.
+    /// </summary>
     [LoggerMessage(
         EventId = 8346,
         Level = LogLevel.Warning,
-        Message = "Restriction check service error — proceeding without check. RequestType={RequestType}, ErrorCode={ErrorCode}")]
-    internal static partial void RestrictionCheckStoreError(this ILogger logger, string requestType, string errorCode);
+        Message = "Restriction check service error — restriction status unknown. RequestType={RequestType}, ErrorCode={ErrorCode}, EnforcementMode={EnforcementMode}")]
+    internal static partial void RestrictionCheckStoreError(this ILogger logger, string requestType, string errorCode, string enforcementMode);
 
     // ========================================================================
     // Service-level errors (8347-8349)

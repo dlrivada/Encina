@@ -469,7 +469,7 @@ public sealed class ABACPipelineBehaviorTests
 
         Code(result).ShouldBe(ABACErrors.IndeterminateCode);
         nextCalled.ShouldBeFalse();
-        logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 9076 && r.Message.Contains(ABACErrors.InvalidConditionCode));
+        logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 51626 && r.Message.Contains(ABACErrors.InvalidConditionCode));
     }
 
     [Fact]
@@ -492,7 +492,7 @@ public sealed class ABACPipelineBehaviorTests
         await SendAsync(behavior, new ThrowingConditionRequest());
 
         var records = logger.Collector.GetSnapshot();
-        records.ShouldContain(r => r.Id.Id == 9077);
+        records.ShouldContain(r => r.Id.Id == 51627);
         records.ShouldAllBe(r => !r.Message.Contains("missingAttribute", StringComparison.Ordinal));
         records.Where(r => r.Exception != null)
             .ShouldAllBe(r => !r.Exception!.Message.Contains("missingAttribute", StringComparison.Ordinal));
@@ -761,7 +761,7 @@ public sealed class ABACPipelineBehaviorTests
         });
 
         var records = pepLogger.Collector.GetSnapshot().Concat(executorLogger.Collector.GetSnapshot()).ToList();
-        records.ShouldContain(r => r.Id.Id == 9078);
+        records.ShouldContain(r => r.Id.Id == 51628);
         records.ShouldAllBe(r => !r.Message.Contains(Sentinel, StringComparison.Ordinal));
         records.Where(r => r.Exception != null)
             .ShouldAllBe(r => !r.Exception!.ToString().Contains(Sentinel, StringComparison.Ordinal));
@@ -805,7 +805,7 @@ public sealed class ABACPipelineBehaviorTests
         });
 
         var records = pepLogger.Collector.GetSnapshot();
-        records.ShouldContain(r => r.Id.Id == 9009);
+        records.ShouldContain(r => r.Id.Id == 51559);
         records.ShouldAllBe(r => !r.Message.Contains(Sentinel, StringComparison.Ordinal));
         records.Where(r => r.Exception != null)
             .ShouldAllBe(r => !r.Exception!.ToString().Contains(Sentinel, StringComparison.Ordinal));
@@ -876,9 +876,9 @@ public sealed class ABACPipelineBehaviorTests
         await SendAsync(behavior, new PolicyARequest(), context: AnonymousContext());
 
         var records = logger.Collector.GetSnapshot();
-        records.ShouldContain(r => r.Id.Id == 9091
+        records.ShouldContain(r => r.Id.Id == 51641
             && r.Message.Contains(EncinaErrorCodes.AuthorizationUnauthenticated, StringComparison.Ordinal));
-        records.ShouldNotContain(r => r.Id.Id == 9004, "Warn mode must not let an unauthenticated caller through");
+        records.ShouldNotContain(r => r.Id.Id == 51554, "Warn mode must not let an unauthenticated caller through");
     }
 
     [Fact]

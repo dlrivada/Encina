@@ -1,0 +1,1 @@
+- **YamlDotNet raised to 18.1.2** (#5401). Fixes CVE-2026-142212 (GHSA-r5w3-c3gf-w53h), a stack exhaustion reachable from a YAML node that aliases itself.

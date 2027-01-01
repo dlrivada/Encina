@@ -225,7 +225,7 @@ else
 | `EventFormat` | `DebeziumEventFormat` | `CloudEvents` | Expected event format |
 | `ChannelCapacity` | `int` | `1000` | Maximum events buffered in the internal channel. Returns 503 when full |
 | `MaxListenerRetries` | `int` | `5` | Maximum retries when the HTTP listener fails to start |
-| `ListenerRetryDelay` | `TimeSpan` | `2 seconds` | Base delay between retries (exponential backoff: delay x 2^attempt) |
+| `ListenerRetryDelay` | `TimeSpan` | `2 seconds` | Base delay between start retries (exponential backoff: delay x 2^(attempt-1), attempts counted from 1, capped at 5 minutes, or at the configured delay when that is longer). Also the pause after a failed accept, which is the delay itself and does not grow. Must be between 1 millisecond and `int.MaxValue` milliseconds. |
 
 ### Endpoint validation
 
@@ -238,15 +238,19 @@ else
 | `BootstrapServers` | `string` | `"localhost:9092"` | Kafka broker connection string |
 | `GroupId` | `string` | `"encina-cdc-debezium"` | Consumer group ID for partition assignment |
 | `Topics` | `string[]` | `[]` | Kafka topics to subscribe to |
-| `AutoOffsetReset` | `string` | `"earliest"` | Behavior when no committed offset exists: `"earliest"` or `"latest"` |
+| `AutoOffsetReset` | `string` | `"earliest"` | Behavior when no committed offset exists: `"earliest"` or `"latest"`. Empty or `null` means `"earliest"` (see [Kafka option values](#kafka-option-values)) |
 | `SessionTimeoutMs` | `int` | `45000` | Session timeout in ms — consumer removed if no heartbeat within this period |
 | `MaxPollIntervalMs` | `int` | `300000` | Max poll interval in ms — consumer removed if it doesn't poll within this period |
 | `EventFormat` | `DebeziumEventFormat` | `Flat` | Expected event format from Kafka |
-| `SecurityProtocol` | `string?` | `null` | Security protocol: `PLAINTEXT`, `SSL`, `SASL_PLAINTEXT`, `SASL_SSL` |
-| `SaslMechanism` | `string?` | `null` | SASL mechanism: `PLAIN`, `SCRAM-SHA-256`, `SCRAM-SHA-512`, `GSSAPI` |
+| `SecurityProtocol` | `string?` | `null` | Security protocol: `PLAINTEXT`, `SSL`, `SASL_PLAINTEXT`, `SASL_SSL`. Empty or `null` leaves the Kafka client default, which is plaintext: no encryption and no authentication |
+| `SaslMechanism` | `string?` | `null` | SASL mechanism: `PLAIN`, `SCRAM-SHA-256`, `SCRAM-SHA-512`, `GSSAPI`; `OAUTHBEARER` is not supported. Empty or `null` leaves the Kafka client default |
 | `SaslUsername` | `string?` | `null` | SASL username for authentication |
 | `SaslPassword` | `string?` | `null` | SASL password for authentication |
 | `SslCaLocation` | `string?` | `null` | SSL CA certificate file path for secure connections |
+
+#### Kafka option values
+
+`AutoOffsetReset`, `SecurityProtocol` and `SaslMechanism` are matched ignoring case, and `-` and `_` are interchangeable (for example `ssl`, `SASL-SSL` or `Sasl_Plaintext`). An unrecognized value makes `AddEncinaCdcDebeziumKafka` throw `ArgumentException` when it is called. The exception names the property and lists the accepted values; it does not repeat the rejected text.
 
 ### Event Formats
 
@@ -320,11 +324,11 @@ position.ToString();  // "Kafka:dbserver1.dbo.Orders[0]@42"
 
 ### HTTP Mode
 
-`DebeziumCdcHealthCheck` (default name: `"encina-cdc-debezium"`) verifies that the HTTP listener is running and optionally checks connectivity to the Debezium Server URL.
+`DebeziumCdcHealthCheck` (default name: `"encina-cdc-debezium"`) checks the CDC connector and the position store. It does not check the HTTP listener and does not contact Debezium Server: the HTTP connector answers from the position store. A listener that fails every accept therefore still reports healthy; surfacing that is tracked in [#5850](https://github.com/dlrivada/Encina/issues/5850). Tags: `["encina", "cdc", "ready", "debezium", "http"]`.
 
 ### Kafka Mode
 
-`DebeziumKafkaHealthCheck` (default name: `"encina-cdc-debezium-kafka"`) verifies connector health and position store connectivity. Tags: `["debezium", "kafka"]`.
+`DebeziumKafkaHealthCheck` (default name: `"encina-cdc-debezium-kafka"`) verifies connector health and position store connectivity. Tags: `["encina", "cdc", "ready", "debezium", "kafka"]`.
 
 ## Choosing Between Modes
 

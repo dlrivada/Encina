@@ -1,0 +1,1 @@
+- Added `InboxMessageKey` in `Encina.Messaging.Inbox`, a pure builder of the idempotency key (SHA-256 of a length-prefixed tuple of tenant, stable request type name, client key and, for user identities, the user id, as 64 lower-case hex characters) with a `DefaultTenant` constant (#3437).

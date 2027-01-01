@@ -1,0 +1,1 @@
+- NIS2 pipeline (`Encina.Compliance.NIS2`): when the supply chain validator returns an error, Block mode now returns that error unchanged (for example `nis2.supplier_not_found`) instead of `nis2.pipeline_blocked`, and the log records its code in Block and Warn mode (#4778).

@@ -149,6 +149,19 @@ public sealed class ReshardingGuardTests
             new CopyingPhase(null!));
     }
 
+    /// <summary>
+    /// Verifies that <see cref="CopyingPhase.ExecuteAsync"/> rejects a null context.
+    /// </summary>
+    [Fact]
+    public async Task CopyingPhase_ExecuteAsync_NullContext_ThrowsArgumentNullException()
+    {
+        var phase = new CopyingPhase(NullLogger.Instance);
+
+        var ex = await Should.ThrowAsync<ArgumentNullException>(() => phase.ExecuteAsync(null!));
+
+        ex.ParamName.ShouldBe("context");
+    }
+
     #endregion
 
     #region ReplicatingPhase Guards
@@ -163,6 +176,19 @@ public sealed class ReshardingGuardTests
             new ReplicatingPhase(null!));
     }
 
+    /// <summary>
+    /// Verifies that <see cref="ReplicatingPhase.ExecuteAsync"/> rejects a null context.
+    /// </summary>
+    [Fact]
+    public async Task ReplicatingPhase_ExecuteAsync_NullContext_ThrowsArgumentNullException()
+    {
+        var phase = new ReplicatingPhase(NullLogger.Instance);
+
+        var ex = await Should.ThrowAsync<ArgumentNullException>(() => phase.ExecuteAsync(null!));
+
+        ex.ParamName.ShouldBe("context");
+    }
+
     #endregion
 
     #region VerifyingPhase Guards
@@ -175,6 +201,19 @@ public sealed class ReshardingGuardTests
     {
         Should.Throw<ArgumentNullException>(() =>
             new VerifyingPhase(null!));
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="VerifyingPhase.ExecuteAsync"/> rejects a null context.
+    /// </summary>
+    [Fact]
+    public async Task VerifyingPhase_ExecuteAsync_NullContext_ThrowsArgumentNullException()
+    {
+        var phase = new VerifyingPhase(NullLogger.Instance);
+
+        var ex = await Should.ThrowAsync<ArgumentNullException>(() => phase.ExecuteAsync(null!));
+
+        ex.ParamName.ShouldBe("context");
     }
 
     #endregion
@@ -213,6 +252,19 @@ public sealed class ReshardingGuardTests
     {
         Should.Throw<ArgumentNullException>(() =>
             new CleaningUpPhase(null!));
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="CleaningUpPhase.ExecuteAsync"/> rejects a null context.
+    /// </summary>
+    [Fact]
+    public async Task CleaningUpPhase_ExecuteAsync_NullContext_ThrowsArgumentNullException()
+    {
+        var phase = new CleaningUpPhase(NullLogger.Instance);
+
+        var ex = await Should.ThrowAsync<ArgumentNullException>(() => phase.ExecuteAsync(null!));
+
+        ex.ParamName.ShouldBe("context");
     }
 
     #endregion

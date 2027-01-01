@@ -38,6 +38,14 @@ public sealed class EitherShouldlyExtensionsGuardTests
         error.GetCategory().ShouldBe(ErrorCategory.Validation);
     }
 
+    [Fact]
+    public async Task ShouldNotContainAuthorizationErrorsAsync_NullCustomMessage_Completes()
+    {
+        var stream = Stream(EncinaErrors.Validation("Email is invalid"));
+
+        await Should.NotThrowAsync(() => stream.ShouldNotContainAuthorizationErrorsAsync(customMessage: null));
+    }
+
     private static async IAsyncEnumerable<Either<EncinaError, int>> Stream(EncinaError error)
     {
         yield return error;

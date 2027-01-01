@@ -6,7 +6,7 @@ namespace Encina.Audit.Marten.Crypto;
 /// The reference to a retention-policy execution that a key destruction answers.
 /// </summary>
 /// <param name="PolicyId">The identifier of the retention policy that expired the data.</param>
-/// <param name="CutoffUtc">The cutoff the policy applied: periods that ended before it were destroyed (UTC).</param>
+/// <param name="CutoffUtc">The cutoff the policy applied: periods that ended at or before it were destroyed (UTC).</param>
 /// <param name="ExecutedAtUtc">When the retention execution ran (UTC).</param>
 /// <param name="Actor">Who executed the retention (a system identifier such as <c>system</c>, or a user).</param>
 /// <remarks>

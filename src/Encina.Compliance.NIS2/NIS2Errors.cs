@@ -45,14 +45,29 @@ public static class NIS2Errors
     /// <summary>Error code when incident reporting fails.</summary>
     public const string IncidentReportFailedCode = "nis2.incident_report_failed";
 
-    /// <summary>Error code when a supply chain check fails.</summary>
+    /// <summary>
+    /// Error code when a supply chain assessment of one supplier cannot be completed. Distinct from
+    /// <see cref="SupplyChainBlockedCode"/> (the supplier is not acceptable) and from
+    /// <see cref="CheckFailedCode"/> (the pipeline behavior caught an exception). The package itself does not
+    /// emit it; it is available to custom validators.
+    /// </summary>
     public const string SupplyChainCheckFailedCode = "nis2.supply_chain_check_failed";
 
     /// <summary>Error code when management accountability information is missing.</summary>
     public const string ManagementAccountabilityMissingCode = "nis2.management_accountability_missing";
 
-    /// <summary>Error code when the NIS2 pipeline behavior blocks a request.</summary>
-    public const string PipelineBlockedCode = "nis2.pipeline_blocked";
+    /// <summary>
+    /// Error code when the NIS2 pipeline behavior denies a request because a supplier is not acceptable.
+    /// </summary>
+    public const string SupplyChainBlockedCode = "nis2.supply_chain_blocked";
+
+    /// <summary>
+    /// Error code when an unexpected exception stops a NIS2 check in the pipeline behavior. Distinct from
+    /// <see cref="ComplianceCheckFailedCode"/> (the compliance validator could not complete an overall
+    /// validation) and from <see cref="SupplyChainCheckFailedCode"/> (a supply chain assessment of one
+    /// supplier that could not be completed).
+    /// </summary>
+    public const string CheckFailedCode = "nis2.check_failed";
 
     /// <summary>Error code when a supplier is not found in the registry.</summary>
     public const string SupplierNotFoundCode = "nis2.supplier_not_found";
@@ -66,7 +81,9 @@ public static class NIS2Errors
     // --- Compliance validation errors ---
 
     /// <summary>
-    /// Creates an error when an overall compliance validation check fails.
+    /// Creates an error when an overall compliance validation check fails
+    /// (<see cref="ComplianceCheckFailedCode"/>). An exception thrown during a pipeline check is
+    /// <see cref="CheckFailed"/> instead.
     /// </summary>
     /// <param name="missingCount">The number of unsatisfied measures.</param>
     /// <param name="exception">The optional inner exception.</param>
@@ -75,6 +92,7 @@ public static class NIS2Errors
     public static EncinaError ComplianceCheckFailed(int missingCount, Exception? exception = null) =>
         EncinaErrors.Create(
             code: ComplianceCheckFailedCode,
+            category: ErrorCategory.Internal,
             message: $"NIS2 compliance check failed: {missingCount} measure(s) not satisfied.",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -93,6 +111,7 @@ public static class NIS2Errors
     public static EncinaError MeasureNotSatisfied(NIS2Measure measure, string details) =>
         EncinaErrors.Create(
             code: MeasureNotSatisfiedCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D30): no caller yet
             message: $"NIS2 measure '{measure}' is not satisfied: {details}",
             details: new Dictionary<string, object?>
             {
@@ -114,6 +133,7 @@ public static class NIS2Errors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: MeasureEvaluationFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Evaluation of NIS2 measure '{measure}' failed: {reason}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -160,6 +180,7 @@ public static class NIS2Errors
     public static EncinaError EncryptionRequired(string context, string encryptionType) =>
         EncinaErrors.Create(
             code: EncryptionRequiredCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D30): no caller yet
             message: $"Encryption ({encryptionType}) is required for '{context}' per NIS2 Art. 21(2)(h).",
             details: new Dictionary<string, object?>
             {
@@ -181,6 +202,7 @@ public static class NIS2Errors
     public static EncinaError SupplierRiskHigh(string supplierId, SupplierRiskLevel riskLevel) =>
         EncinaErrors.Create(
             code: SupplierRiskHighCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D30): no caller yet
             message: $"Supplier '{supplierId}' has risk level '{riskLevel}' which exceeds the acceptable threshold.",
             details: new Dictionary<string, object?>
             {
@@ -191,7 +213,9 @@ public static class NIS2Errors
             });
 
     /// <summary>
-    /// Creates an error when a supply chain check fails.
+    /// Creates an error when a supply chain assessment of one supplier cannot be completed. A supplier that is
+    /// not acceptable is <see cref="SupplyChainBlocked"/>; an exception caught by the pipeline behavior is
+    /// <see cref="CheckFailed"/>.
     /// </summary>
     /// <param name="supplierId">The identifier of the supplier.</param>
     /// <param name="reason">Description of the failure.</param>
@@ -203,6 +227,7 @@ public static class NIS2Errors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: SupplyChainCheckFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Supply chain check failed for supplier '{supplierId}': {reason}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -220,6 +245,7 @@ public static class NIS2Errors
     public static EncinaError SupplierNotFound(string supplierId) =>
         EncinaErrors.Create(
             code: SupplierNotFoundCode,
+            category: ErrorCategory.Internal,
             message: $"Supplier '{supplierId}' is not registered in NIS2Options. "
                 + "Register suppliers via NIS2Options.AddSupplier() during configuration.",
             details: new Dictionary<string, object?>
@@ -243,6 +269,7 @@ public static class NIS2Errors
     public static EncinaError DeadlineExceeded(NIS2NotificationPhase phase, double hoursOverdue) =>
         EncinaErrors.Create(
             code: DeadlineExceededCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D30): no caller yet
             message: $"NIS2 notification deadline for phase '{phase}' has been exceeded "
                 + $"by {hoursOverdue:F1} hours.",
             details: new Dictionary<string, object?>
@@ -266,6 +293,7 @@ public static class NIS2Errors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: IncidentReportFailedCode,
+            category: ErrorCategory.Internal,
             message: $"NIS2 incident report failed for incident '{incidentId}': {reason}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -283,6 +311,7 @@ public static class NIS2Errors
     public static EncinaError AllPhasesComplete(Guid incidentId) =>
         EncinaErrors.Create(
             code: AllPhasesCompleteCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D30): no caller yet
             message: $"All notification phases for incident '{incidentId}' have been completed.",
             details: new Dictionary<string, object?>
             {
@@ -304,6 +333,7 @@ public static class NIS2Errors
     public static EncinaError ManagementAccountabilityMissing() =>
         EncinaErrors.Create(
             code: ManagementAccountabilityMissingCode,
+            category: ErrorCategory.Internal,
             message: "NIS2 management accountability is not configured. "
                 + "Per Art. 20, management body members must approve cybersecurity measures "
                 + "and complete cybersecurity training.",
@@ -316,18 +346,53 @@ public static class NIS2Errors
     // --- Pipeline behavior errors ---
 
     /// <summary>
-    /// Creates an error when the NIS2 pipeline behavior blocks a request due to a compliance violation.
+    /// Creates an error when the NIS2 pipeline behavior denies a request because a supplier is not
+    /// acceptable (<see cref="ErrorCategory.Forbidden"/>).
     /// </summary>
-    /// <param name="requestType">The type name of the blocked request.</param>
-    /// <param name="reason">The reason the request was blocked.</param>
-    /// <returns>An error indicating the request was blocked by NIS2 enforcement.</returns>
-    public static EncinaError PipelineBlocked(string requestType, string reason) =>
+    /// <param name="requestType">The type name of the denied request.</param>
+    /// <param name="supplierId">The identifier of the supplier that is not acceptable.</param>
+    /// <returns>An error indicating the request was denied by NIS2 supply chain enforcement.</returns>
+    /// <remarks>
+    /// Per Art. 21(2)(d). This is a denial only: when the validator cannot answer, the pipeline behavior
+    /// returns the validator's own error instead.
+    /// </remarks>
+    public static EncinaError SupplyChainBlocked(string requestType, string supplierId) =>
         EncinaErrors.Create(
-            code: PipelineBlockedCode,
-            message: $"Request '{requestType}' blocked by NIS2 compliance enforcement: {reason}",
+            code: SupplyChainBlockedCode,
+            category: ErrorCategory.Forbidden,
+            message: $"Request '{requestType}' blocked by NIS2 compliance enforcement: "
+                + $"supplier '{supplierId}' is not acceptable.",
             details: new Dictionary<string, object?>
             {
                 ["requestType"] = requestType,
+                ["supplierId"] = supplierId,
+                [MetadataKeyStage] = MetadataKeyStage,
+                ["requirement"] = "article_21_2_d_supply_chain"
+            });
+
+    /// <summary>
+    /// Creates an error when an unexpected exception stops a NIS2 check in the pipeline behavior
+    /// (<see cref="ErrorCategory.Internal"/>).
+    /// </summary>
+    /// <param name="requestType">The type name of the blocked request.</param>
+    /// <param name="exception">The optional exception raised by the check.</param>
+    /// <returns>An error indicating the check could not be completed.</returns>
+    /// <remarks>
+    /// The message is fixed text and never contains the exception message. This is not
+    /// <see cref="ComplianceCheckFailed"/>, which reports that an overall compliance validation could not
+    /// be completed, nor <see cref="SupplyChainCheckFailed"/>, which is about one supplier's assessment.
+    /// </remarks>
+    public static EncinaError CheckFailed(string requestType, Exception? exception = null) =>
+        EncinaErrors.Create(
+            code: CheckFailedCode,
+            category: ErrorCategory.Internal,
+            message: $"Request '{requestType}' blocked by NIS2 compliance enforcement: "
+                + "a compliance check could not be completed.",
+            exception: exception,
+            details: new Dictionary<string, object?>
+            {
+                ["requestType"] = requestType,
+                ["exceptionType"] = exception?.GetType().Name,
                 [MetadataKeyStage] = MetadataKeyStage
             });
 }

@@ -150,11 +150,11 @@
       ],
       "defaultRule": "*Extensions.cs",
       "reason": "ServiceCollection extensions with conditional registration",
-      "targets": { "unit": 100, "guard": 13, "integration": 100 },
+      "targets": { "unit": 100, "guard": 14, "integration": 100 },
       "justifications": {
-        "unit": "Every tenant and context lookup rule of the function context extensions is unit-tested.",
-        "guard": "Guard tests run every public overload with a null context or request; the claim and header resolution rules are the unit flag's.",
-        "integration": "Integration tests resolve correlation, user and tenant ids from HTTP requests with real headers and claims identities, covering every tenant rule (claim, mismatch, empty claim, trusted and untrusted header, none)."
+        "unit": "Every tenant and context lookup rule of the function context extensions is unit-tested, including that claims of unauthenticated identities are ignored for the tenant and the user id.",
+        "guard": "Guard tests run every public overload with a null context or request; the claim and header resolution rules are the unit flag's (measured 14.86% on 2026-12-22, #5460).",
+        "integration": "Integration tests resolve correlation, user and tenant ids from HTTP requests with real headers and authenticated claims identities, covering the claim, mismatch, empty claim, trusted and untrusted header and no-tenant rules; the rule that unauthenticated identities are ignored is covered by the unit flag."
       }
     },
     "FunctionsWorkerApplicationBuilderExtensions.cs": {
@@ -197,10 +197,10 @@
       ],
       "defaultRule": "*Extensions.cs",
       "reason": "Error mapper converting EncinaError to HttpResponseData through the error category table (ErrorCategoryHttp); unit tests cover all code paths, guard tests cover null-parameter checks",
-      "targets": { "unit": 100, "guard": 5, "integration": 100 },
+      "targets": { "unit": 100, "guard": 9, "integration": 100 },
       "justifications": {
         "unit": "HttpResponseDataExtensionsTests build the real problem-details response for all 14 error categories (status, reason phrase), the 499, 429 and 503 Retry-After, 401 WWW-Authenticate, explicit status overrides, the correlation id and the success, created and no-content helpers; the null-argument checks belong to the guard flag.",
-        "guard": "Guard tests reach only the null-request checks of the async response builders; building a response needs a full HttpResponseData double and is behaviour for the unit flag.",
+        "guard": "Guard tests reach the null-request, null-location-factory and null-error checks of the async response builders, while building a full response needs an HttpResponseData double and is behaviour for the unit flag (measured 9.09% on 2026-12-08, #4567).",
         "integration": "Integration tests convert the results of a real Encina pipeline to concrete HTTP responses (success, created, no content, each error category, explicit status codes) and read the written headers and Problem Details body."
       }
     },
@@ -210,8 +210,8 @@
       "reason": "Source-generated [LoggerMessage] delegates, no logic",
       "targets": { "unit": 0, "guard": 0, "integration": 0 },
       "justifications": {
-        "unit": "Source-generated [LoggerMessage] partials are not measured as hand-written lines; the events are asserted via a fake logger in FunctionResolveTenantIdTests.",
-        "guard": "Source-generated [LoggerMessage] partials have no parameters to guard.",
+        "unit": "Internal static class of [LoggerMessage] partial method declarations with no bodies; the generated bodies are attributed to the generator output, not to this file.",
+        "guard": "Internal static class of [LoggerMessage] partial methods with no body, so no method or constructor with a body takes a reference-type parameter.",
         "integration": "Source-generated [LoggerMessage] partials are not measured as hand-written lines; the events are exercised through the fake loggers of the integration tests."
       }
     },

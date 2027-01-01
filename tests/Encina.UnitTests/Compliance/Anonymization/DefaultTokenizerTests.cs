@@ -42,32 +42,6 @@ public class DefaultTokenizerTests
         _sut = new DefaultTokenizer(_mappingStore, _keyProvider);
     }
 
-    #region Constructor Tests
-
-    [Fact]
-    public void Constructor_NullMappingStore_ThrowsArgumentNullException()
-    {
-        // Act
-        var act = () => new DefaultTokenizer(null!, _keyProvider);
-
-        // Assert
-        Should.Throw<ArgumentNullException>(act)
-            .ParamName.ShouldBe("mappingStore");
-    }
-
-    [Fact]
-    public void Constructor_NullKeyProvider_ThrowsArgumentNullException()
-    {
-        // Act
-        var act = () => new DefaultTokenizer(_mappingStore, null!);
-
-        // Assert
-        Should.Throw<ArgumentNullException>(act)
-            .ParamName.ShouldBe("keyProvider");
-    }
-
-    #endregion
-
     #region TokenizeAsync Tests
 
     [Fact]
@@ -259,31 +233,6 @@ public class DefaultTokenizerTests
     }
 
     [Fact]
-    public async Task TokenizeAsync_NullValue_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var options = new TokenizationOptions { Format = TokenFormat.Uuid };
-
-        // Act
-        var act = async () => await _sut.TokenizeAsync(null!, options);
-
-        // Assert
-        (await Should.ThrowAsync<ArgumentNullException>(act))
-            .ParamName.ShouldBe("value");
-    }
-
-    [Fact]
-    public async Task TokenizeAsync_NullOptions_ThrowsArgumentNullException()
-    {
-        // Act
-        var act = async () => await _sut.TokenizeAsync("some-value", null!);
-
-        // Assert
-        (await Should.ThrowAsync<ArgumentNullException>(act))
-            .ParamName.ShouldBe("options");
-    }
-
-    [Fact]
     public async Task TokenizeAsync_StoresEncryptedOriginalValue()
     {
         // Arrange
@@ -337,17 +286,6 @@ public class DefaultTokenizerTests
         var error = result.Match(Right: _ => default, Left: e => e);
         error.Message.ShouldContain("non-existent-token");
         error.Message.ShouldContain("not found");
-    }
-
-    [Fact]
-    public async Task DetokenizeAsync_NullToken_ThrowsArgumentNullException()
-    {
-        // Act
-        var act = async () => await _sut.DetokenizeAsync(null!);
-
-        // Assert
-        (await Should.ThrowAsync<ArgumentNullException>(act))
-            .ParamName.ShouldBe("token");
     }
 
     [Fact]
@@ -432,17 +370,6 @@ public class DefaultTokenizerTests
         result.IsRight.ShouldBeTrue();
         var isToken = result.Match(Right: b => b, Left: _ => true);
         isToken.ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task IsTokenAsync_NullValue_ThrowsArgumentNullException()
-    {
-        // Act
-        var act = async () => await _sut.IsTokenAsync(null!);
-
-        // Assert
-        (await Should.ThrowAsync<ArgumentNullException>(act))
-            .ParamName.ShouldBe("value");
     }
 
     #endregion

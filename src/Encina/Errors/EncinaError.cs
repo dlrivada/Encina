@@ -6,7 +6,11 @@ namespace Encina;
 /// <summary>
 /// Minimal immutable Encina error representation with optional exception metadata.
 /// </summary>
-public readonly record struct EncinaError
+/// <remarks>
+/// A sealed record: equality is by value (<see cref="Message"/> and both exception options). The text form
+/// (<see cref="ToString"/>) never includes <see cref="Message"/>, which may carry personal data.
+/// </remarks>
+public sealed record EncinaError
 {
     private static readonly string DefaultMessage = "An error occurred";
 
@@ -92,6 +96,42 @@ public readonly record struct EncinaError
             EncinaException Encina when Encina.InnerException is { } inner => inner,
             _ => exception
         };
+
+    /// <summary>
+    /// Compares two errors by value: <see cref="Message"/> and both exception options, which LanguageExt compares by
+    /// exception message only (not by type or instance).
+    /// </summary>
+    /// <param name="other">The error to compare with, or <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> when both errors are equal.</returns>
+    public bool Equals(EncinaError? other)
+        => ReferenceEquals(this, other)
+            || (other is not null
+                && string.Equals(Message, other.Message, StringComparison.Ordinal)
+                && Exception.Equals(other.Exception)
+                && MetadataException.Equals(other.MetadataException));
+
+    /// <summary>
+    /// Returns a hash code over exactly what <see cref="Equals(EncinaError?)"/> compares, so equal errors hash equal.
+    /// </summary>
+    /// <returns>The hash code of <see cref="Message"/> and of the two exception messages.</returns>
+    public override int GetHashCode()
+        => HashCode.Combine(Message, ComparedValue(Exception), ComparedValue(MetadataException));
+
+    // LanguageExt compares Option<Exception> by the exception message only, a null message being equal to an empty one,
+    // so the hash uses that same value and nothing else of the exception.
+    private static string? ComparedValue(Option<Exception> exception)
+        => exception.MatchUnsafe(Some: static ex => ex.Message ?? string.Empty, None: static () => (string?)null);
+
+    /// <summary>
+    /// Returns a text form with the error code and the exception type only, never <see cref="Message"/>
+    /// (it may contain personal data; AGENTS.md section 3).
+    /// </summary>
+    /// <returns>For example <c>EncinaError { Code = Encina.unknown, ExceptionType = none }</c>.</returns>
+    public sealed override string ToString()
+    {
+        var exceptionType = this.GetCause().Match(Some: ex => ex.GetType().Name, None: () => "none");
+        return $"EncinaError {{ Code = {this.GetEncinaCode()}, ExceptionType = {exceptionType} }}";
+    }
 
     /// <summary>
     /// Implicit conversion from <see cref="string"/> to <see cref="EncinaError"/>.

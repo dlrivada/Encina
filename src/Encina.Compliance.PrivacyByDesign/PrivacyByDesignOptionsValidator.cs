@@ -30,31 +30,51 @@ internal sealed class PrivacyByDesignOptionsValidator : IValidateOptions<Privacy
 
         var failures = new List<string>();
 
-        // Validate EnforcementMode is a defined enum value
+        ValidateEnforcementMode(options, failures);
+        ValidatePrivacyLevel(options, failures);
+        ValidateMinimizationScoreThreshold(options, failures);
+        ValidatePurposeBuilders(options, failures);
+
+        return failures.Count > 0
+            ? ValidateOptionsResult.Fail(failures)
+            : ValidateOptionsResult.Success;
+    }
+
+    private static void ValidateEnforcementMode(PrivacyByDesignOptions options, List<string> failures)
+    {
+        // EnforcementMode must be a defined enum value
         if (!Enum.IsDefined(options.EnforcementMode))
         {
             failures.Add(
                 $"PrivacyByDesignOptions.EnforcementMode has an invalid value '{(int)options.EnforcementMode}'. "
                 + "Valid values are Disabled (0), Warn (1), or Block (2).");
         }
+    }
 
-        // Validate PrivacyLevel is a defined enum value
+    private static void ValidatePrivacyLevel(PrivacyByDesignOptions options, List<string> failures)
+    {
+        // PrivacyLevel must be a defined enum value
         if (!Enum.IsDefined(options.PrivacyLevel))
         {
             failures.Add(
                 $"PrivacyByDesignOptions.PrivacyLevel has an invalid value '{(int)options.PrivacyLevel}'. "
                 + "Valid values are Minimum (0), Standard (1), or Maximum (2).");
         }
+    }
 
-        // Validate MinimizationScoreThreshold is in [0.0, 1.0]
+    private static void ValidateMinimizationScoreThreshold(PrivacyByDesignOptions options, List<string> failures)
+    {
+        // MinimizationScoreThreshold must be in [0.0, 1.0]
         if (options.MinimizationScoreThreshold is < 0.0 or > 1.0)
         {
             failures.Add(
                 $"PrivacyByDesignOptions.MinimizationScoreThreshold must be between 0.0 and 1.0. "
                 + $"Current value: {options.MinimizationScoreThreshold}.");
         }
+    }
 
-        // Validate purpose builders
+    private static void ValidatePurposeBuilders(PrivacyByDesignOptions options, List<string> failures)
+    {
         for (var i = 0; i < options.PurposeBuilders.Count; i++)
         {
             var builder = options.PurposeBuilders[i];
@@ -73,9 +93,5 @@ internal sealed class PrivacyByDesignOptionsValidator : IValidateOptions<Privacy
                     + "Per GDPR Article 6(1), processing requires a legal basis.");
             }
         }
-
-        return failures.Count > 0
-            ? ValidateOptionsResult.Fail(failures)
-            : ValidateOptionsResult.Success;
     }
 }

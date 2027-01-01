@@ -36,11 +36,8 @@ public sealed class DeadLetterMessageConfiguration : IEntityTypeConfiguration<De
 
     private const int ExceptionTypeMaxLength = 512;
 
-    // Every instant is written as UTC and read back with Kind.Utc, like the other nine stores: SQL Server and MySQL
-    // return Kind.Unspecified, and Npgsql rejects Kind.Unspecified for timestamptz.
-    private static readonly ValueConverter<DateTime, DateTime> UtcConverter = new(
-        value => value.Kind == DateTimeKind.Local ? value.ToUniversalTime() : DateTime.SpecifyKind(value, DateTimeKind.Utc),
-        value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
+    // Every instant is written as UTC and read back with Kind.Utc, like the other stores (see UtcDateTimeConverter).
+    private static readonly ValueConverter<DateTime, DateTime> UtcConverter = UtcDateTimeConverter.Instance;
 
     private readonly string? _filterColumnCollation;
 

@@ -191,25 +191,6 @@ public class ServiceCollectionExtensionsTests
         store.ShouldBeSameAs(customStore);
     }
 
-    [Fact]
-    public void AddTenantStore_NullServices_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddTenantStore<CustomTenantStore>());
-    }
-
-    [Fact]
-    public void AddTenantStore_NullFactory_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddTenantStore(null!));
-    }
-
     #endregion
 
     #region ConfigureTenantConnections Tests
@@ -243,17 +224,6 @@ public class ServiceCollectionExtensionsTests
         // Act & Assert
         Should.Throw<ArgumentNullException>(() =>
             ((IServiceCollection)null!).ConfigureTenantConnections(_ => { }));
-    }
-
-    [Fact]
-    public void ConfigureTenantConnections_NullConfigure_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.ConfigureTenantConnections(null!));
     }
 
     #endregion

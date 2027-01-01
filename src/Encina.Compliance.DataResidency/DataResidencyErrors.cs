@@ -61,6 +61,12 @@ public static class DataResidencyErrors
     /// <summary>Error code when event history retrieval is not yet available.</summary>
     public const string EventHistoryUnavailableCode = "residency.event_history_unavailable";
 
+    /// <summary>
+    /// Error code when a policy query is refused because no tenant is present in the ambient
+    /// request context while tenant isolation is required.
+    /// </summary>
+    public const string TenantRequiredCode = "residency.tenant_required";
+
     // --- Region errors ---
 
     /// <summary>
@@ -271,6 +277,27 @@ public static class DataResidencyErrors
             details: new Dictionary<string, object?>
             {
                 ["aggregateId"] = aggregateId.ToString(),
+                [MetadataKeyStage] = MetadataKeyStage
+            });
+
+    /// <summary>
+    /// Creates an error when a policy query is refused because no tenant is present in the
+    /// ambient request context while tenant isolation is required (#5246).
+    /// </summary>
+    /// <param name="operation">The policy query operation that was refused.</param>
+    /// <returns>
+    /// An error indicating the query was not run, so it can never return another tenant's
+    /// residency policy (SPEC-002 DEC-006). Contains no tenant identifier.
+    /// </returns>
+    public static EncinaError TenantRequired(string operation) =>
+        EncinaErrors.Create(
+            code: TenantRequiredCode,
+            category: ErrorCategory.Internal, // pending decision (#3733 D38): one code, two causes; mirrors ConsentErrors.TenantRequired
+            message: $"Residency policy query '{operation}' was refused: no tenant is present in the "
+                + "ambient request context and tenant isolation is required.",
+            details: new Dictionary<string, object?>
+            {
+                ["operation"] = operation,
                 [MetadataKeyStage] = MetadataKeyStage
             });
 }

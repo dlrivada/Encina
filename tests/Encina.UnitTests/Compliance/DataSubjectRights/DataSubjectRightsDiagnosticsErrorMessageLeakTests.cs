@@ -19,6 +19,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 using Shouldly;
 
@@ -193,6 +194,8 @@ public sealed class DataSubjectRightsDiagnosticsErrorMessageLeakTests
         {
             EntityType = typeof(object),
             EntityId = SubjectId,
+            SubjectId = SubjectId,
+            Origin = PersonalDataOrigin.ApplicationStore,
             FieldName = "Email",
             Category = PersonalDataCategory.Contact,
             IsErasable = true,
@@ -230,7 +233,7 @@ public sealed class DataSubjectRightsDiagnosticsErrorMessageLeakTests
     private sealed record RestrictedCommand(string SubjectIdValue) : IRequest<Unit>;
 
     [Fact]
-    public async Task Handle_StoreError_NeverTagsErrorMessage()
+    public async Task Handle_StoreError_BlockMode_DeniesWithoutTheErrorMessage()
     {
         var dsrService = Substitute.For<IDSRService>();
         dsrService.HasActiveRestrictionAsync(SubjectId, Arg.Any<CancellationToken>())
@@ -247,8 +250,82 @@ public sealed class DataSubjectRightsDiagnosticsErrorMessageLeakTests
             command, Substitute.For<IRequestContext>(),
             () => ValueTask.FromResult(Right<EncinaError, Unit>(unit)), CancellationToken.None).AsTask());
 
+        result.IsLeft.ShouldBeTrue();
+        result.IfLeft(e => e.Message.ShouldNotContain(SentinelMessage));
+        capture.AssertNoSentinel();
+        capture.AssertOutcome("blocked");
+        capture.AssertMetricOutcome("blocked_lookup_failed");
+    }
+
+    [Fact]
+    public async Task Handle_MissingTenant_BlockMode_RecordsBlockedMissingTenant()
+    {
+        var dsrService = Substitute.For<IDSRService>();
+        dsrService.HasActiveRestrictionAsync(SubjectId, Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, bool>(EncinaErrors.Create(DSRErrors.TenantRequiredCode, SentinelMessage)));
+
+        var options = Options.Create(new DataSubjectRightsOptions { RestrictionEnforcementMode = DSREnforcementMode.Block });
+        var behavior = new ProcessingRestrictionPipelineBehavior<RestrictedCommand, Unit>(
+            dsrService, Substitute.For<IDataSubjectIdExtractor>(), options,
+            NullLogger<ProcessingRestrictionPipelineBehavior<RestrictedCommand, Unit>>.Instance);
+        using var capture = CreateCapture();
+
+        var result = await DiagnosticsCapture.CaptureAsync(() => behavior.Handle(
+            new RestrictedCommand(SubjectId), Substitute.For<IRequestContext>(),
+            () => ValueTask.FromResult(Right<EncinaError, Unit>(unit)), CancellationToken.None).AsTask());
+
+        result.IsLeft.ShouldBeTrue();
+        result.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe(DSRErrors.TenantRequiredCode));
+        capture.AssertOutcome("blocked");
+        capture.AssertMetricOutcome("blocked_missing_tenant");
+    }
+
+    [Fact]
+    public async Task Handle_StoreException_BlockMode_DeniesWithoutTheExceptionMessage()
+    {
+        var dsrService = Substitute.For<IDSRService>();
+        dsrService.HasActiveRestrictionAsync(SubjectId, Arg.Any<CancellationToken>())
+            .Throws(new InvalidOperationException(SentinelMessage));
+
+        var options = Options.Create(new DataSubjectRightsOptions { RestrictionEnforcementMode = DSREnforcementMode.Block });
+        var behavior = new ProcessingRestrictionPipelineBehavior<RestrictedCommand, Unit>(
+            dsrService, Substitute.For<IDataSubjectIdExtractor>(), options,
+            NullLogger<ProcessingRestrictionPipelineBehavior<RestrictedCommand, Unit>>.Instance);
+        using var capture = CreateCapture();
+
+        var command = new RestrictedCommand(SubjectId);
+        var result = await DiagnosticsCapture.CaptureAsync(() => behavior.Handle(
+            command, Substitute.For<IRequestContext>(),
+            () => ValueTask.FromResult(Right<EncinaError, Unit>(unit)), CancellationToken.None).AsTask());
+
+        result.IsLeft.ShouldBeTrue();
+        result.IfLeft(e => e.Message.ShouldNotContain(SentinelMessage));
+        capture.AssertNoSentinel();
+        capture.AssertMetricOutcome("blocked_lookup_failed");
+    }
+
+    [Fact]
+    public async Task Handle_StoreError_WarnMode_NeverTagsErrorMessage()
+    {
+        var dsrService = Substitute.For<IDSRService>();
+        dsrService.HasActiveRestrictionAsync(SubjectId, Arg.Any<CancellationToken>())
+            .Returns(Left<EncinaError, bool>(EncinaErrors.Create("dsr.restriction.store_error", SentinelMessage)));
+
+        var options = Options.Create(new DataSubjectRightsOptions { RestrictionEnforcementMode = DSREnforcementMode.Warn });
+        var behavior = new ProcessingRestrictionPipelineBehavior<RestrictedCommand, Unit>(
+            dsrService, Substitute.For<IDataSubjectIdExtractor>(), options,
+            NullLogger<ProcessingRestrictionPipelineBehavior<RestrictedCommand, Unit>>.Instance);
+        using var capture = CreateCapture();
+
+        var command = new RestrictedCommand(SubjectId);
+        var result = await DiagnosticsCapture.CaptureAsync(() => behavior.Handle(
+            command, Substitute.For<IRequestContext>(),
+            () => ValueTask.FromResult(Right<EncinaError, Unit>(unit)), CancellationToken.None).AsTask());
+
         result.IsRight.ShouldBeTrue();
         capture.AssertNoSentinel();
+        capture.AssertOutcome("failed");
+        capture.AssertMetricOutcome("error");
     }
 
     #endregion
@@ -273,6 +350,7 @@ public sealed class DataSubjectRightsDiagnosticsErrorMessageLeakTests
         private readonly Lock _sync = new();
         private readonly List<Activity> _activities = [];
         private readonly List<object?> _tagValues = [];
+        private readonly List<string> _metricOutcomes = [];
 
         public DiagnosticsCapture(ActivitySource activitySource, Meter meter)
         {
@@ -326,6 +404,10 @@ public sealed class DataSubjectRightsDiagnosticsErrorMessageLeakTests
                 foreach (var tag in tags)
                 {
                     _tagValues.Add(tag.Value);
+                    if (tag.Key == DataSubjectRightsDiagnostics.TagOutcome && tag.Value is string outcome)
+                    {
+                        _metricOutcomes.Add(outcome);
+                    }
                 }
             }
         }
@@ -366,6 +448,26 @@ public sealed class DataSubjectRightsDiagnosticsErrorMessageLeakTests
                 {
                     tagString.ShouldNotContain(SentinelMessage);
                 }
+            }
+        }
+
+        public void AssertOutcome(string expectedOutcome)
+        {
+            Activity[] snapshot;
+            lock (_sync)
+            {
+                snapshot = [.. _activities];
+            }
+
+            snapshot.Any(a => (string?)a.GetTagItem(DataSubjectRightsDiagnostics.TagOutcome) == expectedOutcome)
+                .ShouldBeTrue($"no activity with outcome '{expectedOutcome}'");
+        }
+
+        public void AssertMetricOutcome(string expectedOutcome)
+        {
+            lock (_sync)
+            {
+                _metricOutcomes.ShouldContain(expectedOutcome);
             }
         }
 

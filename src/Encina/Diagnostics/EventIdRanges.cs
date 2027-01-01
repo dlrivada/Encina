@@ -18,7 +18,7 @@ namespace Encina.Diagnostics;
 /// </list>
 /// </para>
 /// <para>
-/// Migration into the 10000+ zone (issue #4007): the ranges below, 91 at the start of the migration, are the historical ranges, and a range that has moved (Core, CM-1; DomainModeling and Tenancy, CM-2; module isolation, messaging stores and IdGeneration, CM-3; messaging core and recoverability, CM-4; messaging encryption and change data capture, CM-5; event sourcing with Marten, CM-6) keeps its field but now lies in the zone. They are grouped
+/// Migration into the 10000+ zone (issue #4007): the ranges below, 91 at the start of the migration, are the historical ranges, and a range that has moved (Core, CM-1; DomainModeling and Tenancy, CM-2; module isolation, messaging stores and IdGeneration, CM-3; messaging core and recoverability, CM-4; messaging encryption and change data capture, CM-5; event sourcing with Marten, CM-6; EF Core soft delete, query cache and core, DB-1; MongoDB, ADO.NET and Dapper, DB-2; Caching, Memory, Redis and Hybrid caching, CA-1; InMemory, Redis and SqlServer distributed locks, CA-2; RabbitMQ, Kafka, NATS, MQTT, Azure Service Bus and Amazon SQS transports, TR-1; Redis Pub/Sub, InMemory, gRPC, GraphQL and SignalR transports, TR-2; security audit read and security audit, SC-1c; Sanitization and Security core, SC-1; security secrets, SC-2a; secrets HashiCorp Vault and Google Cloud Secret Manager, SC-2c; secrets Azure Key Vault and AWS Secrets Manager, SC-2b; AntiTampering and BreakTheGlass, SC-3b; ABAC, SC-3a) keeps its field but now lies in the zone. They are grouped
 /// by the area and sub-issue that moves them, in the merge order of #4007 (CM-1 to CM-6, DB-1, DB-2, CA-1, CA-2,
 /// TR-1, TR-2, SC-1 to SC-6, OP-1, OP-2, TT-CI). Each field keeps its current value until its sub-issue lands;
 /// the trailing comment names the sub-issue and the range the field moves to. The target extents are reserved in
@@ -130,36 +130,36 @@ public static class EventIdRanges
     // ── DB-1 Entity Framework Core ─────────────────────────────────────────
 
     /// <summary>Encina.EntityFrameworkCore — soft delete operations.</summary>
-    public static readonly (int Min, int Max) EntityFrameworkCoreSoftDelete = (1500, 1599); // moves to 20000-20099 in #4007 DB-1
+    public static readonly (int Min, int Max) EntityFrameworkCoreSoftDelete = (20000, 20099); // moved from 1500-1599 in #4007 DB-1
 
     /// <summary>Encina.EntityFrameworkCore — query cache operations.</summary>
-    public static readonly (int Min, int Max) EntityFrameworkCoreQueryCache = (2400, 2449); // moves to 20100-20149 in #4007 DB-1
+    public static readonly (int Min, int Max) EntityFrameworkCoreQueryCache = (20100, 20149); // moved from 2400-2449 in #4007 DB-1
 
     /// <summary>Encina.EntityFrameworkCore — transactions, outbox processing, auditing, temporal, read/write routing.</summary>
-    public static readonly (int Min, int Max) EntityFrameworkCore = (3000, 3099); // moves to 20150-20249 in #4007 DB-1
+    public static readonly (int Min, int Max) EntityFrameworkCore = (20150, 20249); // moved from 3000-3099 in #4007 DB-1
 
     // ── DB-2 MongoDB, ADO.NET and Dapper ───────────────────────────────────
 
     /// <summary>Encina.MongoDB — messaging stores, auditing, module databases, read/write routing.</summary>
-    public static readonly (int Min, int Max) MongoDB = (3100, 3199); // moves to 20250-20349 in #4007 DB-2
+    public static readonly (int Min, int Max) MongoDB = (20250, 20349); // moved from 3100-3199 in #4007 DB-2
 
     /// <summary>Encina.ADO.SqlServer — temporal repository, read/write routing.</summary>
-    public static readonly (int Min, int Max) ADOSqlServer = (3200, 3249); // moves to 20350-20399 in #4007 DB-2
+    public static readonly (int Min, int Max) ADOSqlServer = (20350, 20399); // moved from 3200-3249 in #4007 DB-2
 
     /// <summary>Encina.ADO.PostgreSQL — temporal repository, read/write routing.</summary>
-    public static readonly (int Min, int Max) ADOPostgreSQL = (3250, 3299); // moves to 20400-20449 in #4007 DB-2
+    public static readonly (int Min, int Max) ADOPostgreSQL = (20400, 20449); // moved from 3250-3299 in #4007 DB-2
 
     /// <summary>Encina.ADO.MySQL — read/write routing.</summary>
-    public static readonly (int Min, int Max) ADOMySQL = (3300, 3349); // moves to 20450-20499 in #4007 DB-2
+    public static readonly (int Min, int Max) ADOMySQL = (20450, 20499); // moved from 3300-3349 in #4007 DB-2
 
     /// <summary>Encina.Dapper.SqlServer — temporal repository, read/write routing.</summary>
-    public static readonly (int Min, int Max) DapperSqlServer = (3350, 3399); // moves to 20500-20549 in #4007 DB-2
+    public static readonly (int Min, int Max) DapperSqlServer = (20500, 20549); // moved from 3350-3399 in #4007 DB-2
 
     /// <summary>Encina.Dapper.PostgreSQL — temporal repository, read/write routing.</summary>
-    public static readonly (int Min, int Max) DapperPostgreSQL = (3400, 3449); // moves to 20550-20599 in #4007 DB-2
+    public static readonly (int Min, int Max) DapperPostgreSQL = (20550, 20599); // moved from 3400-3449 in #4007 DB-2
 
     /// <summary>Encina.Dapper.MySQL — read/write routing.</summary>
-    public static readonly (int Min, int Max) DapperMySQL = (3450, 3499); // moves to 20600-20649 in #4007 DB-2
+    public static readonly (int Min, int Max) DapperMySQL = (20600, 20649); // moved from 3450-3499 in #4007 DB-2
 
     // ═══════════════════════════════════════════════════════════════════════
     // Caching and distributed locks, target extent 30000-30349 (#4007 CA-1, CA-2)
@@ -168,27 +168,27 @@ public static class EventIdRanges
     // ── CA-1 Caching ───────────────────────────────────────────────────────
 
     /// <summary>Encina.Caching — query caching, invalidation and idempotency behaviors.</summary>
-    public static readonly (int Min, int Max) Caching = (3500, 3549); // moves to 30000-30049 in #4007 CA-1
+    public static readonly (int Min, int Max) Caching = (30000, 30049); // moved from 3500-3549 in #4007 CA-1
 
     /// <summary>Encina.Caching.Memory — in-memory cache, lock and pub/sub providers.</summary>
-    public static readonly (int Min, int Max) CachingMemory = (3550, 3599); // moves to 30050-30099 in #4007 CA-1
+    public static readonly (int Min, int Max) CachingMemory = (30050, 30099); // moved from 3550-3599 in #4007 CA-1
 
     /// <summary>Encina.Caching.Redis — Redis cache, lock and pub/sub providers.</summary>
-    public static readonly (int Min, int Max) CachingRedis = (3600, 3649); // moves to 30100-30149 in #4007 CA-1
+    public static readonly (int Min, int Max) CachingRedis = (30100, 30149); // moved from 3600-3649 in #4007 CA-1
 
     /// <summary>Encina.Caching.Hybrid — HybridCache provider.</summary>
-    public static readonly (int Min, int Max) CachingHybrid = (3650, 3699); // moves to 30150-30199 in #4007 CA-1
+    public static readonly (int Min, int Max) CachingHybrid = (30150, 30199); // moved from 3650-3699 in #4007 CA-1
 
     // ── CA-2 Distributed locks ─────────────────────────────────────────────
 
     /// <summary>Encina.DistributedLock.InMemory — in-process lock provider.</summary>
-    public static readonly (int Min, int Max) DistributedLockInMemory = (3700, 3749); // moves to 30200-30249 in #4007 CA-2
+    public static readonly (int Min, int Max) DistributedLockInMemory = (30200, 30249); // moved from 3700-3749 in #4007 CA-2
 
     /// <summary>Encina.DistributedLock.Redis — Redis lock provider.</summary>
-    public static readonly (int Min, int Max) DistributedLockRedis = (3750, 3799); // moves to 30250-30299 in #4007 CA-2
+    public static readonly (int Min, int Max) DistributedLockRedis = (30250, 30299); // moved from 3750-3799 in #4007 CA-2
 
     /// <summary>Encina.DistributedLock.SqlServer — SQL Server lock provider.</summary>
-    public static readonly (int Min, int Max) DistributedLockSqlServer = (3800, 3849); // moves to 30300-30349 in #4007 CA-2
+    public static readonly (int Min, int Max) DistributedLockSqlServer = (30300, 30349); // moved from 3800-3849 in #4007 CA-2
 
     // ═══════════════════════════════════════════════════════════════════════
     // Transports, target extent 40000-40549 (#4007 TR-1, TR-2)
@@ -197,39 +197,39 @@ public static class EventIdRanges
     // ── TR-1 Message brokers and cloud queues ──────────────────────────────
 
     /// <summary>Encina.RabbitMQ — message transport.</summary>
-    public static readonly (int Min, int Max) RabbitMQ = (4100, 4149); // moves to 40000-40049 in #4007 TR-1
+    public static readonly (int Min, int Max) RabbitMQ = (40000, 40049); // moved from 4100-4149 in #4007 TR-1
 
     /// <summary>Encina.Kafka — message transport.</summary>
-    public static readonly (int Min, int Max) Kafka = (4150, 4199); // moves to 40050-40099 in #4007 TR-1
+    public static readonly (int Min, int Max) Kafka = (40050, 40099); // moved from 4150-4199 in #4007 TR-1
 
     /// <summary>Encina.NATS — message transport.</summary>
-    public static readonly (int Min, int Max) NATS = (4200, 4249); // moves to 40100-40149 in #4007 TR-1
+    public static readonly (int Min, int Max) NATS = (40100, 40149); // moved from 4200-4249 in #4007 TR-1
 
     /// <summary>Encina.MQTT — message transport.</summary>
-    public static readonly (int Min, int Max) MQTT = (4250, 4299); // moves to 40150-40199 in #4007 TR-1
+    public static readonly (int Min, int Max) MQTT = (40150, 40199); // moved from 4250-4299 in #4007 TR-1
 
     /// <summary>Encina.AzureServiceBus — message transport.</summary>
-    public static readonly (int Min, int Max) AzureServiceBus = (4300, 4349); // moves to 40200-40249 in #4007 TR-1
+    public static readonly (int Min, int Max) AzureServiceBus = (40200, 40249); // moved from 4300-4349 in #4007 TR-1
 
     /// <summary>Encina.AmazonSQS — message transport.</summary>
-    public static readonly (int Min, int Max) AmazonSQS = (4350, 4399); // moves to 40250-40299 in #4007 TR-1
+    public static readonly (int Min, int Max) AmazonSQS = (40250, 40299); // moved from 4350-4399 in #4007 TR-1
 
     // ── TR-2 Pub/sub, in-process and API transports ────────────────────────
 
     /// <summary>Encina.Redis.PubSub — message transport.</summary>
-    public static readonly (int Min, int Max) RedisPubSub = (4400, 4449); // moves to 40300-40349 in #4007 TR-2
+    public static readonly (int Min, int Max) RedisPubSub = (40300, 40349); // moved from 4400-4449 in #4007 TR-2
 
     /// <summary>Encina.InMemory — in-memory message transport.</summary>
-    public static readonly (int Min, int Max) InMemory = (4450, 4499); // moves to 40350-40399 in #4007 TR-2
+    public static readonly (int Min, int Max) InMemory = (40350, 40399); // moved from 4450-4499 in #4007 TR-2
 
     /// <summary>Encina.gRPC — request/response transport.</summary>
-    public static readonly (int Min, int Max) GRpc = (4500, 4549); // moves to 40400-40449 in #4007 TR-2
+    public static readonly (int Min, int Max) GRpc = (40400, 40449); // moved from 4500-4549 in #4007 TR-2
 
     /// <summary>Encina.GraphQL — query and mutation bridge.</summary>
-    public static readonly (int Min, int Max) GraphQL = (4550, 4599); // moves to 40450-40499 in #4007 TR-2
+    public static readonly (int Min, int Max) GraphQL = (40450, 40499); // moved from 4550-4599 in #4007 TR-2
 
     /// <summary>Encina.SignalR — real-time notification broadcasting.</summary>
-    public static readonly (int Min, int Max) SignalR = (4600, 4649); // moves to 40500-40549 in #4007 TR-2
+    public static readonly (int Min, int Max) SignalR = (40500, 40549); // moved from 4600-4649 in #4007 TR-2
 
     // ═══════════════════════════════════════════════════════════════════════
     // Security and compliance, target extent 50000-52349 (#4007 SC-1 to SC-6)
@@ -238,16 +238,16 @@ public static class EventIdRanges
     // ── SC-1 Sanitization, security core, PII and audit ────────────────────
 
     /// <summary>Encina.Security.Sanitization — input sanitization pipeline.</summary>
-    public static readonly (int Min, int Max) Sanitization = (1, 99); // moves to 50000-50099 in #4007 SC-1
+    public static readonly (int Min, int Max) Sanitization = (50000, 50099); // moved from 1-99 in #4007 SC-1
 
     /// <summary>Encina.Security.Audit — read audit operations.</summary>
-    public static readonly (int Min, int Max) SecurityAuditRead = (1700, 1799); // moves to 50100-50199 in #4007 SC-1
+    public static readonly (int Min, int Max) SecurityAuditRead = (50100, 50199); // moved from 1700-1799 in #4007 SC-1
 
     /// <summary>Encina.Security.Audit — audit pipeline and retention (read audit has <see cref="SecurityAuditRead"/>).</summary>
-    public static readonly (int Min, int Max) SecurityAudit = (5000, 5099); // moves to 50200-50299 in #4007 SC-1
+    public static readonly (int Min, int Max) SecurityAudit = (50200, 50299); // moved from 5000-5099 in #4007 SC-1
 
     /// <summary>Encina.Security — core authorization pipeline.</summary>
-    public static readonly (int Min, int Max) Security = (8000, 8009); // moves to 50600-50649 in #4007 SC-1
+    public static readonly (int Min, int Max) Security = (50600, 50649); // moved from 8000-8009 (widened to the 50-id block) in #4007 SC-1
 
     /// <summary>Encina.Security.PII — PII masking operations.</summary>
     public static readonly (int Min, int Max) SecurityPII = (8010, 8029); // moves to 50650-50699 in #4007 SC-1
@@ -255,36 +255,36 @@ public static class EventIdRanges
     // ── SC-2 Secrets ───────────────────────────────────────────────────────
 
     /// <summary>Encina.Security.Secrets — secret readers, injection, rotation, caching, failover and health checks.</summary>
-    public static readonly (int Min, int Max) SecuritySecrets = (5100, 5199); // moves to 50300-50399 in #4007 SC-2
+    public static readonly (int Min, int Max) SecuritySecrets = (50300, 50399); // moved from 5100-5199 in #4007 SC-2
 
     /// <summary>Encina.Security.Secrets.AzureKeyVault — Azure Key Vault secret provider.</summary>
-    public static readonly (int Min, int Max) SecuritySecretsAzureKeyVault = (5200, 5249); // moves to 50400-50449 in #4007 SC-2
+    public static readonly (int Min, int Max) SecuritySecretsAzureKeyVault = (50400, 50449); // moved from 5200-5249 in #4007 SC-2
 
     /// <summary>Encina.Security.Secrets.AwsSecretsManager — AWS Secrets Manager provider.</summary>
-    public static readonly (int Min, int Max) SecuritySecretsAwsSecretsManager = (5250, 5299); // moves to 50450-50499 in #4007 SC-2
+    public static readonly (int Min, int Max) SecuritySecretsAwsSecretsManager = (50450, 50499); // moved from 5250-5299 in #4007 SC-2
 
     /// <summary>Encina.Security.Secrets.HashiCorpVault — HashiCorp Vault provider.</summary>
-    public static readonly (int Min, int Max) SecuritySecretsHashiCorpVault = (5300, 5349); // moves to 50500-50549 in #4007 SC-2
+    public static readonly (int Min, int Max) SecuritySecretsHashiCorpVault = (50500, 50549); // moved from 5300-5349 in #4007 SC-2
 
     /// <summary>Encina.Security.Secrets.GoogleCloudSecretManager — Google Cloud Secret Manager provider.</summary>
-    public static readonly (int Min, int Max) SecuritySecretsGoogleCloudSecretManager = (5350, 5399); // moves to 50550-50599 in #4007 SC-2
+    public static readonly (int Min, int Max) SecuritySecretsGoogleCloudSecretManager = (50550, 50599); // moved from 5350-5399 in #4007 SC-2
 
     // ── SC-3 ABAC, anti-tampering and break-the-glass ──────────────────────
 
     /// <summary>
     /// Encina.Security.ABAC — attribute-based access control.
-    /// The ABAC [LoggerMessage] ids are allocated inside 9000-9099 (see ABACLogMessages.cs, PersistentPolicyAdministrationPoint.cs and ABACPolicySeedingHostedService.cs).
-    /// Unused ids to reuse first: 9007, 9016-9019, 9023-9029, 9041-9049, 9056-9057, 9090 (freed by #3271).
-    /// Used: 9006 by the break-the-glass gate integration of #1244 (ABAC enforcement overridden by an emergency elevation).
-    /// Used: 9079-9089 by the decision audit of #751 (9084, 9086 and 9087 are its startup check).
+    /// The ABAC [LoggerMessage] ids are allocated inside 51550-51649 (see ABACLogMessages.cs, PersistentPolicyAdministrationPoint.cs and ABACPolicySeedingHostedService.cs).
+    /// Unused ids to reuse first: 51557, 51566-51569, 51573-51579, 51591-51599, 51606-51607, 51640 (freed by #3271).
+    /// Used: 51556 by the break-the-glass gate integration of #1244 (ABAC enforcement overridden by an emergency elevation).
+    /// Used: 51629-51639 by the decision audit of #751 (51634, 51636 and 51637 are its startup check).
     /// </summary>
-    public static readonly (int Min, int Max) SecurityABAC = (9000, 9099); // moves to 51550-51649 in #4007 SC-3
+    public static readonly (int Min, int Max) SecurityABAC = (51550, 51649); // moved from 9000-9099 in #4007 SC-3
 
     /// <summary>Encina.Security.AntiTampering — signature validation.</summary>
-    public static readonly (int Min, int Max) SecurityAntiTampering = (9100, 9199); // moves to 51650-51749 in #4007 SC-3
+    public static readonly (int Min, int Max) SecurityAntiTampering = (51650, 51749); // moved from 9100-9199 in #4007 SC-3
 
     /// <summary>Encina.Security.BreakTheGlass — break-the-glass emergency access (gate, sweeper, health, start-up).</summary>
-    public static readonly (int Min, int Max) SecurityBreakTheGlass = (9750, 9799); // moves to 52300-52349 in #4007 SC-3
+    public static readonly (int Min, int Max) SecurityBreakTheGlass = (52300, 52349); // moved from 9750-9799 in #4007 SC-3
 
     // ── SC-4 GDPR, consent, data subject rights, lawful basis, anonymization ──
 

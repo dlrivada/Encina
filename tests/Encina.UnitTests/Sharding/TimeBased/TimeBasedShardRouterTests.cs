@@ -68,9 +68,9 @@ public sealed class TimeBasedShardRouterTests
 
     private static EncinaError ExtractLeft(Either<EncinaError, string> result)
     {
-        EncinaError error = default;
+        EncinaError? error = null;
         _ = result.IfLeft(e => error = e);
-        return error;
+        return (EncinaError)error!;
     }
 
     #endregion
@@ -394,9 +394,9 @@ public sealed class TimeBasedShardRouterTests
         var result = router.GetShardIds(new CompoundShardKey("2019"));
 
         result.IsLeft.ShouldBeTrue();
-        EncinaError error = default;
+        EncinaError? error = null;
         _ = result.IfLeft(e => error = e);
-        error.GetCode().IfNone(string.Empty)
+        ((EncinaError)error!).GetCode().IfNone(string.Empty)
             .ShouldBe(ShardingErrorCodes.PartialKeyRoutingFailed);
     }
 

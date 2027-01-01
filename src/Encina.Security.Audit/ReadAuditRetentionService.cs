@@ -26,8 +26,9 @@ namespace Encina.Security.Audit;
 /// </para>
 /// <para>
 /// <b>Error Handling:</b>
-/// Exceptions during purge operations are logged but do not crash the service.
+/// Exceptions and errors during purge operations are logged but do not crash the service.
 /// The service continues running and will retry on the next scheduled interval.
+/// A purge interrupted by the host stopping is logged as cancelled, not as a failure.
 /// </para>
 /// <para>
 /// <b>Observability:</b>
@@ -112,54 +113,72 @@ public sealed class ReadAuditRetentionService : BackgroundService
 
     private async Task ExecutePurgeAsync(CancellationToken cancellationToken)
     {
-        var activity = ReadAuditActivitySource.StartPurge();
-        var stopwatch = Stopwatch.StartNew();
+        // Disposed on every path; a cancelled purge ends the activity without an error status.
+        using var activity = ReadAuditActivitySource.StartPurge();
 
         try
         {
-            var cutoffDate = _timeProvider.GetUtcNow().AddDays(-_options.RetentionDays);
-
-            ReadAuditLog.PurgeStarted(_logger, cutoffDate);
-
-            await using var scope = _scopeFactory.CreateAsyncScope();
-            var readAuditStore = scope.ServiceProvider.GetRequiredService<IReadAuditStore>();
-
-            var result = await readAuditStore.PurgeEntriesAsync(cutoffDate, cancellationToken).ConfigureAwait(false);
-
-            stopwatch.Stop();
-            ReadAuditMeter.PurgeDuration.Record(stopwatch.Elapsed.TotalMilliseconds);
-
-            result.Match(
-                Right: count =>
-                {
-                    if (count > 0)
-                    {
-                        ReadAuditLog.PurgeCompleted(_logger, count, cutoffDate);
-                        ReadAuditMeter.EntriesPurgedTotal.Add(count);
-                    }
-                    else
-                    {
-                        ReadAuditLog.NothingToPurge(_logger);
-                    }
-
-                    ReadAuditActivitySource.Complete(activity);
-                },
-                Left: error =>
-                {
-                    var errorCode = ActivityStatusDescriptions.ForError(error);
-                    ReadAuditLog.PurgeFailed(_logger, errorCode);
-                    ReadAuditActivitySource.Failed(activity, errorCode);
-                });
+            // Success is recorded only after the purge scope is disposed, so a failing disposal fails the activity.
+            if (await PurgeExpiredEntriesAsync(activity, cancellationToken).ConfigureAwait(false))
+            {
+                ReadAuditActivitySource.Complete(activity);
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            // The stop is not a failure (ADR-052).
             ReadAuditLog.PurgeCancelled(_logger);
-            ReadAuditActivitySource.Failed(activity, "Cancelled");
         }
         catch (Exception ex)
         {
             ReadAuditLog.PurgeError(_logger, ex.ForLogging());
             ReadAuditActivitySource.Failed(activity, ActivityStatusDescriptions.ForException(ex));
         }
+    }
+
+    private async Task<bool> PurgeExpiredEntriesAsync(Activity? activity, CancellationToken cancellationToken)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        var cutoffDate = _timeProvider.GetUtcNow().AddDays(-_options.RetentionDays);
+
+        ReadAuditLog.PurgeStarted(_logger, cutoffDate);
+
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var readAuditStore = scope.ServiceProvider.GetRequiredService<IReadAuditStore>();
+
+        var result = await readAuditStore.PurgeEntriesAsync(cutoffDate, cancellationToken).ConfigureAwait(false);
+
+        // A Left returned because the host is stopping is not a failure (ADR-052); a completed purge is still
+        // reported.
+        if (result.IsLeft)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        stopwatch.Stop();
+        ReadAuditMeter.PurgeDuration.Record(stopwatch.Elapsed.TotalMilliseconds);
+
+        return result.Match(
+            Right: count =>
+            {
+                if (count > 0)
+                {
+                    ReadAuditLog.PurgeCompleted(_logger, count, cutoffDate);
+                    ReadAuditMeter.EntriesPurgedTotal.Add(count);
+                }
+                else
+                {
+                    ReadAuditLog.NothingToPurge(_logger);
+                }
+
+                return true;
+            },
+            Left: error =>
+            {
+                var errorCode = ActivityStatusDescriptions.ForError(error);
+                ReadAuditLog.PurgeFailed(_logger, errorCode);
+                ReadAuditActivitySource.Failed(activity, errorCode);
+                return false;
+            });
     }
 }

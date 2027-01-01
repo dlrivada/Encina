@@ -277,9 +277,9 @@ public sealed class ABACDecisionAuditObservabilityTests
 
         await SendAsync(behavior, SentinelResource);
 
-        // The failure path under test logged (9080 FailClosed, 9081 BestEffort, 9082 already denied).
-        var expectedEventId = effect == Effect.Deny ? 9082
-            : failureMode == ABACDecisionAuditFailureMode.FailClosed ? 9080 : 9081;
+        // The failure path under test logged (51630 FailClosed, 51631 BestEffort, 51632 already denied).
+        var expectedEventId = effect == Effect.Deny ? 51632
+            : failureMode == ABACDecisionAuditFailureMode.FailClosed ? 51630 : 51631;
         logger.Collector.GetSnapshot().Any(r => r.Id.Id == expectedEventId).ShouldBeTrue();
 
         string[] sentinels = [SentinelSubject, SentinelTenant, SentinelResource, SentinelAttribute, SentinelMessage];

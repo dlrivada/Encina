@@ -160,7 +160,7 @@ PR 1 needs #4414 PR 1 and #276 PR 3 merged, and holds exactly these 11 files:
 | # | File | Change |
 |---|------|--------|
 | 1 | `src/Encina.AspNetCore/CacheDiagnosticsEndpointExtensions.cs` | modify (the two delete handlers call the identity helper and the writer; each call is one private method, so the handlers keep CRAP 10 or below) |
-| 2 | `src/Encina.AspNetCore/CacheDeleteAuditWriter.cs` | new (internal static) |
+| 2 | `src/Encina.AspNetCore/CacheDeleteAuditWriter.cs` | new (internal static; it also declares the internal `CacheDeleteAuditInput` record that carries the opaque id or the pattern, the scope and the count of one delete, so the type needs no file of its own) |
 | 3 | `src/Encina.AspNetCore/CacheDiagnosticsIdentity.cs` | new (internal static: `RequireAuthenticated(IRequestContext)`, the one owner of `cache.diagnostics_identity_required`, reused by #4415) |
 | 4 | `src/Encina.Caching/Configuration/CacheDiagnosticsOptions.cs` | modify (`AuditDeletes`, default false) |
 | 5 | `src/Encina.Caching/CacheDiagnosticsServiceCollectionExtensions.cs` | modify (the start validator of Design Choice 6) |
@@ -251,7 +251,7 @@ REFERENCE FILES:
 | `Encina.AspNetCore/CacheDiagnosticsIdentity.cs` | 100 | 25 | 0 | 0 | One short method with a null check, unit and guard tested |
 | `Encina.AspNetCore/CacheDiagnosticsEndpointExtensions.cs` | 90 | 70 | 0 | 0 | The numbers the #276 plan sets for this file (unit 90, guard 70; no row exists on `origin/main` until #276 PR 3); this PR never lowers them and the new branches are covered by `CacheDeleteAuditTests.cs` |
 | `Encina.Caching/Configuration/CacheDiagnosticsOptions.cs` | 100 | 80 | 0 | 0 | The numbers #276 sets (unit 100, guard 80); one boolean property is added |
-| `Encina.Caching/CacheDiagnosticsServiceCollectionExtensions.cs` | 100 | 100 | 0 | 0 | The numbers #276 sets (unit 100, guard 100); the validator is covered by the unit test |
+| `Encina.Caching/CacheDiagnosticsServiceCollectionExtensions.cs` | 100 | 100 | 0 | 0 | The numbers #276 sets (unit 100, guard 100); the validator is covered by the unit test; the worker measures the guard flag after the validator is added and changes the number only with the measurement in the PR body (100 stays the target meanwhile, and #276's value is never lowered) |
 
    The worker measures every flag with `coverage-report.cs`; no target is lowered (`target-ratchet`).
 4. **Property, contract, integration, load, benchmark:** none: the change is one writer and two hooks; the recorder has its own tests in #4414 and the audit store its own integration tests; a development tool off the request path needs no load test or benchmark.

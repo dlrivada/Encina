@@ -97,34 +97,29 @@ public sealed class SecurityCoreGuardTests
         var evaluator = new DefaultResourceOwnershipEvaluator();
 
         var ex = await Should.ThrowAsync<ArgumentNullException>(
-            async () => await evaluator.IsOwnerAsync(null!, new Resource("u"), nameof(Resource.OwnerId)));
+            async () => await evaluator.IsOwnerAsync(null!, "u"));
 
         ex.ParamName.ShouldBe("context");
     }
 
     [Fact]
-    public async Task IsOwnerAsync_NullResource_ThrowsArgumentNullException()
+    public async Task IsOwnerAsync_NullOwnerId_IsAcceptedAndDenied()
     {
         var evaluator = new DefaultResourceOwnershipEvaluator();
 
-        var ex = await Should.ThrowAsync<ArgumentNullException>(
-            async () => await evaluator.IsOwnerAsync<Resource>(Context, null!, nameof(Resource.OwnerId)));
-
-        ex.ParamName.ShouldBe("resource");
+        (await evaluator.IsOwnerAsync(Context, null)).ShouldBeFalse();
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("  ")]
-    public async Task IsOwnerAsync_NullOrBlankPropertyName_Throws(string? propertyName)
+    [Fact]
+    public async Task Handle_OwnershipWithoutResolver_AcceptsNullResolverAndDenies()
     {
-        var evaluator = new DefaultResourceOwnershipEvaluator();
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "u1")], authenticationType: "test"));
+        var accessor = new SecurityContextAccessorStub { SecurityContext = new SecurityContext(principal) };
 
-        var ex = await Should.ThrowAsync<ArgumentException>(
-            async () => await evaluator.IsOwnerAsync(Context, new Resource("u"), propertyName!));
+        var result = await CreateBehavior<OwnershipCommand>(accessor, resolver: null)
+            .Handle(new OwnershipCommand("order-1"), RequestContext.CreateForTest(), Next, CancellationToken.None);
 
-        ex.ParamName.ShouldBe("propertyName");
+        result.IsLeft.ShouldBeTrue();
     }
 
     // -- SecurityPipelineBehavior --
@@ -191,7 +186,7 @@ public sealed class SecurityCoreGuardTests
         (await permissions.HasPermissionAsync(Context, "p")).ShouldBeFalse();
         (await permissions.HasAnyPermissionAsync(Context, [])).ShouldBeFalse();
         (await permissions.HasAllPermissionsAsync(Context, ["p"])).ShouldBeFalse();
-        (await ownership.IsOwnerAsync(Context, new Resource("u"), nameof(Resource.OwnerId))).ShouldBeFalse();
+        (await ownership.IsOwnerAsync(Context, "u")).ShouldBeFalse();
     }
 
     [Theory]
@@ -229,7 +224,7 @@ public sealed class SecurityCoreGuardTests
         var permission = await CreateBehavior<PermissionCommand>(accessor).Handle(new PermissionCommand(), RequestContext.CreateForTest(), Next, CancellationToken.None);
         var claim = await CreateBehavior<ClaimCommand>(accessor).Handle(new ClaimCommand(), RequestContext.CreateForTest(), Next, CancellationToken.None);
         var claimValue = await CreateBehavior<ClaimValueCommand>(accessor).Handle(new ClaimValueCommand(), RequestContext.CreateForTest(), Next, CancellationToken.None);
-        var owner = await CreateBehavior<OwnershipCommand>(accessor).Handle(new OwnershipCommand("u1"), RequestContext.CreateForTest(), Next, CancellationToken.None);
+        var owner = await CreateBehavior<OwnershipCommand>(accessor, new OwnerResolverStub("u1")).Handle(new OwnershipCommand("order-1"), RequestContext.CreateForTest(), Next, CancellationToken.None);
         var denyAnonymous = await CreateBehavior<DenyAnonymousCommand>(accessor).Handle(new DenyAnonymousCommand(), RequestContext.CreateForTest(), Next, CancellationToken.None);
 
         new[] { role, allRoles, permission, claim, claimValue, owner, denyAnonymous }
@@ -243,7 +238,7 @@ public sealed class SecurityCoreGuardTests
             .ShouldBe(EncinaErrorCodes.AuthorizationInsufficientRoles);
         SecurityErrors.PermissionDenied(typeof(PermissionCommand), [], null, requireAll: true).GetCode().IfNone("")
             .ShouldBe(EncinaErrorCodes.AuthorizationPermissionDenied);
-        SecurityErrors.NotOwner(typeof(OwnershipCommand), "OwnerId", null).GetCode().IfNone("")
+        SecurityErrors.NotOwner(typeof(OwnershipCommand), "OrderId", null).GetCode().IfNone("")
             .ShouldBe(EncinaErrorCodes.AuthorizationNotOwner);
     }
 
@@ -263,14 +258,23 @@ public sealed class SecurityCoreGuardTests
 
     private static ValueTask<Either<EncinaError, Unit>> Next() => new(Unit.Default);
 
-    private static SecurityPipelineBehavior<TRequest, Unit> CreateBehavior<TRequest>(ISecurityContextAccessor accessor)
+    private static SecurityPipelineBehavior<TRequest, Unit> CreateBehavior<TRequest>(
+        ISecurityContextAccessor accessor, IResourceOwnerResolver? resolver = null)
         where TRequest : IRequest<Unit> =>
         new(
             accessor,
             new DefaultPermissionEvaluator(),
             new DefaultResourceOwnershipEvaluator(),
             Options.Create(new SecurityOptions()),
-            NullLogger<SecurityPipelineBehavior<TRequest, Unit>>.Instance);
+            NullLogger<SecurityPipelineBehavior<TRequest, Unit>>.Instance,
+            resolver);
+
+    private sealed class OwnerResolverStub(string owner) : IResourceOwnerResolver
+    {
+        public ValueTask<Either<EncinaError, LanguageExt.Option<string>>> ResolveOwnerIdAsync(
+            Type requestType, object resourceId, CancellationToken cancellationToken = default)
+            => new(LanguageExt.Prelude.Right<EncinaError, LanguageExt.Option<string>>(LanguageExt.Prelude.Some(owner)));
+    }
 
     private static async Task<Either<EncinaError, Unit>> RunAnonymousAsync<TRequest>()
         where TRequest : class, IRequest<Unit>
@@ -282,8 +286,6 @@ public sealed class SecurityCoreGuardTests
         return await CreateBehavior<TRequest>(new SecurityContextAccessorStub())
             .Handle(request, RequestContext.CreateForTest(), Next, CancellationToken.None);
     }
-
-    private sealed record Resource(string OwnerId);
 
     private sealed class GuardCommand : ICommand<Unit>;
 
@@ -304,10 +306,10 @@ public sealed class SecurityCoreGuardTests
     [RequireClaim("flag", "on")]
     private sealed class ClaimValueCommand : ICommand<Unit>;
 
-    [RequireOwnership("OwnerId")]
-    private sealed class OwnershipCommand(string ownerId) : ICommand<Unit>
+    [RequireOwnership("OrderId")]
+    private sealed class OwnershipCommand(string orderId) : ICommand<Unit>
     {
-        public string OwnerId { get; } = ownerId;
+        public string OrderId { get; } = orderId;
     }
 
     [DenyAnonymous]

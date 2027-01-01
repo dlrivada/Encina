@@ -1,3 +1,5 @@
+using Encina.Recoverability;
+
 namespace Encina.Compliance.BreachNotification;
 
 /// <summary>
@@ -37,6 +39,9 @@ public static class BreachNotificationErrors
     /// <summary>Error code when breach detection fails.</summary>
     public const string DetectionFailedCode = "breach.detection_failed";
 
+    /// <summary>Error code when one or more detection rules could not be evaluated.</summary>
+    public const string DetectionRulesFailedCode = "breach.detection_rules_failed";
+
     /// <summary>Error code when a breach notification fails (generic).</summary>
     public const string NotificationFailedCode = "breach.notification_failed";
 
@@ -75,6 +80,28 @@ public static class BreachNotificationErrors
 
     /// <summary>Error code when breach event history is not available.</summary>
     public const string EventHistoryUnavailableCode = "breach.event_history_unavailable";
+
+    /// <summary>Error code when an explicit tenant contradicts the tenant of the request context.</summary>
+    public const string TenantMismatchCode = "breach.tenant_mismatch";
+
+    // --- Tenant errors ---
+
+    /// <summary>
+    /// Creates an error when the tenant passed by the caller contradicts the tenant of the ambient
+    /// request context.
+    /// </summary>
+    /// <param name="operation">The operation that was refused.</param>
+    /// <returns>An error indicating a tenant mismatch; it names no tenant.</returns>
+    public static EncinaError TenantMismatch(string operation) =>
+        EncinaErrors.Create(
+            code: TenantMismatchCode,
+            category: ErrorCategory.Forbidden,
+            message: $"The tenant passed to breach operation '{operation}' does not match the tenant of the request.",
+            details: new Dictionary<string, object?>
+            {
+                ["operation"] = operation,
+                [MetadataKeyStage] = MetadataKeyStage
+            });
 
     // --- Breach record errors ---
 
@@ -133,6 +160,34 @@ public static class BreachNotificationErrors
     // --- Detection errors ---
 
     /// <summary>
+    /// Copies an error returned by an <see cref="IBreachDetector"/> and declares the copy
+    /// permanent. The pipeline behavior gets it after the request handler has completed, so whatever the
+    /// error says about itself, a retry would run the handler again.
+    /// </summary>
+    /// <param name="error">The detector's error.</param>
+    /// <returns>
+    /// The same category, message, details and cause, with <see cref="OutboundErrorMetadataKeys.Transient"/>
+    /// set to <see langword="false"/>, and the same code, or <see cref="DetectionFailedCode"/> when the
+    /// error has none.
+    /// </returns>
+    internal static EncinaError AsPermanent(EncinaError error)
+    {
+        var details = new Dictionary<string, object?>(error.GetDetails())
+        {
+            [OutboundErrorMetadataKeys.Transient] = false
+        };
+
+        return EncinaErrors.Create(
+            code: error.GetCode()
+                .Filter(code => !string.IsNullOrWhiteSpace(code))
+                .IfNone(DetectionFailedCode),
+            category: error.GetCategory(),
+            message: error.Message,
+            exception: error.GetCause().MatchUnsafe(ex => ex, () => (Exception?)null),
+            details: details);
+    }
+
+    /// <summary>
     /// Creates an error when breach detection fails.
     /// </summary>
     /// <param name="reason">Description of why detection failed.</param>
@@ -141,6 +196,9 @@ public static class BreachNotificationErrors
     /// <remarks>
     /// Per Article 33(1), the controller must become "aware" of breaches. Detection
     /// failures should be investigated promptly to avoid blind spots in breach awareness.
+    /// The pipeline behavior returns this error only after the request handler has completed, so it is
+    /// permanent (<see cref="OutboundErrorMetadataKeys.Transient"/> is <see langword="false"/>): a retry
+    /// would run the handler again.
     /// </remarks>
     public static EncinaError DetectionFailed(string reason, Exception? exception = null) =>
         EncinaErrors.Create(
@@ -151,8 +209,42 @@ public static class BreachNotificationErrors
             details: new Dictionary<string, object?>
             {
                 [MetadataKeyStage] = MetadataKeyStage,
-                ["requirement"] = "article_33_1_awareness"
+                ["requirement"] = "article_33_1_awareness",
+                [OutboundErrorMetadataKeys.Transient] = false
             });
+
+    /// <summary>
+    /// Creates an error when some detection rules could not be evaluated and no breach was found by
+    /// the others, so the absence of a breach is not established.
+    /// </summary>
+    /// <param name="requestType">The type name of the request that was being evaluated.</param>
+    /// <param name="failedRuleNames">The names of the rules that returned an error or threw.</param>
+    /// <returns>An error indicating that detection is incomplete.</returns>
+    /// <remarks>
+    /// The pipeline behavior returns this error only after the request handler has completed, so it is
+    /// permanent (<see cref="OutboundErrorMetadataKeys.Transient"/> is <see langword="false"/>),
+    /// whatever the rule names say: a retry would run the handler again.
+    /// </remarks>
+    public static EncinaError DetectionRulesFailed(string requestType, IReadOnlyList<string> failedRuleNames)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(requestType);
+        ArgumentNullException.ThrowIfNull(failedRuleNames);
+
+        var ruleNames = string.Join(", ", failedRuleNames);
+
+        return EncinaErrors.Create(
+            code: DetectionRulesFailedCode,
+            category: ErrorCategory.Internal,
+            message: $"Breach detection for request '{requestType}' could not evaluate rules [{ruleNames}].",
+            details: new Dictionary<string, object?>
+            {
+                ["requestType"] = requestType,
+                ["failedRuleNames"] = ruleNames,
+                [MetadataKeyStage] = MetadataKeyStage,
+                ["requirement"] = "article_33_1_awareness",
+                [OutboundErrorMetadataKeys.Transient] = false
+            });
+    }
 
     /// <summary>
     /// Creates an error when a detection rule evaluation fails.
@@ -392,7 +484,7 @@ public static class BreachNotificationErrors
     public static EncinaError InvalidStateTransition(Guid breachId, string operation) =>
         EncinaErrors.Create(
             code: InvalidStateTransitionCode,
-            category: ErrorCategory.Internal, // pending decision (#3733 D39: narrow the catch to the domain command, then Conflict; see #4689)
+            category: ErrorCategory.Conflict,
             message: $"Invalid state transition for breach '{breachId}' during operation '{operation}'.",
             details: new Dictionary<string, object?>
             {
@@ -452,7 +544,9 @@ public static class BreachNotificationErrors
     /// <remarks>
     /// This error is returned in <see cref="Model.BreachDetectionEnforcementMode.Block"/> mode
     /// when one or more detection rules identify a potential breach from the request's
-    /// generated <see cref="Model.SecurityEvent"/>.
+    /// generated <see cref="Model.SecurityEvent"/>. It is returned only after the request handler has
+    /// completed, so it is permanent (<see cref="OutboundErrorMetadataKeys.Transient"/> is
+    /// <see langword="false"/>), whatever the rule names say: a retry would run the handler again.
     /// </remarks>
     public static EncinaError BreachDetected(string requestType, string ruleNames) =>
         EncinaErrors.Create(
@@ -465,6 +559,7 @@ public static class BreachNotificationErrors
                 ["requestType"] = requestType,
                 ["ruleNames"] = ruleNames,
                 [MetadataKeyStage] = MetadataKeyStage,
-                ["requirement"] = "article_33_1_awareness"
+                ["requirement"] = "article_33_1_awareness",
+                [OutboundErrorMetadataKeys.Transient] = false
             });
 }

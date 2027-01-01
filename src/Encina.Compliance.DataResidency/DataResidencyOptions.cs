@@ -113,6 +113,35 @@ public sealed class DataResidencyOptions
     public bool AddHealthCheck { get; set; }
 
     /// <summary>
+    /// Gets or sets whether the residency policy queries of
+    /// <see cref="Abstractions.IResidencyPolicyService"/> fail closed when no tenant is present in
+    /// the ambient <see cref="IRequestContext"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Every policy query already filters by
+    /// <see cref="ReadModels.ResidencyPolicyReadModel.TenantId"/> using the ambient tenant, so a
+    /// request scoped to one tenant is never decided by another tenant's policy (#5246). This flag
+    /// only controls what happens when the ambient tenant itself is missing.
+    /// </para>
+    /// <para>
+    /// The default is <c>null</c> (auto-detect, fail-closed by default in a multi-tenant
+    /// application, SPEC-002 DEC-006/DEC-009): when <c>Encina.Tenancy</c> is registered
+    /// (<c>Encina.Tenancy.ITenantProvider</c> is resolvable), a missing ambient tenant returns
+    /// <see cref="DataResidencyErrors.TenantRequiredCode"/> instead of running an unscoped query;
+    /// when tenancy is not registered at all, the query matches only policies that carry no tenant
+    /// (the behavior single-tenant applications expect without configuration).
+    /// </para>
+    /// <para>
+    /// Set explicitly to override the auto-detected behavior: <c>true</c> always fails closed, even
+    /// in an application that has not registered <c>Encina.Tenancy</c>. <c>false</c> is an explicit
+    /// opt-out that always allows the query even when multi-tenancy is enabled; the service logs
+    /// this opt-out as a warning each time it is created (it is registered scoped), so it is never silent.
+    /// </para>
+    /// </remarks>
+    public bool? RequireTenantContext { get; set; }
+
+    /// <summary>
     /// Gets the additional regions to consider as having an EU adequacy decision.
     /// </summary>
     /// <remarks>
@@ -187,6 +216,12 @@ public sealed class DataResidencyOptions
     /// Provides a fluent alternative to attribute-based policy declaration.
     /// Policies configured here are created in the <see cref="Abstractions.IResidencyPolicyService"/>
     /// at startup if a policy for the same category doesn't already exist.
+    /// </para>
+    /// <para>
+    /// Two calls for the same category that disagree on the allowed regions or on
+    /// <c>RequireAdequacyDecision</c> fail closed: neither policy is seeded, an error is logged
+    /// (event 8626) and the category has no policy until you fix the declaration. Calls that agree
+    /// are merged and their transfer bases united.
     /// </para>
     /// </remarks>
     /// <example>

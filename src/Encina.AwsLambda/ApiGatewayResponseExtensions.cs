@@ -86,6 +86,8 @@ public static class ApiGatewayResponseExtensions
         this EncinaError error,
         int? statusCode = null)
     {
+        ArgumentNullException.ThrowIfNull(error);
+
         var (effectiveStatusCode, body, headers) = BuildProblemDetails(error, statusCode);
 
         return new APIGatewayProxyResponse

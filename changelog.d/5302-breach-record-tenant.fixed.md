@@ -1,0 +1,1 @@
+- A breach detected by the BreachNotification pipeline behavior is now recorded with the tenant of the request (`IRequestContext.TenantId`), so `GetBreachesByTenantAsync` returns it for that tenant and for no other; an empty tenant counts as none. A request without a tenant behaves as before (the breach is recorded with no tenant) and is not covered by this fix: see #5324.

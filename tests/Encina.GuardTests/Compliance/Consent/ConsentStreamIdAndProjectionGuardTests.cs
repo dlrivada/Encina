@@ -39,6 +39,14 @@ public sealed class ConsentStreamIdAndProjectionGuardTests
     }
 
     [Fact]
+    public void Derive_NullPart_ThrowsArgumentNullException()
+    {
+        var act = () => { _ = ConsentStreamId.Derive(ConsentStreamId.ConsentNamespace, "a", null!); };
+
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("parts");
+    }
+
+    [Fact]
     public void Create_ConsentGrantedEvent_ReturnsActiveReadModelOfTheEvent()
     {
         var consentId = Guid.NewGuid();

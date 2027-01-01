@@ -1,0 +1,1 @@
+- `AddEncinaCdcDebeziumKafka` now throws `ArgumentException` for an unrecognized `SecurityProtocol`, `SaslMechanism` or `AutoOffsetReset` value instead of silently using Plaintext, Plain or Earliest; the accepted values are matched ignoring case, with `-` and `_` interchangeable ([#5461](https://github.com/dlrivada/Encina/issues/5461)).

@@ -220,7 +220,7 @@ public sealed class AuditStoreABACDecisionRecorderTests
         var result = await Recorder(store).RecordAsync(Record());
 
         result.IsRight.ShouldBeTrue();
-        _logs.GetSnapshot().ShouldContain(log => log.Id.Id == 9089 && log.Level == LogLevel.Debug);
+        _logs.GetSnapshot().ShouldContain(log => log.Id.Id == 51639 && log.Level == LogLevel.Debug);
     }
 
     [Fact]
@@ -246,7 +246,7 @@ public sealed class AuditStoreABACDecisionRecorderTests
 
         Code(await Recorder(store).RecordAsync(Record())).ShouldBe("store.down");
         var log = _logs.GetSnapshot().ShouldHaveSingleItem();
-        log.Id.Id.ShouldBe(9099);
+        log.Id.Id.ShouldBe(51649);
         log.Message.ShouldContain("store.down");
         log.Message.ShouldContain("store.read");
         log.Message.ShouldNotContain("Secret read detail");
@@ -263,7 +263,7 @@ public sealed class AuditStoreABACDecisionRecorderTests
 
         await Should.ThrowAsync<InvalidOperationException>(async () => await Recorder(store).RecordAsync(Record()));
         var log = _logs.GetSnapshot().ShouldHaveSingleItem();
-        log.Id.Id.ShouldBe(9099);
+        log.Id.Id.ShouldBe(51649);
         log.Message.ShouldContain(nameof(InvalidOperationException));
         log.Message.ShouldNotContain("exploded");
     }
@@ -299,7 +299,7 @@ public sealed class AuditStoreABACDecisionRecorderTests
         _time.Advance(Timeout);
 
         await Should.ThrowAsync<TimeoutException>(pending);
-        _logs.GetSnapshot().ShouldContain(log => log.Id.Id == 9099);
+        _logs.GetSnapshot().ShouldContain(log => log.Id.Id == 51649);
         hung.SetException(new InvalidOperationException("late fault is observed, not unobserved"));
     }
 

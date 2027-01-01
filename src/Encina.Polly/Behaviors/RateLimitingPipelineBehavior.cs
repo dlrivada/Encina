@@ -63,20 +63,7 @@ public sealed partial class RateLimitingPipelineBehavior<TRequest, TResponse> : 
 
         if (!acquireResult.IsAllowed)
         {
-            LogRateLimitExceeded(
-                _logger,
-                requestType,
-                acquireResult.CurrentCount,
-                acquireResult.CurrentLimit,
-                acquireResult.CurrentState.ToString(),
-                acquireResult.RetryAfter?.TotalSeconds ?? 0);
-
-            var errorMessage = $"Rate limit exceeded for {requestType}. " +
-                               $"Current: {acquireResult.CurrentCount}/{acquireResult.CurrentLimit}. " +
-                               $"State: {acquireResult.CurrentState}. " +
-                               $"Retry after: {acquireResult.RetryAfter?.TotalSeconds:F1}s.";
-
-            return EncinaError.New(errorMessage);
+            return RejectRequest(requestType, acquireResult);
         }
 
         LogRateLimitAcquired(
@@ -99,24 +86,49 @@ public sealed partial class RateLimitingPipelineBehavior<TRequest, TResponse> : 
             throw;
         }
 
+        RecordOutcome(result, key, requestType, acquireResult.ErrorRate);
+
+        return result;
+    }
+
+    private Either<EncinaError, TResponse> RejectRequest(string requestType, RateLimitResult acquireResult)
+    {
+        LogRateLimitExceeded(
+            _logger,
+            requestType,
+            acquireResult.CurrentCount,
+            acquireResult.CurrentLimit,
+            acquireResult.CurrentState.ToString(),
+            acquireResult.RetryAfter?.TotalSeconds ?? 0);
+
+        var errorMessage = $"Rate limit exceeded for {requestType}. " +
+                           $"Current: {acquireResult.CurrentCount}/{acquireResult.CurrentLimit}. " +
+                           $"State: {acquireResult.CurrentState}. " +
+                           $"Retry after: {acquireResult.RetryAfter?.TotalSeconds:F1}s.";
+
+        return EncinaError.New(errorMessage);
+    }
+
+    private void RecordOutcome(
+        Either<EncinaError, TResponse> result,
+        string key,
+        string requestType,
+        double errorRate)
+    {
         // Record success or failure for adaptive adjustment
         if (result.IsRight)
         {
             _rateLimiter.RecordSuccess(key);
+            return;
         }
-        else
+
+        _rateLimiter.RecordFailure(key);
+
+        // Log state change if error threshold might be reached
+        if (_rateLimiter.GetState(key) == RateLimitState.Throttled)
         {
-            _rateLimiter.RecordFailure(key);
-
-            // Log state change if error threshold might be reached
-            var state = _rateLimiter.GetState(key);
-            if (state == RateLimitState.Throttled)
-            {
-                LogStateTransitionToThrottled(_logger, requestType, acquireResult.ErrorRate);
-            }
+            LogStateTransitionToThrottled(_logger, requestType, errorRate);
         }
-
-        return result;
     }
 
     [LoggerMessage(

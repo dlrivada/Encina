@@ -63,8 +63,8 @@ public sealed class ObligationExecutorHandlerExceptionTests
         });
 
         var records = _logger.Collector.GetSnapshot();
-        records.ShouldContain(r => r.Id.Id == 9078);
-        records.ShouldContain(r => r.Id.Id == 9011 && r.Message.Contains(ABACErrors.ObligationHandlerExceptionCode));
+        records.ShouldContain(r => r.Id.Id == 51628);
+        records.ShouldContain(r => r.Id.Id == 51561 && r.Message.Contains(ABACErrors.ObligationHandlerExceptionCode));
         records.ShouldAllBe(r => !r.Message.Contains(Sentinel, StringComparison.Ordinal));
         records.Where(r => r.Exception != null)
             .ShouldAllBe(r => !r.Exception!.ToString().Contains(Sentinel, StringComparison.Ordinal));
@@ -93,7 +93,7 @@ public sealed class ObligationExecutorHandlerExceptionTests
 
         await second.Received(1).HandleAsync(Arg.Any<Obligation>(), Arg.Any<PolicyEvaluationContext>(), Arg.Any<CancellationToken>());
         var records = _logger.Collector.GetSnapshot();
-        records.ShouldContain(r => r.Id.Id == 9021 && r.Message.Contains(ABACErrors.ObligationHandlerExceptionCode));
+        records.ShouldContain(r => r.Id.Id == 51571 && r.Message.Contains(ABACErrors.ObligationHandlerExceptionCode));
         records.ShouldAllBe(r => !r.Message.Contains(Sentinel, StringComparison.Ordinal));
     }
 
@@ -133,7 +133,7 @@ public sealed class ObligationExecutorHandlerExceptionTests
         result.IsLeft.ShouldBeTrue("a handler whose CanHandle throws fails its mandatory obligation (fail closed)");
         result.IfLeft(error => error.GetCode().IfNone(string.Empty).ShouldBe(ABACErrors.ObligationFailedCode));
         var records = _logger.Collector.GetSnapshot();
-        records.ShouldContain(r => r.Id.Id == 9011 && r.Message.Contains(ABACErrors.ObligationHandlerExceptionCode));
+        records.ShouldContain(r => r.Id.Id == 51561 && r.Message.Contains(ABACErrors.ObligationHandlerExceptionCode));
         records.ShouldAllBe(r => !r.Message.Contains(Sentinel, StringComparison.Ordinal));
         records.Where(r => r.Exception != null)
             .ShouldAllBe(r => !r.Exception!.ToString().Contains(Sentinel, StringComparison.Ordinal));
@@ -152,7 +152,7 @@ public sealed class ObligationExecutorHandlerExceptionTests
 
         await second.Received(1).HandleAsync(Arg.Any<Obligation>(), Arg.Any<PolicyEvaluationContext>(), Arg.Any<CancellationToken>());
         var records = _logger.Collector.GetSnapshot();
-        records.ShouldContain(r => r.Id.Id == 9021 && r.Message.Contains(ABACErrors.ObligationHandlerExceptionCode));
+        records.ShouldContain(r => r.Id.Id == 51571 && r.Message.Contains(ABACErrors.ObligationHandlerExceptionCode));
         records.ShouldAllBe(r => !r.Message.Contains(Sentinel, StringComparison.Ordinal));
     }
 

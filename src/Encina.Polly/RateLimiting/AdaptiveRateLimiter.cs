@@ -203,56 +203,74 @@ public sealed class AdaptiveRateLimiter : IRateLimiter
                 return;
             }
 
-            var totalRequests = _successCount + _failureCount;
-            var errorRate = CalculateErrorRate();
             var timeSinceStateChange = now - _lastStateChange;
+            var shouldThrottle = ShouldThrottle();
 
             switch (State)
             {
                 case RateLimitState.Normal:
                     // Check if we should transition to Throttled
-                    if (totalRequests >= _config.MinimumThroughputForThrottling &&
-                        errorRate >= _config.ErrorThresholdPercent)
+                    if (shouldThrottle)
                     {
-                        State = RateLimitState.Throttled;
-                        _lastStateChange = now;
-                        _currentCapacityFactor = 0.1; // Reduce to 10%
+                        EnterThrottled(now);
                     }
                     break;
 
                 case RateLimitState.Throttled:
-                    // Check if cooldown has elapsed
-                    if (timeSinceStateChange >= TimeSpan.FromSeconds(_config.CooldownSeconds))
-                    {
-                        State = RateLimitState.Recovering;
-                        _lastStateChange = now;
-                        // Keep current capacity, will ramp up
-                    }
+                    UpdateThrottled(now, timeSinceStateChange);
                     break;
 
                 case RateLimitState.Recovering:
-                    // Check if we should return to Normal or back to Throttled
-                    if (totalRequests >= _config.MinimumThroughputForThrottling &&
-                        errorRate >= _config.ErrorThresholdPercent)
-                    {
-                        // Errors again, back to Throttled
-                        State = RateLimitState.Throttled;
-                        _lastStateChange = now;
-                        _currentCapacityFactor = 0.1;
-                    }
-                    else if (timeSinceStateChange >= TimeSpan.FromSeconds(_config.WindowSizeSeconds))
-                    {
-                        // Successful window, ramp up capacity
-                        _currentCapacityFactor = Math.Min(1.0, _currentCapacityFactor * _config.RampUpFactor);
-                        _lastStateChange = now;
-
-                        if (_currentCapacityFactor >= 1.0)
-                        {
-                            State = RateLimitState.Normal;
-                            _currentCapacityFactor = 1.0;
-                        }
-                    }
+                    UpdateRecovering(now, timeSinceStateChange, shouldThrottle);
                     break;
+            }
+        }
+
+        private bool ShouldThrottle()
+        {
+            var totalRequests = _successCount + _failureCount;
+
+            return totalRequests >= _config.MinimumThroughputForThrottling &&
+                   CalculateErrorRate() >= _config.ErrorThresholdPercent;
+        }
+
+        private void UpdateThrottled(DateTimeOffset now, TimeSpan timeSinceStateChange)
+        {
+            // Check if cooldown has elapsed
+            if (timeSinceStateChange >= TimeSpan.FromSeconds(_config.CooldownSeconds))
+            {
+                State = RateLimitState.Recovering;
+                _lastStateChange = now;
+                // Keep current capacity, will ramp up
+            }
+        }
+
+        private void EnterThrottled(DateTimeOffset now)
+        {
+            State = RateLimitState.Throttled;
+            _lastStateChange = now;
+            _currentCapacityFactor = 0.1; // Reduce to 10%
+        }
+
+        private void UpdateRecovering(DateTimeOffset now, TimeSpan timeSinceStateChange, bool shouldThrottle)
+        {
+            // Check if we should return to Normal or back to Throttled
+            if (shouldThrottle)
+            {
+                // Errors again, back to Throttled
+                EnterThrottled(now);
+            }
+            else if (timeSinceStateChange >= TimeSpan.FromSeconds(_config.WindowSizeSeconds))
+            {
+                // Successful window, ramp up capacity
+                _currentCapacityFactor = Math.Min(1.0, _currentCapacityFactor * _config.RampUpFactor);
+                _lastStateChange = now;
+
+                if (_currentCapacityFactor >= 1.0)
+                {
+                    State = RateLimitState.Normal;
+                    _currentCapacityFactor = 1.0;
+                }
             }
         }
 

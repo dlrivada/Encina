@@ -195,7 +195,7 @@ public sealed partial class CacheInvalidationPipelineBehavior<TRequest, TRespons
     }
 
     [LoggerMessage(
-        EventId = 3500,
+        EventId = 30000,
         Level = LogLevel.Debug,
         Message = "Invalidated cache for {RequestType} with pattern {Pattern} (CorrelationId: {CorrelationId})")]
     private static partial void LogCacheInvalidated(
@@ -205,7 +205,7 @@ public sealed partial class CacheInvalidationPipelineBehavior<TRequest, TRespons
         string correlationId);
 
     [LoggerMessage(
-        EventId = 3501,
+        EventId = 30001,
         Level = LogLevel.Debug,
         Message = "Broadcast invalidation for pattern {Pattern} on channel {Channel} (CorrelationId: {CorrelationId})")]
     private static partial void LogInvalidationBroadcast(
@@ -215,7 +215,7 @@ public sealed partial class CacheInvalidationPipelineBehavior<TRequest, TRespons
         string correlationId);
 
     [LoggerMessage(
-        EventId = 3502,
+        EventId = 30002,
         Level = LogLevel.Warning,
         Message = "Cache invalidation error for {RequestType} with pattern {Pattern}")]
     private static partial void LogInvalidationError(
@@ -225,7 +225,7 @@ public sealed partial class CacheInvalidationPipelineBehavior<TRequest, TRespons
         Exception exception);
 
     [LoggerMessage(
-        EventId = 3503,
+        EventId = 30003,
         Level = LogLevel.Warning,
         Message = "Pub/Sub error broadcasting invalidation for pattern {Pattern} on channel {Channel}")]
     private static partial void LogPubSubError(

@@ -85,6 +85,25 @@ public static class RetentionErrors
     /// <summary>Error code when event history retrieval is not yet available.</summary>
     public const string EventHistoryUnavailableCode = "retention.event_history_unavailable";
 
+    /// <summary>Error code when the tenant passed by the caller contradicts the tenant of the request.</summary>
+    public const string TenantMismatchCode = "retention.tenant_mismatch";
+
+    // --- Tenant errors ---
+
+    /// <summary>
+    /// Creates an error when the tenant passed by the caller contradicts the tenant of the request.
+    /// </summary>
+    /// <returns>An error indicating a tenant conflict.</returns>
+    public static EncinaError TenantMismatch() =>
+        EncinaErrors.Create(
+            code: TenantMismatchCode,
+            category: ErrorCategory.Forbidden,
+            message: "The specified tenant does not match the tenant of the request. Access denied.",
+            details: new Dictionary<string, object?>
+            {
+                [MetadataKeyStage] = MetadataKeyStage
+            });
+
     // --- Policy errors ---
 
     /// <summary>
@@ -95,6 +114,7 @@ public static class RetentionErrors
     public static EncinaError PolicyNotFound(string policyId) =>
         EncinaErrors.Create(
             code: PolicyNotFoundCode,
+            category: ErrorCategory.NotFound,
             message: $"Retention policy '{policyId}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -114,6 +134,7 @@ public static class RetentionErrors
     public static EncinaError PolicyAlreadyExists(string dataCategory) =>
         EncinaErrors.Create(
             code: PolicyAlreadyExistsCode,
+            category: ErrorCategory.AlreadyExists,
             message: $"A retention policy already exists for data category '{dataCategory}'.",
             details: new Dictionary<string, object?>
             {
@@ -131,6 +152,7 @@ public static class RetentionErrors
     public static EncinaError RecordNotFound(string recordId) =>
         EncinaErrors.Create(
             code: RecordNotFoundCode,
+            category: ErrorCategory.NotFound,
             message: $"Retention record '{recordId}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -146,6 +168,7 @@ public static class RetentionErrors
     public static EncinaError RecordAlreadyExists(string recordId) =>
         EncinaErrors.Create(
             code: RecordAlreadyExistsCode,
+            category: ErrorCategory.AlreadyExists,
             message: $"Retention record '{recordId}' already exists.",
             details: new Dictionary<string, object?>
             {
@@ -163,6 +186,7 @@ public static class RetentionErrors
     public static EncinaError HoldNotFound(string holdId) =>
         EncinaErrors.Create(
             code: HoldNotFoundCode,
+            category: ErrorCategory.NotFound,
             message: $"Legal hold '{holdId}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -183,6 +207,7 @@ public static class RetentionErrors
     public static EncinaError HoldAlreadyActive(string entityId) =>
         EncinaErrors.Create(
             code: HoldAlreadyActiveCode,
+            category: ErrorCategory.AlreadyExists,
             message: $"An active legal hold already exists for entity '{entityId}'.",
             details: new Dictionary<string, object?>
             {
@@ -199,6 +224,7 @@ public static class RetentionErrors
     public static EncinaError HoldAlreadyReleased(string holdId) =>
         EncinaErrors.Create(
             code: HoldAlreadyReleasedCode,
+            category: ErrorCategory.Conflict,
             message: $"Legal hold '{holdId}' has already been released.",
             details: new Dictionary<string, object?>
             {
@@ -232,6 +258,7 @@ public static class RetentionErrors
 
         return EncinaErrors.Create(
             code: HoldReleaseIncompleteCode,
+            category: ErrorCategory.Internal,
             message: $"Legal hold '{holdId}' was lifted, but the retention records of entity '{entityId}' were not all released: {reason}. " +
                      "They stay under legal hold; lift the hold again to retry the release.",
             details: new Dictionary<string, object?>
@@ -271,6 +298,7 @@ public static class RetentionErrors
 
         return EncinaErrors.Create(
             code: HoldPlacementIncompleteCode,
+            category: ErrorCategory.Internal,
             message: $"Legal hold '{holdId}' was placed, but the retention records of entity '{entityId}' were not all held: {reason}. " +
                      "Place a new hold on the entity to retry the records not yet held.",
             details: new Dictionary<string, object?>
@@ -299,6 +327,7 @@ public static class RetentionErrors
     public static EncinaError EnforcementFailed(string reason, Exception? exception = null) =>
         EncinaErrors.Create(
             code: EnforcementFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Retention enforcement cycle failed: {reason}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -320,6 +349,7 @@ public static class RetentionErrors
     public static EncinaError DeletionFailed(string entityId, string reason) =>
         EncinaErrors.Create(
             code: DeletionFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Deletion failed for entity '{entityId}': {reason}",
             details: new Dictionary<string, object?>
             {
@@ -340,6 +370,7 @@ public static class RetentionErrors
     public static EncinaError StoreError(string operation, string message, Exception? exception = null) =>
         EncinaErrors.Create(
             code: StoreErrorCode,
+            category: ErrorCategory.Internal,
             message: $"Retention store operation '{operation}' failed: {message}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -359,6 +390,7 @@ public static class RetentionErrors
     public static EncinaError InvalidParameter(string parameterName, string message) =>
         EncinaErrors.Create(
             code: InvalidParameterCode,
+            category: ErrorCategory.Validation,
             message: $"Invalid parameter '{parameterName}': {message}",
             details: new Dictionary<string, object?>
             {
@@ -379,8 +411,27 @@ public static class RetentionErrors
     public static EncinaError NoPolicyForCategory(string dataCategory) =>
         EncinaErrors.Create(
             code: NoPolicyForCategoryCode,
+            category: ErrorCategory.Internal,
             message: $"No retention policy is defined for data category '{dataCategory}'. "
                 + "Per Article 5(1)(e), explicit retention periods should be established for all data categories.",
+            details: new Dictionary<string, object?>
+            {
+                [MetadataKeyDataCategory] = dataCategory,
+                [MetadataKeyStage] = MetadataKeyStage,
+                ["requirement"] = "article_5_1_e_storage_limitation"
+            });
+
+    /// <summary>
+    /// Creates the <see cref="NoPolicyForCategoryCode"/> error of a tenant that has no policy of its own
+    /// for the data category.
+    /// </summary>
+    /// <param name="dataCategory">The data category with no retention policy for the current tenant.</param>
+    /// <returns>An error indicating no policy for the category applies to the current tenant.</returns>
+    internal static EncinaError NoPolicyForCategoryInTenant(string dataCategory) =>
+        EncinaErrors.Create(
+            code: NoPolicyForCategoryCode,
+            category: ErrorCategory.Internal,
+            message: $"No retention policy for data category '{dataCategory}' applies to the current tenant.",
             details: new Dictionary<string, object?>
             {
                 [MetadataKeyDataCategory] = dataCategory,
@@ -407,6 +458,7 @@ public static class RetentionErrors
         Exception? exception = null) =>
         EncinaErrors.Create(
             code: PipelineRecordCreationFailedCode,
+            category: ErrorCategory.Internal,
             message: $"Retention pipeline failed to create record for category '{dataCategory}': {reason}",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -427,6 +479,7 @@ public static class RetentionErrors
     public static EncinaError InvalidStateTransition(Guid aggregateId, string operation) =>
         EncinaErrors.Create(
             code: InvalidStateTransitionCode,
+            category: ErrorCategory.Internal, // pending decision (#3734 D15: narrow the catch to the domain command, then Conflict; see #4689)
             message: $"Invalid state transition on aggregate '{aggregateId}' during operation '{operation}'.",
             details: new Dictionary<string, object?>
             {
@@ -446,6 +499,7 @@ public static class RetentionErrors
     public static EncinaError ServiceError(string operation, Exception? exception = null) =>
         EncinaErrors.Create(
             code: ServiceErrorCode,
+            category: ErrorCategory.Internal,
             message: $"Retention service operation '{operation}' failed unexpectedly.",
             exception: exception,
             details: new Dictionary<string, object?>
@@ -462,6 +516,7 @@ public static class RetentionErrors
     public static EncinaError EventHistoryUnavailable(Guid aggregateId) =>
         EncinaErrors.Create(
             code: EventHistoryUnavailableCode,
+            category: ErrorCategory.Internal,
             message: $"Event history retrieval for aggregate '{aggregateId}' is not yet available. "
                 + "This feature requires direct Marten event stream access (Phase 4+).",
             details: new Dictionary<string, object?>
@@ -484,6 +539,7 @@ public static class RetentionErrors
     public static EncinaError PipelineEntityIdNotFound(string responseType) =>
         EncinaErrors.Create(
             code: PipelineEntityIdNotFoundCode,
+            category: ErrorCategory.Internal,
             message: $"Could not resolve an entity ID from response type '{responseType}'. "
                 + "Ensure the response has a public property named 'Id' or 'EntityId'.",
             details: new Dictionary<string, object?>

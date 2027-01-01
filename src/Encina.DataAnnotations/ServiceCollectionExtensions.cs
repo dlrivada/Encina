@@ -27,8 +27,13 @@ public static class ServiceCollectionExtensions
     /// <b>Zero External Dependencies</b>: Uses built-in System.ComponentModel.DataAnnotations, no additional packages required.
     /// </para>
     /// <para>
-    /// The behavior validates requests using <c>Validator.TryValidateObject</c> with <c>validateAllProperties: true</c>,
-    /// which validates all properties decorated with validation attributes like:
+    /// The behavior validates the request and every object reachable from it (nested objects,
+    /// collection elements and dictionary values) using <c>Validator.TryValidateObject</c> with
+    /// <c>validateAllProperties: true</c>, so <c>IValidatableObject</c> runs on nested objects too.
+    /// Attributes on the constructor parameters of a positional record are applied to the property of
+    /// the same name. Error members are paths such as <c>Lines[1].Quantity</c>. Framework types are not
+    /// inspected (their elements are). A graph deeper than 32 levels, or a member that cannot be read,
+    /// is a validation error. Supported attributes include:
     /// <list type="bullet">
     /// <item><c>[Required]</c> - Property must have a value</item>
     /// <item><c>[EmailAddress]</c> - Property must be a valid email</item>

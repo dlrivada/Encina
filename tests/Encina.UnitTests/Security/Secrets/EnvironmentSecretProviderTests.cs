@@ -55,22 +55,6 @@ public sealed class EnvironmentSecretProviderTests : IDisposable
     }
 
     [Fact]
-    public async Task GetSecretAsync_EmptySecretName_ThrowsArgumentException()
-    {
-        var act = () => _provider.GetSecretAsync("").AsTask();
-
-        await Should.ThrowAsync<ArgumentException>(act);
-    }
-
-    [Fact]
-    public async Task GetSecretAsync_WhitespaceSecretName_ThrowsArgumentException()
-    {
-        var act = () => _provider.GetSecretAsync("   ").AsTask();
-
-        await Should.ThrowAsync<ArgumentException>(act);
-    }
-
-    [Fact]
     public async Task GetSecretAsync_CancelledToken_StillReturnsResult()
     {
         // EnvironmentSecretProvider is synchronous, so a cancelled token

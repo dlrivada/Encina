@@ -1,0 +1,1 @@
+- The EventIds of `Encina.Security.AntiTampering` and `Encina.Security.BreakTheGlass` moved into the 10000+ zone: 9100-9199 is now 51650-51749 and 9750-9799 is now 52300-52349 (each id keeps its offset inside the range, +42550). Only the numbers change; templates, levels and names stay. Update log filters and alerts that match the old ids (#4007, #5093).

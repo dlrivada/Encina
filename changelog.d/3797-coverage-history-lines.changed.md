@@ -1,0 +1,2 @@
+- The coverage history now keeps, per flag, the coverage percentage, the covered and coverable line counts and the attainment against the per-file targets; entries written earlier keep their bare percentage (#3797).
+- The coverage dashboard trend plots guard as attainment against its per-file targets instead of the raw percentage, and a new "Show lines" button plots covered and coverable line counts (#3797).

@@ -32,9 +32,12 @@ public static class ServiceCollectionExtensions
     /// </remarks>
     /// <exception cref="OptionsValidationException">
     /// Thrown when <see cref="DebeziumCdcOptions.ListenUrl"/> is not an <c>http</c>/<c>https</c> listener
-    /// prefix without port or path, <see cref="DebeziumCdcOptions.ListenPort"/> is outside 1-65535, or
-    /// <see cref="DebeziumCdcOptions.ListenPath"/> does not start with <c>/</c>. The same validation runs
-    /// again at host startup (<c>ValidateOnStart</c>).
+    /// prefix without port or path, <see cref="DebeziumCdcOptions.ListenPort"/> is outside 1-65535,
+    /// <see cref="DebeziumCdcOptions.ListenPath"/> does not start with <c>/</c>,
+    /// <see cref="DebeziumCdcOptions.ChannelCapacity"/> is less than 1, or
+    /// <see cref="DebeziumCdcOptions.ListenerRetryDelay"/> is not between 1 millisecond and
+    /// <c>int.MaxValue</c> milliseconds. The same validation runs again at host startup
+    /// (<c>ValidateOnStart</c>).
     /// </exception>
     public static IServiceCollection AddEncinaCdcDebezium(
         this IServiceCollection services,
@@ -105,6 +108,10 @@ public static class ServiceCollectionExtensions
     /// </list>
     /// </para>
     /// </remarks>
+    /// <exception cref="ArgumentException">
+    /// Thrown when <see cref="DebeziumKafkaOptions.SecurityProtocol"/>, <see cref="DebeziumKafkaOptions.SaslMechanism"/>
+    /// or <see cref="DebeziumKafkaOptions.AutoOffsetReset"/> holds an unrecognized value.
+    /// </exception>
     public static IServiceCollection AddEncinaCdcDebeziumKafka(
         this IServiceCollection services,
         Action<DebeziumKafkaOptions> configure)
@@ -116,6 +123,7 @@ public static class ServiceCollectionExtensions
 
         var options = new DebeziumKafkaOptions();
         configure(options);
+        DebeziumKafkaOptionValues.Validate(options);
 
         services.AddSingleton(options);
 

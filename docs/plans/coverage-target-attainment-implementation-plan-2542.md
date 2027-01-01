@@ -613,7 +613,7 @@ No function is deferred, so no follow-up issue is needed for the matrix. The def
 1. Merge this plan. The maintainer answered the nine Design Choices on 2026-10-21; the answers are recorded in `## Maintainer Decisions` below and linked from a comment on #2542, and `needs-decision` has been removed from the issue. `check-plan.ps1` without `-Draft` passes and is the gate before the worker brief.
 2. The orchestrator writes one worker brief for Phases 1-3 and 6 (scripts and self-test, `issue-worker`), one for Phase 4 (dashboard code, same worker or a second one) and delegates Phase 7 to `docs-writer`.
 3. Self-review with `adversarial-reviewer` on the script and dashboard diffs; PR-level review as usual.
-4. After the merge and the next `publish-coverage` run, the orchestrator updates the untracked `artifacts/board/refresh-dash.ps1` to read `overall.attainment` from the published `latest.json` (fields: `pairs`, `met`, `ratio`, `lineWeighted`, `meanGap`, `linesToCover`, `noData`, `unweighted`, `zeroTarget`) for the `dash/coverage` snapshot. That script is not part of the repository.
+4. After the merge and the next `publish-coverage` run, the orchestrator updates the untracked `artifacts/board/refresh-dash.ps1` to read `overall.attainment` from the published `latest.json` (fields: `pairs`, `met`, `ratio`, `lineWeighted`, `meanGap`, `linesToCover`, `noData`, `unweighted`, `zeroTarget`) for the `dash/coverage` snapshot. That script is not part of the repository. Update (#4614): the script is now tracked as `tools/ai/refresh-dash.ps1` and reads these fields.
 5. The implementation PR that closes #2542 writes `docs/knowledge/issues/2542.md`.
 
 ## Maintainer Decisions

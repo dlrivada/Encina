@@ -235,15 +235,15 @@ public record CreatePatientCommand(string PatientId) : ICommand<PatientId>;
     RequireAdequacyDecision = true)]
 public record CreateInvoiceCommand(string CustomerId) : ICommand<InvoiceId>;
 
-// No region restriction (all regions allowed), but tracked
+// No allowed region declared: the category is not seeded (EventId 8627), so this declaration seeds no policy
 [DataResidency(DataCategory = "general-data")]
 public record CreateNoteCommand(string Content) : ICommand<NoteId>;
 ```
 
 | Property | Type | Default | Description |
 |----------|------|---------|-------------|
-| `AllowedRegionCodes` | `string[]` | `[]` | Region codes where processing is permitted (ISO 3166-1 alpha-2 or custom identifiers); empty means no restriction |
-| `DataCategory` | `string?` | `null` | Maps to a residency policy category; defaults to the request type name if not set |
+| `AllowedRegionCodes` | `string[]` | `[]` | Region codes where processing is permitted (ISO 3166-1 alpha-2 or custom identifiers); an empty list seeds no policy for the category (EventId 8627), so it does not lift the restriction |
+| `DataCategory` | `string?` | `null` | Maps to a residency policy category; when not set, the category is derived from the request type's full name (`Type.FullName`), for example `MyApp.CreatePatient+Command` for a nested type (a blank value counts as not set; a closed generic type such as `Cmd<string>` uses the category of `Cmd<>`). This attribute takes precedence over `[NoCrossBorderTransfer]` |
 | `RequireAdequacyDecision` | `bool` | `false` | When `true`, the processing region must have an EU adequacy decision (Article 45) |
 
 The attribute is applied to the **request type** (not the response) and is evaluated **before** the handler executes. Each region code should match a `Region.Code` value (e.g., "DE", "FR", "US", "EU", or a custom identifier like "AZURE-WESTEU").
@@ -268,7 +268,7 @@ public record UpdateLocalHealthRecordCommand(string PatientId) : ICommand;
 
 | Property | Type | Default | Description |
 |----------|------|---------|-------------|
-| `DataCategory` | `string?` | `null` | Maps to a policy category; defaults to the request type name if not set |
+| `DataCategory` | `string?` | `null` | Maps to a policy category; used only when `[DataResidency]` sets no `DataCategory`; when neither sets one, the category is the request type's full name (`Type.FullName`, not the short name), so two request types that share a short name no longer share a policy; a blank value counts as not set |
 | `Reason` | `string?` | `null` | Documents the legal or business justification for prohibiting cross-border transfers (Article 5(2) accountability) |
 
 This attribute enforces a blanket prohibition on cross-border transfers -- the strictest level of data sovereignty enforcement. It is suitable for highly sensitive data categories where ANY transfer is prohibited regardless of adequacy decisions, SCCs, or other transfer mechanisms.
@@ -943,7 +943,15 @@ Yes. All service registrations use `TryAdd`, so existing registrations are prese
 The default implementation (`DefaultRegionContextProvider`) resolves the region from `DataResidencyOptions.DefaultRegion`. In production, implement a custom provider that resolves from HTTP headers (e.g., `X-Data-Region`), tenant configuration, or cloud provider metadata (e.g., Azure region, AWS region).
 
 **Q: How are residency policies auto-registered from attributes?**
-When `AutoRegisterFromAttributes` is `true`, the `DataResidencyAutoRegistrationHostedService` scans the configured assemblies for types decorated with `[DataResidency]`. For each discovered `DataCategory` without an existing policy, a new `ResidencyPolicyDescriptor` is created in the store at startup.
+When `AutoRegisterFromAttributes` is `true`, the `DataResidencyAutoRegistrationHostedService` scans the configured assemblies for types decorated with `[DataResidency]`. For each discovered `DataCategory` without an existing policy, a new `ResidencyPolicyDescriptor` is created in the store at startup. Seeding derives the category with the same rule as the pipeline behavior and the region router (`DataResidencyCategoryResolver`): `[DataResidency(DataCategory = ...)]`, then `[NoCrossBorderTransfer(DataCategory = ...)]`, then the request type's full name. A blank (empty or whitespace) `DataCategory` counts as not set, and a closed generic request type such as `Cmd<string>` uses the category of its generic type definition (`Cmd<>`). The default full name is unique within one assembly; two assemblies that declare a type with the same full name share a category.
+
+If two declarations of one category disagree on regions or on `RequireAdequacyDecision`, seeding fails closed: that category is not seeded and an error (EventId 8626) naming the category and the two sources is logged; a source is a type full name, or `FluentConfiguration` for an `AddPolicy` call. The disagreement can be between two types (for example through `[NoCrossBorderTransfer(DataCategory = ...)]`, or a derived type that inherits the attribute) or between a type's attributes and a fluent policy (`AddPolicy`) for the same category; a fluent policy for a category that the scan left unseeded is not seeded either. When the declarations agree, the category is seeded once and the seeded policy keeps the `AllowedTransferBases` of the fluent policy. Not seeding removes nothing: a policy stored by an earlier startup or an earlier version, or created by hand, stays in the store and still applies to that category. Only when no policy is stored does `Block` mode deny a request of that category, while `Warn` mode (the default) logs a warning and lets it through; watch for the startup error. Fix it by giving the declarations distinct categories or identical declarations.
+
+The same rule applies to two `AddPolicy` calls for one category, whether or not `AutoRegisterFromAttributes` is `true`: if they disagree on regions or on `RequireAdequacyDecision`, neither is seeded and EventId 8626 is logged with the category and the sources (`FluentConfiguration` for both). Calls that agree are merged and their transfer bases are united.
+
+A category that declares no allowed region (a `[DataResidency]` with an empty list, also with `RequireAdequacyDecision = true`) is not seeded either, and EventId 8627 is logged. An empty list reads as "all regions allowed" in `IsAllowedAsync`, so seeding it would lift the restriction the declaration was meant to impose. With no policy stored, `Block` mode denies the request and `Warn` mode logs a warning and lets it through.
+
+Pre-1.0 note on the category default change (short name to full name): with auto-registration, a policy stored under the former short-name default and hardened by hand becomes orphaned, and the attribute's regions are seeded under the new full-name category. Without auto-registration, `Block` mode denies the request (no policy exists under the new category), and `Warn` mode (the default) logs a warning and lets the request through. Keys registered by hand with `AddPolicy("ShortName")` and locations already registered keep the old category and must be re-keyed.
 
 **Q: What is the difference between `AllowedRegionCodes` on the attribute and `AllowedRegions` on the policy?**
 The `[DataResidency]` attribute uses `string[]` region codes for simplicity in attribute syntax. The `ResidencyPolicyDescriptor` uses `IReadOnlyList<Region>` for richer metadata. The auto-registration process translates attribute codes into `Region` instances via `RegionRegistry.GetByCode`.

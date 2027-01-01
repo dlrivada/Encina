@@ -71,35 +71,6 @@ public class DefaultRiskAssessorTests
 
     #region Validation Tests
 
-    [Fact]
-    public async Task AssessAsync_NullDataset_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var sut = new DefaultRiskAssessor();
-
-        // Act & Assert
-        var ex = await Should.ThrowAsync<ArgumentNullException>(
-            async () => await sut.AssessAsync<TestRecord>(null!, ["City"]).ConfigureAwait(false));
-        ex.ParamName.ShouldBe("dataset");
-    }
-
-    [Fact]
-    public async Task AssessAsync_NullQuasiIdentifiers_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var sut = new DefaultRiskAssessor();
-        var dataset = new List<TestRecord>
-        {
-            new() { City = "NYC", Age = 30, Gender = "M", Diagnosis = "Flu", Salary = 50000 },
-            new() { City = "LA", Age = 25, Gender = "F", Diagnosis = "Cold", Salary = 60000 },
-        };
-
-        // Act & Assert
-        var ex = await Should.ThrowAsync<ArgumentNullException>(
-            async () => await sut.AssessAsync<TestRecord>(dataset, null!).ConfigureAwait(false));
-        ex.ParamName.ShouldBe("quasiIdentifiers");
-    }
-
     [Theory]
     [InlineData(0)]
     [InlineData(1)]

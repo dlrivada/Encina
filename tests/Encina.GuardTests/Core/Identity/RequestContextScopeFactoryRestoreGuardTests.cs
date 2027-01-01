@@ -60,6 +60,8 @@ public sealed class RequestContextScopeFactoryRestoreGuardTests
             });
 
         result.IsLeft.ShouldBeTrue();
+        result.IfLeft(error =>
+            error.GetCode().IfNone("none").ShouldBe(RequestIdentityErrorCodes.InvalidPersistedIdentity));
         ran.ShouldBeFalse();
     }
 

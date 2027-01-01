@@ -367,43 +367,43 @@ public sealed partial class HybridCacheProvider : ICacheProvider
     }
 
     [LoggerMessage(
-        EventId = 3650,
+        EventId = 30150,
         Level = LogLevel.Debug,
         Message = "HybridCache hit for key: {Key}")]
     private static partial void LogCacheHit(ILogger logger, string key);
 
     [LoggerMessage(
-        EventId = 3651,
+        EventId = 30151,
         Level = LogLevel.Debug,
         Message = "HybridCache miss for key: {Key}")]
     private static partial void LogCacheMiss(ILogger logger, string key);
 
     [LoggerMessage(
-        EventId = 3652,
+        EventId = 30152,
         Level = LogLevel.Debug,
         Message = "HybridCache set for key: {Key} with expiration: {Expiration}")]
     private static partial void LogCacheSet(ILogger logger, string key, TimeSpan expiration);
 
     [LoggerMessage(
-        EventId = 3653,
+        EventId = 30153,
         Level = LogLevel.Debug,
         Message = "HybridCache set for key: {Key} with sliding expiration: {SlidingExpiration}, absolute: {AbsoluteExpiration}")]
     private static partial void LogCacheSetSliding(ILogger logger, string key, TimeSpan slidingExpiration, TimeSpan? absoluteExpiration);
 
     [LoggerMessage(
-        EventId = 3654,
+        EventId = 30154,
         Level = LogLevel.Debug,
         Message = "HybridCache remove for key: {Key}")]
     private static partial void LogCacheRemove(ILogger logger, string key);
 
     [LoggerMessage(
-        EventId = 3655,
+        EventId = 30155,
         Level = LogLevel.Debug,
         Message = "HybridCache remove by pattern: {Pattern}, removed {Count} keys")]
     private static partial void LogCacheRemovePattern(ILogger logger, string pattern, int count);
 
     [LoggerMessage(
-        EventId = 3656,
+        EventId = 30156,
         Level = LogLevel.Debug,
         Message = "HybridCache remove by tag: {Tag}")]
     private static partial void LogCacheRemoveByTag(ILogger logger, string tag);

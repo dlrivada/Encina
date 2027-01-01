@@ -131,6 +131,10 @@ public sealed class HeaderResolverOptions
 /// <summary>
 /// Configuration options for the claim-based tenant resolver.
 /// </summary>
+/// <remarks>
+/// The claim types that carry the tenant are configured once for the whole request identity, in
+/// <see cref="RequestIdentityOptions.TenantIdClaimTypes"/>.
+/// </remarks>
 public sealed class ClaimResolverOptions
 {
     /// <summary>
@@ -138,12 +142,6 @@ public sealed class ClaimResolverOptions
     /// </summary>
     /// <value>The default is <c>true</c>.</value>
     public bool Enabled { get; set; } = true;
-
-    /// <summary>
-    /// Gets or sets the claim type to read the tenant ID from.
-    /// </summary>
-    /// <value>The default is <c>tenant_id</c>.</value>
-    public string ClaimType { get; set; } = ClaimTenantResolver.DefaultClaimType;
 
     /// <summary>
     /// Gets or sets the priority of this resolver.

@@ -138,15 +138,27 @@ public interface IDPAService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Retrieves the currently active DPA for a specific processor.
+    /// Retrieves the unexpired DPA in force for a specific processor.
     /// </summary>
     /// <remarks>
-    /// Returns the DPA in <see cref="DPAStatus.Active"/> status whose <see cref="DPAReadModel.ExpiresAtUtc"/>
-    /// has not passed. Returns a not-found error if no active agreement exists.
+    /// <para>
+    /// Returns a DPA in <see cref="DPAStatus.Active"/> or <see cref="DPAStatus.PendingRenewal"/> status
+    /// whose <see cref="DPAReadModel.ExpiresAtUtc"/> is <c>null</c> or still in the future. An unexpired DPA
+    /// always wins over an expired one, and one with all mandatory terms wins over one without them. The
+    /// returned DPA can still lack mandatory terms, so it is not necessarily valid: use
+    /// <see cref="HasValidDPAAsync"/> or <see cref="ValidateDPAAsync"/> to decide that.
+    /// </para>
+    /// <para>
+    /// When there is no unexpired DPA but there is an expired one (<see cref="DPAStatus.Expired"/>, or an
+    /// expiration date already reached), returns <see cref="ProcessorAgreementErrors.DPAExpiredCode"/> for
+    /// the one with the latest expiration date. When there is neither (including when the only DPAs are
+    /// terminated), returns <see cref="ProcessorAgreementErrors.DPAMissingCode"/>. Other errors (tenant
+    /// refused, store failure) are returned as is.
+    /// </para>
     /// </remarks>
     /// <param name="processorId">The processor identifier.</param>
     /// <param name="cancellationToken">Optional cancellation token.</param>
-    /// <returns>Either an error (including not-found) or the active DPA read model.</returns>
+    /// <returns>Either an error (missing, expired or infrastructure) or the unexpired DPA read model.</returns>
     ValueTask<Either<EncinaError, DPAReadModel>> GetActiveDPAByProcessorIdAsync(
         Guid processorId,
         CancellationToken cancellationToken = default);
@@ -170,15 +182,17 @@ public interface IDPAService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Fast-path check for whether a processor has a valid, active DPA.
+    /// Fast-path check for whether a processor has a valid DPA.
     /// </summary>
     /// <remarks>
-    /// This method is optimized for use in the <c>ProcessorValidationPipelineBehavior</c>.
-    /// It avoids loading the full read model and uses cache-first lookup.
+    /// This method is optimized for use in the <c>ProcessorValidationPipelineBehavior</c> and uses a
+    /// cache-first lookup. A valid DPA is unexpired, in <see cref="DPAStatus.Active"/> or
+    /// <see cref="DPAStatus.PendingRenewal"/> status, and has all mandatory terms. No DPA and an expired
+    /// DPA are <c>false</c> results; other errors (tenant refused, store failure) are returned as is.
     /// </remarks>
     /// <param name="processorId">The processor identifier.</param>
     /// <param name="cancellationToken">Optional cancellation token.</param>
-    /// <returns>Either an error or <c>true</c> if a valid active DPA exists.</returns>
+    /// <returns>Either an error or <c>true</c> if a valid DPA exists.</returns>
     ValueTask<Either<EncinaError, bool>> HasValidDPAAsync(
         Guid processorId,
         CancellationToken cancellationToken = default);
@@ -188,8 +202,10 @@ public interface IDPAService
     /// </summary>
     /// <remarks>
     /// Returns a comprehensive <see cref="DPAValidationResult"/> including mandatory terms compliance,
-    /// expiration warnings, SCC requirements, and days until expiration. Used for detailed compliance
-    /// reporting and enforcement.
+    /// expiration warnings, SCC requirements, days until expiration and the expiration date. Used for
+    /// detailed compliance reporting and enforcement. A missing DPA yields an invalid result with a
+    /// <c>null</c> <see cref="DPAValidationResult.DPAId"/>; an expired DPA yields an invalid result that
+    /// carries that DPA. Other errors (tenant refused, store failure) are returned as is.
     /// </remarks>
     /// <param name="processorId">The processor identifier.</param>
     /// <param name="cancellationToken">Optional cancellation token.</param>

@@ -1,4 +1,6 @@
+using Encina.Caching.Redis;
 using Encina.Caching.Valkey;
+using Microsoft.Extensions.Options;
 using StackExchange.Redis;
 
 namespace Encina.UnitTests.Caching.Valkey;
@@ -15,139 +17,37 @@ public class ServiceCollectionExtensionsTests
         _connectionMultiplexer = Substitute.For<IConnectionMultiplexer>();
     }
 
-    #region AddEncinaValkeyCache(string connectionString) Tests
-
     [Fact]
-    public void AddEncinaValkeyCache_WithConnectionString_NullServices_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection? services = null;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services!.AddEncinaValkeyCache("localhost:6379"));
-    }
-
-    [Fact]
-    public void AddEncinaValkeyCache_WithConnectionString_NullConnectionString_ThrowsArgumentException()
+    public void AddEncinaValkeyCache_WithConnectionString_RegistersLazyMultiplexer()
     {
         // Arrange
         var services = new ServiceCollection();
 
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaValkeyCache((string)null!));
+        // Act
+        var result = services.AddEncinaValkeyCache("localhost:6379");
+
+        // Assert
+        result.ShouldBe(services);
+        services.ShouldContain(sd => sd.ServiceType == typeof(IConnectionMultiplexer) && sd.ImplementationFactory != null);
     }
 
     [Fact]
-    public void AddEncinaValkeyCache_WithConnectionString_EmptyConnectionString_ThrowsArgumentException()
+    public void AddEncinaValkeyCache_WithOptions_AppliesBothOptions()
     {
         // Arrange
         var services = new ServiceCollection();
 
-        // Act & Assert
-        Should.Throw<ArgumentException>(() =>
-            services.AddEncinaValkeyCache(string.Empty));
-    }
+        // Act
+        var result = services.AddEncinaValkeyCache(
+            "localhost:6379",
+            options => options.KeyPrefix = "cache:",
+            options => options.KeyPrefix = "lock:");
 
-    #endregion
-
-    #region AddEncinaValkeyCache(string, Action, Action) Tests
-
-    [Fact]
-    public void AddEncinaValkeyCache_WithOptions_NullServices_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection? services = null;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services!.AddEncinaValkeyCache(
-                "localhost:6379",
-                _ => { },
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaValkeyCache_WithOptions_NullConnectionString_ThrowsArgumentException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaValkeyCache(
-                (string)null!,
-                _ => { },
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaValkeyCache_WithOptions_EmptyConnectionString_ThrowsArgumentException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentException>(() =>
-            services.AddEncinaValkeyCache(
-                string.Empty,
-                _ => { },
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaValkeyCache_WithOptions_NullCacheOptions_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaValkeyCache(
-                "localhost:6379",
-                null!,
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaValkeyCache_WithOptions_NullLockOptions_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaValkeyCache(
-                "localhost:6379",
-                _ => { },
-                null!));
-    }
-
-    #endregion
-
-    #region AddEncinaValkeyCache(IConnectionMultiplexer) Tests
-
-    [Fact]
-    public void AddEncinaValkeyCache_WithMultiplexer_NullServices_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection? services = null;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services!.AddEncinaValkeyCache(_connectionMultiplexer));
-    }
-
-    [Fact]
-    public void AddEncinaValkeyCache_WithMultiplexer_NullMultiplexer_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaValkeyCache((IConnectionMultiplexer)null!));
+        // Assert
+        result.ShouldBe(services);
+        using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IOptions<RedisCacheOptions>>().Value.KeyPrefix.ShouldBe("cache:");
+        provider.GetRequiredService<IOptions<RedisLockOptions>>().Value.KeyPrefix.ShouldBe("lock:");
     }
 
     [Fact]
@@ -162,66 +62,6 @@ public class ServiceCollectionExtensionsTests
         // Assert
         result.ShouldBe(services);
         services.ShouldContain(sd => sd.ServiceType == typeof(IConnectionMultiplexer));
-    }
-
-    #endregion
-
-    #region AddEncinaValkeyCache(IConnectionMultiplexer, Action, Action) Tests
-
-    [Fact]
-    public void AddEncinaValkeyCache_WithMultiplexerAndOptions_NullServices_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection? services = null;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services!.AddEncinaValkeyCache(
-                _connectionMultiplexer,
-                _ => { },
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaValkeyCache_WithMultiplexerAndOptions_NullMultiplexer_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaValkeyCache(
-                (IConnectionMultiplexer)null!,
-                _ => { },
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaValkeyCache_WithMultiplexerAndOptions_NullCacheOptions_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaValkeyCache(
-                _connectionMultiplexer,
-                null!,
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaValkeyCache_WithMultiplexerAndOptions_NullLockOptions_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaValkeyCache(
-                _connectionMultiplexer,
-                _ => { },
-                null!));
     }
 
     [Fact]
@@ -240,6 +80,4 @@ public class ServiceCollectionExtensionsTests
         result.ShouldBe(services);
         services.ShouldContain(sd => sd.ServiceType == typeof(IConnectionMultiplexer));
     }
-
-    #endregion
 }

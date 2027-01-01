@@ -8,12 +8,7 @@ namespace Encina.Compliance.PrivacyByDesign.Diagnostics;
 /// <remarks>
 /// <para>
 /// Uses the <c>[LoggerMessage]</c> source generator for zero-allocation logging in hot paths.
-/// Event IDs are allocated in the 8900-8949 range to avoid collisions with other
-/// Encina subsystems (GDPR uses 8100-8199, Consent uses 8200-8299, DSR uses 8300-8349,
-/// LawfulBasis uses 8350-8399, Anonymization uses 8400-8499, Retention uses 8500-8599,
-/// DataResidency uses 8600-8699, BreachNotification uses 8700-8799, DPIA uses 8800-8899,
-/// CrossBorderTransfer uses 9300-9359, ProcessorAgreements uses 9400-9499,
-/// NIS2 uses 9200-9299).
+/// Event IDs are allocated in the 8900-8949 range (see <c>EventIdRanges.CompliancePrivacyByDesign</c>).
 /// </para>
 /// <para>
 /// Allocation blocks:
@@ -140,6 +135,27 @@ internal static partial class PrivacyByDesignLogMessages
         Level = LogLevel.Error,
         Message = "PbD purpose limitation validation failed with exception. RequestType={RequestType}")]
     internal static partial void PbDPurposeLimitationError(this ILogger logger, string requestType, Exception exception);
+
+    /// <summary>PbD purpose limitation: the declared purpose is not in the registry (GDPR Art. 5(1)(b)).</summary>
+    [LoggerMessage(
+        EventId = 8916,
+        Level = LogLevel.Warning,
+        Message = "PbD declared purpose is not registered. RequestType={RequestType}, ErrorCode={ErrorCode}")]
+    internal static partial void PbDPurposeNotRegistered(this ILogger logger, string requestType, string errorCode);
+
+    /// <summary>PbD purpose limitation used the attribute-only fallback for an unregistered purpose (explicit opt-out).</summary>
+    [LoggerMessage(
+        EventId = 8917,
+        Level = LogLevel.Warning,
+        Message = "PbD purpose limitation used attribute-only validation for an unregistered purpose (AllowUnregisteredPurposeAttributeFallback). RequestType={RequestType}, ErrorCode={ErrorCode}")]
+    internal static partial void PbDPurposeAttributeFallbackUsed(this ILogger logger, string requestType, string errorCode);
+
+    /// <summary>PbD validation failed closed after collecting violations; the violations are kept in this record.</summary>
+    [LoggerMessage(
+        EventId = 8918,
+        Level = LogLevel.Warning,
+        Message = "PbD validation failed with collected violations. RequestType={RequestType}, ViolationCount={ViolationCount}, ModuleId={ModuleId}")]
+    internal static partial void PbDValidationFailedWithViolations(this ILogger logger, string requestType, int violationCount, string? moduleId);
 
     // ========================================================================
     // Analyzer log messages (8920-8929)

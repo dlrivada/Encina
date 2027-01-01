@@ -271,7 +271,7 @@ All errors follow Encina's Railway Oriented Programming pattern (`Either<EncinaE
 |------------|---------|
 | `gdpr.unregistered_activity` | Request processes personal data but has no registry entry |
 | `gdpr.compliance_validation_failed` | Compliance validator reported non-compliance |
-| `gdpr.registry_lookup_failed` | Registry lookup error (wraps inner error) |
+| `gdpr.registry_lookup_failed` | Registry lookup error (carries only the inner error's code) |
 | `gdpr.ropa_export_serialization_failed` | RoPA export serialization error |
 
 ---
@@ -317,7 +317,7 @@ At startup, a hosted service scans the configured assemblies for `[ProcessingAct
 
 ### What happens if the registry lookup fails?
 
-The pipeline wraps the error in `GDPRErrors.RegistryLookupFailed` and returns it as an `EncinaError` (Left side of Either). The inner error is preserved for debugging.
+The pipeline returns `GDPRErrors.RegistryLookupFailed` as an `EncinaError` (Left side of Either). Its details carry the inner error's code under `innerErrorCode` (`encina.unknown` when it has none). The inner error message is not copied, because it can carry personal data, and the inner error object is not attached.
 
 ---
 

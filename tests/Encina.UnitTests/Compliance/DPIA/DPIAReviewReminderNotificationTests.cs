@@ -22,7 +22,7 @@ namespace Encina.UnitTests.Compliance.DPIA;
 /// <summary>
 /// Tests the notification publishing of <see cref="DPIAReviewReminderService"/>: the expired
 /// assessments found in a cycle are published through <see cref="IEncina"/>, and a failure
-/// there never fails the cycle nor leaks the exception message to the logs.
+/// there is logged per assessment without leaking the exception message.
 /// </summary>
 [Trait("Category", "Unit")]
 [Trait("Feature", "DPIA")]
@@ -108,7 +108,7 @@ public sealed class DPIAReviewReminderNotificationTests
     }
 
     [Fact]
-    public async Task Cycle_PublishThrows_LogsRedactedExceptionAndDoesNotFailTheService()
+    public async Task Cycle_PublishThrows_LogsRedactedExceptionPerAssessment()
     {
         SetupExpired(Expired("Orders.CreditScoring"));
         _encina.Publish(Arg.Any<DPIAAssessmentExpired>(), Arg.Any<CancellationToken>())
@@ -129,17 +129,18 @@ public sealed class DPIAReviewReminderNotificationTests
     }
 
     [Fact]
-    public async Task Cycle_NoEncinaRegistered_SkipsPublishingWithoutFailing()
+    public async Task Cycle_NoEncinaRegistered_WarnsThatNotificationsWereNotPublished()
     {
         SetupExpired(Expired("Orders.CreditScoring"));
 
-        var logger = new ComplianceLogCapture<DPIAReviewReminderService>(e => e.Message.Contains("require review"));
+        var logger = new ComplianceLogCapture<DPIAReviewReminderService>(e => e.EventId.Id == 8899);
         var sut = CreateSut(registerEncina: false, logger);
 
         await sut.StartAsync(CancellationToken.None);
         await logger.Signaled.WaitAsync(TimeSpan.FromSeconds(30));
         await sut.StopAsync(CancellationToken.None);
 
+        logger.Entries.Single(e => e.EventId.Id == 8899).Level.ShouldBe(LogLevel.Warning);
         logger.Entries.ShouldAllBe(e => e.Exception == null);
     }
 }

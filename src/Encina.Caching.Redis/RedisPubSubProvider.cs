@@ -175,31 +175,31 @@ public sealed partial class RedisPubSubProvider : IPubSubProvider
     }
 
     [LoggerMessage(
-        EventId = 3610,
+        EventId = 30110,
         Level = LogLevel.Debug,
         Message = "Publishing to channel {Channel}")]
     private static partial void LogPublish(ILogger logger, string channel);
 
     [LoggerMessage(
-        EventId = 3611,
+        EventId = 30111,
         Level = LogLevel.Debug,
         Message = "Subscribed to channel: {Channel}")]
     private static partial void LogSubscribe(ILogger logger, string channel);
 
     [LoggerMessage(
-        EventId = 3612,
+        EventId = 30112,
         Level = LogLevel.Debug,
         Message = "Subscribed to pattern: {Pattern}")]
     private static partial void LogSubscribePattern(ILogger logger, string pattern);
 
     [LoggerMessage(
-        EventId = 3613,
+        EventId = 30113,
         Level = LogLevel.Debug,
         Message = "Unsubscribed from channel: {Channel}")]
     private static partial void LogUnsubscribe(ILogger logger, string channel);
 
     [LoggerMessage(
-        EventId = 3614,
+        EventId = 30114,
         Level = LogLevel.Debug,
         Message = "Unsubscribed from pattern: {Pattern}")]
     private static partial void LogUnsubscribePattern(ILogger logger, string pattern);

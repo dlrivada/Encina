@@ -38,7 +38,7 @@ public sealed class ScheduledMessageStoreEF : IScheduledMessageStore
 
         if (message is not ScheduledMessage efMessage)
         {
-            return EncinaErrors.Create("scheduling.invalid_type",
+            return EncinaErrors.Create("scheduling.invalid_type", ErrorCategory.Internal,
                 $"ScheduledMessageStoreEF requires messages of type {nameof(ScheduledMessage)}, got {message.GetType().Name}");
         }
 

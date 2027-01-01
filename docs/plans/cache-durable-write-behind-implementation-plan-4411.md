@@ -2,7 +2,7 @@
 
 > **Issue**: [#4411](https://github.com/dlrivada/Encina/issues/4411)
 > **Type**: Feature
-> **Complexity**: High (12 pull requests: 8, 12, 15, eight provider pull requests of 12, 12, 12, 11, 11, 11, 15 and 12 files, and a closing one of 6 files; PR 1 has 10)
+> **Complexity**: High (12 pull requests: 10, 12, 15, eight provider pull requests of 12, 12, 12, 11, 11, 11, 15 and 12 files, and a closing one of 6 files; PR 1 has 10)
 > **Estimated Scope**: about 1,500 lines of production code, about 2,800 lines of tests
 > **Milestone**: v0.18.0 — Integration & Platform Capabilities
 
@@ -357,8 +357,8 @@ EntityFrameworkCore (15 files):
 | 3 | `src/Encina.EntityFrameworkCore/WriteBehind/WriteBehindStoreEF.cs` | new (public sealed over the scope's `DbContext`) |
 | 4 | `src/Encina.EntityFrameworkCore/ServiceCollectionExtensions.cs` | modify (flag registration) |
 | 5 | `src/Encina.EntityFrameworkCore/PublicAPI.Unshipped.txt` | modify (`mechanical-fixer`) |
-| 6 | `tests/Encina.TestInfrastructure/Fixtures/EntityFrameworkCore/EFCoreSchema.cs` | modify (table and clean-up for the three databases) |
-| 7-9 | `tests/Encina.IntegrationTests/Infrastructure/EntityFrameworkCore/{SqlServer,PostgreSQL,MySQL}/WriteBehind/WriteBehindStoreEF{SqlServer,PostgreSql,MySql}Tests.cs` | new (three classes deriving the contract base, each on its own shared `EFCore-<Db>` collection) |
+| 6 | `tests/Encina.TestInfrastructure/Fixtures/EntityFrameworkCore/EFCoreSchema.cs` | modify (clean-up of the write-behind table for the three databases; table creation needs no change here because `CreateTablesAsync` builds the tables from the model of the context in row 15) |
+| 7-9 | `tests/Encina.IntegrationTests/Infrastructure/EntityFrameworkCore/{SqlServer,PostgreSQL,MySQL}/WriteBehind/WriteBehindStoreEF{SqlServer,PostgreSql,MySql}Tests.cs` | new (three classes deriving the contract base, each on its own shared `EFCore-<Db>` collection; the MySQL class skips today because `EFCoreMySqlFixture` is disabled with `Assert.Skip` until Pomelo supports EF Core 10, so only SqlServer and PostgreSQL execute) |
 | 10 | `tests/Encina.GuardTests/EntityFrameworkCore/Stores/WriteBehindStoreEFGuardTests.cs` | new |
 | 11 | `tests/Encina.UnitTests/EntityFrameworkCore/ServiceCollectionExtensionsTests.cs` | modify |
 | 12 | `.github/coverage-manifest/Encina.EntityFrameworkCore.json` | modify (`mechanical-fixer`) |
@@ -592,7 +592,7 @@ Coverage targets (per flag, each set in the pull request named in the row, whose
 | `Encina.Caching/Patterns/WriteBehindRequestRegistry.cs` (PR 3) | 95 | 0 | 0 | 0 | Pure mapping with unit tests; internal |
 | `Encina.Caching/Diagnostics/CacheWriteBehindDurableLog.cs` (PR 3) | 90 | 0 | 0 | 0 | Generated bodies run in the queue tests |
 | `Encina.Caching/Health/WriteBehindHealthCheck.cs` (PR 12) | 100 | 0 | 0 | 0 | The #272 value (100) is kept; the new backlog-age branch is tested in the same pull request |
-| Each ADO.NET and Dapper store (PRs 4 to 9) | 0 | 10 (9 for Dapper PostgreSQL) | 0 | 90 | The sibling scheduled stores on main have exactly these values (`ScheduledMessageStoreADO` SqlServer integration 90 guard 10; `ScheduledMessageStoreDapper` PostgreSQL integration 90 guard 9): SQL runs only against a real database, so the integration flag drives every statement and a mocked connection executes none (unit 0); the guard tests reach only the argument checks that precede the SQL |
+| Each ADO.NET and Dapper store (PRs 4 to 9) | 0 | 10 (9 for the three Dapper stores) | 0 | 90 | The sibling scheduled stores on main have exactly these values (`ScheduledMessageStoreADO` in the three ADO.NET manifests integration 90 guard 10; `ScheduledMessageStoreDapper` in the three Dapper manifests integration 90 guard 9): SQL runs only against a real database, so the integration flag drives every statement and a mocked connection executes none (unit 0); the guard tests reach only the argument checks that precede the SQL |
 | `Encina.EntityFrameworkCore/WriteBehind/WriteBehindStoreEF.cs` (PR 10) | 0 | 10 | 0 | 90 | `ScheduledMessageStoreEF.cs` has no per-file entry in the manifest, so the ADO values are used for the same reasons; the package defaults (guard 10, integration 25) are never lowered |
 | `Encina.MongoDB/WriteBehind/WriteBehindStoreMongoDB.cs` (PR 11) | 90 | 10 | 0 | 95 | The sibling `ScheduledMessageStoreMongoDB.cs` has unit 92, guard 10, integration 95 on main; the new store takes unit 90 (its mapping helpers run in unit tests against a mocked collection) and the same guard and integration values |
 | Provider `ServiceCollectionExtensions.cs` files (PRs 4 to 11) | per package on main: ADO SqlServer 55/55/40, ADO PostgreSQL and MySQL 60/55/40, Dapper SqlServer 52/5/0, Dapper PostgreSQL and MySQL 60/5/0, EF Core 64/60/40, MongoDB 55/2/20 (unit/guard/integration) | | | | The numbers on main are kept as written in the three columns; the flag branch is tested by the DI unit test of the same pull request |

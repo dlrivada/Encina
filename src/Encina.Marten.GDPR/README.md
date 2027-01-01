@@ -106,11 +106,13 @@ result.Match(
 // After forgetting: Email fields read as "[REDACTED]" instead of the encrypted token
 ```
 
+For a subject that has no key and was never forgotten, `DeleteSubjectKeysAsync` returns `crypto.subject_has_no_keys`: nothing was erased and the subject is not marked as forgotten, so a later key creation for it succeeds. A subject cannot be forgotten before its first key exists.
+
 ## Configuration Options
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `UsePostgreSqlKeyStore` | `bool` | `false` | Use PostgreSQL-backed key storage (required for production) |
+| `UsePostgreSqlKeyStore` | `bool` | `false` | Use PostgreSQL-backed key storage (required outside Development: the in-memory key store fails host startup there) |
 | `AnonymizedPlaceholder` | `string` | `"[REDACTED]"` | Placeholder for forgotten subjects' PII |
 | `KeyRotationDays` | `int` | `90` | Recommended key rotation interval (informational) |
 | `ValidateOnStartup` | `bool` | `true` | Validate `[CryptoShredded]` types and the wiring at startup; `false` is a logged opt-out (EventId 8462) |
@@ -122,12 +124,13 @@ result.Match(
 
 | Provider | Scope | Persistence | Use Case |
 |----------|-------|-------------|----------|
-| `InMemorySubjectKeyProvider` | Singleton | Process lifetime (every key is lost on restart and older data then fails to read; warning 8484) | Testing, development |
+| `InMemorySubjectKeyProvider` | Singleton | Process lifetime (every key is lost on restart and older data then fails to read; warning 8484 in Development; outside Development, or when `IHostEnvironment` is not registered, host startup fails with `CryptoShreddingConfigurationException`, problem `InMemoryKeyStoreOutsideDevelopment`, critical event 8471, even with `ValidateOnStartup = false`; there is no switch to allow it) | Testing, Development only |
 | `PostgreSqlSubjectKeyProvider` | Scoped | Marten document store | Production |
 
+- The `InMemorySubjectKeyProvider` check runs when the host starts, so a bare `BuildServiceProvider()` does not run it, and an in-memory store wrapped in a decorator or adapter is not detected.
 - `PostgreSqlSubjectKeyProvider` serializes key creation, rotation and erasure of one subject with `pg_advisory_xact_lock` (keyed by the Marten tenant and the subject id) inside the transaction that checks the forgotten marker and writes, so concurrent first writers receive the one stored key and no key is created after an erasure commits.
 - Each operation opens its own Marten session and never flushes the caller's.
-- `DeleteSubjectKeysAsync` is idempotent and returns `crypto.subject_forgotten` when the subject was already forgotten.
+- A repeated `DeleteSubjectKeysAsync` for an already forgotten subject returns `crypto.subject_forgotten`; for a subject that has no key and was never forgotten it returns `crypto.subject_has_no_keys` and writes no forgotten marker.
 - `InMemorySubjectKeyProvider` returns copies of key material, so erasure never alters a key a caller holds.
 - Log EventIds: 8467 (initial key created, Debug), 8468 (concurrent key write resolved to the stored key, Warning; fields `Operation`, `Version`), 8469 (leftover keys erased on a repeated erasure, Warning; field `KeysDeleted`).
 
@@ -176,12 +179,19 @@ services.AddEncinaMartenGdpr(options =>
 // Erasure workflow triggers crypto-shredding automatically
 var executor = serviceProvider.GetRequiredService<IDataErasureExecutor>();
 var scope = new ErasureScope { Reason = ErasureReason.ConsentWithdrawn };
-await executor.EraseAsync("user-123", scope, cancellationToken);
+var result = await executor.EraseAsync("user-123", scope, cancellationToken);
+
+// A Right can be incomplete: check FieldsFailed before treating the erasure as done
+result.Match(
+    Right: r => Console.WriteLine(r.FieldsFailed > 0
+        ? $"Erasure incomplete: {r.FieldsFailed} field(s) failed"
+        : $"Erased {r.FieldsErased}, retained {r.FieldsRetained}"),
+    Left: e => Console.WriteLine($"Erasure failed: {e.GetCode().IfNone("encina.unknown")}"));
 ```
 
-`MartenEventPersonalDataLocator` discovers all PII locations in the Marten event stream for the specified subject. `PersonalDataLocation.FieldName` is the path of the field (`Email`, `Contact.Email`, `Items[].Note`). Erasure is subject-wide: it shreds every crypto-shredded field of the subject whatever `FieldName` or `ErasureScope.SpecificFields` say (#1144).
+`MartenEventPersonalDataLocator` discovers all PII locations in the Marten event stream for the specified subject and sets `SubjectId` and `Origin = PersonalDataOrigin.EventStore` on each. `CryptoShredErasureStrategy` destroys the keys of `location.SubjectId` (never of `EntityId`) and fails with `dsr.location_origin_not_event_store` for any other origin. An event-store location whose entity type neither declares nor reaches a `[CryptoShredded]` property is refused with `dsr.location_not_crypto_shredded` and no key is destroyed. It counts `crypto.subject_forgotten` as success; a subject that has no key (`crypto.subject_has_no_keys`) fails the field, which is not counted as erased. `PersonalDataLocation.FieldName` is the path of the field (`Email`, `Contact.Email`, `Items[].Note`). Erasure is subject-wide: it shreds every crypto-shredded field of the subject whatever `FieldName` or `ErasureScope.SpecificFields` say (#1144).
 
-`AddEncinaMartenGdpr` registers a routing `IDataErasureStrategy`: Marten locations always reach `CryptoShredErasureStrategy`, every other location goes to the strategy registered **before** `AddEncinaMartenGdpr`. A strategy registered after it, or an `IPersonalDataLocator` that is not a `CompositePersonalDataLocator` containing the Marten locator, stops the host at startup.
+`AddEncinaMartenGdpr` registers a routing `IDataErasureStrategy` that decides by `PersonalDataLocation.Origin` alone: `EventStore` reaches `CryptoShredErasureStrategy`; `ApplicationStore` goes to the strategy registered **before** `AddEncinaMartenGdpr`, or fails with `crypto.erasure_strategy_missing` when there is none; any other value fails with `dsr.location_origin_unknown`. A strategy registered after it, or an `IPersonalDataLocator` that is not a `CompositePersonalDataLocator` containing the Marten locator, stops the host at startup.
 
 ## Projection Handling
 
@@ -205,6 +215,7 @@ The serializer automatically substitutes the `AnonymizedPlaceholder` during dese
 | Code | Meaning |
 |------|---------|
 | `crypto.subject_forgotten` | Subject has been cryptographically forgotten; PII is permanently unreadable |
+| `crypto.subject_has_no_keys` | The keys of a subject that has none were to be deleted; nothing was erased and the subject is not marked as forgotten |
 | `crypto.encryption_failed` | PII field encryption failed during serialization |
 | `crypto.decryption_failed` | PII field decryption failed during deserialization |
 | `crypto.key_rotation_failed` | Key rotation failed for a subject |
@@ -216,7 +227,7 @@ The serializer automatically substitutes the `AnonymizedPlaceholder` during dese
 | `crypto.envelope_malformed` | A stored value is neither a `cs2` token nor the tombstone |
 | `crypto.integrity_check_failed` | Authentication tag or associated data did not match |
 | `crypto.serializer_unsupported` | The Marten store serializer is not the crypto-shredding serializer |
-| `crypto.erasure_strategy_missing` | A non-Marten location reached the erasure router and no other strategy is registered |
+| `crypto.erasure_strategy_missing` | An `ApplicationStore` location reached the erasure router and no other strategy is registered |
 
 ## Fail-Closed Serialization and Reads
 
@@ -288,7 +299,7 @@ services.AddScoped<IDataErasureStrategy, CustomErasureStrategy>();
 services.AddEncinaMartenGdpr(); // Won't override your registrations
 ```
 
-A custom `ISubjectKeyProvider` implements `GetOrCreateSubjectKeyAsync` with the return type `ValueTask<Either<EncinaError, SubjectEncryptionKey>>`. `SubjectEncryptionKey` carries `Version` and `KeyMaterial`, which must come from one read of the key store so the version in the token names the key that encrypted the value. Return `Left` (for example `crypto.subject_forgotten`) when no key can be provided; the serializer then refuses to store the event.
+A custom `ISubjectKeyProvider` implements `GetOrCreateSubjectKeyAsync` with the return type `ValueTask<Either<EncinaError, SubjectEncryptionKey>>`. `SubjectEncryptionKey` carries `Version` and `KeyMaterial`, which must come from one read of the key store so the version in the token names the key that encrypted the value. Return `Left` (for example `crypto.subject_forgotten`) when no key can be provided; the serializer then refuses to store the event. Its `DeleteSubjectKeysAsync` must return `Left` with `crypto.subject_has_no_keys` for a subject that has no key and was not forgotten before, without marking it as forgotten, and `crypto.subject_forgotten` for a subject whose keys were already destroyed.
 
 ## Domain Events
 

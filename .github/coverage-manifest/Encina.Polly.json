@@ -51,7 +51,11 @@
     },
     "Behaviors/RateLimitingPipelineBehavior.cs": {
       "defaultTests": ["unit"],
-      "reason": "Pipeline behavior — no constructor null guards"
+      "reason": "Pipeline behavior — no constructor null guards",
+      "targets": { "unit": 95 },
+      "justifications": {
+        "unit": "Rate-limit rejection, success/failure recording and throttled-state logging paths are asserted; measured 97.9%."
+      }
     },
     "Behaviors/RetryPipelineBehavior.cs": {
       "defaultTests": ["unit", "guard", "integration"],
@@ -74,7 +78,12 @@
     },
     "Bulkhead/BulkheadManager.cs": {
       "defaultTests": ["unit", "guard"],
-      "reason": "Manager with ThrowIfNull guards on constructor and methods"
+      "reason": "Manager with ThrowIfNull guards on constructor and methods",
+      "targets": { "unit": 85, "guard": 15 },
+      "justifications": {
+        "unit": "Acquire, queue-full, queue-timeout and cancellation paths are asserted; measured 89.8%.",
+        "guard": "Constructor and method null/disposed checks; measured 17.0%."
+      }
     },
     "Bulkhead/IBulkheadManager.cs": {
       "defaultTests": [],
@@ -86,11 +95,21 @@
     },
     "Predicates/DatabaseTransientErrorPredicate.cs": {
       "defaultTests": ["unit", "guard"],
-      "reason": "Predicate with ThrowIfNull guard"
+      "reason": "Predicate with ThrowIfNull guard",
+      "targets": { "unit": 95, "guard": 5 },
+      "justifications": {
+        "unit": "Type-name, option-gated timeout/connection, base-type and inner-exception paths are asserted; measured 98.3%.",
+        "guard": "Only the constructor and IsTransient null checks are guard-reachable; measured 6.9%."
+      }
     },
     "RateLimiting/AdaptiveRateLimiter.cs": {
       "defaultTests": ["unit", "guard"],
-      "reason": "Rate limiter with ThrowIfNull guards on constructor and methods"
+      "reason": "Rate limiter with ThrowIfNull guards on constructor and methods",
+      "targets": { "unit": 95, "guard": 10 },
+      "justifications": {
+        "unit": "Normal, Throttled and Recovering state transitions and ramp-up are asserted with FakeTimeProvider; measured 97.4%.",
+        "guard": "Only constructor and method null checks are guard-reachable; measured 10.5%."
+      }
     },
     "RateLimiting/IRateLimiter.cs": {
       "defaultTests": [],

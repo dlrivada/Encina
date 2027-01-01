@@ -132,7 +132,7 @@ public sealed class DataSubjectRightsDiagnosticsSubjectIdLeakTests
         var request = new RectificationRequest(SubjectId, "Email", "new@example.com", null, null);
         var result = await DiagnosticsCapture.CaptureAsync(() => service.HandleRectificationAsync(request).AsTask());
 
-        result.IsRight.ShouldBeTrue();
+        result.IsLeft.ShouldBeTrue();
         capture.AssertNoSubjectId(logger, SubjectId, expectActivity: true);
     }
 
@@ -185,7 +185,11 @@ public sealed class DataSubjectRightsDiagnosticsSubjectIdLeakTests
     [Fact]
     public async Task HandleObjectionAsync_NeverCarriesSubjectId()
     {
-        var (service, logger) = CreateService();
+        var repository = Substitute.For<IAggregateRepository<DSRRequestAggregate>>();
+        repository.CreateAsync(Arg.Any<DSRRequestAggregate>(), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Unit>(unit));
+
+        var (service, logger) = CreateService(repository: repository);
         using var capture = CreateCapture();
 
         var request = new ObjectionRequest(SubjectId, "Marketing", "I object");
@@ -251,6 +255,8 @@ public sealed class DataSubjectRightsDiagnosticsSubjectIdLeakTests
         {
             EntityType = typeof(object),
             EntityId = SubjectId,
+            SubjectId = SubjectId,
+            Origin = PersonalDataOrigin.ApplicationStore,
             FieldName = "Email",
             Category = PersonalDataCategory.Contact,
             IsErasable = true,
@@ -261,6 +267,8 @@ public sealed class DataSubjectRightsDiagnosticsSubjectIdLeakTests
         {
             EntityType = typeof(object),
             EntityId = SubjectId,
+            SubjectId = SubjectId,
+            Origin = PersonalDataOrigin.ApplicationStore,
             FieldName = "Phone",
             Category = PersonalDataCategory.Contact,
             IsErasable = true,
@@ -348,6 +356,8 @@ public sealed class DataSubjectRightsDiagnosticsSubjectIdLeakTests
                     {
                         EntityType = typeof(object),
                         EntityId = SubjectId,
+                        SubjectId = SubjectId,
+                        Origin = PersonalDataOrigin.ApplicationStore,
                         FieldName = "Email",
                         Category = PersonalDataCategory.Contact,
                         IsErasable = true,
@@ -432,7 +442,9 @@ public sealed class DataSubjectRightsDiagnosticsSubjectIdLeakTests
             command, Substitute.For<IRequestContext>(),
             () => ValueTask.FromResult(Right<EncinaError, Unit>(unit)), CancellationToken.None).AsTask());
 
-        result.IsRight.ShouldBeTrue();
+        // Block mode fails closed on a failed lookup (#2387); the denial carries no subject id either.
+        result.IsLeft.ShouldBeTrue();
+        result.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe(DSRErrors.StoreErrorCode));
         capture.AssertNoSubjectId(logger, SubjectId, expectActivity: true);
     }
 

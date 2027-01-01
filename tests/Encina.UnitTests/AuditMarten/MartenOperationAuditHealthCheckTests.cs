@@ -148,4 +148,32 @@ public sealed class MartenOperationAuditHealthCheckTests
         result.Description!.ShouldContain(nameof(InvalidOperationException));
         result.Description!.ShouldNotContain("boom");
     }
+
+    [Fact]
+    public async Task CheckHealthAsync_CancelledByTheCaller_Propagates()
+    {
+        var keyProvider = new InMemoryTemporalKeyProvider(TimeProvider.System, NullLogger<InMemoryTemporalKeyProvider>.Instance);
+        var sp = new ServiceCollection().AddSingleton<ITemporalKeyProvider>(keyProvider).BuildServiceProvider();
+        var sut = new MartenOperationAuditHealthCheck(sp);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => sut.CheckHealthAsync(DummyContext, cts.Token));
+    }
+
+    [Fact]
+    public async Task CheckHealthAsync_CancellationNotRequestedByTheCaller_ReturnsUnhealthy()
+    {
+        var keyProvider = Substitute.For<ITemporalKeyProvider>();
+        keyProvider.GetActiveKeysAsync(Arg.Any<CancellationToken>())
+            .Returns<ValueTask<Either<EncinaError, IReadOnlyList<TemporalKeyInfo>>>>(
+                _ => throw new OperationCanceledException());
+        var sp = new ServiceCollection().AddSingleton(keyProvider).BuildServiceProvider();
+        var sut = new MartenOperationAuditHealthCheck(sp);
+
+        var result = await sut.CheckHealthAsync(DummyContext);
+
+        result.Status.ShouldBe(HealthStatus.Unhealthy);
+        result.Description!.ShouldContain(nameof(OperationCanceledException));
+    }
 }

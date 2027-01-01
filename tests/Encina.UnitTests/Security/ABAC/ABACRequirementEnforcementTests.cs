@@ -258,7 +258,7 @@ public sealed class ABACRequirementEnforcementTests
         });
 
         var records = pdpLogger.Collector.GetSnapshot().Concat(pepLogger.Collector.GetSnapshot()).ToList();
-        records.ShouldContain(r => r.Id.Id == 9072 && r.Message.Contains("store.down", StringComparison.Ordinal));
+        records.ShouldContain(r => r.Id.Id == 51622 && r.Message.Contains("store.down", StringComparison.Ordinal));
         records.ShouldAllBe(r => !r.Message.Contains(Sentinel, StringComparison.Ordinal));
 
         activities.ShouldAllBe(a =>

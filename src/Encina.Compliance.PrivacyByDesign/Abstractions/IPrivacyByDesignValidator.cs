@@ -58,7 +58,9 @@ public interface IPrivacyByDesignValidator
     /// <returns>
     /// A <see cref="PrivacyValidationResult"/> containing all detected violations,
     /// the minimization report, and the purpose validation result;
-    /// or an <see cref="EncinaError"/> if the validation infrastructure fails.
+    /// or an <see cref="EncinaError"/> if the validation infrastructure fails, including when the
+    /// minimization analysis, the purpose registry lookup or the defaults inspection cannot run.
+    /// A check that could not run is never reported as compliant.
     /// </returns>
     /// <remarks>
     /// <para>

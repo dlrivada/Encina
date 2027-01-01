@@ -268,17 +268,6 @@ internal static class ConsentLogMessages
     internal static void ConsentInvalidStateTransition(this ILogger logger, string operation, Exception? exception = null)
         => ConsentInvalidStateTransitionDef(logger, operation, exception);
 
-    // -- 8266: Cache hit (consent service) --
-
-    private static readonly Action<ILogger, string, string, Exception?> ConsentCacheHitDef =
-        LoggerMessage.Define<string, string>(
-            LogLevel.Debug,
-            new EventId(8266, nameof(ConsentCacheHit)),
-            "Consent cache hit. CacheKey={CacheKey}, EntityType={EntityType}");
-
-    internal static void ConsentCacheHit(this ILogger logger, string cacheKey, string entityType)
-        => ConsentCacheHitDef(logger, cacheKey, entityType, null);
-
     // -- 8267: Consent query rejected — no tenant in the ambient request context --
 
     private static readonly Action<ILogger, string, Exception?> ConsentTenantContextMissingDef =

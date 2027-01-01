@@ -36,4 +36,15 @@ public sealed class RangeShardRouterGuardTests
         var ex = Should.Throw<ArgumentNullException>(() => router.GetShardId(null!));
         ex.ParamName.ShouldBe("shardKey");
     }
+
+    // Indistinguishable: ShardTopology is sealed and re-checks the same argument, so the next call throws
+    // ArgumentNullException("shardId") as well. Kept for the observable contract; not proof of the own check.
+    [Fact]
+    public void GetShardConnectionString_NullShardId_ThrowsArgumentNullException()
+    {
+        var ranges = new[] { new ShardRange("A", "Z", "shard-1") };
+        var router = new RangeShardRouter(CreateTopology(), ranges);
+        var ex = Should.Throw<ArgumentNullException>(() => router.GetShardConnectionString(null!));
+        ex.ParamName.ShouldBe("shardId");
+    }
 }

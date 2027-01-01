@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 using Encina.Modules.Isolation;
 
 namespace Encina.UnitTests.Core.Modules.Isolation;
@@ -492,6 +494,102 @@ public class SqlSchemaExtractorTests
 
         // Assert
         refs.ShouldBeEmpty();
+    }
+
+    #endregion
+
+    #region ExtractSchemas - Prefix-style table names
+
+    [Theory]
+    [InlineData("SELECT * FROM orders_Orders")]
+    [InlineData("DELETE FROM orders_Orders WHERE Id = 1")]
+    public void ExtractSchemas_PrefixStyleTableName_ShouldReturnPrefix(string sql)
+    {
+        // Act
+        var schemas = SqlSchemaExtractor.ExtractSchemas(sql);
+
+        // Assert
+        schemas.ShouldBe(["orders"]);
+    }
+
+    #endregion
+
+    #region Quoted and commented identifiers (#5513)
+
+    [Theory]
+    [InlineData("SELECT * FROM `billing`.`invoices`", "billing", "invoices")]
+    [InlineData("SELECT * FROM `bil``ling`.`in``voices`", "bil`ling", "in`voices")]
+    [InlineData("SELECT * FROM [bil]]ling].[in]]voices]", "bil]ling", "in]voices")]
+    [InlineData("SELECT * FROM \"bil\"\"ling\".\"in\"\"voices\"", "bil\"ling", "in\"voices")]
+    [InlineData("DELETE FROM billing /* a * b */ .\n `invoices`", "billing", "invoices")]
+    public void ExtractTableReferences_QuotedName_ShouldReturnUnescapedNames(string sql, string schema, string table)
+    {
+        // Act
+        var refs = SqlSchemaExtractor.ExtractTableReferences(sql);
+
+        // Assert
+        refs.ShouldBe([(schema, table)]);
+    }
+
+    [Theory]
+    [InlineData("SELECT * FROM Orders WHERE Note = 'Call Mr. Smith'")]
+    [InlineData("SELECT 1.5 FROM Orders")]
+    public void ExtractSchemas_DotOutsideQualifiedName_ShouldReturnEmpty(string sql)
+    {
+        // Act
+        var schemas = SqlSchemaExtractor.ExtractSchemas(sql);
+
+        // Assert
+        schemas.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("FROM `", "a", 200_000)]
+    [InlineData("FROM billing /*", "*", 200_000)]
+    [InlineData("FROM billing", "/**/", 50_000)]
+    [InlineData("SELECT ", "`", 200_000)]
+    [InlineData("SELECT ", "\"", 200_000)]
+    [InlineData("FROM billing", "--\n", 50_000)]
+    [InlineData("FROM billing #", "#-", 50_000)] // 200_000 exceeded the 1 s wall-clock timeout under CI coverage
+    public void ExtractSchemas_LongHostileInput_ShouldNotBacktrackCatastrophically(string start, string unit, int count)
+    {
+        // Arrange
+        var sql = start + string.Concat(Enumerable.Repeat(unit, count));
+
+        // Act & Assert: the work is linear, so the one-second pattern timeout is never reached
+        Should.NotThrow(() => SqlSchemaExtractor.ExtractSchemas(sql));
+    }
+
+    #endregion
+
+    #region Regex timeout
+
+    // Every "FROM [" opens a bracketed identifier that never closes, so each match attempt scans to the
+    // end of the input: the work grows with the square of the length and is far beyond the one-second
+    // pattern timeout. The call ends when the timeout fires, not when the work is done.
+    private static readonly string TimeoutSql =
+        "SELECT * FROM billing.invoices " + string.Concat(Enumerable.Repeat("FROM [", 200_000));
+
+    [Fact]
+    public void ExtractSchemas_RegexTimesOut_ShouldThrowInsteadOfReturningPartialResult()
+    {
+        // Act & Assert
+        Should.Throw<RegexMatchTimeoutException>(() => SqlSchemaExtractor.ExtractSchemas(TimeoutSql));
+    }
+
+    [Fact]
+    public void ExtractTableReferences_RegexTimesOut_ShouldThrowInsteadOfReturningPartialResult()
+    {
+        // Act & Assert
+        Should.Throw<RegexMatchTimeoutException>(() => SqlSchemaExtractor.ExtractTableReferences(TimeoutSql));
+    }
+
+    [Fact]
+    public void ValidateSchemaAccess_RegexTimesOut_ShouldThrow()
+    {
+        // Act & Assert
+        Should.Throw<RegexMatchTimeoutException>(
+            () => SqlSchemaExtractor.ValidateSchemaAccess(TimeoutSql, ["billing"]));
     }
 
     #endregion

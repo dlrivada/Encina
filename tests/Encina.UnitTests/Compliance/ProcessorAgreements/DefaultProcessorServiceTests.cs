@@ -184,20 +184,18 @@ public sealed class DefaultProcessorServiceTests
     }
 
     [Fact]
-    public async Task UpdateProcessorAsync_WhenInvalidOperation_ShouldReturnValidationError()
+    public async Task UpdateProcessorAsync_WhenAggregateRejectsTransition_ShouldReturnInvalidStateTransition()
     {
         // Arrange
         var processorId = Guid.NewGuid();
-        _repository.LoadAsync(processorId, Arg.Any<CancellationToken>())
-            .Throws(new InvalidOperationException("Cannot update removed processor"));
+        StubRemovedAggregate(processorId);
 
         // Act
         var result = await _sut.UpdateProcessorAsync(
             processorId, "Updated", "US", null, SubProcessorAuthorizationType.Specific);
 
         // Assert
-        result.IsLeft.ShouldBeTrue();
-        result.Match(Right: _ => "", Left: e => e.GetCode().IfNone("")).ShouldBe("processor.validation_failed");
+        AssertInvalidStateTransition(result);
     }
 
     // ========================================================================
@@ -222,19 +220,17 @@ public sealed class DefaultProcessorServiceTests
     }
 
     [Fact]
-    public async Task RemoveProcessorAsync_WhenInvalidOperation_ShouldReturnValidationError()
+    public async Task RemoveProcessorAsync_WhenAggregateRejectsTransition_ShouldReturnInvalidStateTransition()
     {
         // Arrange
         var processorId = Guid.NewGuid();
-        _repository.LoadAsync(processorId, Arg.Any<CancellationToken>())
-            .Throws(new InvalidOperationException("Already removed"));
+        StubRemovedAggregate(processorId);
 
         // Act
         var result = await _sut.RemoveProcessorAsync(processorId, "Cleanup");
 
         // Assert
-        result.IsLeft.ShouldBeTrue();
-        result.Match(Right: _ => "", Left: e => e.GetCode().IfNone("")).ShouldBe("processor.validation_failed");
+        AssertInvalidStateTransition(result);
     }
 
     // ========================================================================
@@ -929,6 +925,27 @@ public sealed class DefaultProcessorServiceTests
             .Returns(Right<EncinaError, ProcessorAggregate>(ProcessorAggregate.Register(
                 processorId, "Processor", "DE", null, null, 0, SubProcessorAuthorizationType.General,
                 _timeProvider.GetUtcNow(), tenantId)));
+
+    private void StubRemovedAggregate(Guid processorId)
+    {
+        var aggregate = ProcessorAggregate.Register(
+            processorId, "Processor", "DE", null, null, 0, SubProcessorAuthorizationType.General,
+            _timeProvider.GetUtcNow(), null);
+        aggregate.Remove("Already removed", _timeProvider.GetUtcNow());
+        _repository.LoadAsync(processorId, Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, ProcessorAggregate>(aggregate));
+    }
+
+    private static void AssertInvalidStateTransition(Either<EncinaError, Unit> result)
+    {
+        result.IsLeft.ShouldBeTrue();
+        var error = result.Match(Right: _ => throw new InvalidOperationException("Right"), Left: e => e);
+        error.GetCode().IfNone("").ShouldBe(ProcessorAgreementErrors.InvalidStateTransitionCode);
+        error.GetCategory().ShouldBe(ErrorCategory.Internal);
+        error.Message.ShouldNotContain("removed", Case.Insensitive);
+        error.Message.ShouldNotContain("invalid", Case.Insensitive);
+        error.Message.ShouldNotContain("validation", Case.Insensitive);
+    }
 
     private Func<ProcessorAggregate> CaptureCreated()
     {

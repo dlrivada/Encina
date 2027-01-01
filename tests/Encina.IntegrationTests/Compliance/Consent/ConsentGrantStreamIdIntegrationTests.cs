@@ -286,7 +286,6 @@ public sealed class ConsentGrantStreamIdIntegrationTests : IAsyncLifetime
         return new DefaultConsentService(
             scope.ServiceProvider.GetRequiredService<IAggregateRepository<ConsentAggregate>>(),
             scope.ServiceProvider.GetRequiredService<IReadModelRepository<ConsentReadModel>>(),
-            Substitute.For<ICacheProvider>(),
             TimeProvider.System,
             requestContextAccessor,
             Options.Create(new ConsentOptions()),
@@ -332,7 +331,6 @@ public sealed class ConsentGrantStreamIdIntegrationTests : IAsyncLifetime
             CreateRepository(session),
             new MartenReadModelRepository<ConsentReadModel>(
                 session, NullLogger<MartenReadModelRepository<ConsentReadModel>>.Instance),
-            Substitute.For<ICacheProvider>(),
             TimeProvider.System,
             requestContextAccessor,
             Options.Create(new ConsentOptions()),

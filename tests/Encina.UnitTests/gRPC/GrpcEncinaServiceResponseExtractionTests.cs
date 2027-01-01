@@ -134,16 +134,16 @@ public sealed class GrpcEncinaServiceResponseExtractionTests
     }
 
     [Fact]
-    public async Task SendAsync_WhenTheLeftHoldsADefaultError_ReturnsThatDefaultErrorUnchanged()
+    public async Task SendAsync_WhenTheLeftHoldsNoError_ReturnsErrorExtractionFailed()
     {
-        // Arrange: EncinaError is a struct, so a Left whose value was never set carries default(EncinaError).
+        // Arrange: EncinaError is a reference type, so a Left whose value was never set carries null.
         StubSend<EchoRequest, EchoResponse>(ForgeEither<EchoResponse>("IsLeft"));
 
         // Act
         var result = await SendEchoAsync();
 
         // Assert
-        result.ShouldBeError().ShouldBe(default(EncinaError));
+        result.ShouldBeErrorWithCode("GRPC_ERROR_EXTRACTION_FAILED");
         _logger.Collector.GetSnapshot().ShouldNotContain(r => r.Exception != null);
     }
 

@@ -7,7 +7,7 @@ using Microsoft.Extensions.Options;
 namespace Encina.Security.ABAC;
 
 /// <summary>
-/// Logs once at startup (Warning, EventId 9085) when the final <see cref="ABACOptions"/> disable
+/// Logs once at startup (Warning, EventId 51635) when the final <see cref="ABACOptions"/> disable
 /// enforcement, so a host that runs its <see cref="RequirePolicyAttribute"/> and
 /// <see cref="RequireConditionAttribute"/> requests without any ABAC evaluation says so.
 /// </summary>

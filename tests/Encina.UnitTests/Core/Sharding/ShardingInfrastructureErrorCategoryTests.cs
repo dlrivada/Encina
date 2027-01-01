@@ -32,9 +32,9 @@ public sealed class ShardingInfrastructureErrorCategoryTests
     private static EncinaError LeftOf<T>(Either<EncinaError, T> result)
     {
         result.IsLeft.ShouldBeTrue();
-        EncinaError error = default;
+        EncinaError? error = null;
         _ = result.IfLeft(e => error = e);
-        return error;
+        return (EncinaError)error!;
     }
 
     private static void AssertError(EncinaError error, string expectedCode, ErrorCategory expectedCategory)
@@ -373,7 +373,7 @@ public sealed class ShardingInfrastructureErrorCategoryTests
             CancellationToken.None);
 
         status.Outcome.ShouldBe(MigrationOutcome.Failed);
-        AssertError(status.Error!.Value, MigrationErrorCodes.MigrationTimeout, ErrorCategory.Timeout);
+        AssertError((EncinaError)status.Error!, MigrationErrorCodes.MigrationTimeout, ErrorCategory.Timeout);
     }
 
     [Fact]
@@ -386,7 +386,7 @@ public sealed class ShardingInfrastructureErrorCategoryTests
             CancellationToken.None);
 
         status.Outcome.ShouldBe(MigrationOutcome.Failed);
-        AssertError(status.Error!.Value, MigrationErrorCodes.MigrationFailed, ErrorCategory.Internal);
+        AssertError((EncinaError)status.Error!, MigrationErrorCodes.MigrationFailed, ErrorCategory.Internal);
     }
 
     #endregion

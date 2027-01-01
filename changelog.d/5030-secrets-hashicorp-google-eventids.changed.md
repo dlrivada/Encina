@@ -1,0 +1,1 @@
+- The EventIds of the HashiCorp Vault and Google Cloud Secret Manager secret providers moved into the 10000+ zone: 5300-5349 is now 50500-50549 and 5350-5399 is now 50550-50599 (each id keeps its offset inside the range, +45200). Only the numbers change; templates, levels and names stay. Update log filters and alerts that match the old ids (#4007, #5030).

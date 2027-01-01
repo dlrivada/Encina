@@ -1,0 +1,1 @@
+- `mutation-history.cs` no longer drops the runtime errors, compile errors and ignored mutants of files carried forward from the previous mutation snapshot; it now stores them per file, so the package and overall totals and the score keep them (#5478). A `--self-test` mode runs the carry-forward on fixtures.

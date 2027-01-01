@@ -32,7 +32,8 @@ public interface IGrpcEncinaService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Streams responses from a request.
+    /// Streams responses from a request. Not implemented yet: the stream yields the
+    /// <c>GRPC_STREAMING_NOT_IMPLEMENTED</c> error.
     /// </summary>
     /// <param name="requestType">The fully qualified type name of the request.</param>
     /// <param name="requestData">The serialized request data.</param>

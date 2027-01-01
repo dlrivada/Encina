@@ -1,4 +1,6 @@
 using Encina.Caching.Dragonfly;
+using Encina.Caching.Redis;
+using Microsoft.Extensions.Options;
 using StackExchange.Redis;
 
 namespace Encina.UnitTests.Caching.Dragonfly;
@@ -15,139 +17,37 @@ public class ServiceCollectionExtensionsTests
         _connectionMultiplexer = Substitute.For<IConnectionMultiplexer>();
     }
 
-    #region AddEncinaDragonflyCache(string connectionString) Tests
-
     [Fact]
-    public void AddEncinaDragonflyCache_WithConnectionString_NullServices_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection? services = null;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services!.AddEncinaDragonflyCache("localhost:6379"));
-    }
-
-    [Fact]
-    public void AddEncinaDragonflyCache_WithConnectionString_NullConnectionString_ThrowsArgumentException()
+    public void AddEncinaDragonflyCache_WithConnectionString_RegistersLazyMultiplexer()
     {
         // Arrange
         var services = new ServiceCollection();
 
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaDragonflyCache((string)null!));
+        // Act
+        var result = services.AddEncinaDragonflyCache("localhost:6379");
+
+        // Assert
+        result.ShouldBe(services);
+        services.ShouldContain(sd => sd.ServiceType == typeof(IConnectionMultiplexer) && sd.ImplementationFactory != null);
     }
 
     [Fact]
-    public void AddEncinaDragonflyCache_WithConnectionString_EmptyConnectionString_ThrowsArgumentException()
+    public void AddEncinaDragonflyCache_WithOptions_AppliesBothOptions()
     {
         // Arrange
         var services = new ServiceCollection();
 
-        // Act & Assert
-        Should.Throw<ArgumentException>(() =>
-            services.AddEncinaDragonflyCache(string.Empty));
-    }
+        // Act
+        var result = services.AddEncinaDragonflyCache(
+            "localhost:6379",
+            options => options.KeyPrefix = "cache:",
+            options => options.KeyPrefix = "lock:");
 
-    #endregion
-
-    #region AddEncinaDragonflyCache(string, Action, Action) Tests
-
-    [Fact]
-    public void AddEncinaDragonflyCache_WithOptions_NullServices_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection? services = null;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services!.AddEncinaDragonflyCache(
-                "localhost:6379",
-                _ => { },
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaDragonflyCache_WithOptions_NullConnectionString_ThrowsArgumentException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaDragonflyCache(
-                (string)null!,
-                _ => { },
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaDragonflyCache_WithOptions_EmptyConnectionString_ThrowsArgumentException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentException>(() =>
-            services.AddEncinaDragonflyCache(
-                string.Empty,
-                _ => { },
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaDragonflyCache_WithOptions_NullCacheOptions_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaDragonflyCache(
-                "localhost:6379",
-                null!,
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaDragonflyCache_WithOptions_NullLockOptions_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaDragonflyCache(
-                "localhost:6379",
-                _ => { },
-                null!));
-    }
-
-    #endregion
-
-    #region AddEncinaDragonflyCache(IConnectionMultiplexer) Tests
-
-    [Fact]
-    public void AddEncinaDragonflyCache_WithMultiplexer_NullServices_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection? services = null;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services!.AddEncinaDragonflyCache(_connectionMultiplexer));
-    }
-
-    [Fact]
-    public void AddEncinaDragonflyCache_WithMultiplexer_NullMultiplexer_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaDragonflyCache((IConnectionMultiplexer)null!));
+        // Assert
+        result.ShouldBe(services);
+        using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IOptions<RedisCacheOptions>>().Value.KeyPrefix.ShouldBe("cache:");
+        provider.GetRequiredService<IOptions<RedisLockOptions>>().Value.KeyPrefix.ShouldBe("lock:");
     }
 
     [Fact]
@@ -162,66 +62,6 @@ public class ServiceCollectionExtensionsTests
         // Assert
         result.ShouldBe(services);
         services.ShouldContain(sd => sd.ServiceType == typeof(IConnectionMultiplexer));
-    }
-
-    #endregion
-
-    #region AddEncinaDragonflyCache(IConnectionMultiplexer, Action, Action) Tests
-
-    [Fact]
-    public void AddEncinaDragonflyCache_WithMultiplexerAndOptions_NullServices_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection? services = null;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services!.AddEncinaDragonflyCache(
-                _connectionMultiplexer,
-                _ => { },
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaDragonflyCache_WithMultiplexerAndOptions_NullMultiplexer_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaDragonflyCache(
-                (IConnectionMultiplexer)null!,
-                _ => { },
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaDragonflyCache_WithMultiplexerAndOptions_NullCacheOptions_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaDragonflyCache(
-                _connectionMultiplexer,
-                null!,
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaDragonflyCache_WithMultiplexerAndOptions_NullLockOptions_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaDragonflyCache(
-                _connectionMultiplexer,
-                _ => { },
-                null!));
     }
 
     [Fact]
@@ -240,6 +80,4 @@ public class ServiceCollectionExtensionsTests
         result.ShouldBe(services);
         services.ShouldContain(sd => sd.ServiceType == typeof(IConnectionMultiplexer));
     }
-
-    #endregion
 }

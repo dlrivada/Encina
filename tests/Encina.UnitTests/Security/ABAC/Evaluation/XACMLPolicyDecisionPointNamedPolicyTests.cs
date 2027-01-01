@@ -187,7 +187,7 @@ public sealed class XACMLPolicyDecisionPointNamedPolicyTests
         var decision = RightOrFail(await pdp.EvaluatePolicyAsync("policy-a", Context()));
 
         decision.Effect.ShouldBe(Effect.Indeterminate);
-        var record = _logger.Collector.GetSnapshot().Single(r => r.Id.Id == 9072);
+        var record = _logger.Collector.GetSnapshot().Single(r => r.Id.Id == 51622);
         record.Message.ShouldContain("store.down");
         record.Message.ShouldNotContain("secret connection detail");
     }
@@ -218,7 +218,7 @@ public sealed class XACMLPolicyDecisionPointNamedPolicyTests
         var decision = RightOrFail(await pdp.EvaluatePolicyAsync("policy-a", Context()));
 
         decision.Effect.ShouldBe(Effect.Indeterminate);
-        var record = _logger.Collector.GetSnapshot().Single(r => r.Id.Id == 9073);
+        var record = _logger.Collector.GetSnapshot().Single(r => r.Id.Id == 51623);
         record.Exception.ShouldNotBeNull();
         record.Exception!.Message.ShouldNotContain("secret detail");
     }

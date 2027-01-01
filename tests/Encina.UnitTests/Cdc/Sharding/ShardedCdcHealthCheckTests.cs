@@ -59,24 +59,6 @@ public sealed class ShardedCdcHealthCheckTests
     #region Constructor
 
     [Fact]
-    public void Constructor_NullConnector_ThrowsArgumentNullException()
-    {
-        var store = CreatePositionStore();
-
-        Should.Throw<ArgumentNullException>(() =>
-            new ShardedCdcHealthCheck(null!, store));
-    }
-
-    [Fact]
-    public void Constructor_NullPositionStore_ThrowsArgumentNullException()
-    {
-        var connector = CreateConnector();
-
-        Should.Throw<ArgumentNullException>(() =>
-            new ShardedCdcHealthCheck(connector, null!));
-    }
-
-    [Fact]
     public void Name_ReturnsExpectedValue()
     {
         var healthCheck = new ShardedCdcHealthCheck(CreateConnector(), CreatePositionStore());

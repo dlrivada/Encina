@@ -1,0 +1,1 @@
+- `FakeDeadLetterStore` now converts `DateTimeKind.Local` instants (message timestamps, filter bounds and the replay claim cut-off) to their UTC equivalent and takes `Unspecified` ones as UTC, like the database dead letter stores, so stored instants always have the UTC kind whatever the time zone of the process (#5127).

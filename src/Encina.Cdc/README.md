@@ -10,7 +10,7 @@ Core Change Data Capture (CDC) infrastructure for Encina. Provides provider-agno
 - **Messaging Bridge**: Publish CDC events as `INotification` via Encina's pipeline
 - **Outbox CDC**: Replace polling-based outbox with CDC-driven processing
 - **Cache Invalidation**: Invalidate query cache entries across all instances
-- **Dead Letter Queue**: Persist failed events after retry exhaustion for inspection and replay
+- **Dead Letter Queue**: Persist failed events after retry exhaustion for inspection (not used by sharded capture)
 - **Sharded CDC**: Aggregate change streams from multiple database shards
 - **Health Checks**: Built-in health monitoring for each connector and DLQ
 - **Railway-Oriented**: All operations return `Either<EncinaError, T>`
@@ -76,14 +76,16 @@ For full documentation, see [CDC Cache Invalidation Guide](../../docs/features/c
 
 ## Dead Letter Queue (DLQ)
 
-Events that fail processing after exhausting all retries can be persisted to a dead letter store for later inspection and resolution:
+`CdcProcessor` retries an event whose dispatch returns `Left` or throws in place, up to `MaxRetries` times, before it reads the next one. Then it writes the event to the dead letter store and only after that saves its position. Without a store, or while the write fails, the same event keeps being retried and the stream stalls. The sharded processor does not retry or dead-letter failed events. See [Error Handling](../../docs/features/cdc.md#error-handling) for restarts and limits.
+
+Enable the in-memory dead letter store:
 
 ```csharp
 services.AddEncinaCdc(config =>
 {
     config.UseCdc()
           .AddHandler<Order, OrderChangeHandler>()
-          .WithDeadLetterQueue(); // Registers InMemoryCdcDeadLetterStore
+          .UseDeadLetterQueue(); // Registers InMemoryCdcDeadLetterStore
 });
 ```
 
@@ -99,8 +101,8 @@ Key features:
 - **`ICdcDeadLetterStore`**: Pluggable store interface (`AddAsync`, `GetPendingAsync`, `ResolveAsync`)
 - **`CdcDeadLetterEntry`**: Immutable record with original event, error context, and resolution status
 - **`CdcDeadLetterHealthCheck`**: Reports Degraded/Unhealthy when pending entries exceed thresholds
-- **`CdcDeadLetterMetrics`**: OpenTelemetry counters for DLQ operations
-- **Graceful degradation**: DLQ store failures never crash the processor
+- **`CdcDeadLetterMetrics`**: OpenTelemetry instruments (only the pending gauge is updated today)
+- **Fail-safe writes**: A failed DLQ write never crashes the processor; a failed event keeps being retried
 
 For full documentation, see [CDC Feature Guide — Dead Letter Queue](../../docs/features/cdc.md#dead-letter-queue).
 

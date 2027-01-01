@@ -4,6 +4,7 @@ using Encina.Audit.Marten;
 using Encina.Audit.Marten.Crypto;
 using Encina.Audit.Marten.Events;
 using Encina.Audit.Marten.Projections;
+using Encina.TestInfrastructure.AuditMarten;
 
 using Marten;
 
@@ -200,7 +201,7 @@ public sealed class ErasureReferenceTests
     public async Task Marten_DestroyWithInvalidReference_ReturnsLeftWithoutTouchingTheSession()
     {
         var session = Substitute.For<IDocumentSession>();
-        var sut = new MartenTemporalKeyProvider(session, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+        var sut = AuditMartenTestFactory.CreateTemporalKeyProvider(session);
 
         var result = await sut.DestroyKeysBeforeAsync(
             DateTime.UtcNow, TemporalKeyGranularity.Monthly, new ErasureReference(" ", Requested, "actor"));
@@ -208,18 +209,6 @@ public sealed class ErasureReferenceTests
         result.IsLeft.ShouldBeTrue();
         result.IfLeft(error => error.GetCode().IfNone(string.Empty).ShouldBe(MartenAuditErrors.InvalidErasureReferenceCode));
         session.ReceivedCalls().ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task InMemory_DestroyWithCancelledToken_ReturnsLeft()
-    {
-        var (_, sut) = InMemory();
-        using var cts = new CancellationTokenSource();
-        await cts.CancelAsync();
-
-        var result = await sut.DestroyKeysBeforeAsync(DateTime.UtcNow, TemporalKeyGranularity.Monthly, null, cts.Token);
-
-        result.IsLeft.ShouldBeTrue();
     }
 
     [Fact]
@@ -270,13 +259,14 @@ public sealed class ErasureReferenceTests
     }
 
     [Fact]
-    public void SelectPeriodsBefore_ReturnsOnlyPeriodsStartingBeforeTheCutoff()
+    public void SelectPeriodsBefore_ReturnsOnlyPeriodsThatEndedAtOrBeforeTheCutoff()
     {
         TemporalKeyDocument Key(string period, int v) => new() { Id = $"k{period}{v}", Period = period, Version = v };
-        var keys = new[] { Key("2020-01", 1), Key("2020-01", 2), Key("2020-03", 1), Key("garbage", 1) };
+        var keys = new[] { Key("2020-01", 1), Key("2020-01", 2), Key("2020-02", 1), Key("2020-03", 1), Key("garbage", 1) };
 
+        // 2020-02 starts before the cutoff but has not ended, so only the end rule keeps it.
         var periods = MartenTemporalKeyProvider.SelectPeriodsBefore(
-            keys, new DateTime(2020, 2, 1, 0, 0, 0, DateTimeKind.Utc), TemporalKeyGranularity.Monthly);
+            keys, new DateTime(2020, 2, 15, 0, 0, 0, DateTimeKind.Utc), TemporalKeyGranularity.Monthly);
 
         periods.ShouldBe(["2020-01"]);
     }
@@ -285,8 +275,10 @@ public sealed class ErasureReferenceTests
     public async Task Marten_DestroyWhenTheSessionFails_ReturnsLeftInsteadOfThrowing()
     {
         var session = Substitute.For<IDocumentSession>();
-        session.When(s => s.Query<TemporalKeyDocument>()).Do(_ => throw new InvalidOperationException("database down"));
-        var sut = new MartenTemporalKeyProvider(session, TimeProvider.System, NullLogger<MartenTemporalKeyProvider>.Instance);
+        var own = Substitute.For<IDocumentSession>();
+        session.DocumentStore.LightweightSession(Arg.Any<string>()).Returns(own);
+        own.When(s => s.Query<TemporalKeyDocument>()).Do(_ => throw new InvalidOperationException("database down"));
+        var sut = AuditMartenTestFactory.CreateTemporalKeyProvider(session);
 
         var result = await sut.DestroyKeysBeforeAsync(DateTime.UtcNow, TemporalKeyGranularity.Monthly, ValidReference());
 

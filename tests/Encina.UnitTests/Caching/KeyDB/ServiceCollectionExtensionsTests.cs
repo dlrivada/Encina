@@ -1,4 +1,6 @@
 using Encina.Caching.KeyDB;
+using Encina.Caching.Redis;
+using Microsoft.Extensions.Options;
 using StackExchange.Redis;
 
 namespace Encina.UnitTests.Caching.KeyDB;
@@ -15,139 +17,37 @@ public class ServiceCollectionExtensionsTests
         _connectionMultiplexer = Substitute.For<IConnectionMultiplexer>();
     }
 
-    #region AddEncinaKeyDBCache(string connectionString) Tests
-
     [Fact]
-    public void AddEncinaKeyDBCache_WithConnectionString_NullServices_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection? services = null;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services!.AddEncinaKeyDBCache("localhost:6379"));
-    }
-
-    [Fact]
-    public void AddEncinaKeyDBCache_WithConnectionString_NullConnectionString_ThrowsArgumentException()
+    public void AddEncinaKeyDBCache_WithConnectionString_RegistersLazyMultiplexer()
     {
         // Arrange
         var services = new ServiceCollection();
 
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaKeyDBCache((string)null!));
+        // Act
+        var result = services.AddEncinaKeyDBCache("localhost:6379");
+
+        // Assert
+        result.ShouldBe(services);
+        services.ShouldContain(sd => sd.ServiceType == typeof(IConnectionMultiplexer) && sd.ImplementationFactory != null);
     }
 
     [Fact]
-    public void AddEncinaKeyDBCache_WithConnectionString_EmptyConnectionString_ThrowsArgumentException()
+    public void AddEncinaKeyDBCache_WithOptions_AppliesBothOptions()
     {
         // Arrange
         var services = new ServiceCollection();
 
-        // Act & Assert
-        Should.Throw<ArgumentException>(() =>
-            services.AddEncinaKeyDBCache(string.Empty));
-    }
+        // Act
+        var result = services.AddEncinaKeyDBCache(
+            "localhost:6379",
+            options => options.KeyPrefix = "cache:",
+            options => options.KeyPrefix = "lock:");
 
-    #endregion
-
-    #region AddEncinaKeyDBCache(string, Action, Action) Tests
-
-    [Fact]
-    public void AddEncinaKeyDBCache_WithOptions_NullServices_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection? services = null;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services!.AddEncinaKeyDBCache(
-                "localhost:6379",
-                _ => { },
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaKeyDBCache_WithOptions_NullConnectionString_ThrowsArgumentException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaKeyDBCache(
-                (string)null!,
-                _ => { },
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaKeyDBCache_WithOptions_EmptyConnectionString_ThrowsArgumentException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentException>(() =>
-            services.AddEncinaKeyDBCache(
-                string.Empty,
-                _ => { },
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaKeyDBCache_WithOptions_NullCacheOptions_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaKeyDBCache(
-                "localhost:6379",
-                null!,
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaKeyDBCache_WithOptions_NullLockOptions_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaKeyDBCache(
-                "localhost:6379",
-                _ => { },
-                null!));
-    }
-
-    #endregion
-
-    #region AddEncinaKeyDBCache(IConnectionMultiplexer) Tests
-
-    [Fact]
-    public void AddEncinaKeyDBCache_WithMultiplexer_NullServices_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection? services = null;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services!.AddEncinaKeyDBCache(_connectionMultiplexer));
-    }
-
-    [Fact]
-    public void AddEncinaKeyDBCache_WithMultiplexer_NullMultiplexer_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaKeyDBCache((IConnectionMultiplexer)null!));
+        // Assert
+        result.ShouldBe(services);
+        using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IOptions<RedisCacheOptions>>().Value.KeyPrefix.ShouldBe("cache:");
+        provider.GetRequiredService<IOptions<RedisLockOptions>>().Value.KeyPrefix.ShouldBe("lock:");
     }
 
     [Fact]
@@ -162,66 +62,6 @@ public class ServiceCollectionExtensionsTests
         // Assert
         result.ShouldBe(services);
         services.ShouldContain(sd => sd.ServiceType == typeof(IConnectionMultiplexer));
-    }
-
-    #endregion
-
-    #region AddEncinaKeyDBCache(IConnectionMultiplexer, Action, Action) Tests
-
-    [Fact]
-    public void AddEncinaKeyDBCache_WithMultiplexerAndOptions_NullServices_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection? services = null;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services!.AddEncinaKeyDBCache(
-                _connectionMultiplexer,
-                _ => { },
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaKeyDBCache_WithMultiplexerAndOptions_NullMultiplexer_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaKeyDBCache(
-                (IConnectionMultiplexer)null!,
-                _ => { },
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaKeyDBCache_WithMultiplexerAndOptions_NullCacheOptions_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaKeyDBCache(
-                _connectionMultiplexer,
-                null!,
-                _ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaKeyDBCache_WithMultiplexerAndOptions_NullLockOptions_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaKeyDBCache(
-                _connectionMultiplexer,
-                _ => { },
-                null!));
     }
 
     [Fact]
@@ -240,6 +80,4 @@ public class ServiceCollectionExtensionsTests
         result.ShouldBe(services);
         services.ShouldContain(sd => sd.ServiceType == typeof(IConnectionMultiplexer));
     }
-
-    #endregion
 }

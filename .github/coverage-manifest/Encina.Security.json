@@ -5,10 +5,19 @@
   "targets": {
     "contract": 10,
     "guard": 15,
-    "unit": 60
+    "unit": 60,
+    "integration": 0
+  },
+  "justifications": {
+    "integration": "No external dependency: permission, role, claim and ownership evaluation runs in process against the security context, with no database or network access."
   },
   "files": {
     "Abstractions/IPermissionEvaluator.cs": {
+      "defaultTests": [],
+      "defaultRule": "^I[A-Z].*\\.cs$",
+      "reason": "Interfaces have no implementation to test"
+    },
+    "Abstractions/IResourceOwnerResolver.cs": {
       "defaultTests": [],
       "defaultRule": "^I[A-Z].*\\.cs$",
       "reason": "Interfaces have no implementation to test"
@@ -66,7 +75,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 90,
+        "guard": 90
+      },
+      "justifications": {
+        "unit": "Unit tests construct the real attribute and read the resource id property through the pipeline (measured 100%).",
+        "guard": "Guard tests read the resource id property of the real attribute through the guarded pipeline behavior and its stored value (measured 100%)."
+      }
     },
     "Attributes/RequirePermissionAttribute.cs": {
       "defaultTests": [
@@ -120,8 +137,8 @@
         "contract": 95
       },
       "justifications": {
-        "guard": "Guard tests assert the null context, null resource and blank property name guards of the real IsOwnerAsync, an anonymous denial and a matching owner through the pipeline, leaving uncovered only the unknown-property denial (measured about 89%).",
-        "contract": "Contract tests run the real evaluator for the missing-user denial, exact ordinal match, null property value and unknown property cases (measured 100%)."
+        "guard": "Guard tests assert the null context guard of the real IsOwnerAsync, an anonymous denial and a matching owner through the pipeline (measured 100%).",
+        "contract": "Contract tests run the real evaluator for the missing-user denial, exact ordinal match and null owner cases (measured 100%)."
       }
     },
     "Diagnostics/SecurityDiagnostics.cs": {
@@ -135,7 +152,13 @@
     "Diagnostics/SecurityLogMessages.cs": {
       "defaultTests": [],
       "defaultRule": "*LogMessages.cs",
-      "reason": "Source-generated [LoggerMessage] delegates"
+      "reason": "Source-generated [LoggerMessage] delegates",
+      "targets": {
+        "unit": 90
+      },
+      "justifications": {
+        "unit": "Security pipeline behavior unit tests emit all six authorization events through the LoggerMessage.Define delegates (measured 100%)."
+      }
     },
     "GlobalSuppressions.cs": {
       "defaultTests": [],
@@ -166,10 +189,12 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
+        "unit": 95,
         "guard": 95,
         "contract": 95
       },
       "justifications": {
+        "unit": "Unit tests build the real SecurityContext from principals with sub, nameidentifier, tenant, role and permission claims and from a null principal, covering the claim extraction helpers (measured 100%).",
         "guard": "Guard tests construct the real SecurityContext with a null principal and with a principal without claims and assert the empty anonymous state (measured 100%).",
         "contract": "Contract tests build the real SecurityContext from claims using custom claim types and assert user id, tenant, case-insensitive roles and permissions, the NameIdentifier fallback and the anonymous shape (measured 100%)."
       }
@@ -186,7 +211,7 @@
         "contract": 95
       },
       "justifications": {
-        "guard": "The accessor is a one-property AsyncLocal holder with no guarded parameters, so the guard flag has nothing to assert.",
+        "guard": "Internal sealed class with a single property and no method or constructor, so no parameter exists to guard.",
         "contract": "Contract tests resolve the real accessor from AddEncinaSecurity and assert the empty default, flow to child tasks and no leak back from a child (measured 100%)."
       }
     },
@@ -228,9 +253,9 @@
         "contract": 60
       },
       "justifications": {
-        "unit": "Mediator pipeline with mockeable next; remaining lines are guarded logging/diagnostic branches (measured 93.5%).",
-        "guard": "Guard tests run the real behavior with a null request, anonymous callers and an authenticated caller for each of the seven attribute kinds, leaving uncovered the AllowAnonymous bypass, RequireAuthenticatedByDefault, the throw-on-missing-context option, multi-attribute ordering and the failure branches of all-roles, claim and require-all permissions (measured about 79%).",
-        "contract": "Contract tests run the real behavior with a missing security context and assert it denies for role, permission, ownership and deny-anonymous requirements and honours ThrowOnMissingSecurityContext, RequireAuthenticatedByDefault and AllowAnonymous, leaving uncovered the claim and all-roles evaluators (measured about 69%)."
+        "unit": "Mediator pipeline with mockeable next, the ownership denial paths included; remaining lines are guarded logging/diagnostic branches (measured 96.7%).",
+        "guard": "Guard tests run the real behavior with a null request, anonymous callers and an authenticated caller for each of the seven attribute kinds, the ownership denial paths included, leaving uncovered the AllowAnonymous path, RequireAuthenticatedByDefault, the throw-on-missing-context option, multi-attribute ordering and the failure branches of all-roles, claim and require-all permissions (measured 78.9%).",
+        "contract": "Contract tests run the real behavior with a missing security context and assert it denies for role, permission, ownership and deny-anonymous requirements, the ownership denial paths included, and honours ThrowOnMissingSecurityContext, RequireAuthenticatedByDefault and AllowAnonymous, leaving uncovered the claim and all-roles evaluators (measured 76.1%)."
       }
     },
     "ServiceCollectionExtensions.cs": {

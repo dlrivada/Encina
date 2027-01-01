@@ -41,7 +41,7 @@ public sealed class NoCrossBorderTransferAttribute : Attribute
     /// Gets or sets the data category for policy association.
     /// </summary>
     /// <remarks>
-    /// If not set, the pipeline behavior derives the category from the request type name.
+    /// If not set, the pipeline behavior derives the category from the request type's full name; <c>[DataResidency(DataCategory = ...)]</c> takes precedence when both are set.
     /// </remarks>
     public string? DataCategory { get; set; }
 

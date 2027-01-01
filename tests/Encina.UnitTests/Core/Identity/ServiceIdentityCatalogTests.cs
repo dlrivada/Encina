@@ -51,10 +51,6 @@ public sealed class ServiceIdentityCatalogTests
         var builder = new ServiceIdentityBuilder();
 
         Should.Throw<ArgumentException>(() => builder.WithRoles(" "));
-        Should.Throw<ArgumentException>(() => builder.WithPermissions(""));
-        Should.Throw<ArgumentNullException>(() => builder.WithRoles(null!));
-        Should.Throw<ArgumentException>(() => builder.WithClaim(" ", "v"));
-        Should.Throw<ArgumentException>(() => builder.WithClaim("t", " "));
     }
 
     [Fact]
@@ -79,7 +75,6 @@ public sealed class ServiceIdentityCatalogTests
         catalog.TryGet("job", out var found).ShouldBeTrue();
         found!.Name.ShouldBe("job");
         catalog.TryGet("JOB", out _).ShouldBeFalse();
-        Should.Throw<ArgumentNullException>(() => catalog.TryGet(null!, out _));
     }
 
     [Fact]

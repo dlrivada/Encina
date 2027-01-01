@@ -343,7 +343,7 @@ public sealed class ABACDecisionAuditReaderTests
             error.GetDetails()["cause"].ShouldBe("JsonException");
         });
         var log = _logs.GetSnapshot().ShouldHaveSingleItem();
-        log.Id.Id.ShouldBe(9098);
+        log.Id.Id.ShouldBe(51648);
         log.Exception.ShouldNotBeNull().Message.ShouldNotContain("Alice");
     }
 

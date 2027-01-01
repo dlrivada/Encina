@@ -1,5 +1,6 @@
 using LanguageExt;
 using Shouldly;
+using static Encina.Testing.Shouldly.EitherDescriptions;
 
 namespace Encina.Testing.Shouldly;
 
@@ -42,15 +43,11 @@ public static class EitherShouldlyExtensions
         this Either<TLeft, TRight> either,
         string? customMessage = null)
     {
-        var errorMessage = either.Match(
-            Right: _ => string.Empty,
-            Left: e => e?.ToString() ?? "null");
+        var errorMessage = DescribeLeft(either);
 
         either.IsRight.ShouldBeTrue(customMessage ?? $"Expected success (Right) but got error (Left): {errorMessage}");
 
-        return either.Match(
-            Right: value => value,
-            Left: _ => throw new InvalidOperationException("Unreachable"));
+        return UnwrapRight(either);
     }
 
     /// <summary>
@@ -152,15 +149,11 @@ public static class EitherShouldlyExtensions
         this Either<TLeft, TRight> either,
         string? customMessage = null)
     {
-        var successMessage = either.Match(
-            Right: v => v?.ToString() ?? "null",
-            Left: _ => string.Empty);
+        var successMessage = DescribeRight(either);
 
         either.IsLeft.ShouldBeTrue(customMessage ?? $"Expected error (Left) but got success (Right): {successMessage}");
 
-        return either.Match(
-            Right: _ => throw new InvalidOperationException("Unreachable"),
-            Left: error => error);
+        return UnwrapLeft(either);
     }
 
     /// <summary>

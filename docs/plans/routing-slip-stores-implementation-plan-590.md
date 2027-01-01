@@ -1,6 +1,7 @@
 # Implementation Plan: Persistent `IRoutingSlipStore` for the 10 Database Providers
 
 > **Issue**: [#590](https://github.com/dlrivada/Encina/issues/590)
+> **Amended 2026-12-07**: error categories aligned with the ADR-062 choice rules R1-R3; code and category of a reported duplicate add named (`routingslip.already_exists`), its behaviour left to Design Choice 6 of #591.
 > **Type**: Feature
 > **Parent**: [#875](https://github.com/dlrivada/Encina/issues/875) (EPIC)
 > **Related**: #594 (persistent `IDelayedRetryStore`, the same `Either` question), #296 (Process Manager pattern), #2381 and ADR-050 (module dependencies, closed), #2382 (startup validator), #583 (persistent dead letter stores, closed)
@@ -238,7 +239,7 @@ All members take a trailing `CancellationToken cancellationToken = default`. `Op
 | Member | Returns |
 |--------|---------|
 | `GetAsync(Guid routingSlipId)` | `Either<EncinaError, Option<IRoutingSlipState>>` (`None` when absent, no error) |
-| `AddAsync(IRoutingSlipState state)` | `Either<EncinaError, Unit>` |
+| `AddAsync(IRoutingSlipState state)` | `Either<EncinaError, Unit>`; an existing slip id writes nothing, and the result is per the answer to the duplicate-add Dilemma below (recommended path: `Left` `routingslip.already_exists`) |
 | `UpdateAsync(IRoutingSlipState state)` | `Either<EncinaError, Unit>`; the stale-version `Left` is `routingslip.concurrency_conflict` |
 | `GetStuckAsync(TimeSpan olderThan, int batchSize)` | `Either<EncinaError, IReadOnlyList<IRoutingSlipState>>` |
 | `GetExpiredAsync(int batchSize)` | `Either<EncinaError, IReadOnlyList<IRoutingSlipState>>` |
@@ -253,14 +254,25 @@ Every `Left` is created with `EncinaErrors.Create(code, category, ...)` and a `G
 | `routingslip.concurrency_conflict` (new) | `Conflict` | Stale `Version`; distinct from store faults |
 | `routingslip.store_failed` (new) | `Internal` | Non-transient database or driver fault |
 | `routingslip.store_unavailable` (new) | `Unavailable` | Connection failure where the provider distinguishes it |
-| `routingslip.tenant_missing` (new) | `FailedPrecondition` | Design Choice 9 |
-| `routingslip.definition_not_registered` (new) | `FailedPrecondition` | The recovery processor finds no definition for a `SlipType` (Design Choice 4 B) |
+| `routingslip.already_exists` (new, only if a duplicate is reported) | `AlreadyExists` | `AddAsync` of an existing slip id (ADR-062 R2); whether it is reported is the duplicate-add Dilemma below |
+| `routingslip.tenant_missing` (new) | `InvalidRequest` | Design Choice 9; a missing tenant (ADR-062 R3) |
+| `routingslip.definition_not_registered` (new) | `Internal` | The recovery processor finds no definition for a `SlipType` (Design Choice 4 B); a missing configuration entry (ADR-062 R1) |
 | `routingslip.not_found` | `NotFound` | Only when the request names the slip |
-| `routingslip.invalid_status`, `routingslip.already_completed` | `FailedPrecondition` | Existing codes |
+| `routingslip.invalid_status`, `routingslip.already_completed` | `Conflict` | Existing codes; invalid transition (ADR-062 R2) |
 | `routingslip.timeout` | `Timeout` | Existing |
 | `routingslip.handler.cancelled` | `Cancelled` | Existing |
 | `routingslip.handler.failed`, `routingslip.step_failed`, `routingslip.compensation_failed`, `routingslip.deserialization_failed` | `Internal` | Existing; `handler.failed` carries no exception message after Phase 1 |
 | `routingslip.no_steps` | `InvalidRequest` | Existing |
+
+### Duplicate add: a Dilemma owned by Design Choice 6 of #591
+
+What `AddAsync` does with an existing slip id is a Dilemma (recommended, pending the maintainer), stated once in Design Choice 6 of the #591 plan (`docs/plans/marten-routing-slip-store-implementation-plan-591.md`) and applying to every store:
+
+- **A (recommended)**: report it as `routingslip.already_exists`, owned by #590: P1 adds the code, the category, the contract fact and the fake, and the stores follow.
+- **B**: the same behaviour, added by a core pull request of #591 before its pull request 1, which also changes the stores already merged; until that pull request, a store treats a duplicate key like any other database fault.
+- **C**: a repeated add succeeds without change; no new code.
+
+Settled here is only that a reported duplicate uses that code with category `AlreadyExists` (ADR-062 R2). The Dilemma is answered before P1 is briefed, and the answer is recorded in `## Maintainer Decisions` of the #591 plan. Where this plan says "per the duplicate-add answer", it describes option A as the recommended path; under B those items leave this plan's pull requests, and under C a repeat is a success that writes nothing.
 
 ---
 
@@ -268,12 +280,12 @@ Every `Left` is created with `EncinaErrors.Create(code, category, ...)` and a `G
 
 ### Phase 1: Core — Contract, Runner, Registry, Startup Check, Recovery Processor and Split
 
-> **Goal**: Apply the answers to Design Choices 2 to 4 and 6 to 8 in `Encina.Messaging` before any provider work.
+> **Goal**: Apply the answers to Design Choices 2 to 4 and 6 to 8, and to the duplicate-add Dilemma (Design Choice 6 of #591, recorded in `## Maintainer Decisions` of that plan), in `Encina.Messaging` before any provider work.
 
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Modify** `IRoutingSlipStore.cs`: `Either<EncinaError, T>` returns with the exact signatures of the table in Design Choices (Design Choice 2); `IRoutingSlipState` gains `Version` and `TenantId`/`ModuleId` (Design Choice 3; tenant and module as typed columns like the dead letter row, `AGENTS.md` section 6, functions 10 and 11); `UpdateAsync` is conditional on the version and returns the typed `routingslip.concurrency_conflict` `Left`.
+1. **Modify** `IRoutingSlipStore.cs`: `Either<EncinaError, T>` returns with the exact signatures of the table in Design Choices (Design Choice 2); `IRoutingSlipState` gains `Version` and `TenantId`/`ModuleId` (Design Choice 3; tenant and module as typed columns like the dead letter row, `AGENTS.md` section 6, functions 10 and 11); `UpdateAsync` is conditional on the version and returns the typed `routingslip.concurrency_conflict` `Left`; `AddAsync` of an existing slip id behaves per the duplicate-add answer (recommended path: the typed `routingslip.already_exists` `Left`, `RoutingSlipErrorCodes.AlreadyExists`, added with its `PublicAPI.Unshipped.txt` line).
 2. **Modify** `RoutingSlipRunner.cs`: persist the state through the store at start (`AddAsync`, tenant and module read from `IRequestContextAccessor`, Design Choice 9), **write-ahead** `CurrentStep` before each step and after each step (`UpdateAsync`, `ActivityLog` and `CurrentStep`, Design Choice 8), and at completion, failure, compensation and timeout; replace the raw `ex.Message` in the `HandlerFailed` error with the code. A store `Left` that is an infrastructure fault fails the run visibly and compensates (in-process behaviour kept); **the concurrency `Left` is different: the run stops without compensating and without marking anything** (Design Choice 3), and a test covers it. Document on the builder XML and in the guide that resumed steps are at-least-once and must be idempotent (Design Choice 8 A).
 3. **Create** (Design Choice 4 option B) `IRoutingSlipDefinitionRegistry`, its default implementation, a registration method on `MessagingConfiguration` or an `AddEncinaRoutingSlip<TData>(slipType, definitionFactory)` extension, and `RoutingSlipRecoveryProcessor` (hosted singleton, `PeriodicTimer` with a per-iteration catch, `StuckCheckInterval`, `StuckThreshold`, `BatchSize`). The processor is a singleton while the runner and the store are scoped (`MessagingServiceCollectionExtensions.cs:119`) and the options a singleton, so **each iteration creates a scope through `IServiceScopeFactory`** and resolves the store and the runner from it (as `DelayedRetryProcessor` does); a DI test with `ValidateScopes` proves no scoped service is injected into the singleton. Stuck slips are taken over with a version bump and resumed or compensated, expired slips are compensated and marked `TimedOut`; a concurrency `Left` means another worker owns the slip and it is skipped. **Tenant restore**: before running steps the processor restores tenant and module context from the row and, with tenancy on and no tenant on the row, does not resume: it marks the slip `Failed` with `routingslip.tenant_missing` and logs the code (Design Choice 9); tests cover both. `StuckThreshold >= DefaultTimeout` is validated at startup if Design Choice 7 is A. For option A of Design Choice 4 the processor only marks `Failed`/`TimedOut`.
 4. **Create** `RoutingSlipStartupCheck` (internal hosted service, the pattern of `DelayedRetryStartupCheck`) and call it from `RegisterRoutingSlips`. **Merge order**: today the runner works without a store, and the check plus a runner that requires a store would make every `UseRoutingSlips` host fail to start until a provider store exists. Therefore the startup check and the runner's requirement of a store land in the **same pull request as the first store family** (P3 below), not in the core PRs; P1 and P2 keep the runner working without a store (the store is optional there and the runner persists only when one is registered).
@@ -283,7 +295,7 @@ Every `Left` is created with `EncinaErrors.Create(code, category, ...)` and a `G
 
    | PR | Content | Files (approx.) |
    |----|---------|-----------------|
-   | P1 | Interface to `Either`, `Version`/`TenantId`/`ModuleId` on the state, new and categorized error codes, the runner persisting through an optional store with the concurrency rule and write-ahead, `FakeRoutingSlipStore`, abstract `RoutingSlipStoreContractTests` run on the fake, adapted existing tests, `PublicAPI`, EventIds, manifests | 15 (the worker splits the runner change from the contract if over) |
+   | P1 | Interface to `Either`, `Version`/`TenantId`/`ModuleId` on the state, new and categorized error codes, the runner persisting through an optional store with the concurrency rule and write-ahead, `FakeRoutingSlipStore`, abstract `RoutingSlipStoreContractTests` run on the fake (including the duplicate-add fact, per the duplicate-add answer), adapted existing tests, `PublicAPI`, EventIds, manifests | 15 (the worker splits the runner change from the contract if over) |
    | P2 | Definition registry, `RoutingSlipRecoveryProcessor` (scope per iteration, tenant restore), their tests, manifest | 10 |
    | P3 | The first store family (ADO.NET SQL Server): state, store, script, registration change, **startup check and the runner's required store**, `Log.cs`, `PublicAPI`, manifest; unit, guard, DI (`ValidateOnBuild`, `ValidateScopes`, with and without store) and integration tests, derived contract class | 15 |
    | P4-P5 | ADO.NET PostgreSQL and MySQL, same shape without the startup check | 13 each |
@@ -306,13 +318,17 @@ Encina (.NET 10, C# 14, pre-1.0, no backward compatibility). RoutingSlipRunner (
 RoutingSlip/RoutingSlipRunner.cs) runs all steps inline and uses no store; IRoutingSlipStore has no
 implementation. Steps are delegates (RoutingSlipStepDefinition<TData>), so only names, serialized data
 and position can be persisted. The maintainer answered Design Choices 1-4 and 6-8 of
-docs/plans/routing-slip-stores-implementation-plan-590.md (apply the recorded answers; build the
+docs/plans/routing-slip-stores-implementation-plan-590.md and the duplicate-add Dilemma (Design Choice 6
+of #591, in ## Maintainer Decisions of docs/plans/marten-routing-slip-store-implementation-plan-591.md);
+if that answer is missing, stop (apply the recorded answers; build the
 pull requests P1-P12 of Phase 1 item 7 one at a time, each with its tests).
 
 TASK:
 1. Change IRoutingSlipStore to Either<EncinaError, T> returns (exact signatures in the plan); add
    Version, TenantId and ModuleId to IRoutingSlipState; make UpdateAsync conditional on Version with
-   the typed routingslip.concurrency_conflict Left.
+   the typed routingslip.concurrency_conflict Left; AddAsync of an existing id behaves per the
+   recorded duplicate-add answer (recommended, not decided: the routingslip.already_exists Left).
+   Error categories as in the plan's table (ADR-062).
 2. Wire RoutingSlipRunner to the store (AddAsync at start, write-ahead CurrentStep, UpdateAsync after
    each step and at the end), serializing Data and ActivityLog with IMessageSerializer; replace the raw
    exception message in the HandlerFailed error by the error code; on the concurrency Left stop WITHOUT
@@ -352,7 +368,7 @@ REFERENCE FILES:
 
 1. **Create** per package `RoutingSlip/RoutingSlipState.cs` (the `IRoutingSlipState` entity) and `RoutingSlip/RoutingSlipStoreADO.cs`, following `DeadLetter/` in the same package.
 2. **Create** per package `Scripts/0NN_CreateRoutingSlipsTable.sql` (next free number; `030` is the highest on ADO.SqlServer today) with the columns of the issue's sketch plus `version`, `tenant_id` and `module_id`, and indexes on `(status, last_updated_at_utc)` and `(status, timeout_at_utc)`. Time columns are `datetime2(7)` / `timestamptz` / `DATETIME(6)` (a default MySQL `DATETIME` rounds to the second and would move the stuck threshold); `status` is a case-sensitive indexed column (`COLLATE Latin1_General_100_BIN2` on SQL Server, as in the dead letter script).
-3. **Implement** `GetAsync`, `AddAsync`, the version-conditional `UpdateAsync` (zero rows affected is the concurrency `Left`), `GetStuckAsync` (`status IN ('Running','Compensating') AND last_updated_at_utc <= @threshold`), `GetExpiredAsync` (`timeout_at_utc <= @now` and non-terminal) with `TOP (@n)` or `LIMIT @n` per database, `SaveChangesAsync` (a no-op like the non-EF stores).
+3. **Implement** `GetAsync`, `AddAsync` (a duplicate-key error on the slip id is handled per the duplicate-add answer; recommended path: the `routingslip.already_exists` `Left`), the version-conditional `UpdateAsync` (zero rows affected is the concurrency `Left`), `GetStuckAsync` (`status IN ('Running','Compensating') AND last_updated_at_utc <= @threshold`), `GetExpiredAsync` (`timeout_at_utc <= @now` and non-terminal) with `TOP (@n)` or `LIMIT @n` per database, `SaveChangesAsync` (a no-op like the non-EF stores).
 4. **Modify** each package's `ServiceCollectionExtensions` to register `IRoutingSlipStore` with `TryAdd` when `UseRoutingSlips` is on, including the tenancy variant; add EventIds inside `ADOSqlServer` 3200-3249, `ADOPostgreSQL` 3250-3299, `ADOMySQL` 3300-3349.
 
 </details>
@@ -375,6 +391,9 @@ TASK:
 
 KEY RULES:
 - Left(EncinaError) on DbException with an error code, never the exception message.
+- A duplicate slip id in AddAsync follows the recorded duplicate-add answer (recommended, not decided:
+  routingslip.already_exists). Under options A and C it is never store_failed; under option B it is
+  handled like any other database fault until the #591 core pull request.
 - UpdateAsync with a stale Version returns the concurrency Left, not success.
 - Same behavior in all three databases; the contract tests run them side by side.
 
@@ -397,7 +416,7 @@ REFERENCE FILES:
 
 1. **Create** per package `RoutingSlip/RoutingSlipState.cs` and `RoutingSlipStoreDapper.cs`, mirroring `DeadLetter/` of the same package.
 2. **Create** the same SQL scripts as Phase 2 (identical schema per database).
-3. **Implement** the members with `QueryAsync`/`ExecuteAsync` and `CommandDefinition` carrying the `CancellationToken`.
+3. **Implement** the members with `QueryAsync`/`ExecuteAsync` and `CommandDefinition` carrying the `CancellationToken`; a duplicate slip id in `AddAsync` is handled per the duplicate-add answer (recommended path: the `routingslip.already_exists` `Left`).
 4. **Modify** each `ServiceCollectionExtensions` (registration, tenancy variant) and add EventIds inside `DapperSqlServer` 3350-3399, `DapperPostgreSQL` 3400-3449, `DapperMySQL` 3450-3499.
 
 </details>
@@ -416,7 +435,8 @@ TASK:
 3. Register with TryAdd when UseRoutingSlips is on.
 
 KEY RULES:
-- Identical observable behavior to the ADO store of the same database, including the version check.
+- Identical observable behavior to the ADO store of the same database, including the version check
+  and the same handling of a duplicate add (per the recorded duplicate-add answer).
 - TimeProvider injected; no synchronous database calls.
 
 REFERENCE FILES:
@@ -437,7 +457,7 @@ REFERENCE FILES:
 <summary><strong>Tasks</strong></summary>
 
 1. **Create** `src/Encina.EntityFrameworkCore/RoutingSlip/RoutingSlipState.cs` (with `[ConcurrencyCheck]` or `IsConcurrencyToken` on `Version`), `RoutingSlipStateConfiguration.cs` (indexes of Phase 2) and `RoutingSlipStoreEF.cs`.
-2. **Implement** `UpdateAsync` through the concurrency token (`DbUpdateConcurrencyException` is the concurrency `Left`) and the queries with LINQ. **Who saves**: `DbUpdateConcurrencyException` is raised only when changes are saved and the runner calls `AddAsync`/`UpdateAsync` only, so the EF store's `AddAsync`/`UpdateAsync` **save immediately** (`SaveChangesAsync` inside the call) on **its own `DbContext`/connection, never the scoped one**, so the caller's tracked changes on a shared context are not flushed; the interface's `SaveChangesAsync` is then a no-op for EF too. A test shows two stale updates produce exactly one `Left` and one stored write.
+2. **Implement** `UpdateAsync` through the concurrency token (`DbUpdateConcurrencyException` is the concurrency `Left`) and the queries with LINQ. **Who saves**: `DbUpdateConcurrencyException` is raised only when changes are saved and the runner calls `AddAsync`/`UpdateAsync` only, so the EF store's `AddAsync`/`UpdateAsync` **save immediately** (`SaveChangesAsync` inside the call) on **its own `DbContext`/connection, never the scoped one**, so the caller's tracked changes on a shared context are not flushed; the interface's `SaveChangesAsync` is then a no-op for EF too. A test shows two stale updates produce exactly one `Left` and one stored write. A duplicate slip id on `AddAsync` (a `DbUpdateException` carrying the provider's duplicate-key error) is handled per the duplicate-add answer (recommended path: the `routingslip.already_exists` `Left`).
 3. **Modify** `ServiceCollectionExtensions.cs` (registration next to line 212, tenancy variant) and add EventIds inside `EntityFrameworkCore` 3000-3099.
 
 </details>
@@ -452,8 +472,9 @@ is DeadLetterStoreEF with DeadLetterMessageConfiguration.
 
 TASK:
 1. Create the entity, IEntityTypeConfiguration and RoutingSlipStoreEF.
-2. Map DbUpdateConcurrencyException to the typed concurrency Left; other DbException to Left with an
-   error code only.
+2. Map DbUpdateConcurrencyException to the typed concurrency Left, handle a duplicate key on add per
+   the recorded duplicate-add answer (recommended, not decided: routingslip.already_exists), and other
+   DbException to Left with an error code only.
 3. Register with TryAdd when UseRoutingSlips is on.
 
 KEY RULES:
@@ -476,7 +497,7 @@ REFERENCE FILES:
 <details>
 <summary><strong>Tasks</strong></summary>
 
-1. **Create** `src/Encina.MongoDB/RoutingSlip/RoutingSlipState.cs` and `RoutingSlipStoreMongoDB.cs`; `UpdateAsync` is `ReplaceOneAsync` with a filter on `_id` and `Version`.
+1. **Create** `src/Encina.MongoDB/RoutingSlip/RoutingSlipState.cs` and `RoutingSlipStoreMongoDB.cs`; `UpdateAsync` is `ReplaceOneAsync` with a filter on `_id` and `Version`; a duplicate `_id` on `AddAsync` is handled per the duplicate-add answer (recommended path: the `routingslip.already_exists` `Left`).
 2. **Modify** `EncinaMongoDbOptions` (collection name next to `Collections.DeadLetterMessages`), `MongoDbIndexCreator.cs` (indexes `(Status, LastUpdatedAtUtc)` and `(Status, TimeoutAtUtc)`), `ServiceCollectionExtensions` and `Log.cs` (ids after 3166 inside 3100-3199).
 
 </details>
@@ -492,7 +513,8 @@ MongoDbIndexCreator, collection names in EncinaMongoDbOptions.Collections).
 TASK:
 1. Create the document class and the store; version-conditional replace for UpdateAsync.
 2. Add the collection option, indexes and registration (UseRoutingSlips).
-3. Map MongoException to Left with an error code.
+3. Handle a duplicate-key write on add per the recorded duplicate-add answer (recommended, not
+   decided: routingslip.already_exists) and map other MongoException to Left with an error code.
 
 KEY RULES:
 - UTC DateTime from TimeProvider; CancellationToken on every driver call.
@@ -561,7 +583,7 @@ REFERENCE FILES:
 4. **Property tests** (FsCheck): stuck and expired selection and the state round trip (serialize, store, read, deserialize).
 5. **Integration tests** on the shared collection fixtures (`ADO-`/`Dapper-`/`EFCore-` x `SqlServer`/`PostgreSQL`/`MySQL`, MongoDB): a slip survives a restart (new provider scope, same database), stuck and expired selection, concurrent update (one winner), recovery processor end to end (option B); `ClearAllDataAsync` in `InitializeAsync`; never a `.md` justification.
 6. **Load tests** for concurrent updates of one slip (Design Choice 3 option A or B), else a justification file; a benchmark justification file. Load-flag expectation for the version-conflict path of each store's `UpdateAsync`: 60 percent of that method (many writers racing on one slip is exactly the load flag's subject).
-7. **Semantic tests** (contract suite, every provider): two stale updates give one success and one `routingslip.concurrency_conflict`; the original run that loses stops without compensating (runner test); the processor that loses skips; a slip written before a step and then abandoned is resumed at that step (Design Choice 8 A) or compensated (B); a resumed slip without tenant while tenancy is on is marked `Failed` with `routingslip.tenant_missing`; `GetCategory` of every code row; the `HandlerFailed` error text does not contain the exception message.
+7. **Semantic tests** (contract suite, every provider): two stale updates give one success and one `routingslip.concurrency_conflict`; a second `AddAsync` of the same slip id leaves the stored slip unchanged and returns what the duplicate-add answer says (recommended path: `routingslip.already_exists`); the original run that loses stops without compensating (runner test); the processor that loses skips; a slip written before a step and then abandoned is resumed at that step (Design Choice 8 A) or compensated (B); a resumed slip without tenant while tenancy is on is marked `Failed` with `routingslip.tenant_missing`; `GetCategory` of every code row; the `HandlerFailed` error text does not contain the exception message.
 
 #### Per-file coverage targets (percent, per flag)
 
@@ -732,6 +754,8 @@ KEY PATTERNS:
 - ErrorMessage stores an error code or exception type, never raw text.
 - Data and ActivityLog go through IMessageSerializer.
 - Async database calls with CancellationToken; parameterized SQL; version-conditional updates.
+- A duplicate add follows the recorded duplicate-add answer (a pending Dilemma, Design Choice 6 of
+  #591); error categories as in the plan's table (ADR-062).
 - TryAdd registration so the application's store wins in any order.
 - Shared collection fixtures for integration tests; Shouldly only.
 
@@ -788,5 +812,5 @@ REFERENCE FILES:
 
 ## Next Steps
 
-1. Link this plan from #590 and ask the maintainer to answer Design Choices 1 to 4 and 6 to 8 when work starts (Design Choice 2 together with #594).
+1. Link this plan from #590 and ask the maintainer to answer Design Choices 1 to 4 and 6 to 8 when work starts (Design Choice 2 together with #594), and the duplicate-add Dilemma (Design Choice 6 of #591, recorded in `## Maintainer Decisions` of that plan) before P1 is briefed.
 2. Implement Phases 1 to 8 as the pull requests P1-P12 of Phase 1 item 7, `Fixes #590` on the last (P12); the startup check lands with the first store family (P3) so main keeps working.

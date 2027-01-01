@@ -35,9 +35,16 @@
     return d.total > 0 ? d.coverage : 0;
   }
 
+  // A perFlag value of history.json is a bare percentage in entries written before #3797 and an object
+  // { coverage, covered, total, attainment? } since; null when the entry has no data for the flag.
+  function histFlag(h, flag) {
+    const v = h.perFlag?.[flag];
+    if (v == null) return null;
+    return typeof v === 'number' ? { coverage: v } : v;
+  }
+
   // Effective target = per-flag targets weighted by each flag's applicable lines (obligations
-  // model). 0 when the package has no targets or no applicable lines. Shared by the package
-  // table and the Copy to Excel handler so both report the same number.
+  // model). 0 when the package has no targets or no applicable lines.
   function effectiveTargetOf(pkg) {
     if (!pkg.perFlagTarget || !pkg.perFlag) return 0;
     let totalApplicable = 0, totalTargetLines = 0;
@@ -47,6 +54,26 @@
       totalTargetLines += Math.round(applicable * flagTarget / 100);
     }
     return totalApplicable > 0 ? Math.round(totalTargetLines * 100 / totalApplicable * 100) / 100 : 0;
+  }
+
+  // Gap column = sum of the per-flag line gaps: the negative ones when any flag misses its target,
+  // otherwise the positive ones. Shared by the package table, its sort and the Copy to Excel handler.
+  function gapOf(pkg) {
+    let sumNegative = 0, sumPositive = 0, allFlagsMet = true;
+    if (pkg.perFlagTarget && pkg.perFlag) {
+      for (const [flag, flagTarget] of Object.entries(pkg.perFlagTarget)) {
+        const d = pkg.perFlag[flag];
+        const gap = (d?.covered ?? 0) - Math.round((d?.total ?? 0) * flagTarget / 100);
+        const pct = d && d.total > 0 ? d.coverage : 0;
+        if (Math.round(pct) < flagTarget) {
+          allFlagsMet = false;
+          sumNegative += gap;
+        } else {
+          sumPositive += gap;
+        }
+      }
+    }
+    return { lines: allFlagsMet ? sumPositive : sumNegative, allFlagsMet };
   }
 
   // Map category short codes to flag names
@@ -412,27 +439,15 @@
     if (!isMeasured(pkg)) return -Infinity; // not measured sorts below any measured value, including 0% and negative gaps
     if (col === 'lines') return pkg.lines;
     if (col === 'combined') return pkg.coverage;
-    if (col === 'gap') {
-      // Sum of negative flag gaps (lines), or positive if all met
-      if (!pkg.perFlagTarget || !pkg.perFlag) return 0;
-      let sumNeg = 0, sumPos = 0, hasNeg = false;
-      for (const [flag, ft] of Object.entries(pkg.perFlagTarget)) {
-        const d = pkg.perFlag?.[flag];
-        const covered = d?.covered ?? 0;
-        const applicable = d?.total ?? 0;
-        const targetLines = Math.round(applicable * ft / 100);
-        const gap = covered - targetLines;
-        if (Math.round(d ? (d.total > 0 ? d.coverage : 0) : 0) < ft) {
-          hasNeg = true; sumNeg += gap;
-        } else { sumPos += gap; }
-      }
-      return hasNeg ? sumNeg : sumPos;
-    }
+    if (col === 'gap') return gapOf(pkg).lines;
     // Flag columns: unit, guard, contract, property, integration
     const d = pkg.perFlag?.[col];
     if (!d) return -1; // no data sorts last
     return d.total > 0 ? d.coverage : 0;
   }
+
+  // The rows the table currently shows, in display order; Copy to Excel exports exactly these.
+  let shownPackages = [];
 
   function renderPackages() {
     pkgBody.innerHTML = '';
@@ -453,6 +468,8 @@
       });
     }
 
+    shownPackages = filtered;
+
     for (const pkg of filtered) {
       // A package with a manifest and no measured lines (#2827): one "not measured" cell, never 0%,
       // never a pass or a fail. Old snapshots have no `measured` field and count as measured.
@@ -472,32 +489,7 @@
 
       // Effective target = weighted by applicable lines per flag (obligations model)
       const effectiveTarget = effectiveTargetOf(pkg);
-      let allFlagsMeetTarget = true;
-      let sumNegativeGapLines = 0;
-      let sumPositiveGapLines = 0;
-      let hasNegativeGaps = false;
-      if (pkg.perFlagTarget && pkg.perFlag) {
-        for (const [flag, flagTarget] of Object.entries(pkg.perFlagTarget)) {
-          const d = pkg.perFlag?.[flag];
-          const flagApplicable = d?.total ?? 0;
-          const flagCovered = d?.covered ?? 0;
-          const flagTargetLines = Math.round(flagApplicable * flagTarget / 100);
-          const pct = d ? (d.total > 0 ? d.coverage : 0) : 0;
-          const roundedPct = Math.round(pct);
-          if (roundedPct < flagTarget) {
-            allFlagsMeetTarget = false;
-            hasNegativeGaps = true;
-            sumNegativeGapLines += (flagCovered - flagTargetLines); // negative value
-          } else {
-            sumPositiveGapLines += (flagCovered - flagTargetLines); // positive value
-          }
-        }
-      } else {
-        allFlagsMeetTarget = true;
-      }
-
-      // Gap = sum of negative flag gaps (lines short), or sum of positive if all met
-      const gapLinesVal = hasNegativeGaps ? sumNegativeGapLines : sumPositiveGapLines;
+      const { lines: gapLinesVal, allFlagsMet: allFlagsMeetTarget } = gapOf(pkg);
       const gapClass = allFlagsMeetTarget ? 'gap-positive' : 'gap-negative';
       const gapStr = (gapLinesVal >= 0 ? '+' : '') + gapLinesVal.toLocaleString();
       const gapLines = gapStr;
@@ -641,16 +633,19 @@
   });
 
   // ── Copy to Excel (TSV) ────────────────────────────────────────────
+  let copyResetTimer;
   document.getElementById('copy-table').addEventListener('click', async e => {
     const btn = e.target;
-    const headers = ['Package', 'Unit', 'U Tgt', 'U Lines', 'Guard', 'G Tgt', 'G Lines', 'Contract', 'C Tgt', 'C Lines', 'Property', 'P Tgt', 'P Lines', 'Integ', 'I Tgt', 'I Lines', 'Combined', 'Gap', 'Lines'];
+    const headers = ['Package', 'Unit', 'U Tgt', 'U Lines', 'Guard', 'G Tgt', 'G Lines', 'Contract', 'C Tgt', 'C Lines', 'Property', 'P Tgt', 'P Lines', 'Integ', 'I Tgt', 'I Lines', 'Combined', 'Gap', 'Lines', 'Measured'];
     const rows = [headers.join('\t')];
-    for (const pkg of allPackages) {
-      // Unmeasured packages are skipped (#2827, #2922): the table lists them as "not measured";
-      // a spreadsheet gets only rows with numbers.
-      if (!isMeasured(pkg)) continue;
+    for (const pkg of shownPackages) {
+      // An unmeasured package (#2827) keeps its row: blank numeric cells, never text or 0.
+      if (!isMeasured(pkg)) {
+        rows.push([pkg.name, ...Array(headers.length - 2).fill(''), 'no'].join('\t'));
+        continue;
+      }
       const catTests = null;
-      const gap = pkg.coverage - effectiveTargetOf(pkg);
+      const gap = gapOf(pkg).lines;
       const ft = pkg.perFlagTarget || {};
       const fl = (flag) => pkg.perFlag?.[flag]?.total ?? '-';
       rows.push([
@@ -661,14 +656,28 @@
         flagCellText(pkg.perFlag, 'property', catTests, pkg.perFlagTarget), ft.property != null ? ft.property + '%' : '-', fl('property'),
         flagCellText(pkg.perFlag, 'integration', catTests, pkg.perFlagTarget), ft.integration != null ? ft.integration + '%' : '-', fl('integration'),
         Math.round(pkg.coverage) + '%',
-        (gap >= 0 ? '+' : '') + Math.round(gap) + '%',
-        pkg.lines
+        (gap >= 0 ? '+' : '') + gap,
+        pkg.lines,
+        'yes'
       ].join('\t'));
     }
-    await navigator.clipboard.writeText(rows.join('\n'));
-    btn.textContent = 'Copied!';
-    btn.classList.add('copied');
-    setTimeout(() => { btn.textContent = 'Copy to Excel'; btn.classList.remove('copied'); }, 2000);
+
+    let copied = true;
+    try {
+      await navigator.clipboard.writeText(rows.join('\n'));
+    } catch (err) {
+      copied = false;
+      console.error('Copy to Excel failed:', err);
+    }
+    clearTimeout(copyResetTimer);
+    btn.textContent = copied ? 'Copied!' : 'Copy failed';
+    btn.classList.toggle('copied', copied);
+    btn.style.color = btn.style.borderColor = copied ? '' : 'var(--bar-red)';
+    copyResetTimer = setTimeout(() => {
+      btn.textContent = 'Copy to Excel';
+      btn.classList.remove('copied');
+      btn.style.color = btn.style.borderColor = '';
+    }, 2000);
   });
 
   // ── File detail (click package name) ────────────────────────────────
@@ -805,19 +814,6 @@
     }
     const overallPctForCenter = ovTotalT > 0 ? Math.round(ovTotalC * 100 / ovTotalT * 100) / 100 : 0;
 
-    // Pre-compute effective target for each package (same logic as table)
-    function pkgEffectiveTarget(pkg) {
-      if (!pkg.perFlagTarget || !pkg.perFlag) return 50; // fallback
-      let totalApplicable = 0, totalTargetLines = 0;
-      for (const [flag, ft] of Object.entries(pkg.perFlagTarget)) {
-        const d = pkg.perFlag?.[flag];
-        const applicable = d?.total ?? 0;
-        totalApplicable += applicable;
-        totalTargetLines += Math.round(applicable * ft / 100);
-      }
-      return totalApplicable > 0 ? totalTargetLines * 100 / totalApplicable : 50;
-    }
-
     // Check if all flags meet their individual targets
     function pkgAllFlagsMet(pkg) {
       if (!pkg.perFlagTarget) return false; // no targets = can't be green
@@ -837,7 +833,6 @@
       const cov = pkgCoverage(pkg);
       // Color based on per-flag target compliance (consistent with table)
       const allMet = pkgAllFlagsMet(pkg);
-      const effectiveT = pkgEffectiveTarget(pkg);
       // Force red when any flag misses target (same logic as BAR column)
       ctx.fillStyle = allMet ? '#238636' : '#da3633';
       ctx.globalAlpha = 0.6 + (cov / 100) * 0.4;
@@ -924,13 +919,14 @@
 
   // ── Trend chart (coverage over time) ───────────────────────────────
   let historyData = null;
+  let trendSelection = ['combined'];
 
   try {
     const histResp = await fetch('data/history.json');
     if (histResp.ok) {
       historyData = await histResp.json();
       if (historyData.length > 0) {
-        renderTrendChart(historyData, ['combined']);
+        renderTrendChart(historyData, trendSelection);
       } else {
         document.getElementById('trend-info').textContent = 'No history data yet — will populate after the next CI run.';
       }
@@ -938,8 +934,24 @@
   } catch { /* history.json not available yet */ }
 
   setupToggles('trend-toggles', (selected) => {
+    trendSelection = selected;
     if (historyData && historyData.length > 0) renderTrendChart(historyData, selected);
   });
+
+  // "Show lines" is not one of the series toggles: it changes what the selected series plot.
+  document.getElementById('trend-lines')?.addEventListener('click', (event) => {
+    const on = event.currentTarget.classList.toggle('active');
+    event.currentTarget.setAttribute('aria-pressed', String(on));
+    if (historyData && historyData.length > 0) renderTrendChart(historyData, trendSelection);
+  });
+
+  // A grid step of 1, 2 or 5 times a power of ten, for about five lines over a range of line counts.
+  function niceStep(range) {
+    const raw = range / 5;
+    const magnitude = Math.pow(10, Math.floor(Math.log10(raw)));
+    const factor = [1, 2, 5, 10].find(f => f * magnitude >= raw) ?? 10;
+    return Math.max(1, factor * magnitude);
+  }
 
   function renderTrendChart(history, selectedFlags) {
     const canvas = document.getElementById('trend-chart');
@@ -962,46 +974,75 @@
     const isCombined = selectedFlags.includes('combined');
     const isAttainment = selectedFlags.includes('attainment');
 
-    // Build series: one per selected flag
+    // "Targets met" is a ratio of pairs, so there are no line counts to show for it.
+    const linesRequested = document.getElementById('trend-lines')?.classList.contains('active') ?? false;
+    const linesMode = linesRequested && !isAttainment;
+
+    // An entry without the value (written before it was recorded) is skipped, never plotted as 0.
+    const toPoints = (pick) => history
+      .map(h => ({ t: new Date(h.timestamp), v: pick(h) }))
+      .filter(p => p.v != null);
+
+    // Build series: one per selected flag (two in lines mode: covered and coverable)
     const series = [];
     if (isAttainment) {
-      // Share of per-file targets met; entries published before the metric existed have no attainment
-      // object and are skipped, not plotted as 0.
-      const points = history
-        .filter(h => h.attainment?.ratio != null)
-        .map(h => ({ t: new Date(h.timestamp), v: Math.round(h.attainment.ratio * 1000) / 10 }));
-      if (points.length === 0) {
-        ctx.fillStyle = '#0d1117';
-        ctx.fillRect(0, 0, W, H);
-        document.getElementById('trend-info').textContent =
-          'No target attainment history yet — it starts with the first run after this metric was added.';
-        return;
-      }
-      series.push({ flag: 'attainment', color: FLAG_COLORS.attainment, points });
-    } else if (isCombined) {
+      // Share of per-file targets met
       series.push({
-        flag: 'combined',
-        color: FLAG_COLORS.combined,
-        points: history.map(h => ({ t: new Date(h.timestamp), v: h.coverage ?? 0 }))
+        flag: 'attainment',
+        color: FLAG_COLORS.attainment,
+        points: toPoints(h => h.attainment?.ratio != null ? Math.round(h.attainment.ratio * 1000) / 10 : null)
       });
+    } else if (linesMode) {
+      for (const flag of (isCombined ? ['combined'] : selectedFlags)) {
+        const color = FLAG_COLORS[flag] || '#888';
+        // Combined counts obligations (met of total), a flag counts lines (covered of coverable)
+        const covered = flag === 'combined' ? h => h.met ?? null : h => histFlag(h, flag)?.covered ?? null;
+        const total = flag === 'combined' ? h => h.obligations ?? null : h => histFlag(h, flag)?.total ?? null;
+        series.push({ flag: flag === 'combined' ? 'obligations met' : `${flag} covered`, color, points: toPoints(covered) });
+        series.push({ flag: flag === 'combined' ? 'obligations' : `${flag} coverable`, color, dash: [4, 4], points: toPoints(total) });
+      }
+    } else if (isCombined) {
+      series.push({ flag: 'combined', color: FLAG_COLORS.combined, points: toPoints(h => h.coverage ?? null) });
     } else {
       for (const flag of selectedFlags) {
+        // Guard is plotted as attainment against its per-file targets: its denominator is every line of a
+        // file while guard tests only run argument checks, so the raw percentage stays flat (#3797).
+        const isGuard = flag === 'guard';
         series.push({
-          flag,
+          flag: isGuard ? 'guard attainment' : flag,
           color: FLAG_COLORS[flag] || '#888',
-          points: history.map(h => ({
-            t: new Date(h.timestamp),
-            v: h.perFlag?.[flag] ?? 0
-          }))
+          isAttainmentSeries: isGuard,
+          points: toPoints(isGuard
+            ? h => {
+              const weighted = histFlag(h, flag)?.attainment?.lineWeighted;
+              return weighted != null ? Math.round(weighted * 1000) / 10 : null;
+            }
+            : h => histFlag(h, flag)?.coverage ?? null)
         });
       }
     }
 
-    // Compute Y range across all series
-    const allValues = series.flatMap(s => s.points.map(p => p.v));
-    const minV = Math.max(0, Math.min(...allValues) - 5);
-    const maxV = Math.min(100, Math.max(...allValues) + 5);
-    const timestamps = series[0].points.map(p => p.t);
+    const drawn = series.filter(s => s.points.length > 0);
+    const missing = series.filter(s => s.points.length === 0).map(s => s.flag);
+    if (drawn.length === 0) {
+      ctx.fillStyle = '#0d1117';
+      ctx.fillRect(0, 0, W, H);
+      document.getElementById('trend-info').textContent =
+        `No history yet for ${missing.join(', ')} — it starts with the first run that records it.`;
+      return;
+    }
+
+    // Compute Y range across all series: percentages stay within 0-100, line counts do not
+    const allValues = drawn.flatMap(s => s.points.map(p => p.v));
+    const low = Math.min(...allValues);
+    const high = Math.max(...allValues);
+    const margin = linesMode ? Math.max(1, (high - low) * 0.05) : 5;
+    const minV = Math.max(0, low - margin);
+    const maxV = linesMode ? high + margin : Math.min(100, high + margin);
+    // The x axis covers every series: they need not start at the same entry
+    const timestamps = [...new Set(drawn.flatMap(s => s.points.map(p => p.t.getTime())))]
+      .sort((a, b) => a - b)
+      .map(time => new Date(time));
     const minT = timestamps[0].getTime();
     const maxT = timestamps[timestamps.length - 1].getTime();
     const rangeT = maxT - minT || 1;
@@ -1017,7 +1058,8 @@
     // Grid lines
     ctx.strokeStyle = '#21262d';
     ctx.lineWidth = 1;
-    for (let v = Math.ceil(minV / 10) * 10; v <= maxV; v += 10) {
+    const gridStep = linesMode ? niceStep(rangeV) : 10;
+    for (let v = Math.ceil(minV / gridStep) * gridStep; v <= maxV; v += gridStep) {
       ctx.beginPath();
       ctx.moveTo(pad.left, y(v));
       ctx.lineTo(W - pad.right, y(v));
@@ -1026,11 +1068,14 @@
       ctx.font = '10px sans-serif';
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
-      ctx.fillText(v + '%', pad.left - 6, y(v));
+      const label = !linesMode ? v + '%' : (v >= 1000 ? v / 1000 + 'k' : String(v));
+      ctx.fillText(label, pad.left - 6, y(v));
     }
 
-    // Target line at 85% (coverage series only: attainment has no project-wide target; #1656 tracks the line itself)
-    if (!isAttainment && minV <= 85 && maxV >= 85) {
+    // Target line at 85% (coverage series only: attainment has no project-wide target and line counts are not
+    // percentages; #1656 tracks the line itself)
+    const percentageOnly = !isAttainment && !linesMode && !drawn.some(s => s.isAttainmentSeries);
+    if (percentageOnly && minV <= 85 && maxV >= 85) {
       ctx.strokeStyle = '#9e6a03';
       ctx.lineWidth = 1;
       ctx.setLineDash([4, 4]);
@@ -1046,19 +1091,21 @@
     }
 
     // Draw each series
-    for (const s of series) {
-      // Line
+    for (const s of drawn) {
+      // Line (dashed for coverable line counts)
       ctx.strokeStyle = s.color;
       ctx.lineWidth = 2;
+      ctx.setLineDash(s.dash ?? []);
       ctx.beginPath();
       s.points.forEach((p, i) => {
         const px = x(p.t), py = y(p.v);
         if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
       });
       ctx.stroke();
+      ctx.setLineDash([]);
 
       // Fill area (only for single series)
-      if (series.length === 1) {
+      if (drawn.length === 1) {
         ctx.globalAlpha = 0.1;
         ctx.fillStyle = s.color;
         ctx.lineTo(x(s.points[s.points.length - 1].t), pad.top + plotH);
@@ -1079,12 +1126,12 @@
     }
 
     // Legend (when multiple series)
-    if (series.length > 1) {
+    if (drawn.length > 1) {
       let lx = pad.left + 5;
       ctx.font = '10px sans-serif';
       ctx.textBaseline = 'top';
       ctx.textAlign = 'left';
-      for (const s of series) {
+      for (const s of drawn) {
         ctx.fillStyle = s.color;
         ctx.fillRect(lx, 4, 12, 12);
         ctx.fillStyle = '#e6edf3';
@@ -1108,15 +1155,23 @@
       ctx.fillText(last.toLocaleDateString('en', { month: 'short', day: 'numeric' }), x(last), pad.top + plotH + 6);
     }
 
-    // Info text
-    const mainSeries = series[0];
+    // Info text: the dates, change and latest value are those of the first drawn series, which is named when
+    // there are several (series can differ in length)
+    const mainSeries = drawn[0];
     const latest = mainSeries.points[mainSeries.points.length - 1];
     const first = mainSeries.points[0];
-    const rawDelta = latest.v - first.v;
-    const delta = isAttainment ? Math.round(rawDelta * 10) / 10 : rawDelta;
+    const delta = Math.round((latest.v - first.v) * 100) / 100;
     const arrow = delta > 0 ? '\u2191' : (delta < 0 ? '\u2193' : '\u2192');
-    const flagLabel = isCombined ? '' : (isAttainment ? ' (targets met)' : ` (${selectedFlags.join('+')})`);
+    const flagLabel = isAttainment ? ' (targets met)'
+      : (linesMode || !isCombined ? ` (${drawn.map(s => s.flag).join(', ')})` : '');
+    const change = linesMode
+      ? `${delta > 0 ? '+' : ''}${delta.toLocaleString()} ${mainSeries.flag}, latest ${latest.v.toLocaleString()}`
+      : `${delta > 0 ? '+' : ''}${delta}% change${drawn.length > 1 ? ` in ${mainSeries.flag}` : ''}, latest ${latest.v}%`;
+    const notes = [
+      missing.length > 0 ? `no history yet for ${missing.join(', ')}` : null,
+      linesRequested && isAttainment ? 'Targets met has no line counts' : null
+    ].filter(n => n != null).map(n => ` \u2014 ${n}`).join('');
     document.getElementById('trend-info').textContent =
-      `${mainSeries.points.length} data points${flagLabel} \u2014 ${first.t.toLocaleDateString()} to ${latest.t.toLocaleDateString()} \u2014 ${arrow} ${delta > 0 ? '+' : ''}${delta}% change`;
+      `${mainSeries.points.length} data points${flagLabel} \u2014 ${first.t.toLocaleDateString()} to ${latest.t.toLocaleDateString()} \u2014 ${arrow} ${change}${notes}`;
   }
 })();

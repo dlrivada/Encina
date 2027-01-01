@@ -54,7 +54,7 @@ public static class UnitOfWorkErrors
     {
         const string message = "A transaction is already active. Commit or rollback the existing transaction before starting a new one.";
 
-        return EncinaErrors.Create(TransactionAlreadyActiveCode, message);
+        return EncinaErrors.Create(TransactionAlreadyActiveCode, ErrorCategory.Internal, message);
     }
 
     /// <summary>
@@ -72,7 +72,7 @@ public static class UnitOfWorkErrors
             ["Operation"] = operation
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(NoActiveTransactionCode, message, details: details);
+        return EncinaErrors.Create(NoActiveTransactionCode, ErrorCategory.Internal, message, details: details);
     }
 
     /// <summary>
@@ -91,7 +91,8 @@ public static class UnitOfWorkErrors
             ["ExceptionType"] = exception.GetType().FullName
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(SaveChangesFailedCode, message, exception, details);
+        // pending decision (#3737 D17: split the concurrency cause from the store failure, then Conflict for the concurrency code; see #4811)
+        return EncinaErrors.Create(SaveChangesFailedCode, ErrorCategory.Internal, message, exception, details);
     }
 
     /// <summary>
@@ -117,7 +118,8 @@ public static class UnitOfWorkErrors
             ["ConflictingEntities"] = entityList
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(SaveChangesFailedCode, message, exception, details);
+        // pending decision (#3737 D17: split the concurrency cause from the store failure, then Conflict for the concurrency code; see #4811)
+        return EncinaErrors.Create(SaveChangesFailedCode, ErrorCategory.Internal, message, exception, details);
     }
 
     /// <summary>
@@ -172,7 +174,8 @@ public static class UnitOfWorkErrors
             }
         }
 
-        return EncinaErrors.Create(SaveChangesFailedCode, message, exception, detailsBuilder.ToImmutableDictionary());
+        // pending decision (#3737 D17: split the concurrency cause from the store failure, then Conflict for the concurrency code; see #4811)
+        return EncinaErrors.Create(SaveChangesFailedCode, ErrorCategory.Internal, message, exception, detailsBuilder.ToImmutableDictionary());
     }
 
     /// <summary>
@@ -191,7 +194,7 @@ public static class UnitOfWorkErrors
             ["ExceptionType"] = exception.GetType().FullName
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(CommitFailedCode, message, exception, details);
+        return EncinaErrors.Create(CommitFailedCode, ErrorCategory.Internal, message, exception, details);
     }
 
     /// <summary>
@@ -210,7 +213,7 @@ public static class UnitOfWorkErrors
             ["ExceptionType"] = exception.GetType().FullName
         }.ToImmutableDictionary();
 
-        return EncinaErrors.Create(TransactionStartFailedCode, message, exception, details);
+        return EncinaErrors.Create(TransactionStartFailedCode, ErrorCategory.Internal, message, exception, details);
     }
 
     /// <summary>

@@ -37,7 +37,6 @@ public class TenancyAspNetCoreOptionsTests
 
         // Assert
         options.Enabled.ShouldBeTrue();
-        options.ClaimType.ShouldBe("tenant_id");
         options.Priority.ShouldBe(110);
     }
 

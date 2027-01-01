@@ -9,6 +9,10 @@ public sealed class ParallelWhenAllDispatchStrategyTests
 {
     private sealed record TestNotification(int Value) : INotification;
 
+    private static readonly object?[] HandlerCodes = ["test.error.Handler1", "test.error.Handler2"];
+    private static readonly object?[] UnknownCodes = ["encina.unknown", "encina.unknown"];
+    private static readonly string[] EntryKeys = ["handler", "code"];
+
     [Fact]
     public async Task DispatchAsync_WithEmptyHandlers_ReturnsSuccess()
     {
@@ -296,7 +300,39 @@ public sealed class ParallelWhenAllDispatchStrategyTests
     }
 
     [Fact]
-    public async Task DispatchAsync_AggregateError_ErrorsEntriesCarryHandlerCodeAndMessage()
+    public async Task DispatchAsync_AggregateError_CarriesInnerCodesInOrderAndNoInnerMessage()
+    {
+        var strategy = new ParallelWhenAllDispatchStrategy();
+        var handlers = new object[] { new TestHandler("Handler1"), new TestHandler("Handler2") };
+
+        var result = await strategy.DispatchAsync(
+            handlers,
+            new TestNotification(10),
+            (h, _, _) =>
+            {
+                var name = ((TestHandler)h).Name;
+                return Task.FromResult(Left<EncinaError, Unit>(
+                    EncinaErrors.Create($"test.error.{name}", $"secret-{name}")));
+            },
+            CancellationToken.None);
+
+        var error = result.LeftAsEnumerable().First();
+        var details = error.GetEncinaDetails();
+        var serialized = System.Text.Json.JsonSerializer.Serialize(details);
+
+        error.Message.ShouldNotContain("secret-");
+        serialized.ShouldNotContain("secret-");
+        var entries = details["errors"].ShouldBeAssignableTo<List<Dictionary<string, object?>>>()!;
+        entries.Select(e => e["code"]).ShouldBe(HandlerCodes);
+        foreach (var entry in entries)
+        {
+            entry.Keys.ShouldBe(EntryKeys, ignoreOrder: true);
+            entry["handler"].ShouldBe(typeof(TestHandler).FullName);
+        }
+    }
+
+    [Fact]
+    public async Task DispatchAsync_AggregateError_CodelessInnerErrorUsesUnknownCodeAndNoMessage()
     {
         var strategy = new ParallelWhenAllDispatchStrategy();
         var handlers = new object[] { new TestHandler("Handler1"), new TestHandler("Handler2") };
@@ -305,24 +341,15 @@ public sealed class ParallelWhenAllDispatchStrategyTests
             handlers,
             new TestNotification(10),
             (h, _, _) => Task.FromResult(Left<EncinaError, Unit>(
-                EncinaErrors.Create("test.error", $"Error from {((TestHandler)h).Name}"))),
+                EncinaError.New($"secret-{((TestHandler)h).Name}"))),
             CancellationToken.None);
 
         var error = result.LeftAsEnumerable().First();
         var details = error.GetEncinaDetails();
+
+        System.Text.Json.JsonSerializer.Serialize(details).ShouldNotContain("secret-");
         var entries = details["errors"].ShouldBeAssignableTo<List<Dictionary<string, object?>>>()!;
-
-        entries.Count.ShouldBe(2);
-        foreach (var entry in entries)
-        {
-            entry.Count.ShouldBe(3);
-            entry["handler"].ShouldBe(typeof(TestHandler).FullName);
-            entry["code"].ShouldBe("test.error");
-        }
-
-        entries.Select(e => e["message"]).ShouldBe(
-            new object?[] { "Error from Handler1", "Error from Handler2" },
-            ignoreOrder: true);
+        entries.Select(e => e["code"]).ShouldBe(UnknownCodes);
     }
 
     private sealed record TestHandler(string Name);

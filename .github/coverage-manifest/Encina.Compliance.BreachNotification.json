@@ -1,10 +1,11 @@
 {
   "package": "Encina.Compliance.BreachNotification",
   "generated": "2026-03-27T12:05:17Z",
-  "totalFiles": 45,
+  "totalFiles": 47,
   "targets": {
     "contract": 15,
     "guard": 20,
+    "integration": 67,
     "property": 15,
     "unit": 70
   },
@@ -23,7 +24,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 0,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "Public interface that declares members with no bodies, so it holds no executable statement.",
+        "guard": "Public interface that declares members with no bodies, so no method or constructor with a body takes a reference-type parameter."
+      }
     },
     "Abstractions/IBreachNotificationService.cs": {
       "defaultTests": [
@@ -31,7 +40,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 0,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "Public interface that declares members with no bodies, so it holds no executable statement.",
+        "guard": "Public interface that declares members with no bodies, so no method or constructor with a body takes a reference-type parameter."
+      }
     },
     "Abstractions/IBreachNotifier.cs": {
       "defaultTests": [
@@ -55,7 +72,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "Unit tests set and read the attribute's event type, so its only executable line runs (measured 100%).",
+        "guard": "The attribute declares no constructor parameter and no method parameter, so a guard test has no argument to check."
+      }
     },
     "BreachDeadlineMonitorService.cs": {
       "defaultTests": [
@@ -63,7 +88,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 95,
+        "guard": 15
+      },
+      "justifications": {
+        "unit": "The monitoring cycle, per-breach publishing, the publish time bound, failure logging and cancellation are all driven through a real Host with a fake clock, so nearly every line is reachable (measured 99.1%).",
+        "guard": "Guard tests reach the constructor null checks and the argument check and completed-publish path of the internal WaitWithinBoundAsync; the monitoring cycle runs inside the hosted loop and is covered by the unit flag."
+      }
     },
     "BreachDetectionPipelineBehavior.cs": {
       "defaultTests": [
@@ -72,7 +105,19 @@
         "contract"
       ],
       "defaultRule": "*PipelineBehavior.cs",
-      "reason": "Mediator pipeline with mockeable next delegate"
+      "reason": "Mediator pipeline with mockeable next delegate",
+      "targets": {
+        "unit": 100,
+        "guard": 17,
+        "contract": 60,
+        "integration": 67
+      },
+      "justifications": {
+        "unit": "Every branch of Handle, enforcement, failed detection rules, cancellation and recording, including the tenant of the request passed to RecordBreachAsync, is driven by the unit tests (measured 100%).",
+        "guard": "Guard tests reach the constructor null checks and the request null check; the rest of Handle needs a detector and a service that the guard tests do not set up (measured 18.2%).",
+        "contract": "Contract tests instantiate the behavior and check its pipeline contract on the passthrough paths and on the failed detection rule path in Block mode (measured 60.6%).",
+        "integration": "The end-to-end tests on PostgreSQL through Marten drive the detection and recording path of the pipeline behavior, including one failed rule beside a detecting one (measured 69.7%)."
+      }
     },
     "BreachNotificationErrors.cs": {
       "defaultTests": [
@@ -84,7 +129,7 @@
         "unit": 100
       },
       "justifications": {
-        "unit": "Every error factory is called by the compliance category tests and the existing error tests, asserting code, category and status (measured 100%)."
+        "unit": "Every error factory is called by the compliance category tests, the existing error tests or, for DetectionRulesFailed, the pipeline behavior unit tests, asserting code or details, and the internal AsPermanent copy of a detector error is exercised through the behavior by BreachPostHandlerErrorClassificationTests, asserting code, category, message, details and cause (measured 100%)."
       }
     },
     "BreachNotificationMartenExtensions.cs": {
@@ -100,7 +145,13 @@
         "unit"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO — defaults verification"
+      "reason": "Configuration POCO — defaults verification",
+      "targets": {
+        "unit": 100
+      },
+      "justifications": {
+        "unit": "Unit tests assert the defaults, the tenant requirement option and drive the fluent detection rule registration, including the duplicate type (measured 100%)."
+      }
     },
     "BreachNotificationOptionsValidator.cs": {
       "defaultTests": [
@@ -125,7 +176,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 19
+      },
+      "justifications": {
+        "unit": "Unit tests drive every rule outcome (breach, none, Left, exception and cancellation) and the registration members (measured 100%).",
+        "guard": "Guard tests reach the constructor, DetectAsync and RegisterDetectionRule null checks; rule evaluation needs rules that belong to unit tests (measured 19.7%)."
+      }
     },
     "Detection/Rules/AnomalousQueryPatternRule.cs": {
       "defaultTests": [
@@ -133,7 +192,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 17
+      },
+      "justifications": {
+        "unit": "Unit tests drive the rule with an event of its type and with an event of another type, so every line runs (measured 100%).",
+        "guard": "Guard tests reach the logger null check of the constructor and the event null check of EvaluateAsync; the evaluation itself needs no argument check and belongs to unit tests (measured 17.9%)."
+      }
     },
     "Detection/Rules/MassDataExfiltrationRule.cs": {
       "defaultTests": [
@@ -141,7 +208,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 17
+      },
+      "justifications": {
+        "unit": "Unit tests drive the rule with an event of its type and with an event of another type, so every line runs (measured 100%).",
+        "guard": "Guard tests reach the logger null check of the constructor and the event null check of EvaluateAsync; the evaluation itself needs no argument check and belongs to unit tests (measured 17.9%)."
+      }
     },
     "Detection/Rules/PrivilegeEscalationRule.cs": {
       "defaultTests": [
@@ -157,7 +232,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 17
+      },
+      "justifications": {
+        "unit": "Unit tests drive the rule with an event of its type and with an event of another type, so every line runs (measured 100%).",
+        "guard": "Guard tests reach the logger null check of the constructor and the event null check of EvaluateAsync; the evaluation itself needs no argument check and belongs to unit tests (measured 17.9%)."
+      }
     },
     "Detection/SecurityEventFactory.cs": {
       "defaultTests": [
@@ -173,12 +256,26 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 46,
+        "guard": 12
+      },
+      "justifications": {
+        "unit": "Unit tests reach only the static meter and counter initializers: no production code calls the activity helpers or the outcome recorders of this file, so the service and pipeline paths cannot reach them (measured 46.2%).",
+        "guard": "Guard tests call the three outcome recorders with a null activity, their valid input; no member of the file validates an argument, and the activity helpers have no production caller (measured 12.5%)."
+      }
     },
     "Diagnostics/BreachNotificationLogMessages.cs": {
       "defaultTests": [],
       "defaultRule": "*LogMessages.cs",
-      "reason": "Source-generated [LoggerMessage] delegates"
+      "reason": "Source-generated [LoggerMessage] delegates",
+      "targets": {
+        "unit": 0
+      },
+      "justifications": {
+        "unit": "Internal static class of [LoggerMessage] partial method declarations with no bodies; the generated bodies are attributed to the generator output, not to this file."
+      }
     },
     "Events/BreachNotificationEvents.cs": {
       "defaultTests": [
@@ -211,6 +308,22 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks"
+    },
+    "Model/BreachDetectionResult.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*Result.cs",
+      "reason": "Result type",
+      "targets": {
+        "unit": 100,
+        "guard": 45
+      },
+      "justifications": {
+        "unit": "Unit tests read the breaches, the failed rule names and HasFailedRules of results with and without failures (measured 100%).",
+        "guard": "Guard tests reach the two null checks of the constructor; the property members need a valid result, which belongs to unit tests (measured 45.5%)."
+      }
     },
     "Model/BreachRecord.cs": {
       "defaultTests": [
@@ -358,7 +471,31 @@
         "guard"
       ],
       "defaultRule": "*Extensions.cs",
-      "reason": "ServiceCollection extensions with conditional registration"
+      "reason": "ServiceCollection extensions with conditional registration",
+      "targets": {
+        "unit": 94,
+        "guard": 76
+      },
+      "justifications": {
+        "unit": "Unit tests run the registration with and without tenancy, the health check and the deadline monitor branches (measured 94.1%).",
+        "guard": "Guard tests call the registration with a null service collection and with default options, which runs the unconditional registrations; the conditional branches belong to unit tests (measured 76.4%)."
+      }
+    },
+    "Services/BreachTenantScope.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Tenant resolution rules of the breach service",
+      "targets": {
+        "guard": 91,
+        "unit": 100
+      },
+      "justifications": {
+        "guard": "Guard tests reach the constructor null checks and the accept and refuse paths of the tenant resolution; only the logged opt-out branch is left to unit tests (measured 91.2%).",
+        "unit": "Unit tests drive every branch: agreeing, contradicting, missing and opted-out tenants (measured 100%)."
+      }
     },
     "Services/DefaultBreachNotificationService.cs": {
       "defaultTests": [
@@ -366,7 +503,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "guard": 15,
+        "unit": 96
+      },
+      "justifications": {
+        "guard": "Guard tests reach the constructor null checks and record one breach with a null tenant; the other operations validate no argument themselves (the aggregate does), so their paths belong to unit tests (measured 15.1%).",
+        "unit": "Unit tests drive each of the six transitions against substituted repositories (success, save Left, rejected command, and load and save exceptions), the reads and their service-error paths (measured 96.8%); uncovered are the service-error catch of RecordBreach and query predicates that a substituted read-model repository never invokes."
+      }
     }
   }
 }

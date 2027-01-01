@@ -24,7 +24,6 @@ public sealed class DefaultLegalHoldServiceGuardTests
     private readonly IRetentionRecordService _retentionRecordService =
         Substitute.For<IRetentionRecordService>();
 
-    private readonly ICacheProvider _cache = Substitute.For<ICacheProvider>();
     private readonly TimeProvider _timeProvider = TimeProvider.System;
 
     private readonly ILogger<DefaultLegalHoldService> _logger =
@@ -43,7 +42,6 @@ public sealed class DefaultLegalHoldServiceGuardTests
             _readModelRepository,
             _recordReadModelRepository,
             _retentionRecordService,
-            _cache,
             _timeProvider,
             _logger);
 
@@ -61,7 +59,6 @@ public sealed class DefaultLegalHoldServiceGuardTests
             null!,
             _recordReadModelRepository,
             _retentionRecordService,
-            _cache,
             _timeProvider,
             _logger);
 
@@ -79,7 +76,6 @@ public sealed class DefaultLegalHoldServiceGuardTests
             _readModelRepository,
             null!,
             _retentionRecordService,
-            _cache,
             _timeProvider,
             _logger);
 
@@ -97,29 +93,10 @@ public sealed class DefaultLegalHoldServiceGuardTests
             _readModelRepository,
             _recordReadModelRepository,
             null!,
-            _cache,
             _timeProvider,
             _logger);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("retentionRecordService");
-    }
-
-    /// <summary>
-    /// Verifies that the constructor throws ArgumentNullException when cache is null.
-    /// </summary>
-    [Fact]
-    public void Constructor_NullCache_ThrowsArgumentNullException()
-    {
-        var act = () => new DefaultLegalHoldService(
-            _repository,
-            _readModelRepository,
-            _recordReadModelRepository,
-            _retentionRecordService,
-            null!,
-            _timeProvider,
-            _logger);
-
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("cache");
     }
 
     /// <summary>
@@ -133,7 +110,6 @@ public sealed class DefaultLegalHoldServiceGuardTests
             _readModelRepository,
             _recordReadModelRepository,
             _retentionRecordService,
-            _cache,
             null!,
             _logger);
 
@@ -151,11 +127,37 @@ public sealed class DefaultLegalHoldServiceGuardTests
             _readModelRepository,
             _recordReadModelRepository,
             _retentionRecordService,
-            _cache,
             _timeProvider,
             null!);
 
         Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
+    }
+
+    #endregion
+
+    #region LiftHoldAsync Guards
+
+    /// <summary>
+    /// Verifies that lifting a hold without naming the releasing user returns an error and loads nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task LiftHoldAsync_MissingReleasedByUserId_ReturnsInvalidParameter(string? releasedByUserId)
+    {
+        var sut = new DefaultLegalHoldService(
+            _repository,
+            _readModelRepository,
+            _recordReadModelRepository,
+            _retentionRecordService,
+            _timeProvider,
+            _logger);
+
+        var result = await sut.LiftHoldAsync(Guid.NewGuid(), releasedByUserId!);
+
+        result.IsLeft.ShouldBeTrue();
+        _repository.ReceivedCalls().ShouldBeEmpty();
     }
 
     #endregion

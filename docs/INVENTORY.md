@@ -2414,7 +2414,7 @@ Either<ValidationError, User> result = userSchema.Parse(input);
 - [Always-Valid Domain Model - Enterprise Craftsmanship](https://enterprisecraftsmanship.com/posts/always-valid-domain-model/)
 - [Zod - TypeScript-first schema validation](https://github.com/colinhacks/zod)
 - [FluentValidation Localization](https://docs.fluentvalidation.net/en/latest/localization.html)
-- [Rethinking MediatR Validation](https://goatreview.com/rethinking-mediatr-pipeline-validation-pattern/)
+- Rethinking MediatR Validation (site no longer available)
 
 ---
 
@@ -3934,7 +3934,7 @@ The `Encina.NBomber` project provides comprehensive load testing infrastructure 
 
 ```bash
 # Database load tests
-dotnet run --project tests/Encina.NBomber -- --scenario db-uow --provider efcore-sqlite
+dotnet run --project tests/Encina.NBomber -- --scenario db-uow --provider efcore-postgresql
 
 # Messaging load tests
 dotnet run --project tests/Encina.NBomber -- --scenario messaging --messaging-feature InMemoryBus
@@ -3955,7 +3955,7 @@ Load tests run via `.github/workflows/load-tests.yml`:
 
 | Job | Schedule | Matrix |
 |-----|----------|--------|
-| `run-database-load-tests` | Weekly (Sat 2:00 AM UTC) | efcore-sqlite, efcore-sqlserver, efcore-postgresql, efcore-mysql |
+| `run-database-load-tests` | Weekly (Sat 2:00 AM UTC) | efcore-sqlserver, efcore-postgresql, efcore-mysql |
 | `run-messaging-load-tests` | Weekly | InMemoryBus, Dispatcher |
 | `run-caching-load-tests` | Weekly | memory, redis, hybrid |
 | `run-locking-load-tests` | Weekly | inmemory, redis, sqlserver |
@@ -5913,7 +5913,7 @@ Basado en investigación exhaustiva de GDPR Articles 5-49, NIS2 Directive (EU 20
 
 - `ConsentAggregate` event-sourced aggregate con `Grant()`, `Withdraw()`, `Expire()`, `Renew()`, `ChangeVersion()`, `ProvideReconsent()`
 - `IConsentService` CQRS service con `GrantConsentAsync`, `WithdrawConsentAsync`, `RenewConsentAsync`, `ProvideReconsentAsync`, `GetConsentAsync`, `GetConsentBySubjectAndPurposeAsync`, `GetAllConsentsAsync`, `HasValidConsentAsync`, `GetConsentHistoryAsync`
-- `DefaultConsentService` implementación con cache-aside pattern via `ICacheProvider`
+- `DefaultConsentService` implementation reading every consent from the Marten inline projection (no cache, #4953)
 - `IConsentValidator` con `ValidateAsync(subjectId, requiredPurposes)` → `ConsentValidationResult` (Valid/Invalid/ValidWithWarnings)
 - 6 domain events: `ConsentGranted`, `ConsentWithdrawn`, `ConsentExpired`, `ConsentRenewed`, `ConsentVersionChanged`, `ConsentReconsentProvided`
 - `ConsentProjection` Marten projection transforming events to `ConsentReadModel`
@@ -6054,12 +6054,12 @@ Basado en investigación exhaustiva de GDPR Articles 5-49, NIS2 Directive (EU 20
 - ✅ 7 Domain Events: `BreachDetected`, `BreachAssessed`, `BreachReportedToDPA`, `BreachNotifiedToSubjects`, `BreachPhasedReportAdded`, `BreachContained`, `BreachClosed`
 - ✅ `BreachProjection` — Marten inline projection → `BreachReadModel` (CQRS query-side)
 - ✅ `IBreachNotificationService` — CQRS service interface (7 commands + 5 queries) via `IAggregateRepository` + `IReadModelRepository`
-- ✅ `DefaultBreachNotificationService` — cache-aside pattern con `ICacheProvider`, 72-hour deadline tracking
+- ✅ `DefaultBreachNotificationService` — reads `BreachReadModel` directly (no caching), 72-hour deadline tracking
 - ✅ `IBreachDetector` con `DetectAsync` y `RegisterDetectionRule` para detección extensible (preservado)
 - ✅ `IBreachNotifier` con `NotifyAuthorityAsync` y `NotifyDataSubjectsAsync` (preservado)
 - ✅ `IBreachDetectionRule` con 4 reglas integradas: `UnauthorizedAccessRule`, `MassDataExfiltrationRule`, `PrivilegeEscalationRule`, `AnomalousQueryPatternRule` (preservado)
 - ✅ `BreachDetectionPipelineBehavior<TRequest, TResponse>` con `[BreachMonitored]` attribute y modos Block/Warn/Disabled (preservado)
-- ✅ `BreachNotificationOptions` con thresholds configurables, alert hours, auto-notify, enforcement mode
+- ✅ `BreachNotificationOptions` con alert hours, auto-notify, enforcement mode
 - ✅ `BreachNotificationErrors` con 14 error codes estructurados (`breach.detected`, `breach.not_found`, etc.)
 - ✅ `BreachNotificationMartenExtensions.AddBreachNotificationAggregates()` — registro Marten DI
 - ✅ OpenTelemetry: ActivitySource + Meter (7 counters + 2 histograms) + 14 structured log events (EventId 8700–8799)

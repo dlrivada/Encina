@@ -260,7 +260,7 @@ public static class ConsentErrors
     public static EncinaError InvalidStateTransition(string from, string to) =>
         EncinaErrors.Create(
             code: InvalidStateTransitionCode,
-            category: ErrorCategory.Internal, // pending decision (#3733 D39: narrow the catch to the domain command, then Conflict; see #4689)
+            category: ErrorCategory.Conflict,
             message: $"Invalid consent state transition from '{from}' to '{to}'.",
             details: new Dictionary<string, object?>
             {

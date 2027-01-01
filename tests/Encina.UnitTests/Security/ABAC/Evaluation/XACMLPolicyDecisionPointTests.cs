@@ -763,7 +763,7 @@ public sealed class XACMLPolicyDecisionPointTests
         decision.Effect.ShouldBe(Effect.Indeterminate);
         decision.Status!.StatusMessage.ShouldNotBeNull();
         decision.Status.StatusMessage!.ShouldNotContain(Sentinel);
-        var record = logger.Collector.GetSnapshot().Single(r => r.Id.Id == 9092);
+        var record = logger.Collector.GetSnapshot().Single(r => r.Id.Id == 51642);
         record.Message.ShouldContain("store.down");
         record.Message.ShouldContain(source);
         logger.Collector.GetSnapshot().ShouldAllBe(r => !r.Message.Contains(Sentinel, StringComparison.Ordinal));
@@ -781,7 +781,7 @@ public sealed class XACMLPolicyDecisionPointTests
 
         decision.Effect.ShouldBe(Effect.Indeterminate);
         decision.Status!.StatusMessage!.ShouldNotContain(Sentinel);
-        var record = logger.Collector.GetSnapshot().Single(r => r.Id.Id == 9093);
+        var record = logger.Collector.GetSnapshot().Single(r => r.Id.Id == 51643);
         record.Exception.ShouldNotBeNull();
         record.Exception!.ToString().ShouldNotContain(Sentinel);
         record.Message.ShouldNotContain(Sentinel);

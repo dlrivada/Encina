@@ -25,11 +25,19 @@ public sealed class RoutingSlipResult<TData>
     /// <summary>
     /// Gets the number of steps that were dynamically added during execution.
     /// </summary>
+    /// <remarks>
+    /// Removing a step and inserting one counts as one of each. Changes made by the completion
+    /// handler are not counted.
+    /// </remarks>
     public int StepsAdded { get; }
 
     /// <summary>
     /// Gets the number of steps that were skipped or removed.
     /// </summary>
+    /// <remarks>
+    /// Removing a step and inserting one counts as one of each. Changes made by the completion
+    /// handler are not counted.
+    /// </remarks>
     public int StepsRemoved { get; }
 
     /// <summary>

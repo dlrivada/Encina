@@ -47,6 +47,28 @@ public sealed class InstrumentedShardRouterGuardTests
     }
 
     [Fact]
+    public void GetShardConnectionString_NullShardId_IsForwardedToTheInnerRouterWithoutThrowing()
+    {
+        var inner = Substitute.For<IShardRouter>();
+        var sut = new InstrumentedShardRouter(inner, CreateMetrics(), "hash");
+
+        Should.NotThrow(() => sut.GetShardConnectionString(null!));
+
+        inner.Received(1).GetShardConnectionString(null!);
+    }
+
+    [Fact]
+    public void GetAllShardIds_ReturnsTheInnerRoutersList()
+    {
+        var inner = Substitute.For<IShardRouter>();
+        IReadOnlyList<string> ids = ["shard-1"];
+        inner.GetAllShardIds().Returns(ids);
+        var sut = new InstrumentedShardRouter(inner, CreateMetrics(), "hash");
+
+        sut.GetAllShardIds().ShouldBeSameAs(ids);
+    }
+
+    [Fact]
     public void GenericConstructor_NullInner_ThrowsArgumentNullException()
     {
         var baseRouter = new InstrumentedShardRouter(Substitute.For<IShardRouter>(), CreateMetrics(), "hash");

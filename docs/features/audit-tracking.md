@@ -212,6 +212,16 @@ public async Task<Order> CreateOrderAsync(CreateOrderRequest request)
 }
 ```
 
+**Notes**
+
+- `UseAuditing` alone attaches `AuditInterceptor` to the context registered with `AddDbContext`, `AddDbContextPool` or `AddDbContextFactory`, in any registration order, with the options of that context type. Do not call `AddInterceptors` for it yourself: if your own `AddDbContext` configuration runs after `AddEncinaEntityFrameworkCore` and attaches an interceptor of the same type, EF Core can run it twice.
+- The host fails at start, with a message that names `UseAuditing`, when the interceptor is not in the resolved options of the context type given to `AddEncinaEntityFrameworkCore`. For `AddDbContext<TService, TImplementation>`, pass the implementation type. The check is a hosted service, so it runs only in a host that runs hosted services. If the options cannot be built at start, it logs one warning and does not stop the host.
+- `AuditingOptions.LogChangesToStore` (writing entity changes to the audit log store) is rejected at host start for now (by the same hosted service, so only in a host that runs hosted services): the audit log write is being reworked in #2477. Do not enable it yet: the `LogChangesToStore` row and sample in "Configuration Options", the FAQ and "Audit Log Storage" below mark it as rejected until that lands.
+- Contexts that Encina builds itself in the tenant, sharding and reference-table factories (`TenantDbContextFactory`, `ShardedDbContextFactory`, `ShardedReadWriteDbContextFactory`, `ReferenceTableStoreFactoryEF`) do not get the interceptor (#5714).
+- The host start check proves that an `AuditInterceptor` is attached to the context, not which options it carries. An interceptor you attach yourself (for example one resolved from the container, which has the options of the first `AddEncinaEntityFrameworkCore` registration) keeps its own options. Let Encina attach it.
+- With no user in the ambient request context, `CreatedBy` (on add) and `ModifiedBy` (on modify) are set to null; they never keep a value from an earlier operation.
+- Interceptor order: when Encina attaches both, the audit interceptor runs before the soft delete interceptor.
+
 ### Non-EF Core Approach (Dapper/ADO.NET/MongoDB)
 
 **Option A: Automatic via Repository (Recommended)**
@@ -426,7 +436,7 @@ entity.WithAuditRestore();
 | `TrackModifiedAt` | `bool` | `true` | Track modification timestamps |
 | `TrackModifiedBy` | `bool` | `true` | Track modifier user ID |
 | `LogAuditChanges` | `bool` | `false` | Log audit changes (debug) |
-| `LogChangesToStore` | `bool` | `false` | Persist audit entries to IAuditLogStore |
+| `LogChangesToStore` | `bool` | `false` | Persist audit entries to IAuditLogStore (rejected at host start until the audit log write of #2477 lands) |
 
 ### Example Configuration
 
@@ -441,13 +451,13 @@ services.AddEncinaEntityFrameworkCore<AppDbContext>(config =>
         TrackCreatedBy = true,
         TrackModifiedAt = true,
         TrackModifiedBy = true,
-        LogAuditChanges = false,  // Enable for debugging
-        LogChangesToStore = true  // Enable for full audit trail
+        LogAuditChanges = false   // Enable for debugging
+        // LogChangesToStore: rejected at host start until #2477 lands
     };
 });
 
 // Register audit log store for detailed history
-// Option 1: Use built-in database-backed store (recommended for production)
+// Option 1: Use built-in database-backed store (recommended for production; the interceptor does not write to it until #2477 lands)
 config.UseAuditLogStore = true;  // Auto-registers AuditLogStoreEF
 
 // Option 2: Use InMemoryAuditLogStore for TESTING ONLY
@@ -645,14 +655,14 @@ Encina provides persistent database-backed `IAuditLogStore` implementations for 
 - **ADO.NET**: `AuditLogStoreADO` - provider-specific implementations for all 3 databases
 - **MongoDB**: `AuditLogStoreMongoDB` - with optimized indexes for efficient history lookups
 
-Enable persistent audit logging:
+Register the store (the interceptor does not write entity changes to it until the audit log write of #2477 lands):
 
 ```csharp
 // EF Core
 services.AddEncinaEntityFrameworkCore<AppDbContext>(config =>
 {
     config.UseAuditing = true;
-    config.AuditingOptions.LogChangesToStore = true;
+    // config.AuditingOptions.LogChangesToStore = true;  // rejected at host start until #2477 lands
     config.UseAuditLogStore = true;  // Registers AuditLogStoreEF
 });
 
@@ -707,6 +717,8 @@ services.AddScoped<IRequestContext, HttpRequestContext>();
 ---
 
 ## Audit Log Storage
+
+> Writing entity changes to these stores through `AuditingOptions.LogChangesToStore` is rejected at host start until the audit log write of #2477 lands. The stores below are available, but the interceptor does not persist entries to them yet.
 
 ### Current Implementations
 
@@ -915,7 +927,7 @@ services.AddEncinaAudit(options =>
 });
 ```
 
-**Failure behavior (fail closed):** `IOperationAuditEntryFactory.Create(...)` (both overloads) returns `Either<EncinaError, OperationAuditEntry>`. When the masker, the redactor or the serializer fails, `DefaultOperationAuditEntryFactory` catches the exception at its boundary and returns a Left with code `audit.masking_failed` (`OperationAuditErrors.MaskingFailedCode`; details `requestType` and `cause`, the exception type name, never a message) and builds no entry. `AuditPipelineBehavior` propagates that Left as the request's result when `OperationAuditOptions.FailureMode` is `OperationAuditFailureMode.FailClosed` (the default); under `BestEffort` it only logs it (EventId 5000, the error code). In both cases nothing is stored. In both failure modes the masking failure is also logged with EventId 5012 (the error code and the cause exception type, never a message) and counted by the `operation_audit.masking_failures.total` counter on the `Encina.OperationAudit` meter, with the tags `error_code` and `request_type`. A custom `IOperationAuditEntryFactory` must return the `Either`; a Left means nothing is stored. `DefaultSensitiveDataRedactor` and the `IPiiMasker` implementations still throw on malformed JSON or a masking failure, as the `IPiiMasker` contract says, instead of returning the unmasked input.
+**Failure behavior (fail closed):** `IOperationAuditEntryFactory.Create(...)` (both overloads) returns `Either<EncinaError, OperationAuditEntry>`. When the masker, the redactor or the serializer fails, `DefaultOperationAuditEntryFactory` catches the exception at its boundary and returns a Left with code `audit.masking_failed` (`OperationAuditErrors.MaskingFailedCode`; details `requestType` and `cause`, the exception type name, never a message) and builds no entry. `AuditPipelineBehavior` propagates that Left as the request's result when `OperationAuditOptions.FailureMode` is `OperationAuditFailureMode.FailClosed` (the default); under `BestEffort` it only logs it (EventId 50200, the error code). In both cases nothing is stored. In both failure modes the masking failure is also logged with EventId 50212 (the error code and the cause exception type, never a message) and counted by the `operation_audit.masking_failures.total` counter on the `Encina.OperationAudit` meter, with the tags `error_code` and `request_type`. A custom `IOperationAuditEntryFactory` must return the `Either`; a Left means nothing is stored. `DefaultSensitiveDataRedactor` and the `IPiiMasker` implementations still throw on malformed JSON or a masking failure, as the `IPiiMasker` contract says, instead of returning the unmasked input.
 
 #### Troubleshooting: the host stops at startup
 
@@ -933,7 +945,7 @@ services.AddSingleton<IPiiMasker, DefaultSensitiveDataRedactor>();
 services.AddEncinaPII();
 ```
 
-The only opt-out is explicit. It registers `NullPiiMasker` and logs a Warning (EventId 5011) at every start:
+The only opt-out is explicit. It registers `NullPiiMasker` and logs a Warning (EventId 50211) at every start:
 
 ```csharp
 services.AddEncinaAudit(options => options.AllowUnmaskedPayloads = true);

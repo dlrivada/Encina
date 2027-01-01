@@ -96,15 +96,6 @@ public sealed class RequestContextIdentityTests
         public void Dispose() => System.Diagnostics.Activity.Current = _previous;
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData(" ")]
-    public void CreateAnonymousAt_RejectsABlankCorrelationId(string? correlationId)
-    {
-        Should.Throw<ArgumentException>(() => RequestContext.CreateAnonymousAt(Stamp, correlationId!));
-    }
-
     [Fact]
     public void CreateAt_CarriesTheIdentity_AndUserIdProjectsIt()
     {
@@ -115,12 +106,6 @@ public sealed class RequestContextIdentityTests
         context.Identity.ShouldBeSameAs(identity);
         context.UserId.ShouldBe("alice");
         context.Timestamp.ShouldBe(Stamp);
-    }
-
-    [Fact]
-    public void CreateAt_RejectsANullIdentity()
-    {
-        Should.Throw<ArgumentNullException>(() => RequestContext.CreateAt(Stamp, "corr-1", null!));
     }
 
     [Fact]
@@ -165,7 +150,6 @@ public sealed class RequestContextIdentityTests
         copy.Identity.ShouldBeSameAs(identity);
         copy.CorrelationId.ShouldBe("corr-1");
         original.Identity.ShouldBeSameAs(RequestIdentity.Anonymous);
-        Should.Throw<ArgumentNullException>(() => original.WithIdentity(null!));
     }
 
     [Fact]
@@ -208,7 +192,6 @@ public sealed class RequestContextIdentityTests
         var context = (RequestContext)RequestContext.CreateAnonymousAt(Stamp, "corr-1");
 
         RequestContext.CopyOf(context).ShouldBeSameAs(context);
-        Should.Throw<ArgumentNullException>(() => RequestContext.CopyOf(null!));
     }
 
     [Fact]

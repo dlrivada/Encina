@@ -30,7 +30,7 @@ try {
         "Budget (set $setOn, re-run -On for today)"
     } else { "Budget today ($($day.Name) of the week resetting Fri 03:00Z)" }
     $lines = @(
-        'Opus decides, sequences, explains dilemmas, merges; edits, issue/PR comments, gh batches, digests and long reads go to mechanical-fixer / Haiku / Sonnet / local model.',
+        'Opus decides and merges. Drafts, digests, summaries: local model first; approved comments/labels/closes: tools/ai/gh-post.ps1; edits: mechanical-fixer; long reads: Explore/Sonnet.',
         "${label}: started at $(Format-OrchestratorPercent $state.startPercent)%, stop order at $(Format-OrchestratorPercent $state.stopPercent)%, cap $(Format-OrchestratorPercent $state.capPercent)%; check usage before refilling slots.",
         'See CLAUDE.md "Orchestration and delegation".'
     )

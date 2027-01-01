@@ -184,7 +184,7 @@ public sealed class AuditPipelineBehaviorFailureModeTests
 
         result.IsRight.ShouldBeTrue();
         var warning = _logger.Collector.GetSnapshot().Single(r => r.Level == LogLevel.Warning);
-        warning.Id.Id.ShouldBe(5000);
+        warning.Id.Id.ShouldBe(50200);
         warning.Message.ShouldContain("audit.store.sentinel");
         warning.Message.ShouldNotContain(Sentinel);
     }
@@ -197,7 +197,7 @@ public sealed class AuditPipelineBehaviorFailureModeTests
         var result = await HandleAsync(CreateSut(OperationAuditFailureMode.BestEffort));
 
         result.IsRight.ShouldBeTrue();
-        _logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 5001 && r.Level == LogLevel.Warning);
+        _logger.Collector.GetSnapshot().ShouldContain(r => r.Id.Id == 50201 && r.Level == LogLevel.Warning);
         RedactedExceptionLogAssert.LoggedOnlyRedacted(_logger, Sentinel);
     }
 

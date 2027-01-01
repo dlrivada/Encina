@@ -1,10 +1,11 @@
 {
   "package": "Encina.Compliance.NIS2",
   "generated": "2026-03-27T12:05:17Z",
-  "totalFiles": 49,
+  "totalFiles": 50,
   "targets": {
     "contract": 15,
     "guard": 20,
+    "integration": 48,
     "property": 15,
     "unit": 70
   },
@@ -27,7 +28,15 @@
     "Abstractions/INIS2IncidentHandler.cs": {
       "defaultTests": [],
       "defaultRule": "^I[A-Z].*\\.cs$",
-      "reason": "Interfaces have no implementation to test"
+      "reason": "Interfaces have no implementation to test",
+      "targets": {
+        "unit": 0,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "Public interface that declares members with no bodies, so it holds no executable statement.",
+        "guard": "Public interface that declares members with no bodies, so no method or constructor with a body takes a reference-type parameter."
+      }
     },
     "Abstractions/INIS2MeasureEvaluator.cs": {
       "defaultTests": [],
@@ -95,7 +104,17 @@
         "guard"
       ],
       "defaultRule": "*Handler.cs",
-      "reason": "Handler with mockeable dependencies"
+      "reason": "Handler with mockeable dependencies",
+      "targets": {
+        "unit": 84,
+        "guard": 62,
+        "integration": 48
+      },
+      "justifications": {
+        "unit": "The handler runs with a mocked breach service and fake time, so the forwarding success, failure, timeout and cancellation paths are reachable.",
+        "guard": "Guard tests check the arguments of the handler methods and run each one with valid arguments; failure and cancellation behaviour is owned by the unit tests.",
+        "integration": "The integration tests forward incidents through Marten on PostgreSQL, including the incident and context tenant cases, and a failing one through a substitute breach service."
+      }
     },
     "DefaultSupplyChainSecurityValidator.cs": {
       "defaultTests": [
@@ -117,7 +136,13 @@
     "Diagnostics/NIS2LogMessages.cs": {
       "defaultTests": [],
       "defaultRule": "*LogMessages.cs",
-      "reason": "Source-generated [LoggerMessage] delegates"
+      "reason": "Source-generated [LoggerMessage] delegates",
+      "targets": {
+        "unit": 0
+      },
+      "justifications": {
+        "unit": "Internal static class of [LoggerMessage] partial method declarations with no bodies; the generated bodies are attributed to the generator output, not to this file."
+      }
     },
     "Evaluators/BusinessContinuityEvaluator.cs": {
       "defaultTests": [
@@ -244,7 +269,17 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 95,
+        "integration": 75
+      },
+      "justifications": {
+        "unit": "Unit tests construct incidents, set the tenant and read every computed deadline.",
+        "guard": "Guard tests build incidents with Create, read their members and the three computed deadlines, and report one through the incident handler, which reads TenantId.",
+        "integration": "The integration tests create incidents, set the tenant and forward them; they do not read every computed deadline."
+      }
     },
     "Model/NIS2IncidentSeverity.cs": {
       "defaultTests": [
@@ -332,6 +367,22 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks"
     },
+    "NIS2BreachForwardingStartupCheck.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Hosted startup check with a mockable scope factory",
+      "targets": {
+        "unit": 100,
+        "guard": 95
+      },
+      "justifications": {
+        "unit": "Unit tests start the check with and without BreachNotification and with a half-registered one.",
+        "guard": "Guard tests cover the constructor and resolver argument checks, the failing start and the successful start and stop."
+      }
+    },
     "NIS2CompliancePipelineBehavior.cs": {
       "defaultTests": [
         "unit",
@@ -339,14 +390,30 @@
         "contract"
       ],
       "defaultRule": "*PipelineBehavior.cs",
-      "reason": "Mediator pipeline with mockeable next delegate"
+      "reason": "Mediator pipeline with mockeable next delegate",
+      "targets": {
+        "unit": 99,
+        "guard": 5,
+        "contract": 46
+      },
+      "justifications": {
+        "unit": "The pipeline runs with a mocked MFA enforcer, supplier validator, audit store and next delegate, so every branch is reachable.",
+        "guard": "Only the constructor has argument checks; Handle validates no argument, so guard tests reach the constructor lines alone.",
+        "contract": "Contract tests instantiate the behavior and run the pass-through paths; failure branches are behavior owned by the unit tests."
+      }
     },
     "NIS2Errors.cs": {
       "defaultTests": [
         "unit"
       ],
       "defaultRule": "*Errors.cs",
-      "reason": "Static error factory methods"
+      "reason": "Static error factory methods",
+      "targets": {
+        "unit": 100
+      },
+      "justifications": {
+        "unit": "Thirteen factories are called by the category tests and MFARequired through the pipeline behavior tests."
+      }
     },
     "NIS2Options.cs": {
       "defaultTests": [
@@ -370,7 +437,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 90,
+        "guard": 44
+      },
+      "justifications": {
+        "unit": "Unit tests run both overloads through the pipeline and the timeout fallback.",
+        "guard": "Guard tests cover the serviceProvider and operation checks of both overloads and one valid call each; the pipeline and timeout failure paths are behaviour owned by the unit tests."
+      }
     },
     "ServiceCollectionExtensions.cs": {
       "defaultTests": [
@@ -378,7 +453,15 @@
         "guard"
       ],
       "defaultRule": "*Extensions.cs",
-      "reason": "ServiceCollection extensions with conditional registration"
+      "reason": "ServiceCollection extensions with conditional registration",
+      "targets": {
+        "unit": 85,
+        "guard": 95
+      },
+      "justifications": {
+        "unit": "DI tests build the provider and resolve the handler with and without BreachNotification.",
+        "guard": "Guard tests call AddEncinaNIS2 with a null argument and with valid input and resolve the incident handler factory."
+      }
     }
   }
 }

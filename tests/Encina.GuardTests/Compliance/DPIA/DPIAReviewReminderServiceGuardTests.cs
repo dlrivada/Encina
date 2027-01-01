@@ -64,4 +64,29 @@ public class DPIAReviewReminderServiceGuardTests
     }
 
     #endregion
+
+    #region Execution Guards
+
+    /// <summary>
+    /// Verifies that a scope factory that throws fails the cycle without faulting the service.
+    /// </summary>
+    [Fact]
+    public async Task ExecuteAsync_ScopeFactoryThrows_DoesNotFaultTheService()
+    {
+        var cycleStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _scopeFactory.CreateScope().Returns<IServiceScope>(_ =>
+        {
+            cycleStarted.TrySetResult();
+            throw new InvalidOperationException("no scope");
+        });
+        using var sut = new DPIAReviewReminderService(_scopeFactory, _options, _timeProvider, _logger);
+
+        await sut.StartAsync(CancellationToken.None);
+        await cycleStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await Should.NotThrowAsync(() => sut.StopAsync(CancellationToken.None));
+
+        (sut.ExecuteTask?.IsFaulted).ShouldBe(false);
+    }
+
+    #endregion
 }

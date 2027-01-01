@@ -67,7 +67,7 @@ public sealed class DistributedIdempotencyPipelineBehaviorPathsTests
     public async Task Handle_WhenCachedEntryHoldsAnError_ReturnsThatError()
     {
         // Arrange
-        var error = EncinaErrors.Create("stored.failure", "stored");
+        var error = new StoredIdempotencyError { Code = "stored.failure", Category = ErrorCategory.NotFound };
         _cacheProvider.GetAsync<IdempotencyEntry<string>>(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(new IdempotencyEntry<string> { HasError = true, Error = error });
         var behavior = CreateBehavior();
@@ -78,6 +78,7 @@ public sealed class DistributedIdempotencyPipelineBehaviorPathsTests
 
         // Assert
         result.ShouldBeErrorWithCode("stored.failure");
+        result.IfLeft(replayed => replayed.GetCategory().ShouldBe(ErrorCategory.NotFound));
     }
 
     [Fact]

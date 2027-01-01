@@ -24,22 +24,6 @@ public sealed class MemoryDistributedLockProviderTests
     #region Constructor Tests
 
     [Fact]
-    public void Constructor_WithNullLogger_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Assert.Throws<ArgumentNullException>("logger", () =>
-            new MemoryDistributedLockProvider(null!));
-    }
-
-    [Fact]
-    public void Constructor_WithNullTimeProvider_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Assert.Throws<ArgumentNullException>("timeProvider", () =>
-            new MemoryDistributedLockProvider(NullLogger<MemoryDistributedLockProvider>.Instance, null!));
-    }
-
-    [Fact]
     public void Constructor_WithLoggerOnly_UsesSystemTimeProvider()
     {
         // Act
@@ -52,14 +36,6 @@ public sealed class MemoryDistributedLockProviderTests
     #endregion
 
     #region TryAcquireAsync Tests
-
-    [Fact]
-    public async Task TryAcquireAsync_WithNullResource_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("resource", () =>
-            _sut.TryAcquireAsync(null!, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100), CancellationToken.None));
-    }
 
     [Fact]
     public async Task TryAcquireAsync_WithCancelledToken_ThrowsOperationCanceledException()
@@ -209,14 +185,6 @@ public sealed class MemoryDistributedLockProviderTests
     #region AcquireAsync Tests
 
     [Fact]
-    public async Task AcquireAsync_WithNullResource_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("resource", () =>
-            _sut.AcquireAsync(null!, TimeSpan.FromSeconds(30), CancellationToken.None));
-    }
-
-    [Fact]
     public async Task AcquireAsync_WithCancelledToken_ThrowsOperationCanceledException()
     {
         // Arrange
@@ -286,14 +254,6 @@ public sealed class MemoryDistributedLockProviderTests
     #endregion
 
     #region IsLockedAsync Tests
-
-    [Fact]
-    public async Task IsLockedAsync_WithNullResource_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("resource", () =>
-            _sut.IsLockedAsync(null!, CancellationToken.None));
-    }
 
     [Fact]
     public async Task IsLockedAsync_WithCancelledToken_ThrowsOperationCanceledException()
@@ -373,14 +333,6 @@ public sealed class MemoryDistributedLockProviderTests
     #endregion
 
     #region ExtendAsync Tests
-
-    [Fact]
-    public async Task ExtendAsync_WithNullResource_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>("resource", () =>
-            _sut.ExtendAsync(null!, TimeSpan.FromMinutes(5), CancellationToken.None));
-    }
 
     [Fact]
     public async Task ExtendAsync_WithCancelledToken_ThrowsOperationCanceledException()

@@ -67,6 +67,20 @@ public class EncinaPropertiesTests : PropertyTestBase
         return EncinaProperties.ErrorFromStringPreservesMessage(message);
     }
 
+    // The generated strings above are random, so both the blank and the text branch are driven
+    // explicitly to keep the covered lines identical between runs (#4894).
+    [Theory]
+    [InlineData("   ")]
+    [InlineData("boom")]
+    public void ErrorFromStringPreservesMessage_HoldsForBlankAndTextMessages(string message)
+    {
+        // Act
+        var property = EncinaProperties.ErrorFromStringPreservesMessage(NonEmptyString.NewNonEmptyString(message));
+
+        // Assert
+        property.QuickCheckThrowOnFailure();
+    }
+
     #endregion
 
     #region RequestContext Properties Tests
@@ -85,6 +99,22 @@ public class EncinaPropertiesTests : PropertyTestBase
 
         // Act & Assert
         return EncinaProperties.WithMetadataIsImmutable(context, key, 42);
+    }
+
+    // A blank key takes the skip branch (RequestContext rejects it), which a random key rarely reaches (#4894).
+    [Theory]
+    [InlineData("   ")]
+    [InlineData("tenant-region")]
+    public void WithMetadataIsImmutable_HoldsForBlankAndTextKeys(string key)
+    {
+        // Arrange
+        var context = RequestContext.CreateForTest();
+
+        // Act
+        var property = EncinaProperties.WithMetadataIsImmutable(context, NonEmptyString.NewNonEmptyString(key), 42);
+
+        // Assert
+        property.QuickCheckThrowOnFailure();
     }
 
     [Property(Arbitrary = new[] { typeof(EncinaArbitraryProvider) })]

@@ -113,7 +113,7 @@ public static class FunctionContextExtensions
     /// <remarks>
     /// <para>The rules, in order:</para>
     /// <list type="number">
-    /// <item><description>A claim of the request identities is the verified tenant.</description></item>
+    /// <item><description>A claim of the authenticated request identities is the verified tenant; unauthenticated identities are ignored.</description></item>
     /// <item><description>A claim plus a different header is a mismatch (<c>Left</c>, logged as a Warning with the code only).</description></item>
     /// <item><description>No claim, a header and <see cref="EncinaAzureFunctionsOptions.TrustTenantIdHeader"/>: the header is the tenant (the opt-out is logged as a Warning).</description></item>
     /// <item><description>No claim, a header that is not trusted: ignored (logged at Debug).</description></item>
@@ -159,15 +159,14 @@ public static class FunctionContextExtensions
             : Option<string>.Some(claim);
 
     /// <summary>
-    /// What the request identities say about the tenant claim: <see cref="Present"/> is true when a claim of
+    /// What the authenticated request identities say about the tenant claim: <see cref="Present"/> is true when a claim of
     /// the type exists, and <see cref="Value"/> is null when none of them has a non-empty value (unreadable).
     /// </summary>
     private readonly record struct ClaimRead(bool Present, string? Value);
 
     private static ClaimRead ReadClaim(HttpRequestData httpRequest, string claimType)
     {
-        var matching = httpRequest.Identities
-            .SelectMany(i => i.Claims)
+        var matching = AuthenticatedClaims(httpRequest)
             .Where(c => c.Type == claimType)
             .ToList();
 
@@ -175,6 +174,12 @@ public static class FunctionContextExtensions
             matching.Count > 0,
             matching.Select(c => c.Value).FirstOrDefault(v => !string.IsNullOrEmpty(v)));
     }
+
+    // Only authenticated identities contribute, as in ClaimsRequestIdentityFactory and RequestIdentityOptions.
+    private static IEnumerable<Claim> AuthenticatedClaims(HttpRequestData httpRequest) =>
+        httpRequest.Identities
+            .Where(static identity => identity.IsAuthenticated)
+            .SelectMany(static identity => identity.Claims);
 
     private static Either<EncinaError, Option<string>> InvalidTenantClaim(ILogger logger)
     {
@@ -247,6 +252,9 @@ public static class FunctionContextExtensions
     /// <param name="httpRequest">The HTTP request data.</param>
     /// <param name="options">Optional configuration options.</param>
     /// <returns>The user ID if found, otherwise null.</returns>
+    /// <remarks>
+    /// Only the claims of authenticated request identities are read; unauthenticated identities are ignored.
+    /// </remarks>
     public static string? GetUserId(
         this FunctionContext context,
         HttpRequestData httpRequest,
@@ -258,8 +266,7 @@ public static class FunctionContextExtensions
         var claimType = options?.UserIdClaimType ?? ClaimTypes.NameIdentifier;
 
         // Try to get from claims
-        var userClaim = httpRequest.Identities
-            .SelectMany(i => i.Claims)
+        var userClaim = AuthenticatedClaims(httpRequest)
             .FirstOrDefault(c => c.Type == claimType);
 
         if (userClaim is not null && !string.IsNullOrEmpty(userClaim.Value))

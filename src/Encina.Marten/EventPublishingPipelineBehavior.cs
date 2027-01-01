@@ -171,6 +171,7 @@ public sealed class EventPublishingPipelineBehavior<TRequest, TResponse> : IPipe
 
         return EncinaErrors.Create(
             MartenErrorCodes.PublishEventsFailed,
+            ErrorCategory.Internal,
             $"Failed to publish domain event {domainEvent.GetType().Name} (error code {error.GetEncinaCode()}).");
     }
 }

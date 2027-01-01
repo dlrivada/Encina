@@ -1,7 +1,10 @@
 using System.Data.Common;
 using Encina.Messaging.DeadLetter;
+using Encina.UnitTests.Security.Audit.Relational;
+using Encina.UnitTests.Support;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Time.Testing;
+using static Encina.UnitTests.Messaging.DeadLetter.DeadLetterStoreAssertions;
 using Store = global::Encina.ADO.SqlServer.DeadLetter.DeadLetterStoreADO;
 using StoreMessage = global::Encina.ADO.SqlServer.DeadLetter.DeadLetterMessage;
 
@@ -10,9 +13,12 @@ namespace Encina.UnitTests.ADO.SqlServer.DeadLetter;
 /// <summary>
 /// Runs the SQL Server ADO.NET dead letter store over a SQLite in-memory stand-in for the statements that are
 /// portable, and over a connection that throws for the <c>Left</c> paths. SQLite is a relational stand-in only:
-/// the T-SQL <c>OFFSET ... FETCH</c> paging of <c>GetMessagesAsync</c> and the <c>SqlException</c> duplicate-key
-/// catch of <c>AddAsync</c> cannot run on it and are covered by the ADO-SqlServer integration collection.
+/// the T-SQL <c>OFFSET ... FETCH</c> paging keeps the whole success path of <c>GetMessagesAsync</c> (direction,
+/// <c>ORDER BY</c>, skip and take binding, filter plus paging) off it, as does the <c>SqlException</c> duplicate-key
+/// catch of <c>AddAsync</c>; both are covered by the ADO-SqlServer integration collection. Only the <c>Left</c>
+/// path of <c>GetMessagesAsync</c> runs here.
 /// </summary>
+[Collection(ProcessTimeZoneIsolation.Name)]
 public sealed class DeadLetterStoreADOTests : IAsyncDisposable
 {
     private static readonly DateTime Now = new(2026, 3, 10, 12, 0, 0, DateTimeKind.Utc);
@@ -217,6 +223,43 @@ public sealed class DeadLetterStoreADOTests : IAsyncDisposable
         stored.ReplayResult.ShouldBe("success");
     }
 
+    // Regression test for #5059. The Kind assertion makes it fail without the fix even on a UTC machine.
+    [Fact]
+    public async Task Writes_LocalInstants_AreBoundAsTheEquivalentUtcInstants()
+    {
+        // On a UTC machine (CI) a local instant equals its UTC one, so the process zone is moved off UTC.
+        using var zone = new ProcessTimeZoneOverride();
+        ProcessTimeZoneOverride.SkipWhenLocalIsUtc(Now);
+        var local = Now.ToLocalTime();
+        var connection = new RecordingDbConnection();
+        var store = new Store(connection, timeProvider: _time);
+        var message = Message("a", "Outbox", local);
+        message.FirstFailedAtUtc = local;
+        message.ExpiresAtUtc = local;
+        message.ReplayClaimedAtUtc = local;
+        message.ReplayedAtUtc = local;
+
+        Right(await store.AddAsync(message)).ShouldBeTrue();
+        Right(await store.TryClaimForReplayAsync(message.Id, local)).ShouldBeTrue();
+        await store.GetCountAsync(new DeadLetterFilter
+        {
+            DeadLetteredAfterUtc = local,
+            DeadLetteredBeforeUtc = local,
+            ExpiresAtOrBeforeUtc = local
+        });
+
+        var instants = connection.BoundParameters.Where(p => p.Value is DateTime).ToList();
+        instants.Select(p => p.Name).ShouldBe(
+            [
+                "FirstFailedAtUtc", "DeadLetteredAtUtc", "ExpiresAtUtc", "ReplayClaimedAtUtc", "ReplayedAtUtc",
+                "NowUtc", "ClaimExpiredBeforeUtc",
+                "DeadLetteredAfterUtc", "DeadLetteredBeforeUtc", "ExpiresAtOrBeforeUtc"
+            ],
+            ignoreOrder: true);
+        instants.Select(p => (p.Name, ((DateTime)p.Value!).Kind, (DateTime)p.Value!))
+            .ShouldAllBe(p => p.Kind == DateTimeKind.Utc && p.Item3 == Now);
+    }
+
     [Fact]
     public async Task SaveChangesAsync_IsANoOpThatSucceeds()
     {
@@ -267,16 +310,6 @@ public sealed class DeadLetterStoreADOTests : IAsyncDisposable
 
         CodeOf(await store.GetCountAsync()).ShouldBe(DeadLetterErrorCodes.QueryFailed);
     }
-
-    private static string CodeOf<T>(Either<EncinaError, T> result)
-        => result.Match(
-            Right: _ => throw new InvalidOperationException("Expected a Left result."),
-            Left: error => error.GetCode().IfNone(string.Empty));
-
-    private static T Right<T>(Either<EncinaError, T> result)
-        => result.Match(
-            Right: value => value,
-            Left: error => throw new InvalidOperationException("Expected a Right result: " + error.GetCode().IfNone(string.Empty)));
 
     private static StoreMessage Message(string sourceMessageId, string sourcePattern, DateTime deadLetteredAtUtc) => new()
     {
@@ -333,10 +366,4 @@ public sealed class DeadLetterStoreADOTests : IAsyncDisposable
 
         return new Store(_connection, tableName, _time);
     }
-}
-
-internal static class OptionTestExtensions
-{
-    public static T ShouldBeSome<T>(this LanguageExt.Option<T> option)
-        => option.Match(Some: value => value, None: () => throw new ShouldAssertException("Expected Some but was None."));
 }

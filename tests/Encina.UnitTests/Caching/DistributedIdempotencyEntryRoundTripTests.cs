@@ -57,8 +57,49 @@ public sealed class DistributedIdempotencyEntryRoundTripTests
         completed.Error.ShouldNotBeNull();
         restored.HasError.ShouldBeTrue();
         restored.Error.ShouldNotBeNull();
-        // The error code is lost by the serializer today: #4660.
-        replay.IsLeft.ShouldBeTrue();
+        restored.Error.Code.ShouldBe("stored.failure");
+        replay.ShouldBeErrorWithCode("stored.failure");
+    }
+
+    [Fact]
+    public async Task Replay_OfAFailedRequest_KeepsTheCodeAndTheCategoryAndStoresNoMessage()
+    {
+        // Regression for #4660: the cache serializer lost the code of the stored error, and the
+        // original message (which may carry personal data) was written to the cache in plaintext.
+        // Arrange
+        const string secretMessage = "patient Jane Roe was not found in ward 7";
+        var completed = await CaptureCompletedEntryAsync(
+            Left<EncinaError, string>(EncinaErrors.Create("stored.failure", ErrorCategory.Conflict, secretMessage)));
+
+        // Act
+        var json = JsonSerializer.Serialize(completed);
+        var replay = await ReplayAsync(JsonSerializer.Deserialize<IdempotencyEntry<string>>(json)!);
+
+        // Assert
+        replay.ShouldBeErrorWithCode("stored.failure");
+        replay.IfLeft(error =>
+        {
+            error.GetCategory().ShouldBe(ErrorCategory.Conflict);
+            error.Message.ShouldContain("stored.failure");
+            error.Message.ShouldNotContain(secretMessage);
+        });
+        json.ShouldNotContain(secretMessage);
+        json.ShouldNotContain("\"Message\"");
+    }
+
+    [Fact]
+    public async Task Replay_OfAFailedRequestWithoutACode_ReplaysTheUnknownError()
+    {
+        // Arrange: an error created from a bare message carries no code and no message may be stored.
+        var completed = await CaptureCompletedEntryAsync(Left<EncinaError, string>(EncinaError.New("bare message")));
+
+        // Act
+        var json = JsonSerializer.Serialize(completed);
+        var replay = await ReplayAsync(JsonSerializer.Deserialize<IdempotencyEntry<string>>(json)!);
+
+        // Assert
+        json.ShouldNotContain("bare message");
+        replay.ShouldBeErrorWithCode(EncinaErrors.Unknown.GetCode().IfNone(string.Empty));
     }
 
     [Fact]
@@ -73,7 +114,7 @@ public sealed class DistributedIdempotencyEntryRoundTripTests
             IsSuccess = true,
             Response = "done",
             HasError = false,
-            Error = default
+            Error = default!
         });
 
         // Act
@@ -105,7 +146,7 @@ public sealed class DistributedIdempotencyEntryRoundTripTests
 
         // Assert
         restored.HasError.ShouldBeTrue();
-        replay.IsLeft.ShouldBeTrue();
+        replay.ShouldBeErrorWithCode(EncinaErrors.Unknown.GetCode().IfNone(string.Empty));
     }
 
     [Fact]
@@ -119,7 +160,7 @@ public sealed class DistributedIdempotencyEntryRoundTripTests
             IsSuccess = false,
             Response = null,
             HasError = false,
-            Error = default
+            Error = default!
         });
 
         // Act
@@ -220,7 +261,7 @@ public sealed class DistributedIdempotencyEntryRoundTripTests
         public bool IsSuccess { get; init; }
         public string? Response { get; init; }
         public bool HasError { get; init; }
-        public EncinaError Error { get; init; }
+        public EncinaError Error { get; init; } = default!;
     }
 
     public sealed record RoundTripCommand : IRequest<string>, IDistributedIdempotentRequest;

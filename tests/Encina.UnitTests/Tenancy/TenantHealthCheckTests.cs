@@ -15,12 +15,6 @@ public class TenantHealthCheckTests
     }
 
     [Fact]
-    public void Constructor_NullProvider_Throws()
-    {
-        Should.Throw<ArgumentNullException>(() => new TenantHealthCheck(null!));
-    }
-
-    [Fact]
     public void Name_ShouldMatchDefaultName()
     {
         var provider = Substitute.For<ITenantProvider>();

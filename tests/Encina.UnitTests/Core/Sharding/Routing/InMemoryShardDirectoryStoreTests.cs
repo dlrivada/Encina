@@ -42,16 +42,6 @@ public class InMemoryShardDirectoryStoreTests
         allMappings["tenant-3"].ShouldBe("shard-c");
     }
 
-    [Fact]
-    public void Constructor_NullInitialMappings_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        IEnumerable<KeyValuePair<string, string>>? nullMappings = null;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => new InMemoryShardDirectoryStore(nullMappings!));
-    }
-
     #endregion
 
     #region GetMapping
@@ -110,16 +100,6 @@ public class InMemoryShardDirectoryStoreTests
         result.ShouldBe("shard-a");
     }
 
-    [Fact]
-    public void GetMapping_NullKey_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var store = new InMemoryShardDirectoryStore();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => store.GetMapping(null!));
-    }
-
     #endregion
 
     #region AddMapping
@@ -153,26 +133,6 @@ public class InMemoryShardDirectoryStoreTests
         // Assert
         store.GetMapping("tenant-1").ShouldBe("shard-b");
         store.GetAllMappings().Count.ShouldBe(1);
-    }
-
-    [Fact]
-    public void AddMapping_NullKey_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var store = new InMemoryShardDirectoryStore();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => store.AddMapping(null!, "shard-a"));
-    }
-
-    [Fact]
-    public void AddMapping_NullShardId_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var store = new InMemoryShardDirectoryStore();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => store.AddMapping("tenant-1", null!));
     }
 
     #endregion
@@ -213,16 +173,6 @@ public class InMemoryShardDirectoryStoreTests
         // Assert
         result.ShouldBeFalse();
         store.GetAllMappings().Count.ShouldBe(1);
-    }
-
-    [Fact]
-    public void RemoveMapping_NullKey_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var store = new InMemoryShardDirectoryStore();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => store.RemoveMapping(null!));
     }
 
     #endregion

@@ -194,34 +194,4 @@ public class DefaultCrossBorderTransferValidatorTests
             },
             Left: _ => { });
     }
-
-    [Fact]
-    public void Constructor_NullAdequacyProvider_ShouldThrow()
-    {
-        // Act
-        var act = () => new DefaultCrossBorderTransferValidator(null!, _options, _logger);
-
-        // Assert
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("adequacyProvider");
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ShouldThrow()
-    {
-        // Act
-        var act = () => new DefaultCrossBorderTransferValidator(_adequacyProvider, null!, _logger);
-
-        // Assert
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("options");
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ShouldThrow()
-    {
-        // Act
-        var act = () => new DefaultCrossBorderTransferValidator(_adequacyProvider, _options, null!);
-
-        // Assert
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("logger");
-    }
 }

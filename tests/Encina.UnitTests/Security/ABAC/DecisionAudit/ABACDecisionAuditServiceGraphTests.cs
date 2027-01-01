@@ -82,7 +82,7 @@ public sealed class ABACDecisionAuditServiceGraphTests
 
         await StartAndStopAsync(host);
 
-        logs.GetSnapshot().Where(r => r.Id.Id is 9084 or 9086 or 9087).ShouldBeEmpty();
+        logs.GetSnapshot().Where(r => r.Id.Id is 51634 or 51636 or 51637).ShouldBeEmpty();
     }
 
     [Theory]
@@ -97,7 +97,7 @@ public sealed class ABACDecisionAuditServiceGraphTests
 
         await Should.ThrowAsync<InvalidOperationException>(() => host.StartAsync());
 
-        logs.GetSnapshot().Single(r => r.Id.Id == 9087).Level.ShouldBe(LogLevel.Critical);
+        logs.GetSnapshot().Single(r => r.Id.Id == 51637).Level.ShouldBe(LogLevel.Critical);
     }
 
     [Fact]
@@ -256,7 +256,7 @@ public sealed class ABACDecisionAuditServiceGraphTests
 
         await Should.ThrowAsync<InvalidOperationException>(() => host.StartAsync());
 
-        logs.GetSnapshot().Single(r => r.Id.Id == 9087).Level.ShouldBe(LogLevel.Critical);
+        logs.GetSnapshot().Single(r => r.Id.Id == 51637).Level.ShouldBe(LogLevel.Critical);
     }
 
     private static void Register(IServiceCollection services, bool securityFirst, Action<ABACOptions>? configure)

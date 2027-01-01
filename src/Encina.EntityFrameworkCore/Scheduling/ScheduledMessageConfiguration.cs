@@ -23,13 +23,16 @@ public sealed class ScheduledMessageConfiguration : IEntityTypeConfiguration<Sch
             .IsRequired();
 
         builder.Property(x => x.ScheduledAtUtc)
-            .IsRequired();
+            .IsRequired()
+            .HasConversion(UtcDateTimeConverter.Instance);
 
         builder.Property(x => x.CreatedAtUtc)
-            .IsRequired();
+            .IsRequired()
+            .HasConversion(UtcDateTimeConverter.Instance);
 
         builder.Property(x => x.ProcessedAtUtc)
-            .IsRequired(false);
+            .IsRequired(false)
+            .HasConversion(UtcDateTimeConverter.Instance);
 
         builder.Property(x => x.ErrorMessage)
             .IsRequired(false);
@@ -39,7 +42,8 @@ public sealed class ScheduledMessageConfiguration : IEntityTypeConfiguration<Sch
             .HasDefaultValue(0);
 
         builder.Property(x => x.NextRetryAtUtc)
-            .IsRequired(false);
+            .IsRequired(false)
+            .HasConversion(UtcDateTimeConverter.Instance);
 
         builder.Property(x => x.CorrelationId)
             .IsRequired(false)
@@ -57,7 +61,8 @@ public sealed class ScheduledMessageConfiguration : IEntityTypeConfiguration<Sch
             .HasMaxLength(255);
 
         builder.Property(x => x.LastExecutedAtUtc)
-            .IsRequired(false);
+            .IsRequired(false)
+            .HasConversion(UtcDateTimeConverter.Instance);
 
         // Index for efficiently finding messages due for execution
         builder.HasIndex(x => new { x.ProcessedAtUtc, x.ScheduledAtUtc })

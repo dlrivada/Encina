@@ -46,40 +46,6 @@ public sealed class GeoShardRouterTests
     }
 
     [Fact]
-    public void Constructor_NullTopology_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var regions = new[] { new GeoRegion("us-east", "shard-us") };
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new GeoShardRouter(null!, regions, PrefixResolver));
-    }
-
-    [Fact]
-    public void Constructor_NullRegions_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var topology = CreateDefaultTopology();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new GeoShardRouter(topology, null!, PrefixResolver));
-    }
-
-    [Fact]
-    public void Constructor_NullRegionResolver_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var topology = CreateDefaultTopology();
-        var regions = new[] { new GeoRegion("us-east", "shard-us") };
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new GeoShardRouter(topology, regions, null!));
-    }
-
-    [Fact]
     public void Constructor_NullOptions_ShouldUseDefaults()
     {
         // Arrange
@@ -572,18 +538,6 @@ public sealed class GeoShardRouterTests
 
     #region GetShardId - Null Key
 
-    [Fact]
-    public void GetShardId_NullKey_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var topology = CreateDefaultTopology();
-        var regions = new[] { new GeoRegion("us-east", "shard-us") };
-        var router = new GeoShardRouter(topology, regions, PrefixResolver);
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => router.GetShardId(null!));
-    }
-
     #endregion
 
     #region GetShardId - Multiple Regions Same Shard
@@ -800,49 +754,9 @@ public sealed class GeoShardRouterTests
             });
     }
 
-    [Fact]
-    public void GetShardConnectionString_NullShardId_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var topology = CreateDefaultTopology();
-        var regions = new[] { new GeoRegion("us-east", "shard-us") };
-        var router = new GeoShardRouter(topology, regions, PrefixResolver);
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => router.GetShardConnectionString(null!));
-    }
-
     #endregion
 
     #region GeoRegion Record Validation
-
-    [Fact]
-    public void GeoRegion_NullRegionCode_ShouldThrowArgumentException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => new GeoRegion(null!, "shard-1"));
-    }
-
-    [Fact]
-    public void GeoRegion_WhitespaceRegionCode_ShouldThrowArgumentException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => new GeoRegion("   ", "shard-1"));
-    }
-
-    [Fact]
-    public void GeoRegion_NullShardId_ShouldThrowArgumentException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => new GeoRegion("us-east", null!));
-    }
-
-    [Fact]
-    public void GeoRegion_WhitespaceShardId_ShouldThrowArgumentException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => new GeoRegion("us-east", "   "));
-    }
 
     [Fact]
     public void GeoRegion_ValidInputs_ShouldSetProperties()

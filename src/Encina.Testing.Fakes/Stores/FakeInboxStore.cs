@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Encina.Messaging.Inbox;
 using Encina.Testing.Fakes.Models;
 using LanguageExt;
+using static Encina.Testing.Fakes.Stores.UtcInstants;
 using static LanguageExt.Prelude;
 
 namespace Encina.Testing.Fakes.Stores;
@@ -81,6 +82,11 @@ public sealed class FakeInboxStore : IInboxStore
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The stored instants are normalized to UTC: a <see cref="DateTimeKind.Local"/> one becomes its UTC equivalent
+    /// and an <see cref="DateTimeKind.Unspecified"/> one is taken as UTC. A <see cref="FakeInboxMessage"/> argument is
+    /// stored itself, so it is changed in place; any other implementation is copied and left unchanged.
+    /// </remarks>
     public Task<Either<EncinaError, Unit>> AddAsync(IInboxMessage message, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(message);
@@ -97,6 +103,11 @@ public sealed class FakeInboxStore : IInboxStore
             RetryCount = message.RetryCount,
             NextRetryAtUtc = message.NextRetryAtUtc
         };
+
+        fakeMessage.ReceivedAtUtc = ToUtc(fakeMessage.ReceivedAtUtc);
+        fakeMessage.ProcessedAtUtc = ToUtc(fakeMessage.ProcessedAtUtc);
+        fakeMessage.ExpiresAtUtc = ToUtc(fakeMessage.ExpiresAtUtc);
+        fakeMessage.NextRetryAtUtc = ToUtc(fakeMessage.NextRetryAtUtc);
 
         _messages[fakeMessage.MessageId] = fakeMessage;
 
@@ -154,7 +165,7 @@ public sealed class FakeInboxStore : IInboxStore
         if (_messages.TryGetValue(messageId, out var message))
         {
             message.ErrorMessage = errorMessage;
-            message.NextRetryAtUtc = nextRetryAtUtc;
+            message.NextRetryAtUtc = ToUtc(nextRetryAtUtc);
             message.RetryCount++;
 
             lock (_lock)

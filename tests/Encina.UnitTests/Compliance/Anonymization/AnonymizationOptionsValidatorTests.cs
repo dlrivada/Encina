@@ -59,12 +59,4 @@ public class AnonymizationOptionsValidatorTests
 
         result.Succeeded.ShouldBeTrue();
     }
-
-    [Fact]
-    public void Validate_NullOptions_ThrowsArgumentNullException()
-    {
-        var act = () => _sut.Validate(null, null!);
-
-        Should.Throw<ArgumentNullException>(act);
-    }
 }

@@ -69,6 +69,18 @@ public sealed class DomainEventDispatcherInterceptorGuardTests
     }
 
     [Fact]
+    public void ExceptionConstructor_NullError_ThrowsArgumentNullException()
+    {
+        // Arrange
+        var domainEvent = Substitute.For<IDomainEvent>();
+
+        // Act & Assert
+        var ex = Should.Throw<ArgumentNullException>(() =>
+            new DomainEventDispatchException(domainEvent, (EncinaError)null!));
+        ex.ParamName.ShouldBe("error");
+    }
+
+    [Fact]
     public void ExceptionConstructor_NullDomainEventWithException_ThrowsArgumentNullException()
     {
         // Act & Assert

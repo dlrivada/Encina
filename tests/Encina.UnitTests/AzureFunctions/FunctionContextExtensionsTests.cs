@@ -1,13 +1,17 @@
 using System.Security.Claims;
 using Encina.AzureFunctions;
+using LanguageExt;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Http;
+using Microsoft.Extensions.Logging.Abstractions;
 using EncinaExtensions = Encina.AzureFunctions.FunctionContextExtensions;
 
 namespace Encina.UnitTests.AzureFunctions;
 
 public class FunctionContextExtensionsTests
 {
+    private const string NoTenant = "<none>";
+
     private readonly FunctionContext _context;
     private readonly Dictionary<object, object> _items;
 
@@ -226,7 +230,7 @@ public class FunctionContextExtensionsTests
         var userId = "claim-user-id";
         var httpRequest = Substitute.For<HttpRequestData>(_context);
         httpRequest.Headers.Returns(new HttpHeadersCollection());
-        var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userId)]);
+        var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userId)], "test");
         httpRequest.Identities.Returns([identity]);
 
         // Act
@@ -244,7 +248,7 @@ public class FunctionContextExtensionsTests
         var options = new EncinaAzureFunctionsOptions { UserIdClaimType = "sub" };
         var httpRequest = Substitute.For<HttpRequestData>(_context);
         httpRequest.Headers.Returns(new HttpHeadersCollection());
-        var identity = new ClaimsIdentity([new Claim("sub", userId)]);
+        var identity = new ClaimsIdentity([new Claim("sub", userId)], "test");
         httpRequest.Identities.Returns([identity]);
 
         // Act
@@ -269,5 +273,82 @@ public class FunctionContextExtensionsTests
 
         // Assert
         result.ShouldBe(userId);
+    }
+
+    [Fact]
+    public void ResolveTenantId_ClaimOnlyOnUnauthenticatedIdentity_ReturnsNone()
+    {
+        // Arrange
+        var httpRequest = RequestWith(
+            new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "user-1")], "test"),
+            new ClaimsIdentity([new Claim("tenant_id", "t2")]));
+
+        // Act
+        var result = _context.ResolveTenantId(httpRequest, new EncinaAzureFunctionsOptions(), NullLogger.Instance);
+
+        // Assert
+        TenantOf(result).ShouldBe(NoTenant);
+    }
+
+    [Theory]
+    [InlineData(true, "t-header")]
+    [InlineData(false, NoTenant)]
+    public void ResolveTenantId_ClaimOnlyOnUnauthenticatedIdentityWithHeader_AppliesTheNoClaimHeaderRule(
+        bool trustHeader,
+        string expected)
+    {
+        // Arrange
+        var httpRequest = RequestWith(new ClaimsIdentity([new Claim("tenant_id", "t2")]));
+        httpRequest.Headers.Returns(new HttpHeadersCollection { { "X-Tenant-ID", "t-header" } });
+        var options = new EncinaAzureFunctionsOptions { TrustTenantIdHeader = trustHeader };
+
+        // Act
+        var result = _context.ResolveTenantId(httpRequest, options, NullLogger.Instance);
+
+        // Assert
+        TenantOf(result).ShouldBe(expected);
+    }
+
+    [Fact]
+    public void GetUserId_ClaimOnlyOnUnauthenticatedIdentity_ReturnsNull()
+    {
+        // Arrange
+        var httpRequest = RequestWith(
+            new ClaimsIdentity([new Claim("tenant_id", "t1")], "test"),
+            new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "intruder")]));
+
+        // Act
+        var result = _context.GetUserId(httpRequest);
+
+        // Assert
+        result.ShouldBeNull();
+    }
+
+    [Fact]
+    public void ResolveTenantIdAndGetUserId_AuthenticatedIdentityWithClaims_ReturnsThem()
+    {
+        // Arrange
+        var httpRequest = RequestWith(
+            new ClaimsIdentity([new Claim("tenant_id", "t2"), new Claim(ClaimTypes.NameIdentifier, "intruder")]),
+            new ClaimsIdentity([new Claim("tenant_id", "t1"), new Claim(ClaimTypes.NameIdentifier, "user-1")], "test"));
+
+        // Act
+        var tenant = _context.ResolveTenantId(httpRequest, new EncinaAzureFunctionsOptions(), NullLogger.Instance);
+        var userId = _context.GetUserId(httpRequest);
+
+        // Assert
+        TenantOf(tenant).ShouldBe("t1");
+        userId.ShouldBe("user-1");
+    }
+
+    private static string TenantOf(Either<EncinaError, Option<string>> result) =>
+        result.Match(Right: tenant => tenant.IfNone(NoTenant), Left: _ => "<left>");
+
+    private HttpRequestData RequestWith(params ClaimsIdentity[] identities)
+    {
+        var httpRequest = Substitute.For<HttpRequestData>(_context);
+        httpRequest.Headers.Returns(new HttpHeadersCollection());
+        httpRequest.Identities.Returns(identities);
+        return httpRequest;
     }
 }

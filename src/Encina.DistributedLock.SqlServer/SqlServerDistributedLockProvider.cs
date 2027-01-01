@@ -210,31 +210,31 @@ public sealed partial class SqlServerDistributedLockProvider : IDistributedLockP
     }
 
     [LoggerMessage(
-        EventId = 3800,
+        EventId = 30300,
         Level = LogLevel.Debug,
         Message = "Lock acquired on resource: {Resource} with lockId: {LockId}")]
     private static partial void LogLockAcquired(ILogger logger, string resource, string lockId);
 
     [LoggerMessage(
-        EventId = 3801,
+        EventId = 30301,
         Level = LogLevel.Debug,
         Message = "Lock released on resource: {Resource} with lockId: {LockId}")]
     internal static partial void LogLockReleased(ILogger logger, string resource, string lockId);
 
     [LoggerMessage(
-        EventId = 3802,
+        EventId = 30302,
         Level = LogLevel.Debug,
         Message = "Lock extended on resource: {Resource} by {Extension}")]
     private static partial void LogLockExtended(ILogger logger, string resource, TimeSpan extension);
 
     [LoggerMessage(
-        EventId = 3803,
+        EventId = 30303,
         Level = LogLevel.Debug,
         Message = "Failed to acquire lock on resource: {Resource}")]
     private static partial void LogLockFailed(ILogger logger, string resource);
 
     [LoggerMessage(
-        EventId = 3804,
+        EventId = 30304,
         Level = LogLevel.Warning,
         Message = "Failed to release lock on resource: {Resource} ({ExceptionType}); closing the connection releases it")]
     private static partial void LogLockReleaseFailed(ILogger logger, string resource, string exceptionType, Exception exception);

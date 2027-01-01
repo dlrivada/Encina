@@ -69,8 +69,17 @@ public interface ISupplyChainSecurityValidator
     /// or an <see cref="EncinaError"/> if the supplier is unknown.
     /// </returns>
     /// <remarks>
+    /// <para>
     /// Used by the <c>NIS2CompliancePipelineBehavior</c> to enforce supply chain checks
     /// on requests decorated with the <c>[NIS2SupplyChainCheck]</c> attribute.
+    /// </para>
+    /// <para>
+    /// In <see cref="NIS2EnforcementMode.Block"/> mode the behavior returns an error from this method to the
+    /// caller unchanged, so its <see cref="ErrorCategory"/> decides the response status. Only a
+    /// <c>false</c> result is answered as a denial (<c>nis2.supply_chain_blocked</c>,
+    /// <see cref="ErrorCategory.Forbidden"/>). In <see cref="NIS2EnforcementMode.Warn"/> mode the request
+    /// proceeds in both cases.
+    /// </para>
     /// </remarks>
     ValueTask<Either<EncinaError, bool>> ValidateSupplierForOperationAsync(
         string supplierId,

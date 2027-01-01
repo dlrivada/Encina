@@ -108,10 +108,18 @@ internal sealed class DefaultLawfulBasisService : ILawfulBasisService
         try
         {
             var nowUtc = _timeProvider.GetUtcNow();
-            var aggregate = LawfulBasisAggregate.Register(
-                id, requestTypeName, basis, purpose,
-                liaReference, legalReference, contractReference,
-                nowUtc, tenantId, moduleId);
+            LawfulBasisAggregate aggregate;
+            try
+            {
+                aggregate = LawfulBasisAggregate.Register(
+                    id, requestTypeName, basis, purpose,
+                    liaReference, legalReference, contractReference,
+                    nowUtc, tenantId, moduleId);
+            }
+            catch (ArgumentException ex)
+            {
+                return RejectedArgument(ex, "Register");
+            }
 
             var result = await _registrationRepository.CreateAsync(aggregate, cancellationToken);
 
@@ -125,11 +133,6 @@ internal sealed class DefaultLawfulBasisService : ILawfulBasisService
                     return id;
                 },
                 Left: error => error);
-        }
-        catch (ArgumentException ex)
-        {
-            _logger.LogWarning(ex.ForLogging(), "Invalid argument during RegisterAsync");
-            return LawfulBasisErrors.InvalidStateTransition("Register", ex.Message);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -204,7 +207,15 @@ internal sealed class DefaultLawfulBasisService : ILawfulBasisService
                 RightAsync: async aggregate =>
                 {
                     var nowUtc = _timeProvider.GetUtcNow();
-                    aggregate.Revoke(reason, nowUtc);
+                    try
+                    {
+                        aggregate.Revoke(reason, nowUtc);
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        return RejectedArgument(ex, "Revoke");
+                    }
+
                     var saveResult = await _registrationRepository.SaveAsync(aggregate, cancellationToken);
 
                     return saveResult.Match<Either<EncinaError, Unit>>(
@@ -264,13 +275,21 @@ internal sealed class DefaultLawfulBasisService : ILawfulBasisService
         try
         {
             var nowUtc = _timeProvider.GetUtcNow();
-            var aggregate = LIAAggregate.Create(
-                id, reference, name, purpose,
-                legitimateInterest, benefits, consequencesIfNotProcessed,
-                necessityJustification, alternativesConsidered, dataMinimisationNotes,
-                natureOfData, reasonableExpectations, impactAssessment, safeguards,
-                assessedBy, dpoInvolvement, nowUtc,
-                conditions, tenantId, moduleId);
+            LIAAggregate aggregate;
+            try
+            {
+                aggregate = LIAAggregate.Create(
+                    id, reference, name, purpose,
+                    legitimateInterest, benefits, consequencesIfNotProcessed,
+                    necessityJustification, alternativesConsidered, dataMinimisationNotes,
+                    natureOfData, reasonableExpectations, impactAssessment, safeguards,
+                    assessedBy, dpoInvolvement, nowUtc,
+                    conditions, tenantId, moduleId);
+            }
+            catch (ArgumentException ex)
+            {
+                return RejectedArgument(ex, "CreateLIA");
+            }
 
             var result = await _liaRepository.CreateAsync(aggregate, cancellationToken);
 
@@ -284,11 +303,6 @@ internal sealed class DefaultLawfulBasisService : ILawfulBasisService
                     return id;
                 },
                 Left: error => error);
-        }
-        catch (ArgumentException ex)
-        {
-            _logger.LogWarning(ex.ForLogging(), "Invalid argument during CreateLIAAsync");
-            return LawfulBasisErrors.InvalidStateTransition("CreateLIA", ex.Message);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -314,7 +328,15 @@ internal sealed class DefaultLawfulBasisService : ILawfulBasisService
                 RightAsync: async aggregate =>
                 {
                     var nowUtc = _timeProvider.GetUtcNow();
-                    aggregate.Approve(conclusion, approvedBy, nowUtc);
+                    try
+                    {
+                        aggregate.Approve(conclusion, approvedBy, nowUtc);
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        return RejectedArgument(ex, "ApproveLIA");
+                    }
+
                     var saveResult = await _liaRepository.SaveAsync(aggregate, cancellationToken);
 
                     return saveResult.Match<Either<EncinaError, Unit>>(
@@ -359,7 +381,15 @@ internal sealed class DefaultLawfulBasisService : ILawfulBasisService
                 RightAsync: async aggregate =>
                 {
                     var nowUtc = _timeProvider.GetUtcNow();
-                    aggregate.Reject(conclusion, rejectedBy, nowUtc);
+                    try
+                    {
+                        aggregate.Reject(conclusion, rejectedBy, nowUtc);
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        return RejectedArgument(ex, "RejectLIA");
+                    }
+
                     var saveResult = await _liaRepository.SaveAsync(aggregate, cancellationToken);
 
                     return saveResult.Match<Either<EncinaError, Unit>>(
@@ -406,7 +436,15 @@ internal sealed class DefaultLawfulBasisService : ILawfulBasisService
                 RightAsync: async aggregate =>
                 {
                     var nowUtc = _timeProvider.GetUtcNow();
-                    aggregate.ScheduleReview(nextReviewAtUtc, scheduledBy, nowUtc);
+                    try
+                    {
+                        aggregate.ScheduleReview(nextReviewAtUtc, scheduledBy, nowUtc);
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        return RejectedArgument(ex, "ScheduleLIAReview");
+                    }
+
                     var saveResult = await _liaRepository.SaveAsync(aggregate, cancellationToken);
 
                     return saveResult.Match<Either<EncinaError, Unit>>(
@@ -640,6 +678,17 @@ internal sealed class DefaultLawfulBasisService : ILawfulBasisService
                 Some: lia => lia.Outcome == LIAOutcome.Approved,
                 None: () => false),
             Left: error => error);
+    }
+
+    // ========================================================================
+    // Argument rejection
+    // ========================================================================
+
+    // Called only from a catch around an aggregate factory or command, never around a store call.
+    private EncinaError RejectedArgument(ArgumentException exception, string operation)
+    {
+        _logger.LogWarning(exception.ForLogging(), "Invalid argument during {Operation}", operation);
+        return LawfulBasisErrors.InvalidParameter(exception.ParamName ?? "unknown", operation);
     }
 
     // ========================================================================

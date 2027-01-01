@@ -68,6 +68,25 @@ public class DefaultPrivacyByDesignValidatorGuardTests
         ex.ParamName.ShouldBe("logger");
     }
 
+    /// <summary>
+    /// Verifies that a null options parameter is accepted and means the defaults: an unregistered purpose fails.
+    /// </summary>
+    [Fact]
+    public async Task Constructor_NullOptions_UsesDefaultsAndFailsAnUnregisteredPurpose()
+    {
+        _registry.GetPurposeAsync("p", Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(
+                LanguageExt.Prelude.Right<EncinaError, LanguageExt.Option<global::Encina.Compliance.PrivacyByDesign.Model.PurposeDefinition>>(
+                    LanguageExt.Option<global::Encina.Compliance.PrivacyByDesign.Model.PurposeDefinition>.None)));
+        var sut = new DefaultPrivacyByDesignValidator(_analyzer, _registry, _timeProvider, _logger, options: null);
+
+        var result = await sut.ValidatePurposeLimitationAsync(new object(), "p");
+
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetCode().IfNone(string.Empty)
+            .ShouldBe(PrivacyByDesignErrors.PurposeNotRegisteredCode);
+    }
+
     #endregion
 
     #region ValidateAsync Guards

@@ -143,7 +143,7 @@ public sealed class StagedPipelineExecutionTests
         result.IsLeft.ShouldBeTrue();
         result.IfLeft(error => error.Message.ShouldBe("handler failed"));
         observed.Observed.ShouldNotBeNull();
-        observed.Observed!.Value.Message.ShouldBe("handler failed");
+        ((EncinaError)observed.Observed!).Message.ShouldBe("handler failed");
         calls.ShouldBe(["handler", "error"]);
     }
 
@@ -189,7 +189,7 @@ public sealed class StagedPipelineExecutionTests
         });
 
         result.IsLeft.ShouldBeTrue();
-        observed.Observed!.Value.Message.ShouldBe("post failed");
+        ((EncinaError)observed.Observed!).Message.ShouldBe("post failed");
         calls.ShouldBe(["handler", "aaa-post", "error"]);
     }
 

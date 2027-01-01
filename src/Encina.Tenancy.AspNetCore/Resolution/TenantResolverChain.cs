@@ -16,6 +16,10 @@ namespace Encina.Tenancy.AspNetCore;
 /// With no authoritative value, the first non-empty value of the non-authoritative resolvers, in
 /// ascending priority order, is the tenant. If no resolver returns a value the outcome has no tenant.
 /// </para>
+/// <para>
+/// An authoritative resolver that reports conflicting tenant claims is a mismatch of that resolver
+/// with itself, whatever the other resolvers return.
+/// </para>
 /// </remarks>
 internal sealed class TenantResolverChain
 {
@@ -51,11 +55,18 @@ internal sealed class TenantResolverChain
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>
     /// The tenant (or <see cref="TenantResolution.None"/>), or a mismatch when a non-authoritative
-    /// resolver disagrees with the authoritative tenant.
+    /// resolver disagrees with the authoritative tenant or the tenant claims conflict.
     /// </returns>
     public async ValueTask<TenantResolution> ResolveAsync(HttpContext context, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(context);
+
+        var conflicting = FindConflictingResolver(context);
+
+        if (conflicting is not null)
+        {
+            return new TenantResolution(null, conflicting, conflicting);
+        }
 
         var (tenantId, authoritativeName) = await FirstValueAsync(_authoritative, context, cancellationToken);
 
@@ -63,6 +74,12 @@ internal sealed class TenantResolverChain
             ? await ResolveWithoutAuthoritativeAsync(context, cancellationToken)
             : await CompareOthersAsync(tenantId!, authoritativeName, context, cancellationToken);
     }
+
+    // Every authoritative resolver is asked, so a value from an earlier one cannot hide a conflict.
+    private string? FindConflictingResolver(HttpContext context) =>
+        _authoritative
+            .FirstOrDefault(resolver => resolver is IConflictAwareTenantResolver aware && aware.ResolveClaim(context).Conflicting)?
+            .GetType().Name;
 
     private async ValueTask<TenantResolution> ResolveWithoutAuthoritativeAsync(HttpContext context, CancellationToken cancellationToken)
     {

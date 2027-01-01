@@ -1,0 +1,1 @@
+- `HangfireHealthCheck` and `QuartzHealthCheck` now throw `ArgumentNullException` for a null `serviceProvider` in their constructors instead of failing later with a `NullReferenceException` (#5071).

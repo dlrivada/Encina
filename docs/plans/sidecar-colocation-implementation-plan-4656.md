@@ -14,7 +14,7 @@ The issue asks for three things: `WithEncinaSidecar` (the Encina sidecar in the 
 
 | Item of the issue | Today | Owner of what remains |
 |-------------------|-------|-----------------------|
-| The sidecar itself | **No code exists.** `git grep -i sidecar origin/main -- src` finds only the words "sidecar" in the option comments of `src/Encina.NATS/EncinaNATSOptions.cs:25`, `src/Encina.Security.Secrets.HashiCorpVault/HashiCorpVaultOptions.cs:81` and `src/Encina/Validation/EndpointPolicy.cs:30`; `src/` has no `Encina.Sidecar`. The design is the plan of #391 (open) | #391; Parts B and C of this plan depend on its pull requests 1 to 4 |
+| The sidecar itself | **No code exists.** `git grep -i sidecar origin/main -- src` finds only the words "sidecar" in the option comments of `src/Encina.NATS/EncinaNATSOptions.cs:25`, `src/Encina.Security.Secrets.HashiCorpVault/HashiCorpVaultOptions.cs:81` and `src/Encina/Validation/EndpointPolicy.cs:30`; `src/` has no `Encina.Sidecar`. The design is the plan of #391 (open) | #391; Parts B and C of this plan depend on its pull requests 1 to 4, and this plan's pull requests 4 and 6 also on its pull request 5 |
 | `WithEncinaSidecar` and the publisher customizations | **No code exists** for the publishers either: `src/` has only `Encina.Aspire.Testing`; `Directory.Packages.props` pins `Aspire.Hosting.Testing` and `Aspire.Hosting.PostgreSQL` 13.6.5 and no `Aspire.Hosting.Docker`, `Aspire.Hosting.Kubernetes` or `Aspire.Hosting` entry of its own (#416 adds the `Aspire.Hosting` pin, #421 the Docker and Kubernetes pins). The processor model and the customizers are the plan of #421 (open) | **This plan** (Part A) on top of #421's pull requests 1 and 3 |
 | Cached sidecar responses through `ICacheProvider` | `ICacheProvider` exists (`src/Encina.Caching/Abstractions/ICacheProvider.cs:43`) with seven providers (Memory, Hybrid, Redis, Valkey, Dragonfly, Garnet, KeyDB; Memcached is planned); the query path caches typed requests (`src/Encina.Caching/Behaviors/QueryCachingPipelineBehavior.cs`), nothing caches HTTP responses | **This plan** (Part B) |
 | Audit entry of forwarded requests | `IOperationAuditStore.RecordAsync(OperationAuditEntry, CancellationToken)` exists (`src/Encina.Security.Audit/Abstractions/IOperationAuditStore.cs:50`); `OperationAuditEntry` has eight required members (`Id`, `CorrelationId`, `Action`, `EntityType`, `Outcome`, `TimestampUtc`, `StartedAtUtc`, `CompletedAtUtc`, `src/Encina.Security.Audit/OperationAuditEntry.cs:59-165`) | **This plan** (Part C) |
@@ -264,7 +264,7 @@ Design Choice 6 requires the tenant to come from the validated value (this exclu
 </details>
 
 <details>
-<summary><strong>12. EventId packing against #391's ambassador (Dilemma D11)</strong></summary>
+<summary><strong>12. EventId packing against #391's ambassador (D11, Settled)</strong></summary>
 
 ### Options Considered
 
@@ -273,13 +273,14 @@ Design Choice 6 requires the tenant to come from the validated value (this exclu
 | **A) Pull requests 4 and 6 wait for #391's pull request 5 (the ambassador, ids 80355-80356, which waits for #1233 and #607) so 80357-80361 follow 80356 with no gap** | Packed sequentially as the rule asks | Parts B and C wait for two unrelated plans |
 | **B) Do not wait: #391's plan is amended so the ambassador takes the ids after this plan's (80362-80363), and this plan's pull requests need only #391's pull requests 1 to 4** | Parts B and C are independent of #1233 and #607 | The amendment is its own plan-amendment pull request on #391's plan (it states the ids at several places: the Summary, Phase 2 and the Event ID Allocation table, the 80357-80399 "spare" wording and the pull request 5 row), opened separately by the orchestrator and not one of this plan's 10 pull requests; it is an edit to a merged plan, and declared ids are not contiguous until the ambassador lands (80351-80356 are declared by #391's own pull requests 3 to 5 in order anyway) |
 
-### Chosen Option: **B — amend #391's id slots** (recommended, pending the maintainer)
+### Chosen Option: **A — pull requests 4 and 6 wait for #391's pull request 5**
 
 ### Rationale
 
-B wins because the packing rule concerns the allocation, which stays contiguous inside the range, and #391's own pull requests already declare their ids over several merges; A wins if the maintainer prefers not to touch a merged plan. Under both, ids are re-verified against `docs/engineering/eventid-block-registry.md` when each pull request is briefed.
+AGENTS.md section 7 requires EventIds to be packed sequentially and forbids sparse allocation. A uses every id from 80350 without a gap. B would leave 80355-80356 unused until the ambassador is renumbered past this plan's ids, an internal gap that a contiguous outer range does not cure, so only A complies. The wait of pull requests 4 and 6 for #391's pull request 5 (which itself waits for #1233 and #607) is only ordering. Ids are re-verified against `docs/engineering/eventid-block-registry.md` when each pull request is briefed.
 
-**Class:** Dilemma
+**Class:** Settled
+**Settled by:** AGENTS.md section 7 (pack EventIds sequentially, never sparse allocations)
 
 </details>
 
@@ -450,7 +451,7 @@ REFERENCE FILES:
 
 ```text
 CONTEXT:
-- Issue #4656, Phase 4 (pull request 4). Phases 3 and 13 are merged. D4, D5 and D11 are recommended, pending the maintainer. EventIds 80357-80359 are claimed inside the Sidecar range 80350-80399 that #391 pull request 2 registers.
+- Issue #4656, Phase 4 (pull request 4). Phases 3 and 13 and #391 pull request 5 (the ambassador, ids 80355-80356) are merged (Design Choice 12, Settled). D4 and D5 are recommended, pending the maintainer. EventIds 80357-80359 are claimed inside the Sidecar range 80350-80399 that #391 pull request 2 registers.
 
 TASK:
 Write the cache middleware, its wiring, the error code, the three log messages and the tests.
@@ -530,7 +531,7 @@ REFERENCE FILES:
 
 ```text
 CONTEXT:
-- Issue #4656, Phase 6 (pull request 6). Phase 5 is merged, and Phase 4 is merged or this pull request resolves the shared edits of SidecarEndpointRouteBuilderExtensions, SidecarLog and SidecarDiagnostics by rebasing. D8 is recommended, pending the maintainer. EventId 80360 is claimed inside the Sidecar range.
+- Issue #4656, Phase 6 (pull request 6). Phase 5 is merged, and Phase 4 is merged or this pull request resolves the shared edits of SidecarEndpointRouteBuilderExtensions, SidecarLog and SidecarDiagnostics by rebasing. #391 pull request 5 (the ambassador, ids 80355-80356) is merged (Design Choice 12). D8 is recommended, pending the maintainer. EventId 80360 is claimed inside the Sidecar range.
 
 TASK:
 Write the audit middleware, its wiring, the error code, the log message, the counter and the tests.
@@ -868,7 +869,7 @@ REFERENCE FILES:
 | 9 | `Encina.Sidecar.Host.csproj` edit, `Program.cs` edit, host test edit, `SidecarCacheEnvironmentContractTests`, `Encina.Sidecar.Host.json` manifest edit | 5 | 400 |
 | 10 | `SidecarDiagnostics` edit, `SidecarCacheMiddleware` edit, `SidecarHealthCheck` edit, counter and probe unit test, cross-provider integration test, `Encina.IntegrationTests.csproj` edit (if absent), `Encina.Sidecar.json` manifest edit | 7 | 700 |
 
-PR 1 needs #421's pull request 2 (the package, the processor model and the Compose technique) and #391's pull request 1; PR 2 needs PR 1 and #421's pull request 3; PR 8 needs #391's pull requests 1 to 4; PRs 3 and 5 need #391's pull requests 1 to 4 and are independent of each other and of PR 8; PR 4 needs PR 3 and PR 8; PR 10 needs PR 4; PR 6 needs PR 5, PR 8 and PR 4 (they edit the same wiring and log files, so they merge in this order); PR 9 needs #391's pull request 6, PR 1 (the environment builder) and PRs 3, 4 and 10; PR 7 is last. The ids of PRs 4 and 6 follow Design Choice 12. The Part A pull requests and the Part B and C pull requests are independent of each other. No interface of another package is changed, so no implementer or test double is touched. Each count is from the file names of its row, not estimated.
+PR 1 needs #421's pull request 2 (the package, the processor model and the Compose technique) and #391's pull request 1; PR 2 needs PR 1 and #421's pull request 3; PR 8 needs #391's pull requests 1 to 4; PRs 3 and 5 need #391's pull requests 1 to 4 and are independent of each other and of PR 8; PR 4 needs PR 3 and PR 8; PR 10 needs PR 4; PR 6 needs PR 5, PR 8 and PR 4 (they edit the same wiring and log files, so they merge in this order); PR 9 needs #391's pull request 6, PR 1 (the environment builder) and PRs 3, 4 and 10; PR 7 is last. PRs 4 and 6 also wait for #391's pull request 5 (the ambassador, which waits for #1233 and #607), so their ids follow 80356 with no gap (Design Choice 12); PRs 10, 9 and 7, which depend on them, wait with them. The Part A pull requests and the Part B and C pull requests are independent of each other. No interface of another package is changed, so no implementer or test double is touched. Each count is from the file names of its row, not estimated.
 
 ---
 
@@ -901,7 +902,7 @@ PR 1 needs #421's pull request 2 (the package, the processor model and the Compo
 
 | Package | Range | Notes |
 |---------|-------|-------|
-| `Encina.Sidecar` (`Sidecar`, registered by #391 pull request 2) | 80357-80361 of 80350-80399 (80350-80356 are #391's; 80361 only with D8 option C) | Cloud and integration zone, first block 80000-80999; ids claimed inside a range a merged plan reserves, free in `docs/engineering/eventid-block-registry.md` and in every merged plan on `origin/main` (80400-80449 is #425's, 80250-80349 is #387's); 80357-80359 in pull request 4, 80360-80361 in pull request 6. #391's pull request 5 (the ambassador) takes 80355-80356 and waits for #1233 and #607, so Design Choice 12 decides: wait for it, or amend #391's slots to 80362-80363 so these ids need only #391's pull requests 1 to 4. The ids are re-verified against the registry when each pull request is briefed |
+| `Encina.Sidecar` (`Sidecar`, registered by #391 pull request 2) | 80357-80361 of 80350-80399 (80350-80356 are #391's; 80361 only with D8 option C) | Cloud and integration zone, first block 80000-80999; ids claimed inside a range a merged plan reserves, free in `docs/engineering/eventid-block-registry.md` and in every merged plan on `origin/main` (80400-80449 is #425's, 80250-80349 is #387's); 80357-80359 in pull request 4, 80360-80361 in pull request 6. #391's pull request 5 (the ambassador) takes 80355-80356 and waits for #1233 and #607; pull requests 4 and 6 of this plan wait for it (Design Choice 12), so the ids stay packed. The ids are re-verified against the registry when each pull request is briefed |
 | `Encina.Aspire.Deployment`, `.Kubernetes` | none | Publishing runs inside the Aspire pipeline and an AppHost has no application logger |
 
 ### Estimated File Count
@@ -925,7 +926,7 @@ PR 1 needs #421's pull request 2 (the package, the processor model and the Compo
 ```text
 PROJECT CONTEXT:
 - Encina is a pre-1.0 .NET 10 / C# 14 library; Either<EncinaError, T>; no [Obsolete], no compatibility layers.
-- Issue #4656: Aspire co-location of the Encina sidecar, sidecar response caching, forwarded-request audit. Plan: docs/plans/sidecar-colocation-implementation-plan-4656.md; D1 to D5, D7 to D13 are recommended, pending the maintainer. The code of #391 and #421 is not on main when this plan is written: each pull request waits for its predecessors.
+- Issue #4656: Aspire co-location of the Encina sidecar, sidecar response caching, forwarded-request audit. Plan: docs/plans/sidecar-colocation-implementation-plan-4656.md; D1 to D5, D7 to D10, D12 and D13 are recommended, pending the maintainer; D11 is Settled (Design Choice 12). The code of #391 and #421 is not on main when this plan is written: each pull request waits for its predecessors, and pull requests 4 and 6 also wait for #391's pull request 5 (the ambassador, which waits for #1233 and #607).
 
 IMPLEMENTATION OVERVIEW (10 pull requests, each builds alone; merge order 1, 2, 8, 3, 4, 10, 5, 6, 9, 7):
 1. WithEncinaSidecar model and Compose customizer (Phase 1). 2. Kubernetes customizer (Phase 2).
@@ -971,7 +972,7 @@ REFERENCE FILES:
 
 ## Prerequisites & Dependencies
 
-- **Unmerged code (verified with `git grep` on `origin/main`, `e6d03e23d`)**: `Encina.Sidecar` and `Encina.Sidecar.Host` (#391), `Encina.Aspire.Deployment` and `.Kubernetes` (#421) and the `Aspire.Hosting` pin (#416) do not exist; only their plans do. Pull request 1 waits for #421's pull request 2 and #391's pull request 1, pull request 2 for #421's pull request 3, and pull requests 3, 5 and 8 for #391's pull requests 1 to 4; pull request 9 also waits for #391's pull request 6 (the host). The EventId range `Sidecar` is registered by #391's pull request 2; pull requests 4 and 6 of this plan wait for it and follow Design Choice 12 for #391's pull request 5.
+- **Unmerged code (verified with `git grep` on `origin/main`, `e6d03e23d`)**: `Encina.Sidecar` and `Encina.Sidecar.Host` (#391), `Encina.Aspire.Deployment` and `.Kubernetes` (#421) and the `Aspire.Hosting` pin (#416) do not exist; only their plans do. Pull request 1 waits for #421's pull request 2 and #391's pull request 1, pull request 2 for #421's pull request 3, and pull requests 3, 5 and 8 for #391's pull requests 1 to 4; pull request 9 also waits for #391's pull request 6 (the host). The EventId range `Sidecar` is registered by #391's pull request 2; pull requests 4 and 6 of this plan wait for it and for #391's pull request 5 (the ambassador, which waits for #1233 and #607; Design Choice 12).
 - Reading the Aspire 13.6.5 Docker and Kubernetes package XML (Compose network mode, adding a service from a per-resource callback, the pod's container list) is a prerequisite of Design Choice 1, done before it goes to the maintainer.
 - The `[INFRA]` #4655 publishes the image: co-location generates a manifest that names an image the operator supplies, so none of the code here needs the publication, and the guide says that a published manifest runs only once the named image exists.
 - The members of the Aspire Docker and Kubernetes packages that Part A needs beyond #421's are confirmed in its pull requests 1 and 2 (Design Choice 1).
@@ -981,5 +982,5 @@ REFERENCE FILES:
 
 ## Next Steps
 
-1. Read the Aspire 13.6.5 package XML (Design Choice 1 prerequisite), then the maintainer answers D1 to D5, D7 to D13 when work on #4656 starts; the answers go into `## Maintainer Decisions` and the markers are removed.
-2. Pull requests in the order 1, 2, 8, 3, 4, 10, 5, 6, 9, 7: 1 and 2 after #421's code; 8, 3, 5 after #391's pull requests 1 to 4; 9 after #391's host; 7 last.
+1. Read the Aspire 13.6.5 package XML (Design Choice 1 prerequisite), then the maintainer answers D1 to D5, D7 to D10, D12 and D13 when work on #4656 starts; the answers go into `## Maintainer Decisions` and the markers are removed.
+2. Pull requests in the order 1, 2, 8, 3, 4, 10, 5, 6, 9, 7: 1 and 2 after #421's code; 8, 3, 5 after #391's pull requests 1 to 4; 4 and 6 also after #391's pull request 5; 9 after #391's host; 7 last.

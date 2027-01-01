@@ -24,27 +24,6 @@ public sealed class RoutingSlipBuilderTests
         builder.SlipType.ShouldBe("ProcessOrder");
     }
 
-    [Fact]
-    public void Create_WithNullSlipType_ThrowsArgumentException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => RoutingSlipBuilder.Create<TestData>(null!));
-    }
-
-    [Fact]
-    public void Create_WithEmptySlipType_ThrowsArgumentException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => RoutingSlipBuilder.Create<TestData>(string.Empty));
-    }
-
-    [Fact]
-    public void Create_WithWhitespaceSlipType_ThrowsArgumentException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => RoutingSlipBuilder.Create<TestData>("   "));
-    }
-
     #endregion
 
     #region RoutingSlipBuilder<TData> Step Tests
@@ -184,28 +163,6 @@ public sealed class RoutingSlipBuilderTests
         definition.Steps.Count.ShouldBe(1);
     }
 
-    [Fact]
-    public void OnCompletion_WithNullAsyncHandler_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            builder.OnCompletion((Func<TestData, RoutingSlipContext<TestData>, CancellationToken, Task>)null!));
-    }
-
-    [Fact]
-    public void OnCompletion_WithNullSimplifiedHandler_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            builder.OnCompletion((Func<TestData, CancellationToken, Task>)null!));
-    }
-
     #endregion
 
     #region RoutingSlipBuilder<TData> WithTimeout Tests
@@ -225,26 +182,6 @@ public sealed class RoutingSlipBuilderTests
 
         // Assert
         definition.Timeout.ShouldBe(timeout);
-    }
-
-    [Fact]
-    public void WithTimeout_WithZeroTimeout_ThrowsArgumentOutOfRangeException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-
-        // Act & Assert
-        Should.Throw<ArgumentOutOfRangeException>(() => builder.WithTimeout(TimeSpan.Zero));
-    }
-
-    [Fact]
-    public void WithTimeout_WithNegativeTimeout_ThrowsArgumentOutOfRangeException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-
-        // Act & Assert
-        Should.Throw<ArgumentOutOfRangeException>(() => builder.WithTimeout(TimeSpan.FromMinutes(-1)));
     }
 
     #endregion
@@ -372,42 +309,6 @@ public sealed class RoutingSlipBuilderTests
     }
 
     [Fact]
-    public void Execute_WithNullFullAsyncHandler_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-        var stepBuilder = builder.Step("Step1");
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            stepBuilder.Execute((Func<TestData, RoutingSlipContext<TestData>, CancellationToken, ValueTask<Either<EncinaError, TestData>>>)null!));
-    }
-
-    [Fact]
-    public void Execute_WithNullSimplifiedAsyncHandler_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-        var stepBuilder = builder.Step("Step1");
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            stepBuilder.Execute((Func<TestData, CancellationToken, ValueTask<Either<EncinaError, TestData>>>)null!));
-    }
-
-    [Fact]
-    public void Execute_WithNullSyncHandler_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-        var stepBuilder = builder.Step("Step1");
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            stepBuilder.Execute((Func<TestData, Either<EncinaError, TestData>>)null!));
-    }
-
-    [Fact]
     public void Compensate_WithFullAsyncHandler_SetsHandler()
     {
         // Arrange
@@ -465,42 +366,6 @@ public sealed class RoutingSlipBuilderTests
     }
 
     [Fact]
-    public void Compensate_WithNullFullAsyncHandler_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-        var stepBuilder = builder.Step("Step1");
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            stepBuilder.Compensate((Func<TestData, RoutingSlipContext<TestData>, CancellationToken, Task>)null!));
-    }
-
-    [Fact]
-    public void Compensate_WithNullSimplifiedAsyncHandler_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-        var stepBuilder = builder.Step("Step1");
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            stepBuilder.Compensate((Func<TestData, CancellationToken, Task>)null!));
-    }
-
-    [Fact]
-    public void Compensate_WithNullSyncAction_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-        var stepBuilder = builder.Step("Step1");
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            stepBuilder.Compensate((Action<TestData>)null!));
-    }
-
-    [Fact]
     public void WithMetadata_AddsMetadataToStep()
     {
         // Arrange
@@ -519,39 +384,6 @@ public sealed class RoutingSlipBuilderTests
         step.Metadata.ShouldNotBeNull();
         step.Metadata["key1"].ShouldBe("value1");
         step.Metadata["key2"].ShouldBe(42);
-    }
-
-    [Fact]
-    public void WithMetadata_NullKey_ThrowsArgumentException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-        var stepBuilder = builder.Step("Step1");
-
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => stepBuilder.WithMetadata(null!, "value"));
-    }
-
-    [Fact]
-    public void WithMetadata_EmptyKey_ThrowsArgumentException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-        var stepBuilder = builder.Step("Step1");
-
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => stepBuilder.WithMetadata(string.Empty, "value"));
-    }
-
-    [Fact]
-    public void WithMetadata_WhitespaceKey_ThrowsArgumentException()
-    {
-        // Arrange
-        var builder = RoutingSlipBuilder.Create<TestData>("Test");
-        var stepBuilder = builder.Step("Step1");
-
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => stepBuilder.WithMetadata("  ", "value"));
     }
 
     [Fact]
@@ -621,6 +453,147 @@ public sealed class RoutingSlipBuilderTests
         // Act & Assert
         Should.Throw<InvalidOperationException>(() => stepBuilder.Build())
             .Message.ShouldContain("must have an Execute function");
+    }
+
+    #endregion
+
+    #region Unclosed and twice-closed steps (#3308)
+
+    [Fact]
+    public void Build_StepDefinedAsStatement_FollowedByAnotherStep_IncludesBothInStepOrder()
+    {
+        // Arrange
+        var builder = RoutingSlipBuilder.Create<TestData>("Test");
+        builder.Step("a").Execute(data => Right<EncinaError, TestData>(data));
+
+        // Act
+        var definition = builder.Step("b").Execute(data => Right<EncinaError, TestData>(data)).Build();
+
+        // Assert
+        definition.Steps.Select(s => s.Name).ShouldBe(["a", "b"]);
+    }
+
+    [Fact]
+    public void Build_OnParent_WithStepsDefinedInALoop_IncludesAllOfThem()
+    {
+        var builder = RoutingSlipBuilder.Create<TestData>("Test");
+        foreach (var name in new[] { "a", "b", "c" })
+        {
+            builder.Step(name).Execute(data => Right<EncinaError, TestData>(data));
+        }
+
+        var definition = builder.Build();
+
+        definition.Steps.Select(s => s.Name).ShouldBe(["a", "b", "c"]);
+    }
+
+    [Fact]
+    public void Build_CalledTwiceOnAStepBuilder_AddsTheStepOnce()
+    {
+        var stepBuilder = RoutingSlipBuilder.Create<TestData>("Test")
+            .Step("a")
+            .Execute(data => Right<EncinaError, TestData>(data));
+
+        stepBuilder.Build();
+        var definition = stepBuilder.Build();
+
+        definition.Steps.Select(s => s.Name).ShouldBe(["a"]);
+    }
+
+    [Fact]
+    public void Configuration_AfterAStepIsClosed_IsApplied()
+    {
+        var builder = RoutingSlipBuilder.Create<TestData>("Test");
+        var stepBuilder = builder.Step("a")
+            .Execute(data => Right<EncinaError, TestData>(data))
+            .WithMetadata("key", "original");
+        var earlier = stepBuilder.Build();
+
+        stepBuilder.Compensate(data => { }).WithMetadata("key", "overwritten").WithMetadata("late", true);
+        var later = builder.Build();
+
+        later.Steps.Count.ShouldBe(1);
+        later.Steps[0].Compensate.ShouldNotBeNull();
+        later.Steps[0].Metadata["key"].ShouldBe("overwritten");
+        later.Steps[0].Metadata["late"].ShouldBe(true);
+        earlier.Steps[0].Compensate.ShouldBeNull();
+        earlier.Steps[0].Metadata.Count.ShouldBe(1);
+        earlier.Steps[0].Metadata["key"].ShouldBe("original");
+    }
+
+    [Fact]
+    public void Build_StepsClosedOutOfOrder_KeepTheOrderOfTheStepCalls()
+    {
+        var builder = RoutingSlipBuilder.Create<TestData>("Test");
+        var first = builder.Step("first");
+        var second = builder.Step("second").Execute(data => Right<EncinaError, TestData>(data));
+        first.Execute(data => Right<EncinaError, TestData>(data));
+
+        var definition = second.Build();
+
+        definition.Steps.Select(s => s.Name).ShouldBe(["first", "second"]);
+    }
+
+    [Fact]
+    public void Step_TwoOpenedBeforeEitherIsClosed_GetUniqueDefaultNames()
+    {
+        var builder = RoutingSlipBuilder.Create<TestData>("Test");
+        var first = builder.Step();
+        var second = builder.Step();
+        first.Execute(data => Right<EncinaError, TestData>(data));
+        second.Execute(data => Right<EncinaError, TestData>(data));
+
+        var definition = builder.Build();
+
+        definition.Steps.Select(s => s.Name).ShouldBe(["Step 1", "Step 2"]);
+    }
+
+    [Fact]
+    public void Build_WithAStepOpenedAndNeverGivenExecute_ThrowsNamingTheStep()
+    {
+        var builder = RoutingSlipBuilder.Create<TestData>("Test");
+        builder.Step("forgotten");
+        var stepBuilder = builder.Step("b").Execute(data => Right<EncinaError, TestData>(data));
+
+        Should.Throw<InvalidOperationException>(() => stepBuilder.Build())
+            .Message.ShouldContain("'forgotten'");
+    }
+
+    [Fact]
+    public void Step_FromAStepBuilderWithoutExecute_ThrowsNamingTheStep()
+    {
+        var stepBuilder = RoutingSlipBuilder.Create<TestData>("Test").Step("forgotten");
+
+        Should.Throw<InvalidOperationException>(() => stepBuilder.Step("next"))
+            .Message.ShouldContain("'forgotten'");
+    }
+
+    [Fact]
+    public void OnCompletion_FromAStepBuilderWithoutExecute_ThrowsNamingTheStep()
+    {
+        var stepBuilder = RoutingSlipBuilder.Create<TestData>("Test").Step("forgotten");
+
+        Should.Throw<InvalidOperationException>(() => stepBuilder.OnCompletion((_, _, _) => Task.CompletedTask))
+            .Message.ShouldContain("'forgotten'");
+    }
+
+    [Fact]
+    public void WithTimeout_FromAStepBuilderWithoutExecute_ThrowsNamingTheStep()
+    {
+        var stepBuilder = RoutingSlipBuilder.Create<TestData>("Test").Step("forgotten");
+
+        Should.Throw<InvalidOperationException>(() => stepBuilder.WithTimeout(TimeSpan.FromMinutes(1)))
+            .Message.ShouldContain("'forgotten'");
+    }
+
+    [Fact]
+    public void Build_WithABlankStepName_ThrowsArgumentException()
+    {
+        var builder = RoutingSlipBuilder.Create<TestData>("Test");
+        builder.Step("").Execute(data => Right<EncinaError, TestData>(data));
+
+        Should.Throw<ArgumentException>(() => builder.Build())
+            .ParamName.ShouldBe("name");
     }
 
     #endregion

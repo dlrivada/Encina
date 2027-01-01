@@ -122,10 +122,4 @@ public class ConsentStreamIdTests
         ConsentStreamId.Derive(ns, "café", "x").ShouldNotBe(ConsentStreamId.Derive(ns, "cafe", "x"));
         ConsentStreamId.Derive(ns, "café", "x").ShouldBe(ConsentStreamId.Derive(ns, "café", "x"));
     }
-
-    [Fact]
-    public void Derive_NullPart_Throws()
-    {
-        Should.Throw<ArgumentNullException>(() => ConsentStreamId.Derive(ConsentStreamId.ConsentNamespace, "a", null!));
-    }
 }

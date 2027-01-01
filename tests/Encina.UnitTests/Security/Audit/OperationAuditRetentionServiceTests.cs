@@ -17,11 +17,11 @@ namespace Encina.UnitTests.Security.Audit;
 public class OperationAuditRetentionServiceTests
 {
     // Event ids of the retention purge log messages (see Log.cs).
-    private const int PurgeCompletedEvent = 5006;
-    private const int NothingToPurgeEvent = 5007;
-    private const int PurgeFailedEvent = 5008;
-    private const int PurgeCancelledEvent = 5009;
-    private const int PurgeErrorEvent = 5010;
+    private const int PurgeCompletedEvent = 50206;
+    private const int NothingToPurgeEvent = 50207;
+    private const int PurgeFailedEvent = 50208;
+    private const int PurgeCancelledEvent = 50209;
+    private const int PurgeErrorEvent = 50210;
 
     private static readonly DateTimeOffset Start = new(2026, 10, 5, 12, 0, 0, TimeSpan.Zero);
 

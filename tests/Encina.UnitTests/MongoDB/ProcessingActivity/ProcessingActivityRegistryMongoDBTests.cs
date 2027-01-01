@@ -1,14 +1,9 @@
-using System.Net;
-using System.Reflection;
 using Encina.Compliance.GDPR;
 using Encina.MongoDB.ProcessingActivity;
 using LanguageExt;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
-using MongoDB.Driver.Core.Clusters;
-using MongoDB.Driver.Core.Connections;
-using MongoDB.Driver.Core.Servers;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Activity = Encina.Compliance.GDPR.ProcessingActivity;
@@ -74,7 +69,7 @@ public sealed class ProcessingActivityRegistryMongoDBTests
     {
         _collection.InsertOneAsync(
                 Arg.Any<ProcessingActivityDocument>(), Arg.Any<InsertOneOptions>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(WriteException(ServerErrorCategory.DuplicateKey));
+            .ThrowsAsync(MongoWriteExceptionFactory.Create(ServerErrorCategory.DuplicateKey));
 
         var result = await _registry.RegisterActivityAsync(NewActivity(typeof(string)));
 
@@ -86,7 +81,7 @@ public sealed class ProcessingActivityRegistryMongoDBTests
     {
         _collection.InsertOneAsync(
                 Arg.Any<ProcessingActivityDocument>(), Arg.Any<InsertOneOptions>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(WriteException(ServerErrorCategory.ExecutionTimeout));
+            .ThrowsAsync(MongoWriteExceptionFactory.Create(ServerErrorCategory.ExecutionTimeout));
 
         var result = await _registry.RegisterActivityAsync(NewActivity(typeof(string)));
 
@@ -363,19 +358,6 @@ public sealed class ProcessingActivityRegistryMongoDBTests
         => result.Match(
             Right: _ => throw new InvalidOperationException("Expected Left, got Right"),
             Left: error => error.GetCode().IfNone(string.Empty));
-
-    private static MongoWriteException WriteException(ServerErrorCategory category)
-    {
-        // WriteError has no public constructor; the driver builds it from a server reply.
-        var writeError = (WriteError)Activator.CreateInstance(
-            typeof(WriteError),
-            BindingFlags.Instance | BindingFlags.NonPublic,
-            binder: null,
-            args: [category, 11000, "duplicate key", new BsonDocument()],
-            culture: null)!;
-        var connectionId = new ConnectionId(new ServerId(new ClusterId(1), new DnsEndPoint("localhost", 27017)));
-        return new MongoWriteException(connectionId, writeError, null, null);
-    }
 
     #endregion
 }

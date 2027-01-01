@@ -158,4 +158,21 @@ public class SagaStoreDapperGuardsTests
         var act = () => store.GetStuckSagasAsync(olderThan, batchSize);
         (await Should.ThrowAsync<ArgumentException>(act)).ParamName.ShouldBe(nameof(batchSize));
     }
+
+    /// <summary>
+    /// Verifies that GetExpiredSagasAsync throws ArgumentException when batchSize is zero or negative.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task GetExpiredSagasAsync_InvalidBatchSize_ThrowsArgumentException(int batchSize)
+    {
+        // Arrange
+        var connection = Substitute.For<IDbConnection>();
+        var store = new SagaStoreDapper(connection);
+
+        // Act & Assert
+        var act = () => store.GetExpiredSagasAsync(batchSize);
+        (await Should.ThrowAsync<ArgumentException>(act)).ParamName.ShouldBe(nameof(batchSize));
+    }
 }

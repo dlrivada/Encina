@@ -36,9 +36,9 @@ public sealed class DefaultDataQualityValidatorTests
     }
 
     [Fact]
-    public void ValidateTrainingDataAsync_WithNullDatasetId_ThrowsArgumentNullException()
+    public async Task ValidateTrainingDataAsync_WithNullDatasetId_ThrowsArgumentNullException()
     {
-        Assert.ThrowsAsync<ArgumentNullException>(
+        await Assert.ThrowsAsync<ArgumentNullException>(
             () => _sut.ValidateTrainingDataAsync(null!).AsTask());
     }
 
@@ -61,16 +61,16 @@ public sealed class DefaultDataQualityValidatorTests
     }
 
     [Fact]
-    public void DetectBiasAsync_WithNullDatasetId_ThrowsArgumentNullException()
+    public async Task DetectBiasAsync_WithNullDatasetId_ThrowsArgumentNullException()
     {
-        Assert.ThrowsAsync<ArgumentNullException>(
+        await Assert.ThrowsAsync<ArgumentNullException>(
             () => _sut.DetectBiasAsync(null!, new List<string>()).AsTask());
     }
 
     [Fact]
-    public void DetectBiasAsync_WithNullProtectedAttributes_ThrowsArgumentNullException()
+    public async Task DetectBiasAsync_WithNullProtectedAttributes_ThrowsArgumentNullException()
     {
-        Assert.ThrowsAsync<ArgumentNullException>(
+        await Assert.ThrowsAsync<ArgumentNullException>(
             () => _sut.DetectBiasAsync("dataset", null!).AsTask());
     }
 

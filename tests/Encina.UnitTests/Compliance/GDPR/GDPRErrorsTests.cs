@@ -35,17 +35,29 @@ public class GDPRErrorsTests
     }
 
     [Fact]
-    public void RegistryLookupFailed_ShouldContainInnerError()
+    public void RegistryLookupFailed_ShouldNameRequestTypeAndCarryOnlyTheInnerErrorCode()
     {
         // Arrange
-        var inner = EncinaError.New("Database connection failed");
+        var inner = EncinaErrors.Create("inner.code", ErrorCategory.Internal, "SECRET-42");
 
         // Act
         var error = GDPRErrors.RegistryLookupFailed(typeof(string), inner);
 
         // Assert
-        error.Message.ShouldContain("String");
-        error.Message.ShouldContain("Database connection failed");
+        error.Message.ShouldBe("Failed to look up processing activity for 'String'.");
+        var details = error.GetDetails();
+        details["innerErrorCode"].ShouldBe("inner.code");
+        details.ContainsKey("innerError").ShouldBeFalse();
+        details.Values.ShouldNotContain(value => value != null && value.ToString()!.Contains("SECRET-42"));
+    }
+
+    [Fact]
+    public void RegistryLookupFailed_InnerErrorWithoutCode_ShouldRecordUnknownCode()
+    {
+        var error = GDPRErrors.RegistryLookupFailed(typeof(string), EncinaError.New("SECRET-42"));
+
+        error.Message.ShouldNotContain("SECRET-42");
+        error.GetDetails()["innerErrorCode"].ShouldBe("encina.unknown");
     }
 
     [Fact]
@@ -95,6 +107,24 @@ public class GDPRErrorsTests
     {
         var error = GDPRErrors.ConsentNotFound(typeof(string), "user-123");
         error.GetCode().IfNone("").ShouldBe(GDPRErrors.ConsentNotFoundCode);
+    }
+
+    [Fact]
+    public void SubjectIdMissing_ShouldDeclareCodeCategoryAndDetails()
+    {
+        var error = GDPRErrors.SubjectIdMissing(typeof(string));
+
+        error.GetCode().IfNone("").ShouldBe("gdpr.subject_id_missing");
+        error.GetCategory().ShouldBe(ErrorCategory.InvalidRequest);
+        error.Message.ShouldContain("String");
+        error.Message.ShouldContain("Article 6(1)(a)");
+
+        var details = error.GetDetails();
+        details["requestType"].ShouldBe(typeof(string).FullName);
+        details["lawfulBasis"].ShouldBe("Consent");
+        details["stage"].ShouldBe("lawful_basis");
+        details["requirement"].ShouldBe("article_6_1_a_consent");
+        details.ContainsKey("subjectId").ShouldBeFalse();
     }
 
     [Fact]
@@ -206,6 +236,7 @@ public class GDPRErrorsTests
     {
         GDPRErrors.LawfulBasisNotDeclaredCode.ShouldBe("gdpr.lawful_basis_not_declared");
         GDPRErrors.ConsentNotFoundCode.ShouldBe("gdpr.consent_not_found");
+        GDPRErrors.SubjectIdMissingCode.ShouldBe("gdpr.subject_id_missing");
         GDPRErrors.LIANotFoundCode.ShouldBe("gdpr.lia_not_found");
         GDPRErrors.LIANotApprovedCode.ShouldBe("gdpr.lia_not_approved");
         GDPRErrors.ConsentProviderNotRegisteredCode.ShouldBe("gdpr.consent_provider_not_registered");

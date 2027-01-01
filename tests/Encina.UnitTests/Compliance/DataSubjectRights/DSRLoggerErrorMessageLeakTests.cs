@@ -18,6 +18,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 using Shouldly;
 
@@ -138,6 +139,25 @@ public sealed class DSRLoggerErrorMessageLeakTests
 
     #endregion
 
+    #region DefaultDSRService.HandleObjectionAsync — validation rejection
+
+    [Fact]
+    public async Task HandleObjectionAsync_BlankSubject_LogsTheFailureWithTheErrorCodeOnly()
+    {
+        var logger = new FakeLogger<DefaultDSRService>();
+        var sut = CreateService(logger: logger);
+
+        var result = await sut.HandleObjectionAsync(new ObjectionRequest(" ", "direct-marketing", "reason"));
+
+        result.IsLeft.ShouldBeTrue();
+        var logs = logger.Collector.GetSnapshot();
+        logs.ShouldContain(r => r.Message.Contains("DSR request failed")
+            && r.Message.Contains(DSRErrors.InvalidRequestCode));
+        logs.ShouldAllBe(r => !r.Message.Contains("An objection requires"));
+    }
+
+    #endregion
+
     #region DefaultDataErasureExecutor — ErasureFailed, ErasureFieldFailed
 
     [Fact]
@@ -165,6 +185,8 @@ public sealed class DSRLoggerErrorMessageLeakTests
         {
             EntityType = typeof(object),
             EntityId = "entity-1",
+            SubjectId = "subject-1",
+            Origin = PersonalDataOrigin.ApplicationStore,
             FieldName = "Email",
             Category = PersonalDataCategory.Contact,
             IsErasable = true,
@@ -220,20 +242,24 @@ public sealed class DSRLoggerErrorMessageLeakTests
 
     #endregion
 
-    #region DefaultDSRService.HandleRectificationAsync (via PublishNotificationAsync) — NotificationPublishFailed
+    #region DefaultDSRService.HandleRestrictionAsync (via PublishNotificationAsync) — NotificationPublishFailed
 
     [Fact]
-    public async Task HandleRectificationAsync_PublishFails_LogsOnlyTheErrorCode()
+    public async Task HandleRestrictionAsync_PublishFails_LogsOnlyTheErrorCode()
     {
         var encina = Substitute.For<IEncina>();
         encina.Publish(Arg.Any<INotification>(), Arg.Any<CancellationToken>())
             .Returns(ValueTask.FromResult<Either<EncinaError, Unit>>(SensitiveError));
 
-        var logger = new FakeLogger<DefaultDSRService>();
-        var sut = CreateService(logger: logger, encina: encina);
+        var repository = Substitute.For<IAggregateRepository<DSRRequestAggregate>>();
+        repository.CreateAsync(Arg.Any<DSRRequestAggregate>(), Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Unit>(unit));
 
-        var request = new RectificationRequest("subject-1", "Email", "new@example.com", EntityType: null, EntityId: null);
-        var result = await sut.HandleRectificationAsync(request);
+        var logger = new FakeLogger<DefaultDSRService>();
+        var sut = CreateService(repository: repository, logger: logger, encina: encina);
+
+        var request = new RestrictionRequest("subject-1", "Accuracy contested", Scope: null);
+        var result = await sut.HandleRestrictionAsync(request);
 
         result.IsRight.ShouldBeTrue();
         var logs = logger.Collector.GetSnapshot();
@@ -273,6 +299,48 @@ public sealed class DSRLoggerErrorMessageLeakTests
         logs.ShouldAllBe(r => !r.Message.Contains(SentinelMessage));
     }
 
+    [Theory]
+    [InlineData(DSREnforcementMode.Block)]
+    [InlineData(DSREnforcementMode.Warn)]
+    public async Task Handle_RestrictionStoreThrows_LogsNoMessageAndCarriesEnforcementMode(DSREnforcementMode mode)
+    {
+        var dsrService = Substitute.For<IDSRService>();
+        dsrService.HasActiveRestrictionAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Throws(new InvalidOperationException(SentinelMessage));
+
+        var options = Options.Create(new DataSubjectRightsOptions { RestrictionEnforcementMode = mode });
+        var logger = new FakeLogger<ProcessingRestrictionPipelineBehavior<RestrictedCommand, Unit>>();
+        var extractor = Substitute.For<IDataSubjectIdExtractor>();
+        var sut = new ProcessingRestrictionPipelineBehavior<RestrictedCommand, Unit>(dsrService, extractor, options, logger);
+
+        var result = await sut.Handle(
+            new RestrictedCommand("customer-1"),
+            Substitute.For<IRequestContext>(),
+            () => ValueTask.FromResult<Either<EncinaError, Unit>>(unit),
+            CancellationToken.None);
+
+        if (mode == DSREnforcementMode.Block)
+        {
+            result.IsLeft.ShouldBeTrue();
+            result.IfLeft(e => e.Message.ShouldNotContain(SentinelMessage));
+            result.IfLeft(e => e.ToString().ShouldNotContain(SentinelMessage));
+        }
+        else
+        {
+            result.IsRight.ShouldBeTrue();
+        }
+
+        var logs = logger.Collector.GetSnapshot();
+        logs.ShouldNotBeEmpty();
+        logs.ShouldAllBe(r => !r.Message.Contains(SentinelMessage));
+        logs.ShouldAllBe(r => r.Exception == null || !r.Exception.Message.Contains(SentinelMessage));
+        logs.ShouldAllBe(r => r.Exception == null || !r.Exception.ToString().Contains(SentinelMessage));
+
+        var storeError = logs.Single(r => r.Id.Id == 8346);
+        storeError.Message.ShouldContain($"EnforcementMode={mode}");
+        storeError.Message.ShouldContain("dsr.store_error");
+    }
+
     #endregion
 
     #region CompositePersonalDataLocator — inline LogWarning
@@ -288,6 +356,8 @@ public sealed class DSRLoggerErrorMessageLeakTests
         {
             EntityType = typeof(object),
             EntityId = "entity-1",
+            SubjectId = "subject-1",
+            Origin = PersonalDataOrigin.ApplicationStore,
             FieldName = "Email",
             Category = PersonalDataCategory.Contact,
             IsErasable = true,

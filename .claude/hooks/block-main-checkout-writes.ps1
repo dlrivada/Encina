@@ -88,7 +88,7 @@ try {
     if ([string]::IsNullOrWhiteSpace($command)) { exit 0 }
     $bash = $tool -eq 'Bash'
 
-    $clean = Remove-CommandComments -Text $command -Bash:$bash
+    $clean = (Get-CommandCommentViews $command -Bash:$bash) -join "`n"
     $mentionsSource = $clean -match "\.($SourceExtensions)\b"
     $usesReplace = $clean -match '-[ci]?replace\b|\.Replace\(|::Replace\('
     $scan = Get-ShellWrites -Command $command -Bash:$bash -Cwd $cwd

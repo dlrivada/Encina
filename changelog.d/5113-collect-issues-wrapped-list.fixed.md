@@ -1,0 +1,1 @@
+- `tools/ai/priority/collect-issues.ps1` no longer throws on real data: `Invoke-PriorityIssuesQuery` returned its issue list wrapped in one more array, so full and incremental collection failed before writing `issues.json`; the regression tests now run the real query function with only `gh` stubbed (#5113).

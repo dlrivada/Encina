@@ -72,7 +72,7 @@ public sealed class MartenProjectionManager : IProjectionManager
         {
             return Left<EncinaError, long>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
-                    ProjectionErrorCodes.NotRegistered,
+                    ProjectionErrorCodes.NotRegistered, ErrorCategory.Internal,
                     $"No projection registered for read model {typeof(TReadModel).Name}."));
         }
 
@@ -116,7 +116,11 @@ public sealed class MartenProjectionManager : IProjectionManager
         }
 
         return await ProcessEventBatchesAsync(
-            registration, options, totalEvents, cancellationToken).ConfigureAwait(false);
+            projectionName,
+            options,
+            totalEvents,
+            position => ProcessSingleBatchAsync(registration, options.BatchSize, position, cancellationToken),
+            cancellationToken).ConfigureAwait(false);
     }
 
     private void UpdateStatusForRebuildStart(string projectionName)
@@ -162,21 +166,21 @@ public sealed class MartenProjectionManager : IProjectionManager
         return Right<EncinaError, long>(0); // NOSONAR S6966: LanguageExt Right is a pure function
     }
 
-    private async Task<Either<EncinaError, long>> ProcessEventBatchesAsync(
-        ProjectionRegistration registration,
+    // Internal so unit tests can drive the loop: Marten's LINQ operators cannot run on a substituted session.
+    internal async Task<Either<EncinaError, long>> ProcessEventBatchesAsync(
+        string projectionName,
         RebuildOptions options,
         int totalEvents,
+        Func<long, Task<BatchResult>> processBatch,
         CancellationToken cancellationToken)
     {
-        var projectionName = registration.ProjectionName;
         long eventsProcessed = 0;
         long position = options.StartPosition;
         var endPosition = options.EndPosition ?? long.MaxValue;
 
         while (position < endPosition && !cancellationToken.IsCancellationRequested)
         {
-            var batchResult = await ProcessSingleBatchAsync(
-                registration, options.BatchSize, position, cancellationToken).ConfigureAwait(false);
+            var batchResult = await processBatch(position).ConfigureAwait(false);
 
             if (batchResult.EventCount == 0)
             {
@@ -186,7 +190,7 @@ public sealed class MartenProjectionManager : IProjectionManager
             if (batchResult.WasCancelled)
             {
                 return Left<EncinaError, long>( // NOSONAR S6966: LanguageExt Left is a pure function
-                    EncinaErrors.Create(ProjectionErrorCodes.Cancelled, "Rebuild was cancelled."));
+                    EncinaErrors.Create(ProjectionErrorCodes.Cancelled, ErrorCategory.Cancelled, "Rebuild was cancelled."));
             }
 
             position = batchResult.LastPosition;
@@ -206,6 +210,9 @@ public sealed class MartenProjectionManager : IProjectionManager
     {
         await using var session = _store.LightweightSession();
         var projection = _serviceProvider.GetRequiredService(registration.ProjectionType);
+
+        // The batch saves once, so the applier remembers what it has queued for later events of a row
+        var applier = new ReadModelEventApplier(_logger, trackQueuedRows: true);
 
         var events = await session.Events
             .QueryAllRawEvents()
@@ -227,7 +234,7 @@ public sealed class MartenProjectionManager : IProjectionManager
                 return BatchResult.Cancelled;
             }
 
-            await ProcessSingleEventAsync(session, projection, eventData, registration, cancellationToken)
+            await ProcessSingleEventAsync(applier, session, projection, eventData, registration, cancellationToken)
                 .ConfigureAwait(false);
 
             position = eventData.Sequence;
@@ -239,19 +246,18 @@ public sealed class MartenProjectionManager : IProjectionManager
     }
 
     private static async Task ProcessSingleEventAsync(
+        ReadModelEventApplier applier,
         IDocumentSession session,
         object projection,
         IEvent eventData,
         ProjectionRegistration registration,
         CancellationToken cancellationToken)
     {
-        var eventType = eventData.Data.GetType();
-        var handlerInfo = registration.GetHandlerInfo(eventType);
-
-        if (handlerInfo != null)
+        // An event the projection does not handle loads nothing
+        if (registration.GetHandlerInfo(eventData.Data.GetType()) != null)
         {
-            var context = CreateContext(eventData);
-            await ApplyEventAsync(session, projection, eventData.Data, context, registration, handlerInfo.Value, cancellationToken)
+            var context = ProjectionContextFactory.FromEvent(eventData);
+            await applier.ApplyAsync(session, projection, eventData.Data, context, registration, cancellationToken)
                 .ConfigureAwait(false);
         }
     }
@@ -302,7 +308,7 @@ public sealed class MartenProjectionManager : IProjectionManager
         });
 
         return Left<EncinaError, long>( // NOSONAR S6966: LanguageExt Left is a pure function
-            EncinaErrors.Create(ProjectionErrorCodes.Cancelled, "Rebuild was cancelled."));
+            EncinaErrors.Create(ProjectionErrorCodes.Cancelled, ErrorCategory.Cancelled, "Rebuild was cancelled."));
     }
 
     private Either<EncinaError, long> HandleRebuildException(string projectionName, Exception ex)
@@ -317,10 +323,10 @@ public sealed class MartenProjectionManager : IProjectionManager
         });
 
         return Left<EncinaError, long>( // NOSONAR S6966: LanguageExt Left is a pure function
-            EncinaErrors.FromException(ProjectionErrorCodes.RebuildFailed, ex, $"Failed to rebuild projection {projectionName}."));
+            EncinaErrors.FromException(ProjectionErrorCodes.RebuildFailed, ErrorCategory.Internal, ex, $"Failed to rebuild projection {projectionName}."));
     }
 
-    private readonly record struct BatchResult(int EventCount, long LastPosition, bool WasCancelled)
+    internal readonly record struct BatchResult(int EventCount, long LastPosition, bool WasCancelled)
     {
         public static BatchResult Empty => new(0, 0, false);
         public static BatchResult Cancelled => new(0, 0, true);
@@ -336,7 +342,7 @@ public sealed class MartenProjectionManager : IProjectionManager
         {
             return Task.FromResult(Left<EncinaError, ProjectionStatus>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
-                    ProjectionErrorCodes.NotRegistered,
+                    ProjectionErrorCodes.NotRegistered, ErrorCategory.Internal,
                     $"No projection registered for read model {typeof(TReadModel).Name}.")));
         }
 
@@ -347,7 +353,7 @@ public sealed class MartenProjectionManager : IProjectionManager
 
         return Task.FromResult(Left<EncinaError, ProjectionStatus>( // NOSONAR S6966: LanguageExt Left is a pure function
             EncinaErrors.Create(
-                ProjectionErrorCodes.StatusFailed,
+                ProjectionErrorCodes.StatusFailed, ErrorCategory.Internal,
                 $"Status not available for projection {registration.ProjectionName}.")));
     }
 
@@ -369,7 +375,7 @@ public sealed class MartenProjectionManager : IProjectionManager
         {
             return Task.FromResult(Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
-                    ProjectionErrorCodes.NotRegistered,
+                    ProjectionErrorCodes.NotRegistered, ErrorCategory.Internal,
                     $"No projection registered for read model {typeof(TReadModel).Name}.")));
         }
 
@@ -395,7 +401,7 @@ public sealed class MartenProjectionManager : IProjectionManager
         {
             return Task.FromResult(Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
-                    ProjectionErrorCodes.NotRegistered,
+                    ProjectionErrorCodes.NotRegistered, ErrorCategory.Internal,
                     $"No projection registered for read model {typeof(TReadModel).Name}.")));
         }
 
@@ -419,7 +425,7 @@ public sealed class MartenProjectionManager : IProjectionManager
         {
             return Task.FromResult(Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
-                    ProjectionErrorCodes.NotRegistered,
+                    ProjectionErrorCodes.NotRegistered, ErrorCategory.Internal,
                     $"No projection registered for read model {typeof(TReadModel).Name}.")));
         }
 
@@ -443,7 +449,7 @@ public sealed class MartenProjectionManager : IProjectionManager
         {
             return Task.FromResult(Left<EncinaError, Unit>( // NOSONAR S6966: LanguageExt Left is a pure function
                 EncinaErrors.Create(
-                    ProjectionErrorCodes.NotRegistered,
+                    ProjectionErrorCodes.NotRegistered, ErrorCategory.Internal,
                     $"No projection registered for read model {typeof(TReadModel).Name}.")));
         }
 
@@ -486,90 +492,4 @@ public sealed class MartenProjectionManager : IProjectionManager
             });
     }
 
-    private static ProjectionContext CreateContext(IEvent eventData) => ProjectionContextFactory.FromEvent(eventData);
-
-    private static async Task ApplyEventAsync(
-        IDocumentSession session,
-        object projection,
-        object domainEvent,
-        ProjectionContext context,
-        ProjectionRegistration registration,
-        ProjectionHandlerInfo handlerInfo,
-        CancellationToken cancellationToken)
-    {
-        // Load existing read model
-        var existingReadModel = await LoadReadModelAsync(
-            session,
-            registration.ReadModelType,
-            context.StreamId,
-            cancellationToken).ConfigureAwait(false);
-
-        switch (handlerInfo.HandlerType)
-        {
-            case ProjectionHandlerType.Creator:
-                if (existingReadModel == null)
-                {
-                    var created = handlerInfo.InvokeCreate(projection, domainEvent, context);
-                    StoreReadModel(session, created);
-                }
-
-                break;
-
-            case ProjectionHandlerType.Handler:
-                if (existingReadModel != null)
-                {
-                    var updated = handlerInfo.InvokeApply(projection, domainEvent, existingReadModel, context);
-                    StoreReadModel(session, updated);
-                }
-
-                break;
-
-            case ProjectionHandlerType.Deleter:
-                if (existingReadModel != null)
-                {
-                    var shouldDelete = handlerInfo.InvokeShouldDelete(projection, domainEvent, existingReadModel, context);
-                    if (shouldDelete)
-                    {
-                        DeleteReadModel(session, registration.ReadModelType, context.StreamId);
-                    }
-                }
-
-                break;
-        }
-    }
-
-    private static async Task<object?> LoadReadModelAsync(
-        IDocumentSession session,
-        Type readModelType,
-        Guid id,
-        CancellationToken cancellationToken)
-    {
-        var loadMethod = typeof(IDocumentSession).GetMethod(
-            nameof(IDocumentSession.LoadAsync),
-            [typeof(Guid), typeof(CancellationToken)]);
-
-        var genericLoadMethod = loadMethod!.MakeGenericMethod(readModelType);
-
-        var task = (Task)genericLoadMethod.Invoke(session, [id, cancellationToken])!;
-        await task.ConfigureAwait(false);
-
-        var resultProperty = task.GetType().GetProperty("Result");
-        return resultProperty!.GetValue(task);
-    }
-
-    private static void StoreReadModel(IDocumentSession session, object readModel)
-    {
-        var storeMethod = typeof(IDocumentSession).GetMethod(nameof(IDocumentSession.Store))!;
-        var genericStoreMethod = storeMethod.MakeGenericMethod(readModel.GetType());
-        genericStoreMethod.Invoke(session, [new[] { readModel }]);
-    }
-
-    private static void DeleteReadModel(IDocumentSession session, Type readModelType, Guid id)
-    {
-        var deleteMethod = typeof(IDocumentSession).GetMethods()
-            .First(m => m.Name == nameof(IDocumentSession.Delete) && m.IsGenericMethod);
-
-        var genericDeleteMethod = deleteMethod.MakeGenericMethod(readModelType);
-        genericDeleteMethod.Invoke(session, [id]);
-    }
 }

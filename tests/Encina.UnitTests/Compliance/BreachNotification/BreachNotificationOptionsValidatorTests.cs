@@ -26,13 +26,6 @@ public sealed class BreachNotificationOptionsValidatorTests
     }
 
     [Fact]
-    public void Validate_NullOptions_ShouldThrowArgumentNullException()
-    {
-        var act = () => _sut.Validate(null, null!);
-        act.ShouldThrow<ArgumentNullException>();
-    }
-
-    [Fact]
     public void Validate_InvalidEnforcementMode_ShouldFail()
     {
         // Arrange

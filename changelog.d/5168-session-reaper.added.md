@@ -1,0 +1,1 @@
+- Session tooling: `tools/ai/session/reap-merged.ps1` removes the worktrees and local branches of merged pull requests (dry run by default, orchestrator-only `-Execute`, never deletes dirty, locked, audit or moved-tip work), with a self-test and the new `session-cycle` skill (#5168).

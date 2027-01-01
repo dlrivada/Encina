@@ -84,5 +84,44 @@ public sealed class ServiceCollectionExtensionsDebeziumGuardTests
         ex.ParamName.ShouldBe("configure");
     }
 
+    /// <summary>
+    /// Verifies that AddEncinaCdcDebeziumKafka rejects unrecognized option values.
+    /// </summary>
+    [Theory]
+    [InlineData("Ssl-Typo", null, "earliest", nameof(DebeziumKafkaOptions.SecurityProtocol))]
+    [InlineData(null, "Plainn", "earliest", nameof(DebeziumKafkaOptions.SaslMechanism))]
+    [InlineData(null, null, "oldest", nameof(DebeziumKafkaOptions.AutoOffsetReset))]
+    public void AddEncinaCdcDebeziumKafka_UnrecognizedValue_ShouldThrowArgumentException(
+        string? securityProtocol, string? saslMechanism, string autoOffsetReset, string expectedParamName)
+    {
+        var services = new ServiceCollection();
+
+        var act = () => services.AddEncinaCdcDebeziumKafka(options =>
+        {
+            options.SecurityProtocol = securityProtocol;
+            options.SaslMechanism = saslMechanism;
+            options.AutoOffsetReset = autoOffsetReset;
+        });
+
+        Should.Throw<ArgumentException>(act).ParamName.ShouldBe(expectedParamName);
+    }
+
+    /// <summary>
+    /// Verifies that unset (null) security values register without error.
+    /// </summary>
+    [Fact]
+    public void AddEncinaCdcDebeziumKafka_NullSecurityValues_ShouldRegister()
+    {
+        var services = new ServiceCollection();
+
+        services.AddEncinaCdcDebeziumKafka(options =>
+        {
+            options.SecurityProtocol = null;
+            options.SaslMechanism = null;
+        });
+
+        services.ShouldContain(d => d.ServiceType == typeof(DebeziumKafkaOptions));
+    }
+
     #endregion
 }

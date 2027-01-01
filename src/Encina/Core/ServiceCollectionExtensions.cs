@@ -2,6 +2,7 @@ using System.Reflection;
 using Encina.Modules;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -61,6 +62,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IEncinaMetrics, EncinaMetrics>();
         services.TryAddSingleton<IAccessElevationGate, NoAccessElevationGate>();
         var stageRegistry = GetOrAddStageRegistry(services);
+        GetOrAddStreamGuardSettings(services).AllowUngatedStreams |= configuration.AllowUngatedStreams;
         services.TryAddSingleton(new PipelineRegistrationSnapshot(services));
         services.TryAddSingleton(static provider => new PipelineOrderResolver(
             provider.GetRequiredService<PipelineStageRegistry>(),
@@ -127,6 +129,26 @@ public static class ServiceCollectionExtensions
 
         var created = new PipelineStageRegistry();
         services.TryAddSingleton(created);
+        return created;
+    }
+
+    /// <summary>
+    /// Returns the single <see cref="UngatedStreamGuardSettings"/> of the collection, adding it and the guard factory on
+    /// the first call, so the global opt-out of every <c>AddEncina</c> call reaches the guard the stream dispatcher
+    /// resolves, while each container built from the collection keeps its own guard and verdict cache.
+    /// </summary>
+    private static UngatedStreamGuardSettings GetOrAddStreamGuardSettings(IServiceCollection services)
+    {
+        var existing = services.FirstOrDefault(static descriptor => descriptor.ServiceType == typeof(UngatedStreamGuardSettings));
+        if (existing?.ImplementationInstance is UngatedStreamGuardSettings registered)
+        {
+            return registered;
+        }
+
+        var created = new UngatedStreamGuardSettings(services);
+        services.TryAddSingleton(created);
+        services.TryAddSingleton(static provider => new UngatedStreamGuard(provider.GetRequiredService<UngatedStreamGuardSettings>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, UngatedStreamStartupCheck>());
         return created;
     }
 

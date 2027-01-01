@@ -7,8 +7,10 @@ using Encina.Compliance.DataResidency.ReadModels;
 using Encina.Diagnostics;
 using Encina.Marten;
 using Encina.Marten.Projections;
+using Encina.Tenancy;
 using LanguageExt;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Encina.Compliance.DataResidency.Services;
 
@@ -32,6 +34,19 @@ namespace Encina.Compliance.DataResidency.Services;
 /// are absorbed from the legacy <c>IDataResidencyPolicy</c> interface. They query the read model
 /// by data category and evaluate the policy's allowed regions, adequacy requirements, and transfer bases.
 /// </para>
+/// <para>
+/// <b>Tenant isolation (#5246):</b> Every policy query reads the ambient tenant from
+/// <see cref="IRequestContextAccessor.RequestContext"/> and filters
+/// <see cref="ResidencyPolicyReadModel.TenantId"/> against it, so a request scoped to one tenant is
+/// never decided by another tenant's policy; a policy read by id that belongs to another tenant is
+/// reported as not found. <see cref="DataResidencyOptions.RequireTenantContext"/> controls whether a
+/// missing ambient tenant fails closed with <see cref="DataResidencyErrors.TenantRequiredCode"/>.
+/// Its default (<c>null</c>) auto-detects: it fails closed when <c>Encina.Tenancy</c> is registered
+/// (<see cref="ITenantProvider"/> resolvable) and, when it is not, matches only policies without a
+/// tenant, so a single-tenant application keeps working without configuration (SPEC-002 DEC-006,
+/// DEC-009). An explicit <c>false</c> is an opt-out that is logged each time the service is created
+/// (it is registered scoped), so it is never silent.
+/// </para>
 /// </remarks>
 internal sealed class DefaultResidencyPolicyService : IResidencyPolicyService
 {
@@ -41,6 +56,9 @@ internal sealed class DefaultResidencyPolicyService : IResidencyPolicyService
     private readonly IReadModelRepository<ResidencyPolicyReadModel> _readModelRepository;
     private readonly ICacheProvider _cache;
     private readonly TimeProvider _timeProvider;
+    private readonly IRequestContextAccessor _requestContextAccessor;
+    private readonly DataResidencyOptions _options;
+    private readonly bool _isMultiTenantApplication;
     private readonly ILogger<DefaultResidencyPolicyService> _logger;
 
     /// <summary>
@@ -50,25 +68,82 @@ internal sealed class DefaultResidencyPolicyService : IResidencyPolicyService
     /// <param name="readModelRepository">The read model repository for residency policy projections.</param>
     /// <param name="cache">The cache provider for read model caching.</param>
     /// <param name="timeProvider">The time provider for UTC timestamps.</param>
+    /// <param name="requestContextAccessor">Provides the ambient tenant for query scoping (#5246).</param>
+    /// <param name="options">Data residency options, including tenant enforcement.</param>
     /// <param name="logger">The logger instance.</param>
+    /// <param name="tenantProvider">
+    /// Present only when <c>Encina.Tenancy</c> is registered in the application. Used solely to
+    /// detect a multi-tenant application for <see cref="DataResidencyOptions.RequireTenantContext"/>
+    /// auto-detection; policy queries scope by the ambient <see cref="IRequestContext"/> directly.
+    /// </param>
     public DefaultResidencyPolicyService(
         IAggregateRepository<ResidencyPolicyAggregate> repository,
         IReadModelRepository<ResidencyPolicyReadModel> readModelRepository,
         ICacheProvider cache,
         TimeProvider timeProvider,
-        ILogger<DefaultResidencyPolicyService> logger)
+        IRequestContextAccessor requestContextAccessor,
+        IOptions<DataResidencyOptions> options,
+        ILogger<DefaultResidencyPolicyService> logger,
+        ITenantProvider? tenantProvider = null)
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(readModelRepository);
         ArgumentNullException.ThrowIfNull(cache);
         ArgumentNullException.ThrowIfNull(timeProvider);
+        ArgumentNullException.ThrowIfNull(requestContextAccessor);
+        ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(logger);
 
         _repository = repository;
         _readModelRepository = readModelRepository;
         _cache = cache;
         _timeProvider = timeProvider;
+        _requestContextAccessor = requestContextAccessor;
+        _options = options.Value;
         _logger = logger;
+        _isMultiTenantApplication = tenantProvider is not null;
+
+        // An explicit opt-out while the application is multi-tenant is exactly the case
+        // SPEC-002 DEC-006 requires to be logged, never silent.
+        if (_options.RequireTenantContext == false && _isMultiTenantApplication)
+        {
+            _logger.ResidencyTenantEnforcementOptedOut();
+        }
+    }
+
+    /// <summary>
+    /// Whether a missing ambient tenant fails a query closed: the explicit
+    /// <see cref="DataResidencyOptions.RequireTenantContext"/> value when set, otherwise
+    /// auto-detected from whether the application registered <c>Encina.Tenancy</c>.
+    /// </summary>
+    private bool IsTenantContextRequired => _options.RequireTenantContext ?? _isMultiTenantApplication;
+
+    /// <summary>
+    /// Resolves the ambient tenant for a policy query, failing closed when tenant isolation is
+    /// required and no tenant is present (#5246, SPEC-002 DEC-006). An empty tenant id is treated
+    /// as no tenant.
+    /// </summary>
+    private bool TryResolveTenantScope(string operation, out string? tenantId, out EncinaError? error)
+    {
+        var ambient = _requestContextAccessor.RequestContext?.TenantId;
+        tenantId = string.IsNullOrEmpty(ambient) ? null : ambient;
+
+        if (tenantId is null && IsTenantContextRequired)
+        {
+            _logger.ResidencyTenantContextMissing(operation);
+            error = DataResidencyErrors.TenantRequired(operation);
+            return false;
+        }
+
+        error = null;
+        return true;
+    }
+
+    private static bool TenantsMatch(string? left, string? right)
+    {
+        var leftTenant = string.IsNullOrEmpty(left) ? null : left;
+        var rightTenant = string.IsNullOrEmpty(right) ? null : right;
+        return string.Equals(leftTenant, rightTenant, StringComparison.Ordinal);
     }
 
     // ========================================================================
@@ -209,15 +284,24 @@ internal sealed class DefaultResidencyPolicyService : IResidencyPolicyService
     {
         _logger.LogDebug("Getting residency policy '{PolicyId}'", policyId);
 
+        if (!TryResolveTenantScope("GetPolicy", out var tenantId, out var tenantError))
+        {
+            return (EncinaError)tenantError!;
+        }
+
         var cacheKey = $"dr:policy:{policyId}";
 
         try
         {
+            // The cache key is by policy id, so a hit is checked against the ambient tenant: a
+            // policy of another tenant is reported as not found, never returned (#5246).
             var cached = await _cache.GetAsync<ResidencyPolicyReadModel>(cacheKey, cancellationToken);
             if (cached is not null)
             {
                 _logger.ResidencyCacheHit(cacheKey);
-                return cached;
+                return TenantsMatch(cached.TenantId, tenantId)
+                    ? cached
+                    : DataResidencyErrors.PolicyNotFound(policyId.ToString());
             }
 
             var result = await _readModelRepository.GetByIdAsync(policyId, cancellationToken);
@@ -225,6 +309,11 @@ internal sealed class DefaultResidencyPolicyService : IResidencyPolicyService
             return await result.MatchAsync<Either<EncinaError, ResidencyPolicyReadModel>>(
                 RightAsync: async readModel =>
                 {
+                    if (!TenantsMatch(readModel.TenantId, tenantId))
+                    {
+                        return DataResidencyErrors.PolicyNotFound(policyId.ToString());
+                    }
+
                     await _cache.SetAsync(cacheKey, readModel, DefaultCacheTtl, cancellationToken);
                     return readModel;
                 },
@@ -244,10 +333,15 @@ internal sealed class DefaultResidencyPolicyService : IResidencyPolicyService
     {
         _logger.LogDebug("Getting residency policy for category '{DataCategory}'", dataCategory);
 
+        if (!TryResolveTenantScope("GetPolicyByCategory", out var tenantId, out var tenantError))
+        {
+            return (EncinaError)tenantError!;
+        }
+
         try
         {
             var result = await _readModelRepository.QueryAsync(
-                q => q.Where(p => p.DataCategory == dataCategory && p.IsActive),
+                q => q.Where(p => p.DataCategory == dataCategory && p.IsActive && p.TenantId == tenantId),
                 cancellationToken);
 
             return result.Match<Either<EncinaError, ResidencyPolicyReadModel>>(
@@ -269,10 +363,15 @@ internal sealed class DefaultResidencyPolicyService : IResidencyPolicyService
     {
         _logger.LogDebug("Getting all active residency policies");
 
+        if (!TryResolveTenantScope("GetAllPolicies", out var tenantId, out var tenantError))
+        {
+            return (EncinaError)tenantError!;
+        }
+
         try
         {
             return await _readModelRepository.QueryAsync(
-                q => q.Where(p => p.IsActive),
+                q => q.Where(p => p.IsActive && p.TenantId == tenantId),
                 cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

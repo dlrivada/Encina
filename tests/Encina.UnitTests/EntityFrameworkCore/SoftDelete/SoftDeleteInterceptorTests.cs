@@ -109,6 +109,37 @@ public sealed class SoftDeleteInterceptorTests : IDisposable
     }
 
     [Fact]
+    public void SaveChanges_WhenEntityDeleted_ShouldConvertToSoftDelete()
+    {
+        // Arrange: the synchronous SavingChanges override has its own path
+        var options = CreateDbContextOptions();
+        using var context = new SoftDeleteTestDbContext(options);
+        context.Database.EnsureCreated();
+
+        var orderId = Guid.NewGuid();
+        var order = new TestSoftDeletableOrder
+        {
+            Id = orderId,
+            CustomerName = "Test Customer",
+            Total = 100m
+        };
+        context.Orders.Add(order);
+        context.SaveChanges();
+
+        // Act
+        context.Orders.Remove(order);
+        context.SaveChanges();
+
+        // Assert - Entity should still exist but be soft deleted
+        var deletedOrder = context.Orders
+            .IgnoreQueryFilters()
+            .FirstOrDefault(o => o.Id == orderId);
+
+        deletedOrder.ShouldNotBeNull();
+        deletedOrder.IsDeleted.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task SaveChangesAsync_WhenEntityDeleted_ShouldSetDeletedAtUtc()
     {
         // Arrange
@@ -265,7 +296,7 @@ public sealed class SoftDeleteInterceptorTests : IDisposable
     }
 
     [Fact]
-    public async Task SaveChangesAsync_LogsEvent3050_WithTheIdentityKind_NeverTheUserId()
+    public async Task SaveChangesAsync_LogsEvent20200_WithTheIdentityKind_NeverTheUserId()
     {
         // #1705, finding 4: no user id reaches the soft-delete log.
         const string sentinel = "sentinel-softdelete-8e1a";
@@ -288,7 +319,7 @@ public sealed class SoftDeleteInterceptorTests : IDisposable
         await context.SaveChangesAsync();
 
         order.DeletedBy.ShouldBe(sentinel);
-        var record = logger.Collector.GetSnapshot().Single(static r => r.Id.Id == 3050);
+        var record = logger.Collector.GetSnapshot().Single(static r => r.Id.Id == 20200);
         record.Message.ShouldContain("User identity");
         record.Message.ShouldNotContain(sentinel);
         (record.StructuredState ?? []).ShouldAllBe(pair => !(pair.Value ?? string.Empty).Contains(sentinel));
@@ -334,7 +365,7 @@ public sealed class SoftDeleteInterceptorTests : IDisposable
 
         order.IsDeleted.ShouldBeTrue();
         order.DeletedBy.ShouldBeNull();
-        logger.Collector.GetSnapshot().Single(static r => r.Id.Id == 3050).Message.ShouldContain("Anonymous identity");
+        logger.Collector.GetSnapshot().Single(static r => r.Id.Id == 20200).Message.ShouldContain("Anonymous identity");
     }
 
     [Fact]

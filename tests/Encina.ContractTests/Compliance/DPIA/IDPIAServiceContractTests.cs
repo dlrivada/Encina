@@ -1,6 +1,5 @@
 #pragma warning disable CA1859 // Contract tests intentionally use interface types
 
-using Encina.Caching;
 using Encina.Compliance.DPIA;
 using Encina.Compliance.DPIA.Abstractions;
 using Encina.Compliance.DPIA.Aggregates;
@@ -40,18 +39,12 @@ public class IDPIAServiceContractTests
     private readonly IDocumentSession _session =
         Substitute.For<IDocumentSession>();
 
-    private readonly ICacheProvider _cache =
-        Substitute.For<ICacheProvider>();
-
     private readonly FakeTimeProvider _timeProvider = new(FixedUtcNow);
 
     private readonly IDPIAService _sut;
 
     public IDPIAServiceContractTests()
     {
-        _cache.GetAsync<DPIAReadModel>(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns((DPIAReadModel?)null);
-
         var options = Options.Create(new DPIAOptions());
         var logger = NullLogger<DefaultDPIAService>.Instance;
 
@@ -60,7 +53,6 @@ public class IDPIAServiceContractTests
             _readModelRepository,
             _assessmentEngine,
             _session,
-            _cache,
             _timeProvider,
             options,
             logger);

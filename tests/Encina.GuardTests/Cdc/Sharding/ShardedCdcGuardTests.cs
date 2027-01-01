@@ -3,6 +3,7 @@ using Encina.Cdc.Abstractions;
 using Encina.Cdc.Health;
 using Encina.Cdc.Processing;
 using Encina.Cdc.Sharding;
+using Encina.OpenTelemetry.Cdc;
 using Encina.Sharding;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -268,6 +269,68 @@ public sealed class ShardedCdcGuardTests
         // Assert
         var ex = Should.Throw<ArgumentNullException>(act);
         ex.ParamName.ShouldBe("shardInfo");
+    }
+
+    [Fact]
+    public async Task ShardedCdcConnector_StreamShardAsync_NullShardId_ShouldThrowArgumentException()
+    {
+        // Arrange
+        var topology = new ShardTopology([]);
+        var provider = Substitute.For<IShardTopologyProvider>();
+        provider.GetTopology().Returns(topology);
+        var factory = Substitute.For<Func<ShardInfo, ICdcConnector>>();
+        var connector = new ShardedCdcConnector("test", factory, provider, NullLogger<ShardedCdcConnector>.Instance);
+
+        // Act & Assert
+        var ex = await Should.ThrowAsync<ArgumentException>(async () =>
+        {
+            await foreach (var _ in connector.StreamShardAsync(null!))
+            {
+            }
+        });
+        ex.ParamName.ShouldBe("shardId");
+    }
+
+    [Fact]
+    public async Task ShardedCdcConnector_RemoveConnectorAsync_NullShardId_ShouldThrowArgumentException()
+    {
+        // Arrange
+        var topology = new ShardTopology([]);
+        var provider = Substitute.For<IShardTopologyProvider>();
+        provider.GetTopology().Returns(topology);
+        var factory = Substitute.For<Func<ShardInfo, ICdcConnector>>();
+        var connector = new ShardedCdcConnector("test", factory, provider, NullLogger<ShardedCdcConnector>.Instance);
+
+        // Act & Assert
+        var ex = await Should.ThrowAsync<ArgumentException>(
+            () => connector.RemoveConnectorAsync(null!).AsTask());
+        ex.ParamName.ShouldBe("shardId");
+    }
+
+    #endregion
+
+    #region ShardedCdcMetrics Guards
+
+    [Fact]
+    public void ShardedCdcMetrics_NullActiveConnectorsCallback_ShouldThrowArgumentNullException()
+    {
+        // Arrange & Act
+        var act = () => new ShardedCdcMetrics(null!, () => []);
+
+        // Assert
+        var ex = Should.Throw<ArgumentNullException>(act);
+        ex.ParamName.ShouldBe("activeConnectorsCallback");
+    }
+
+    [Fact]
+    public void ShardedCdcMetrics_NullLagCallback_ShouldThrowArgumentNullException()
+    {
+        // Arrange & Act
+        var act = () => new ShardedCdcMetrics(() => 0, null!);
+
+        // Assert
+        var ex = Should.Throw<ArgumentNullException>(act);
+        ex.ParamName.ShouldBe("lagCallback");
     }
 
     #endregion

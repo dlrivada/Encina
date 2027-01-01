@@ -2,8 +2,10 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Encina;
+using Encina.NBomber;
 using Encina.NBomber.Scenarios.Brokers;
 using Encina.NBomber.Scenarios.Caching;
+using Encina.NBomber.Scenarios.Database;
 using Encina.NBomber.Scenarios.IdGeneration;
 using Encina.NBomber.Scenarios.Locking;
 using Encina.NBomber.Scenarios.Messaging;
@@ -14,7 +16,30 @@ using NBomber.CSharp;
 using static LanguageExt.Prelude;
 
 var options = NbomberOptions.Parse(Environment.GetCommandLineArgs().Skip(1).ToArray());
+if (options.HelpRequested)
+{
+    Console.WriteLine(NbomberOptions.Usage);
+    return 0;
+}
+
 options.Normalize();
+
+if (options.ArgumentErrors.Count > 0)
+{
+    return ScenarioRouter.ReportArgumentErrors(options.ArgumentErrors, Console.Error);
+}
+
+if (!ScenarioRouter.TryResolve(options.Scenario, out var scenarioFamily))
+{
+    return ScenarioRouter.ReportUnknown(options.Scenario, Console.Error);
+}
+
+var databaseSelectionError = options.ValidateDatabaseSelection();
+if (databaseSelectionError is not null)
+{
+    Console.Error.WriteLine(databaseSelectionError);
+    return ScenarioRouter.InvalidArgumentsExitCode;
+}
 
 Console.WriteLine("Encina NBomber Harness");
 Console.WriteLine($"Scenario: {options.Scenario}");
@@ -45,8 +70,17 @@ CachingScenarioRunner? cachingRunner = null;
 LockingScenarioRunner? lockingRunner = null;
 BrokerScenarioRunner? brokerRunner = null;
 IdGenerationScenarioRunner? idGenRunner = null;
+DatabaseScenarioRunner? databaseRunner = null;
 
-if (options.IsIdGenerationScenario)
+if (scenarioFamily == ScenarioFamily.Database)
+{
+    var databaseFeature = ScenarioRouter.DatabaseFeatureOf(options.Scenario)!.Value;
+    Console.WriteLine($"Database Feature: {databaseFeature}");
+    Console.WriteLine($"Database Providers: {string.Join(", ", options.ProviderList)}");
+    databaseRunner = new DatabaseScenarioRunner(databaseFeature, options.ProviderList);
+    scenarios = await databaseRunner.CreateScenariosAsync().ConfigureAwait(false);
+}
+else if (scenarioFamily == ScenarioFamily.IdGeneration)
 {
     // Auto-detect feature from scenario name if not explicitly set via --idgen-feature
     var idGenFeature = options.Scenario switch
@@ -62,27 +96,27 @@ if (options.IsIdGenerationScenario)
     idGenRunner = new IdGenerationScenarioRunner(idGenFeature, options.SendRate, options.Duration);
     scenarios = await idGenRunner.CreateScenariosAsync().ConfigureAwait(false);
 }
-else if (options.IsMessagingScenario)
+else if (scenarioFamily == ScenarioFamily.Messaging)
 {
     Console.WriteLine($"Messaging Feature: {options.MessagingFeature}");
     messagingRunner = new MessagingScenarioRunner(options.MessagingFeature);
     scenarios = await messagingRunner.CreateScenariosAsync().ConfigureAwait(false);
 }
-else if (options.IsCachingScenario)
+else if (scenarioFamily == ScenarioFamily.Caching)
 {
     Console.WriteLine($"Caching Feature: {options.CachingFeature}");
     Console.WriteLine($"Caching Provider: {options.CachingProvider ?? "default"}");
     cachingRunner = new CachingScenarioRunner(options.CachingFeature, options.CachingProvider);
     scenarios = await cachingRunner.CreateScenariosAsync().ConfigureAwait(false);
 }
-else if (options.IsLockingScenario)
+else if (scenarioFamily == ScenarioFamily.Locking)
 {
     Console.WriteLine($"Locking Feature: {options.LockingFeature}");
     Console.WriteLine($"Locking Provider: {options.LockingProvider ?? "default"}");
     lockingRunner = new LockingScenarioRunner(options.LockingFeature, options.LockingProvider);
     scenarios = await lockingRunner.CreateScenariosAsync().ConfigureAwait(false);
 }
-else if (options.IsBrokerScenario)
+else if (scenarioFamily == ScenarioFamily.Brokers)
 {
     Console.WriteLine($"Broker Feature: {options.BrokerFeature}");
     Console.WriteLine($"Broker Provider: {options.BrokerProvider ?? "default"}");
@@ -98,45 +132,61 @@ Console.WriteLine($"Report directory: {reportDirectory}");
 Console.WriteLine($"Scenarios to run: {scenarios.Length}");
 Console.WriteLine();
 
-NBomberRunner
-    .RegisterScenarios(scenarios)
-    .WithTestSuite("Encina")
-    .WithTestName(options.Scenario)
-    .WithReportFolder(reportDirectory)
-    .WithReportFileName("nbomber-report")
-    .WithReportingInterval(options.ReportingInterval)
-    .Run();
-
-// Cleanup messaging/caching/locking/broker resources
-if (messagingRunner is not null)
+var buildExitCode = ScenarioRouter.ExitCodeForBuiltScenarios(scenarios.Length);
+if (buildExitCode != 0)
 {
-    await messagingRunner.DisposeAsync().ConfigureAwait(false);
+    // A run that measures nothing is a failed run, not a green one.
+    Console.Error.WriteLine($"Scenario '{options.Scenario}' built no scenario to run (provider unavailable or misconfigured).");
+    await DisposeRunnersAsync().ConfigureAwait(false);
+    return buildExitCode;
 }
 
-if (cachingRunner is not null)
-{
-    await cachingRunner.DisposeAsync().ConfigureAwait(false);
-}
+var runExitCode = ScenarioExecutor.RunAndGetExitCode(
+    scenarios, options.Scenario, reportDirectory, options.ReportingInterval, Console.Error);
 
-if (lockingRunner is not null)
-{
-    await lockingRunner.DisposeAsync().ConfigureAwait(false);
-}
-
-if (brokerRunner is not null)
-{
-    await brokerRunner.DisposeAsync().ConfigureAwait(false);
-}
-
-if (idGenRunner is not null)
-{
-    await idGenRunner.DisposeAsync().ConfigureAwait(false);
-}
+await DisposeRunnersAsync().ConfigureAwait(false);
 
 Console.WriteLine();
 Console.WriteLine("NBomber run completed.");
 
+// The artifacts are written before the exit code is returned, whatever the code is.
 ArtifactWriter.WriteArtifacts(reportDirectory, options);
+
+return runExitCode;
+
+// Cleanup messaging/caching/locking/broker/id generation resources
+async Task DisposeRunnersAsync()
+{
+    if (messagingRunner is not null)
+    {
+        await messagingRunner.DisposeAsync().ConfigureAwait(false);
+    }
+
+    if (cachingRunner is not null)
+    {
+        await cachingRunner.DisposeAsync().ConfigureAwait(false);
+    }
+
+    if (lockingRunner is not null)
+    {
+        await lockingRunner.DisposeAsync().ConfigureAwait(false);
+    }
+
+    if (brokerRunner is not null)
+    {
+        await brokerRunner.DisposeAsync().ConfigureAwait(false);
+    }
+
+    if (idGenRunner is not null)
+    {
+        await idGenRunner.DisposeAsync().ConfigureAwait(false);
+    }
+
+    if (databaseRunner is not null)
+    {
+        await databaseRunner.DisposeAsync().ConfigureAwait(false);
+    }
+}
 
 static async Task WarmUpEncinaAsync(IServiceProvider provider, NbomberOptions options)
 {
@@ -256,35 +306,16 @@ internal static class NbomberScenarios
     internal const string SendBurst = "send-burst";
     internal const string MixedTraffic = "mixed-traffic";
 
-    // Database scenarios
-    internal const string DatabaseUnitOfWork = "db-uow";
-    internal const string DatabaseTenancy = "db-tenancy";
-    internal const string DatabaseReadWrite = "db-readwrite";
-    internal const string DatabaseAll = "db-all";
+    // Database scenarios: the name selects the feature, --provider selects the providers (required)
+    internal const string DbUow = "db-uow";
+    internal const string DbTenancy = "db-tenancy";
+    internal const string DbReadWrite = "db-readwrite";
 
-    // Messaging scenarios
-    internal const string MessagingInMemoryBus = "msg-inmemory";
-    internal const string MessagingDispatcher = "msg-dispatcher";
-    internal const string MessagingAll = "msg-all";
-
-    // Caching scenarios
-    internal const string CachingMemory = "cache-memory";
-    internal const string CachingRedis = "cache-redis";
-    internal const string CachingHybrid = "cache-hybrid";
-    internal const string CachingAll = "cache-all";
-
-    // Locking scenarios
-    internal const string LockingInMemory = "lock-inmemory";
-    internal const string LockingRedis = "lock-redis";
-    internal const string LockingSqlServer = "lock-sqlserver";
-    internal const string LockingAll = "lock-all";
-
-    // Broker scenarios
-    internal const string BrokerRabbitMQ = "broker-rabbitmq";
-    internal const string BrokerKafka = "broker-kafka";
-    internal const string BrokerNATS = "broker-nats";
-    internal const string BrokerMQTT = "broker-mqtt";
-    internal const string BrokerAll = "broker-all";
+    // Family names: the feature and provider come from the --*-feature and --*-provider flags
+    internal const string Messaging = "messaging";
+    internal const string Caching = "caching";
+    internal const string Locking = "locking";
+    internal const string Brokers = "brokers";
 
     // ID generation scenarios
     internal const string IdGenSnowflake = "idgen-snowflake";
@@ -306,10 +337,7 @@ internal enum DatabaseFeature
     Tenancy,
 
     /// <summary>Read/Write Separation - replica distribution.</summary>
-    ReadWrite,
-
-    /// <summary>All database features.</summary>
-    All
+    ReadWrite
 }
 
 
@@ -318,6 +346,14 @@ internal sealed class NbomberOptions
     private static readonly JsonSerializerOptions ProfileSerializerOptions = new()
     {
         PropertyNameCaseInsensitive = true
+    };
+
+    private static readonly System.Collections.Generic.HashSet<string> KnownFlags = new(StringComparer.Ordinal)
+    {
+        "--profile", "--scenario", "--duration", "--warmup", "--send-rate", "--publish-rate",
+        "--reporting-interval", "--output", "--provider", "--messaging-feature",
+        "--caching-feature", "--caching-provider", "--locking-feature", "--locking-provider",
+        "--broker-feature", "--broker-provider", "--idgen-feature"
     };
 
     public string Scenario { get; set; } = NbomberScenarios.SendBurst;
@@ -337,14 +373,26 @@ internal sealed class NbomberOptions
     public string? ProfilePath { get; private set; }
 
     /// <summary>
+    /// Gets the command line errors found by <see cref="Parse"/> (unknown option, option without its value).
+    /// They name options only, never values, which may be secrets.
+    /// </summary>
+    public List<string> ArgumentErrors { get; } = [];
+
+    /// <summary>Gets a value indicating whether <c>--help</c> (or <c>-h</c>) was given.</summary>
+    public bool HelpRequested { get; private set; }
+
+    /// <summary>Gets the usage text printed for <c>--help</c>.</summary>
+    public static string Usage =>
+        "Usage: Encina.NBomber [options]" + Environment.NewLine
+        + "Options (each takes a value): " + string.Join(", ", KnownFlags.Order(StringComparer.Ordinal)) + Environment.NewLine
+        + "  -h, --help   Print this text and exit with 0." + Environment.NewLine
+        + "Scenarios (--scenario): " + string.Join(", ", ScenarioRouter.KnownNames) + Environment.NewLine
+        + "Exit codes: 0 run finished, 1 nothing measured or a provider/profile failed, 2 invalid arguments.";
+
+    /// <summary>
     /// Database providers to test (comma-separated, e.g., "efcore-postgresql,dapper-mysql").
     /// </summary>
     public string? Providers { get; set; }
-
-    /// <summary>
-    /// Database feature to test (uow, tenancy, readwrite, all).
-    /// </summary>
-    public DatabaseFeature Feature { get; set; } = DatabaseFeature.All;
 
     /// <summary>
     /// Messaging feature to test (inmemorybus, dispatcher, all).
@@ -385,36 +433,6 @@ internal sealed class NbomberOptions
     /// Gets the parsed list of provider names.
     /// </summary>
     public IReadOnlyList<string> ProviderList => Encina.NBomber.Scenarios.Database.DatabaseProviderRegistry.ParseProviderList(Providers);
-
-    /// <summary>
-    /// Gets a value indicating whether this is a database scenario.
-    /// </summary>
-    public bool IsDatabaseScenario => Scenario?.StartsWith("db-", StringComparison.OrdinalIgnoreCase) == true;
-
-    /// <summary>
-    /// Gets a value indicating whether this is a messaging scenario.
-    /// </summary>
-    public bool IsMessagingScenario => Scenario?.StartsWith("msg-", StringComparison.OrdinalIgnoreCase) == true;
-
-    /// <summary>
-    /// Gets a value indicating whether this is a caching scenario.
-    /// </summary>
-    public bool IsCachingScenario => Scenario?.StartsWith("cache-", StringComparison.OrdinalIgnoreCase) == true;
-
-    /// <summary>
-    /// Gets a value indicating whether this is a locking scenario.
-    /// </summary>
-    public bool IsLockingScenario => Scenario?.StartsWith("lock-", StringComparison.OrdinalIgnoreCase) == true;
-
-    /// <summary>
-    /// Gets a value indicating whether this is a broker scenario.
-    /// </summary>
-    public bool IsBrokerScenario => Scenario?.StartsWith("broker-", StringComparison.OrdinalIgnoreCase) == true;
-
-    /// <summary>
-    /// Gets a value indicating whether this is an ID generation scenario.
-    /// </summary>
-    public bool IsIdGenerationScenario => Scenario?.StartsWith("idgen-", StringComparison.OrdinalIgnoreCase) == true;
 
     /// <summary>
     /// ID generation feature to test (snowflake, ulid, uuidv7, shardprefixed, all).
@@ -473,6 +491,9 @@ internal sealed class NbomberOptions
             var current = args[index];
             switch (current)
             {
+                case "--help" or "-h":
+                    options.HelpRequested = true;
+                    break;
                 case "--profile" when TryReadValue(args, ref index, out var profileValue):
                     profile = profileValue;
                     break;
@@ -500,9 +521,6 @@ internal sealed class NbomberOptions
                 case "--provider" when TryReadValue(args, ref index, out var provider):
                     overrides[current] = provider;
                     break;
-                case "--feature" when TryReadValue(args, ref index, out var feature):
-                    overrides[current] = feature;
-                    break;
                 case "--messaging-feature" when TryReadValue(args, ref index, out var msgFeature):
                     overrides[current] = msgFeature;
                     break;
@@ -527,10 +545,19 @@ internal sealed class NbomberOptions
                 case "--idgen-feature" when TryReadValue(args, ref index, out var idGenFeature):
                     overrides[current] = idGenFeature;
                     break;
+                default:
+                    // Names only, never the argument itself: a stray value may be a secret.
+                    options.ArgumentErrors.Add(KnownFlags.Contains(current)
+                        ? $"Option '{current}' is missing its value."
+                        : current.StartsWith("--", StringComparison.Ordinal)
+                            ? $"Unknown option '{OptionName(current)}'."
+                            : $"Unexpected argument at position {index + 1} (not an option name or the value of one).");
+                    break;
             }
         }
 
-        if (!string.IsNullOrEmpty(profile))
+        // A bad command line is exit 2 before anything else: a profile that cannot load would exit 1 first.
+        if (!string.IsNullOrEmpty(profile) && options.ArgumentErrors.Count == 0)
         {
             options.LoadProfile(profile!);
         }
@@ -577,37 +604,33 @@ internal sealed class NbomberOptions
                     break;
                 case "--provider":
                     options.Providers = value;
-                    ValidateProviders(value);
-                    break;
-                case "--feature":
-                    options.Feature = ParseFeature(value);
                     break;
                 case "--messaging-feature":
-                    options.MessagingFeature = ParseMessagingFeature(value);
+                    options.Guarded(key, () => options.MessagingFeature = ParseMessagingFeature(value));
                     break;
                 case "--caching-feature":
-                    options.CachingFeature = ParseCachingFeature(value);
+                    options.Guarded(key, () => options.CachingFeature = ParseCachingFeature(value));
                     break;
                 case "--caching-provider":
                     options.CachingProvider = value;
                     ValidateCachingProvider(value);
                     break;
                 case "--locking-feature":
-                    options.LockingFeature = ParseLockingFeature(value);
+                    options.Guarded(key, () => options.LockingFeature = ParseLockingFeature(value));
                     break;
                 case "--locking-provider":
                     options.LockingProvider = value;
                     ValidateLockingProvider(value);
                     break;
                 case "--broker-feature":
-                    options.BrokerFeature = ParseBrokerFeature(value);
+                    options.Guarded(key, () => options.BrokerFeature = ParseBrokerFeature(value));
                     break;
                 case "--broker-provider":
                     options.BrokerProvider = value;
                     ValidateBrokerProvider(value);
                     break;
                 case "--idgen-feature":
-                    options.IdGenerationFeature = ParseIdGenerationFeature(value);
+                    options.Guarded(key, () => options.IdGenerationFeature = ParseIdGenerationFeature(value));
                     break;
             }
         }
@@ -626,29 +649,47 @@ internal sealed class NbomberOptions
         }
     }
 
-    private static void ValidateProviders(string providerList)
+    /// <summary>
+    /// Checks the <c>--provider</c> selection of a database scenario (<c>db-uow</c>, <c>db-tenancy</c>,
+    /// <c>db-readwrite</c>); call it after <see cref="Normalize"/>.
+    /// </summary>
+    /// <returns>The error text (with the valid names) when the selection is not usable, otherwise <see langword="null"/>.</returns>
+    public string? ValidateDatabaseSelection()
     {
-        var providers = Encina.NBomber.Scenarios.Database.DatabaseProviderRegistry.ParseProviderList(providerList);
-        if (!Encina.NBomber.Scenarios.Database.DatabaseProviderRegistry.ValidateProviders(providers))
+        if (ScenarioRouter.DatabaseFeatureOf(Scenario) is null)
         {
-            var invalid = providers.Where(p => !Encina.NBomber.Scenarios.Database.DatabaseProviderRegistry.AllProviders.Contains(p, StringComparer.OrdinalIgnoreCase)).ToList();
-            var validList = string.Join(", ", Encina.NBomber.Scenarios.Database.DatabaseProviderRegistry.AllProviders);
-            Console.Error.WriteLine($"Invalid provider(s): {string.Join(", ", invalid)}");
-            Console.Error.WriteLine($"Valid providers: {validList}");
-            Environment.Exit(1);
+            return null;
         }
-    }
 
-    private static DatabaseFeature ParseFeature(string value)
-    {
-        return value.ToLowerInvariant() switch
+        var validList = $"Valid providers: {string.Join(", ", Encina.NBomber.Scenarios.Database.DatabaseProviderRegistry.AllProviders)}";
+        var providers = ProviderList;
+        if (providers.Count == 0)
         {
-            "uow" or "unitofwork" => DatabaseFeature.UnitOfWork,
-            "tenancy" or "tenant" => DatabaseFeature.Tenancy,
-            "readwrite" or "rw" => DatabaseFeature.ReadWrite,
-            "all" => DatabaseFeature.All,
-            _ => throw new ArgumentException($"Invalid feature '{value}'. Valid values: uow, tenancy, readwrite, all")
-        };
+            return $"Scenario '{Scenario}' requires --provider.{Environment.NewLine}{validList}";
+        }
+
+        var invalid = providers
+            .Where(p => !Encina.NBomber.Scenarios.Database.DatabaseProviderRegistry.AllProviders.Contains(p, StringComparer.OrdinalIgnoreCase))
+            .ToList();
+        if (invalid.Count > 0)
+        {
+            return $"Invalid provider(s): {string.Join(", ", invalid)}{Environment.NewLine}{validList}";
+        }
+
+        // Known before any container starts: reject instead of omitting the provider silently.
+        if (Scenario == NbomberScenarios.DbReadWrite)
+        {
+            var unsupported = providers
+                .Where(p => !Encina.NBomber.Scenarios.Database.DatabaseProviderRegistry.ReadWriteProviders.Contains(p, StringComparer.OrdinalIgnoreCase))
+                .ToList();
+            if (unsupported.Count > 0)
+            {
+                return $"Provider(s) without read/write separation: {string.Join(", ", unsupported)}{Environment.NewLine}"
+                    + $"Providers for {Scenario}: {string.Join(", ", Encina.NBomber.Scenarios.Database.DatabaseProviderRegistry.ReadWriteProviders)}";
+            }
+        }
+
+        return null;
     }
 
     private static MessagingFeature ParseMessagingFeature(string value)
@@ -806,12 +847,6 @@ internal sealed class NbomberOptions
         if (!string.IsNullOrEmpty(profile.Providers))
         {
             Providers = profile.Providers;
-            ValidateProviders(profile.Providers);
-        }
-
-        if (!string.IsNullOrEmpty(profile.Feature))
-        {
-            Feature = ParseFeature(profile.Feature);
         }
 
         if (!string.IsNullOrEmpty(profile.MessagingFeature))
@@ -858,11 +893,32 @@ internal sealed class NbomberOptions
         }
     }
 
+    /// <summary>Applies a value parse; an invalid value is an argument error that names the option, never the value.</summary>
+    private void Guarded(string optionName, Action apply)
+    {
+        try
+        {
+            apply();
+        }
+        catch (ArgumentException)
+        {
+            ArgumentErrors.Add($"Invalid value for option '{optionName}'.");
+        }
+    }
+
+    /// <summary>Cuts an <c>--name=value</c> token at the first '=' so only the name is ever reported.</summary>
+    private static string OptionName(string token)
+    {
+        var equals = token.IndexOf('=', StringComparison.Ordinal);
+        return equals < 0 ? token : token[..equals];
+    }
+
     private static bool TryReadValue(string[] args, ref int index, out string value)
     {
         value = string.Empty;
-        if (index + 1 >= args.Length)
+        if (index + 1 >= args.Length || args[index + 1].StartsWith("--", StringComparison.Ordinal))
         {
+            // The next token is another option (known or not), so this one has no value.
             return false;
         }
 
@@ -891,11 +947,6 @@ internal sealed class NbomberProfile
     /// Database providers to test (comma-separated).
     /// </summary>
     public string? Providers { get; set; }
-
-    /// <summary>
-    /// Database feature to test (uow, tenancy, readwrite, all).
-    /// </summary>
-    public string? Feature { get; set; }
 
     /// <summary>
     /// Messaging feature to test (inmemory, dispatcher, all).

@@ -86,6 +86,11 @@ public static class ServiceCollectionExtensions
         // Ensure TimeProvider is available (generic host registers it, but standalone DI may not)
         services.TryAddSingleton(TimeProvider.System);
 
+        // Ensure the request context accessor is available (AddEncina() registers it, but
+        // Encina.Compliance.DataResidency can also be added standalone) — DefaultResidencyPolicyService
+        // needs it to scope policy queries by the ambient tenant (#5246).
+        services.TryAddSingleton<IRequestContextAccessor, RequestContextAccessor>();
+
         // Register CQRS service implementations (TryAdd allows override by custom implementations)
         services.TryAddScoped<IResidencyPolicyService, DefaultResidencyPolicyService>();
         services.TryAddScoped<IDataLocationService, DefaultDataLocationService>();

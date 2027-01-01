@@ -1,0 +1,1 @@
+- `EncinaError.GetHashCode()` is now consistent with `Equals`: equal errors (same message and same exception messages) hash equal, so `HashSet<EncinaError>`, dictionary keys and `Distinct()` treat them as one. Equality itself is unchanged. (#4977)

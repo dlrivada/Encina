@@ -9,15 +9,18 @@
 #      of the main checkout or a worktree, and CLAUDE.md / AGENTS.md at a checkout root.
 #      -> an Explore or Sonnet subagent reads it and returns the conclusion.
 #   b. Write/Edit/MultiEdit/NotebookEdit outside the user memory dir and the Claude scratchpad root
-#      (<temp>\claude\). -> mechanical-fixer (Haiku), docs-writer, or an issue-worker brief.
+#      (<temp>\claude\). -> mechanical-fixer, docs-writer, or an issue-worker brief.
 #   c. A shell statement `gh issue comment|edit` or `gh pr comment|edit`, and a shell write (Set-Content,
 #      Add-Content, Out-File, redirection, ... as resolved by _write-targets.ps1) whose target resolves inside
-#      the main checkout or a .claude\worktrees\ folder. -> mechanical-fixer (writes) or a Haiku agent (gh
-#      comment/edit batches). Read-only gh (issue view/list, pr view/list/checks, api GET) stays allowed.
+#      the main checkout or a .claude\worktrees\ folder. -> mechanical-fixer (writes) or tools/ai/gh-post.ps1
+#      (approved comments). Read-only gh (issue view/list, pr view/list/checks, api GET) stays allowed.
 #      Also `gh issue|pr close|reopen` with --comment or -c. Writes into artifacts\handoff\ and
 #      artifacts\local-ai\briefs\ (git-ignored; handoff notes and local-model briefs) are allowed in (b) and (c).
 #   d. A command made only of calls to tools/ai/orchestrator-mode.ps1 is allowed, so -Off works; its
 #      redirections are still write targets and judged by (c).
+#   e. tools/ai/gh-post.ps1 (#5079: comment from a body file, add a label, close with a comment) is the
+#      orchestrator's way to post; its redirections are judged by (c). A script of that name at any other
+#      path, or a call with a variable or subexpression argument, is denied.
 #
 # Fail open: a malformed payload, an unreadable state or any error in the hook allows the call. The hook
 # enforces a working practice, not a security boundary. There is no bypass flag or environment variable;
@@ -101,7 +104,7 @@ try {
         if ([string]::IsNullOrWhiteSpace($target)) { $target = [string]$payload.tool_input.notebook_path }
         $full = Get-FullPath $target $cwd
         if ($null -eq $full -or (Test-MemoryPath $full) -or (Test-ScratchPath $full) -or (Test-AllowedArtifact $full)) { exit 0 }
-        Write-Deny "the orchestrator does not edit files itself ($full). Decided edits go to mechanical-fixer (Haiku), documentation to docs-writer, code to an issue-worker brief; scratch output goes under %TEMP%\claude\."
+        Write-Deny "the orchestrator does not edit files itself ($full). Decided edits go to mechanical-fixer, documentation to docs-writer, code to an issue-worker brief; scratch output goes under %TEMP%\claude\."
     }
 
     if ($tool -notin 'Bash', 'PowerShell') { exit 0 }
@@ -134,19 +137,33 @@ try {
         if ($null -eq $scriptLocation -or $scriptLocation.Relative -cne 'tools/ai/orchestrator-mode.ps1') { $onlyModeScript = $false }
     }
 
+    # The posting script (#5079): only the repository's tools/ai/gh-post.ps1, with literal arguments.
+    foreach ($tokens in $statements) {
+        $script = Get-StatementScript $tokens
+        if (-not $script -or (Get-ExecutableName $script) -ne 'gh-post') { continue }
+        $scriptFull = Get-FullPath $script $cwd
+        $scriptLocation = if ($scriptFull) { Get-RepoLocation $scriptFull $layout } else { $null }
+        if ($null -eq $scriptLocation -or $scriptLocation.Relative -cne 'tools/ai/gh-post.ps1') {
+            Write-Deny "'$script' is not the repository's tools/ai/gh-post.ps1, the only posting script."
+        }
+        if (@($tokens | Where-Object { $_.Dynamic -or $_.Subexpression }).Count -gt 0) {
+            Write-Deny 'tools/ai/gh-post.ps1 takes literal arguments only (no variables or subexpressions).'
+        }
+    }
+
     # The mode script itself is allowed, but its redirections are still write targets (scanned below).
     if (-not $onlyModeScript) {
         foreach ($tokens in $statements) {
             foreach ($verb in 'issue', 'pr') {
                 if ((Find-Invocation $tokens 'gh' @($verb, 'comment|edit')) -ge 0) {
-                    Write-Deny "'gh $verb comment/edit' is a Haiku step. Hand the exact text to a Haiku agent (batches of comments and edits) instead of running it in the orchestrator session. Read-only gh (view, list, checks, api GET) stays allowed."
+                    Write-Deny "'gh $verb comment/edit' does not run in the orchestrator session. Draft the text with the local model (tools/ai/local-ai-ask.cs) and, once approved, post it with 'pwsh -File tools/ai/gh-post.ps1 -Action comment -Number <n> -BodyFile <file>' (also add-label and close-with-comment). Other edits go to a subagent. Read-only gh (view, list, checks, api GET) stays allowed."
                 }
                 # `gh issue|pr close|reopen` posts a comment only with --comment / -c.
                 $after = Find-Invocation $tokens 'gh' @($verb, 'close|reopen')
                 if ($after -ge 0) {
                     for ($j = $after; $j -lt $tokens.Count; $j++) {
                         if (-not $tokens[$j].Quoted -and $tokens[$j].Value -match '^(--comment(=.*)?|-c)$') {
-                            Write-Deny "'gh $verb close/reopen' with a comment is a Haiku step. Hand the exact text to a Haiku agent instead of running it in the orchestrator session; without --comment it stays allowed."
+                            Write-Deny "'gh $verb close/reopen' with a comment does not run in the orchestrator session. Close with 'pwsh -File tools/ai/gh-post.ps1 -Action close-with-comment -Number <n> -BodyFile <file>' (reopen goes to a subagent); without --comment it stays allowed."
                         }
                     }
                 }
@@ -157,7 +174,7 @@ try {
     $scan = Get-ShellWrites -Command $command -Bash:$bash -Cwd $cwd
     foreach ($w in $scan.Writes) {
         if ($null -ne $w.Full -and (Test-Under $w.Full $layout.MainRoot) -and -not (Test-AllowedArtifact $w.Full)) {
-            Write-Deny "this command writes a repository file ($($w.Full)). Decided writes go to mechanical-fixer (Haiku); scratch output goes under %TEMP%\claude\ (writes to artifacts\handoff\ and artifacts\local-ai\briefs\ are allowed)."
+            Write-Deny "this command writes a repository file ($($w.Full)). Decided writes go to mechanical-fixer; scratch output goes under %TEMP%\claude\ (writes to artifacts\handoff\ and artifacts\local-ai\briefs\ are allowed)."
         }
     }
     exit 0

@@ -91,7 +91,7 @@ internal sealed class CdcDeadLetterHealthCheck : EncinaHealthCheck
             {
                 var data = new Dictionary<string, object>
                 {
-                    // Only the error code: EncinaError.ToString() prints its Message and exception.
+                    // Only the error code: the error Message may carry personal data.
                     ["store_error"] = error.GetCode().IfNone("encina.unknown")
                 };
 

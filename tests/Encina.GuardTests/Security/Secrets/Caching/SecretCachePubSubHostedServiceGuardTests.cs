@@ -75,7 +75,8 @@ public sealed class SecretCachePubSubHostedServiceGuardTests
             options,
             NullLogger<SecretCachePubSubHostedService>.Instance);
 
-        Should.Throw<ArgumentException>(act);
+        Should.Throw<ArgumentException>(act)
+            .ParamName.ShouldBe("options.InvalidationChannel");
     }
 
     [Fact]
@@ -89,7 +90,8 @@ public sealed class SecretCachePubSubHostedServiceGuardTests
             options,
             NullLogger<SecretCachePubSubHostedService>.Instance);
 
-        Should.Throw<ArgumentException>(act);
+        Should.Throw<ArgumentException>(act)
+            .ParamName.ShouldBe("options.CacheKeyPrefix");
     }
 
     #endregion

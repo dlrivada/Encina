@@ -88,7 +88,7 @@ public sealed class InboxStoreEF : IInboxStore
 
         if (message is not InboxMessage efMessage)
         {
-            return EncinaErrors.Create("inbox.invalid_type",
+            return EncinaErrors.Create("inbox.invalid_type", ErrorCategory.Internal,
                 $"InboxStoreEF requires messages of type {nameof(InboxMessage)}, got {message.GetType().Name}");
         }
 

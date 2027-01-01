@@ -1,0 +1,1 @@
+- Closed-world inventory gate (`.github/scripts/check-inventory.cs`): every `src` project needs a coverage manifest, a benchmark and a load test, or a `Not Implemented` justification; earlier gaps are listed in a shrink-only baseline, `.github/inventory/known-gaps.json`. (#2896)

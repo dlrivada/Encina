@@ -242,7 +242,7 @@ public sealed class ABACRegistrationTests
         return services;
     }
 
-    // ── Warning 9085: enforcement disabled (decision N6) ────────────
+    // ── Warning 51635: enforcement disabled (decision N6) ────────────
 
     [Theory]
     [InlineData(ABACEnforcementMode.Disabled, 1)]
@@ -260,7 +260,7 @@ public sealed class ABACRegistrationTests
         await host.StartAsync();
         await host.StopAsync();
 
-        var warnings = collector.GetSnapshot().Where(r => r.Id.Id == 9085).ToList();
+        var warnings = collector.GetSnapshot().Where(r => r.Id.Id == 51635).ToList();
         warnings.Count.ShouldBe(expected);
         warnings.ShouldAllBe(r => r.Level == LogLevel.Warning);
     }
@@ -278,6 +278,6 @@ public sealed class ABACRegistrationTests
         await host.StartAsync();
         await host.StopAsync();
 
-        collector.GetSnapshot().Count(r => r.Id.Id == 9085).ShouldBe(1);
+        collector.GetSnapshot().Count(r => r.Id.Id == 51635).ShouldBe(1);
     }
 }

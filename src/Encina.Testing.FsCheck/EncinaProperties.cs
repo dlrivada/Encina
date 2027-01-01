@@ -111,6 +111,8 @@ public static class EncinaProperties
         Either<EncinaError, T> either,
         EncinaError error)
     {
+        ArgumentNullException.ThrowIfNull(error);
+
         var bound = either.Bind<TResult>(_ => error);
         return bound.IsLeft
             .ToProperty()
@@ -128,6 +130,8 @@ public static class EncinaProperties
     /// <returns>A property that passes if the error has a non-empty message.</returns>
     public static Property ErrorHasNonEmptyMessage(EncinaError error)
     {
+        ArgumentNullException.ThrowIfNull(error);
+
         return (!string.IsNullOrEmpty(error.Message))
             .ToProperty()
             .Label("EncinaError should always have a non-empty message");

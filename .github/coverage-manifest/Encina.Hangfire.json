@@ -30,9 +30,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 90 },
+      "targets": { "unit": 90, "guard": 45 },
       "justifications": {
-        "unit": "namespace-only change in #1223; the adapter tests exercise it"
+        "unit": "namespace-only change in #1223; the adapter tests exercise it",
+        "guard": "Guard tests reach the EncinaError constructor null check and the valid-error path (measured 50%); the remaining lines are the message-only constructors and helpers, which belong to the unit flag."
       }
     },
     "EncinaJobPermanentFailureException.cs": {
@@ -42,9 +43,10 @@
       ],
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
-      "targets": { "unit": 90 },
+      "targets": { "unit": 90, "guard": 45 },
       "justifications": {
-        "unit": "namespace-only change in #1223; the adapter tests exercise it"
+        "unit": "namespace-only change in #1223; the adapter tests exercise it",
+        "guard": "Guard tests reach the EncinaError constructor null check and the valid-error path (measured 50%); the remaining lines are the message-only constructors and helpers, which belong to the unit flag."
       }
     },
     "GlobalSuppressions.cs": {
@@ -85,7 +87,12 @@
         "property"
       ],
       "defaultRule": "*HealthCheck.cs",
-      "reason": "Health check with mockable service dependencies. Property tests exercise health check invariants."
+      "reason": "Health check with mockable service dependencies. Property tests exercise health check invariants.",
+      "targets": { "unit": 90, "guard": 15 },
+      "justifications": {
+        "unit": "health check logic with mocked JobStorage; measured 92.9% (26/28).",
+        "guard": "the constructor serviceProvider guard is the only guard-testable code; the health-check logic is driven by unit and integration tests."
+      }
     },
     "JobFailure.cs": {
       "defaultTests": [
@@ -110,7 +117,12 @@
         "guard"
       ],
       "defaultRule": "*Extensions.cs",
-      "reason": "ServiceCollection extensions — no ThrowIfNull guard on services parameter but exercises registration logic"
+      "reason": "ServiceCollection, enqueue and schedule extensions with argument null checks on every required parameter",
+      "targets": { "unit": 90, "guard": 100 },
+      "justifications": {
+        "unit": "Unit tests cover the registration and scheduling extensions except EnqueueRequestWithResult, which the guard and integration tests call.",
+        "guard": "Guard tests call every public method with each required argument null and once with valid arguments."
+      }
     }
   }
 }

@@ -27,6 +27,7 @@ public static class ServiceCollectionExtensions
     /// This method registers the following services:
     /// <list type="bullet">
     /// <item><see cref="BreachNotificationOptions"/> — Configured via the provided action, validated at first access</item>
+    /// <item><see cref="IRequestContextAccessor"/> → <see cref="RequestContextAccessor"/> (Singleton, using TryAdd), the source of the ambient tenant</item>
     /// <item><see cref="IBreachNotificationService"/> → <see cref="DefaultBreachNotificationService"/> (Scoped, using TryAdd)</item>
     /// <item><see cref="IBreachDetector"/> → <see cref="DefaultBreachDetector"/> (Singleton, using TryAdd)</item>
     /// <item><see cref="IBreachNotifier"/> → <see cref="DefaultBreachNotifier"/> (Singleton, using TryAdd)</item>
@@ -91,6 +92,9 @@ public static class ServiceCollectionExtensions
 
         // Ensure TimeProvider is available (generic host registers it, but standalone DI may not)
         services.TryAddSingleton(TimeProvider.System);
+
+        // The source of the ambient tenant (TryAdd keeps the application's own accessor)
+        services.TryAddSingleton<IRequestContextAccessor, RequestContextAccessor>();
 
         // Register event-sourced breach notification service (TryAdd allows custom override)
         services.TryAddScoped<IBreachNotificationService, DefaultBreachNotificationService>();

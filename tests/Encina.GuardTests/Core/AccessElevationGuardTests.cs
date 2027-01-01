@@ -46,6 +46,17 @@ public class AccessElevationGuardTests
     #region AccessElevationDenials.IsOverridable(EncinaError)
 
     /// <summary>
+    /// A null denial is rejected with the parameter name.
+    /// </summary>
+    [Fact]
+    public void IsOverridable_NullDenial_ThrowsArgumentNullException()
+    {
+        Action act = () => _ = AccessElevationDenials.IsOverridable(null!);
+
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("denial");
+    }
+
+    /// <summary>
     /// An authorization denial the gate may override is reported as overridable.
     /// </summary>
     [Fact]

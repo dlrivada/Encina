@@ -268,7 +268,7 @@ public sealed class BreakTheGlassAccessGateTests
 
         Granted(result).IsNone.ShouldBeTrue();
         store.ReceivedCalls().ShouldBeEmpty();
-        var entry = h.Logger.Collector.GetSnapshot().Single(e => e.Id.Id == 9765);
+        var entry = h.Logger.Collector.GetSnapshot().Single(e => e.Id.Id == 52315);
         entry.Message.ShouldNotContain(Subject);
         entry.Message.ShouldNotContain("clin-1");
     }
@@ -296,7 +296,7 @@ public sealed class BreakTheGlassAccessGateTests
         var result = await h.TryAsync(new EligibleGateRequest(Subject));
 
         Granted(result).IsNone.ShouldBeTrue();
-        var entry = h.Logger.Collector.GetSnapshot().Single(e => e.Id.Id == 9750);
+        var entry = h.Logger.Collector.GetSnapshot().Single(e => e.Id.Id == 52300);
         entry.Message.ShouldContain(BreakTheGlassErrors.StoreFailedCode);
         entry.Message.ShouldNotContain(Subject);
         entry.Message.ShouldNotContain("clin-1");

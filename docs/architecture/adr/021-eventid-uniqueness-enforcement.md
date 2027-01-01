@@ -122,20 +122,20 @@ Each area owns ten 1000-id blocks (`base` to `base + 9999`). The "Current block"
 
 | Area | Base | Covers | Current block |
 | --- | --- | --- | --- |
-| Core and messaging | 10000 | Mediator, messaging patterns, domain modeling, tenancy, modules, event sourcing, CDC | 13000-13999 |
-| Database | 20000 | ADO.NET, Dapper, EF Core and MongoDB providers | 21000-21999 |
-| Caching | 30000 | Cache providers and patterns, distributed locks | 31000-31999 |
-| Transports | 40000 | Message transports and their API integrations | 41000-41999 |
-| Security and compliance | 50000 | Security, secrets, audit, compliance modules | 53000-53999 |
-| Observability and platform | 60000 | OpenTelemetry, ASP.NET Core, resilience, scheduling adapters, health checks, platform features | 61000-61999 |
-| Testing and tooling | 70000 | Testing packages and developer tooling | 71000-71999 |
-| Cloud and integration | 80000 | Serverless and cloud service integrations | 81000-81999 |
+| Core and messaging | 10000 | Mediator, messaging patterns, domain modeling, tenancy, modules, event sourcing, CDC | 12000-12999 (free from 12200) |
+| Database | 20000 | ADO.NET, Dapper, EF Core and MongoDB providers | 20000-20999 (free from 20650) |
+| Caching | 30000 | Cache providers and patterns, distributed locks | 30000-30999 (free from 30350) |
+| Transports | 40000 | Message transports and their API integrations | 40000-40999 (free from 40550) |
+| Security and compliance | 50000 | Security, secrets, audit, compliance modules | 52000-52999 (free from 52350) |
+| Observability and platform | 60000 | OpenTelemetry, ASP.NET Core, resilience, scheduling adapters, health checks, platform features | 60000-60999 (free from 60350) |
+| Testing and tooling | 70000 | Testing packages and developer tooling | 70000-70999 (free from 70050) |
+| Cloud and integration | 80000 | Serverless and cloud service integrations | 80000-80999 (free from 80150) |
 
-The extents below those blocks are reserved by #4007 for the migration of the 91 historical ranges until its Z sub-issue closes the historical zone, so the current block of each area starts after its migration extent (see the migration map in [the block registry](../../engineering/eventid-block-registry.md)).
+The extents below those blocks are reserved by #4007 for the migration of the 91 historical ranges until its Z sub-issue closes the historical zone. The current block of an area is the first 1000 block of the area that still has free ids after the area's migration extent (see the migration map in [the block registry](../../engineering/eventid-block-registry.md)); the unused tail of a partly used block is filled first. This is the definition of the 2026-12-03 amendment below.
 
 ### Rules
 
-- **Pick rule.** Take the next free 50 or 100 id slot (the size a package range usually needs) in the area's current 1000 block. When that block is full, open the next 1000 block of the area (for example 14000-14999) and update the "Current block" column in the same pull request.
+- **Pick rule.** Take the next free 50 or 100 id slot (the size a package range usually needs) in the area's current 1000 block, starting at the first free id of its tail ("free from" in the table) and packed sequentially. When that block is full, open the next 1000 block of the area (for example 13000-13999 for Core and messaging) and update the "Current block" column in the same pull request. "Free from" counts only registry rows, but plans on `main` already claim ids inside the tails (in Core and messaging they claim almost all of 12200-12999, for example the claim of #340 at 12200). So before picking a slot, also search `docs/plans` for claims inside the area's tail and take the first slot that neither the registry nor any plan claims. Until the plan claims are registered as registry rows, that search is required. For Core and messaging: `Get-ChildItem docs/plans -Recurse -Filter *.md | Select-String -Pattern '\b12[2-9]\d\d\b'`; change the pattern to the area's tail (the table with a pattern per area is in [the block registry](../../engineering/eventid-block-registry.md#current-block-of-each-area)). A hit of a 5-digit id is a candidate claim to read, not automatically a claim.
 - **One pull request.** Registering the range in `EventIdRanges.cs` and adding the row to [the block registry](../../engineering/eventid-block-registry.md) happen together.
 - **New area.** A new area takes the next free base (90000) by amending the area table above.
 - **Historical ranges stay.** The ranges registered below 10000 stay where they are, and so do the blocks that plans reserved there before this amendment (status `reserved-pre-zone` in the registry); none is rewritten. Moving them into the scheme is the separate refactoring issue #4007, which this amendment blocks. After this amendment no new block may be created below 10000.
@@ -153,6 +153,29 @@ The extents below those blocks are reserved by #4007 for the migration of the 91
 
 The registry replaces the git-ignored working snapshot the plan batch used, and the free-range list that `AGENTS.md` section 7 carried: the free space of the 10000+ zone is read from the registry (below 10000 nothing is allocatable), never from a list typed into a rule file.
 
+## Amendment (2026-12-03, #4790): the current block is the first block with free ids
+
+The "Current block" column written by #4006 pointed one block past the migration extent of each area. In Core and messaging it said 13000-13999 although the extent ends at 12199, which skipped the tail 12200-12999 where plans on `main` already claim ids (for example Marten 12450-12499 of #314, #328 and #332). The maintainer decided on 2026-12-03 (option A) to define the column differently.
+
+**Definition.** The current block of an area is the first 1000 block of the area that still has free ids after the area's #4007 migration extent. The unused tail of a partly used block is filled first, and the next block is opened only when the tail is full.
+
+**Pick rule, refined.** A plan or a package takes the next free packed 50 or 100 id slot starting at the first free id of the tail (the "free from" value), sequentially, with no gaps. The pull request that fills the tail updates the column and the registry table in the same change.
+
+Values before and after:
+
+| Area | Before (#4006) | After (#4790) |
+| --- | --- | --- |
+| Core and messaging | 13000-13999 | 12000-12999 |
+| Database | 21000-21999 | 20000-20999 |
+| Caching | 31000-31999 | 30000-30999 |
+| Transports | 41000-41999 | 40000-40999 |
+| Security and compliance | 53000-53999 | 52000-52999 |
+| Observability and platform | 61000-61999 | 60000-60999 |
+| Testing and tooling | 71000-71999 | 70000-70999 |
+| Cloud and integration | 81000-81999 | 80000-80999 |
+
+**Enforcement.** `EventIdRegistryAgreementTests` computes the expected column from `EventIdRanges.GetAllRanges()` and the block rows of [the block registry](../../engineering/eventid-block-registry.md), and fails when the "Current block" of an area points past a block that still has free ids. The plans on `main` and `EventIdRanges.cs` are unchanged by this amendment.
+
 ## Related Issues
 
 - #828 — Initial EventIdRanges.cs creation
@@ -169,6 +192,7 @@ The registry replaces the git-ignored working snapshot the plan batch used, and 
 - #1125 — `LoggerMessage.Define` EventIds
 - #4006 — The 10000+ zone and the block registry (amendment above)
 - #4007 — Migration of the historical ranges into the zone scheme
+- #4790 — The current block is the first block with free ids (amendment above)
 
 ## Date
 

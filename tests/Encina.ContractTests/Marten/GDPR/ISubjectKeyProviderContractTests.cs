@@ -2,8 +2,11 @@ using System.Reflection;
 
 using Encina.Marten.GDPR;
 using Encina.Marten.GDPR.Abstractions;
+using Encina.TestInfrastructure.Fixtures;
 
 using LanguageExt;
+
+using Marten;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -239,4 +242,104 @@ public sealed class ISubjectKeyProviderContractTests
     }
 
     #endregion
+}
+
+/// <summary>
+/// The deletion contract of <see cref="ISubjectKeyProvider"/> (#5404): every built-in provider runs these tests.
+/// </summary>
+public abstract class SubjectKeyDeletionContract
+{
+    protected abstract ISubjectKeyProvider CreateProvider();
+
+    [Fact]
+    public async Task Contract_Delete_SubjectWithoutKeys_ReturnsErrorAndForgetsNothing()
+    {
+        // Arrange
+        var sut = CreateProvider();
+        var subjectId = NewSubjectId();
+
+        // Act
+        var result = await sut.DeleteSubjectKeysAsync(subjectId);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue("Contract: deleting the keys of a subject without keys is an error");
+        result.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe("crypto.subject_has_no_keys"));
+        ((bool)await sut.IsSubjectForgottenAsync(subjectId)).ShouldBeFalse();
+        (await sut.GetOrCreateSubjectKeyAsync(subjectId)).IsRight.ShouldBeTrue(
+            "Contract: the subject was not forgotten, so a key can still be created");
+    }
+
+    [Fact]
+    public async Task Contract_Delete_Repeated_ReturnsSubjectForgotten()
+    {
+        // Arrange
+        var sut = CreateProvider();
+        var subjectId = NewSubjectId();
+        (await sut.GetOrCreateSubjectKeyAsync(subjectId)).IsRight.ShouldBeTrue();
+        (await sut.DeleteSubjectKeysAsync(subjectId)).IsRight.ShouldBeTrue();
+
+        // Act
+        var repeated = await sut.DeleteSubjectKeysAsync(subjectId);
+
+        // Assert
+        repeated.IsLeft.ShouldBeTrue();
+        repeated.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe("crypto.subject_forgotten"));
+        ((bool)await sut.IsSubjectForgottenAsync(subjectId)).ShouldBeTrue();
+    }
+
+    private static string NewSubjectId() => $"contract-{Guid.NewGuid():N}";
+}
+
+/// <summary>
+/// <see cref="InMemorySubjectKeyProvider"/> against the deletion contract.
+/// </summary>
+[Trait("Category", "Contract")]
+[Trait("Provider", "Marten")]
+public sealed class InMemorySubjectKeyDeletionContractTests : SubjectKeyDeletionContract
+{
+    protected override ISubjectKeyProvider CreateProvider() =>
+        new InMemorySubjectKeyProvider(TimeProvider.System, NullLogger<InMemorySubjectKeyProvider>.Instance);
+}
+
+/// <summary>
+/// Owns the PostgreSQL container of the Marten GDPR contract tests.
+/// </summary>
+[CollectionDefinition(Name)]
+#pragma warning disable CA1711 // Identifiers should not have incorrect suffix
+public sealed class MartenGdprContractCollection : ICollectionFixture<PostgreSqlFixture>
+#pragma warning restore CA1711
+{
+    public const string Name = "Marten-GDPR-Contract-PostgreSQL";
+}
+
+/// <summary>
+/// <see cref="PostgreSqlSubjectKeyProvider"/> against the deletion contract, on a real PostgreSQL instance.
+/// </summary>
+[Collection(MartenGdprContractCollection.Name)]
+[Trait("Category", "Contract")]
+[Trait("Provider", "Marten")]
+[Trait("Database", "PostgreSQL")]
+public sealed class PostgreSqlSubjectKeyDeletionContractTests : SubjectKeyDeletionContract, IDisposable
+{
+    private readonly DocumentStore _store;
+    private readonly IDocumentSession _session;
+
+    public PostgreSqlSubjectKeyDeletionContractTests(PostgreSqlFixture fixture)
+    {
+        _store = DocumentStore.For(opts =>
+        {
+            opts.Connection(fixture.ConnectionString);
+            opts.DatabaseSchemaName = "gdpr_key_contract";
+        });
+        _session = _store.LightweightSession();
+    }
+
+    public void Dispose()
+    {
+        _session.Dispose();
+        _store.Dispose();
+    }
+
+    protected override ISubjectKeyProvider CreateProvider() =>
+        new PostgreSqlSubjectKeyProvider(_session, TimeProvider.System, NullLogger<PostgreSqlSubjectKeyProvider>.Instance);
 }

@@ -178,6 +178,20 @@ public sealed class InMemorySubjectKeyProviderTests
     }
 
     [Fact]
+    public async Task DeleteSubjectKeysAsync_SubjectWithoutKeys_ReturnsErrorAndForgetsNothing()
+    {
+        // Act (#5404): no key exists, so nothing can be erased
+        var result = await _sut.DeleteSubjectKeysAsync("user-without-keys");
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        result.IfLeft(err => err.GetEncinaCode().ShouldBe("crypto.subject_has_no_keys"));
+        ((bool)await _sut.IsSubjectForgottenAsync("user-without-keys")).ShouldBeFalse();
+        _sut.SubjectCount.ShouldBe(0);
+        (await _sut.GetOrCreateSubjectKeyAsync("user-without-keys")).IsRight.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task IsSubjectForgottenAsync_NotForgotten_ReturnsFalse()
     {
         // Arrange
@@ -418,18 +432,28 @@ public sealed class InMemorySubjectKeyProviderTests
         {
             // Arrange
             var subjectId = $"user-erase-{i}";
+            // Odd rounds start without a key, so the erasure also races the creation of the first one
+            var keyExists = i % 2 == 0;
+            if (keyExists)
+            {
+                (await _sut.GetOrCreateSubjectKeyAsync(subjectId)).IsRight.ShouldBeTrue();
+            }
 
             // Act
             var writers = RunConcurrentlyAsync(8, () => _sut.GetOrCreateSubjectKeyAsync(subjectId).AsTask());
             var erasure = _sut.DeleteSubjectKeysAsync(subjectId).AsTask();
             await Task.WhenAll(writers, erasure);
 
-            // Assert: whatever the interleaving, the subject ends forgotten with no key left
-            (await erasure).IsRight.ShouldBeTrue();
+            // Assert: either the subject is forgotten with no key left, or the erasure was refused because it
+            // ran before the first key and nothing was forgotten
+            var outcome = await erasure;
+            var erased = outcome.IsRight;
+            (erased || !keyExists).ShouldBeTrue("a subject with a key is always erased");
+            outcome.IfLeft(e => e.GetEncinaCode().ShouldBe(CryptoShreddingErrors.SubjectHasNoKeysCode));
             var info = (SubjectEncryptionInfo)await _sut.GetSubjectInfoAsync(subjectId);
-            info.Status.ShouldBe(SubjectStatus.Forgotten);
-            info.TotalKeyVersions.ShouldBe(0);
-            (await _sut.GetOrCreateSubjectKeyAsync(subjectId)).IsLeft.ShouldBeTrue();
+            info.Status.ShouldBe(erased ? SubjectStatus.Forgotten : SubjectStatus.Active);
+            info.TotalKeyVersions.ShouldBe(erased ? 0 : 1);
+            (await _sut.GetOrCreateSubjectKeyAsync(subjectId)).IsRight.ShouldBe(!erased);
         }
     }
 

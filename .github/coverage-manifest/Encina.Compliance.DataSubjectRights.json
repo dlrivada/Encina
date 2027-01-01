@@ -1,7 +1,7 @@
 {
   "package": "Encina.Compliance.DataSubjectRights",
   "generated": "2026-03-27T12:05:17Z",
-  "totalFiles": 63,
+  "totalFiles": 64,
   "targets": {
     "contract": 15,
     "guard": 20,
@@ -16,12 +16,24 @@
     "Abstractions/IDataErasureExecutor.cs": {
       "defaultTests": [],
       "defaultRule": "^I[A-Z].*\\.cs$",
-      "reason": "Interfaces have no implementation to test"
+      "reason": "Interfaces have no implementation to test",
+      "targets": {
+        "unit": 0
+      },
+      "justifications": {
+        "unit": "Public interface that declares members with no bodies, so it holds no executable statement."
+      }
     },
     "Abstractions/IDataErasureStrategy.cs": {
       "defaultTests": [],
       "defaultRule": "^I[A-Z].*\\.cs$",
-      "reason": "Interfaces have no implementation to test"
+      "reason": "Interfaces have no implementation to test",
+      "targets": {
+        "unit": 0
+      },
+      "justifications": {
+        "unit": "Public interface that declares members with no bodies, so it holds no executable statement."
+      }
     },
     "Abstractions/IDataPortabilityExporter.cs": {
       "defaultTests": [],
@@ -44,7 +56,7 @@
         "unit": 0
       },
       "justifications": {
-        "unit": "The file is an interface with no executable lines; its behaviour is covered through DefaultDSRService tests."
+        "unit": "Public interface that declares members with no bodies, so it holds no executable statement."
       }
     },
     "Abstractions/IExportFormatWriter.cs": {
@@ -61,7 +73,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 0,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "Public interface that declares members with no bodies, so it holds no executable statement.",
+        "guard": "Public interface that declares members with no bodies, so no method or constructor with a body takes a reference-type parameter."
+      }
     },
     "Aggregates/DSRRequestAggregate.cs": {
       "defaultTests": [
@@ -157,7 +177,7 @@
         "unit": 0
       },
       "justifications": {
-        "unit": "The file holds source-generated logger delegates that Cobertura reports without executable lines; the deny messages are asserted through the telemetry test."
+        "unit": "Internal static class of [LoggerMessage] partial method declarations with no bodies; the generated bodies are attributed to the generator output, not to this file."
       }
     },
     "DSRAutoRegistrationDescriptor.cs": {
@@ -186,15 +206,18 @@
     },
     "DSRErrors.cs": {
       "defaultTests": [
-        "unit"
+        "unit",
+        "guard"
       ],
       "defaultRule": "*Errors.cs",
       "reason": "Static error factory methods",
       "targets": {
-        "unit": 100
+        "unit": 100,
+        "guard": 11
       },
       "justifications": {
-        "unit": "Every factory is a pure function asserted for its code and message."
+        "unit": "Every factory is a pure function asserted for its code and message.",
+        "guard": "Guard tests reach the null check and the code of ErasureIncomplete and the refusal factory of the crypto-shredding strategy, 29 of 259 lines (11.20%); the other factories are pure functions covered by the unit flag."
       }
     },
     "DSRMartenExtensions.cs": {
@@ -214,13 +237,13 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 100,
-        "guard": 9,
-        "integration": 72
+        "guard": 65,
+        "integration": 75
       },
       "justifications": {
-        "unit": "Unit tests drive the failure paths and assert the activity status carries only the error code (measured 100.00%).",
-        "guard": "Guard tests reach only the constructor argument checks (measured 9.85%).",
-        "integration": "The integration tests run the erasure against real stores (measured 72.73%)."
+        "unit": "Unit tests drive the failure and refusal paths and assert the codes logged and tagged (measured 100.00%).",
+        "guard": "Guard tests reach the argument checks and the refusal of locations of another subject or of no defined origin (measured 65.33%).",
+        "integration": "The integration tests run the erasure against real stores (measured 75.33%)."
       }
     },
     "Erasure/HardDeleteErasureStrategy.cs": {
@@ -229,7 +252,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 50
+      },
+      "justifications": {
+        "unit": "The strategy has one constructor and one method that fails closed; unit tests assert the error, its category and that it carries no personal data (measured 100.00%).",
+        "guard": "Guard tests reach the constructor and location null checks, 5 of 10 lines; the remaining lines are the fail-closed behaviour, covered by the unit flag."
+      }
     },
     "Events/DSRRequestEvents.cs": {
       "defaultTests": [
@@ -344,7 +375,7 @@
         "unit": 0
       },
       "justifications": {
-        "unit": "The enum declaration has no executable lines; its values are exercised through the extension, aggregate and service tests."
+        "unit": "Enum declaration only, so it holds no executable statement."
       }
     },
     "Model/DSRRejectionReasonExtensions.cs": {
@@ -439,7 +470,31 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 90
+      },
+      "justifications": {
+        "unit": "Unit tests set and read every property of the record (measured 100.00%).",
+        "guard": "Guard tests construct the record in the executor and strategy refusal tests (measured 90.00%)."
+      }
+    },
+    "Model/PersonalDataOrigin.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*.cs",
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 0,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "Enum declaration only, so it holds no executable statement.",
+        "guard": "Enum declaration with no method or constructor, so no parameter exists to guard."
+      }
     },
     "Model/PortabilityResponse.cs": {
       "defaultTests": [
@@ -507,13 +562,13 @@
       "reason": "Mediator pipeline with mockeable next delegate",
       "targets": {
         "unit": 100,
-        "guard": 10,
-        "contract": 76
+        "guard": 33,
+        "contract": 81
       },
       "justifications": {
-        "unit": "Every enforcement mode, subject extraction path, store-error fail-open (asserting the activity status carries only the error code) and the tenant-required fail-closed branch is unit tested, which reaches 142 of 142 lines.",
-        "guard": "Guard tests reach only the constructor and Handle null checks (15 of 142 lines); the pipeline bodies take no further arguments to guard and are unit tested.",
-        "contract": "Contract tests run the behavior for blocked, warned, allowed and tenant-required requests, which reaches 108 of 142 lines; the remaining 34 lines are the subject-id extraction conversions for non-string and strongly typed ids and the missing-subject branches, which the unit flag covers."
+        "unit": "Every enforcement mode, subject extraction path, the failed-lookup branches (store error and exception, Block denies with dsr.store_error, Warn proceeds, caller cancellation propagates) and the tenant-required fail-closed branch is unit tested, which reaches 153 of 153 lines.",
+        "guard": "Guard tests reach the constructor and Handle null checks and the caller-cancellation propagation during the restriction lookup, which reaches 52 of 153 lines; the remaining enforcement and extraction bodies are unit tested.",
+        "contract": "Contract tests run the behavior for blocked, warned, allowed, tenant-required, store-failure and store-exception requests, which reaches 124 of 153 lines; the remaining 29 lines are the subject-id extraction conversions for non-string and strongly typed ids and the missing-subject branches, which the unit flag covers."
       }
     },
     "Projections/DSRRequestProjection.cs": {
@@ -622,16 +677,16 @@
       "targets": {
         "unit": 97,
         "guard": 7,
-        "contract": 52,
-        "property": 38,
-        "integration": 61
+        "contract": 57,
+        "property": 49,
+        "integration": 68
       },
       "justifications": {
-        "unit": "Every lifecycle command, query, tenant-scope rule (ambient filter, not-found for another tenant, cache keys, RequireTenantContext auto-detect and logged opt-out, SubmitRequest tenant handling) and handler failure path is unit tested, which reaches 595 of 600 lines; only defensive branches remain.",
-        "guard": "Guard tests reach only the constructor null checks and the null-request checks of the handler operations (46 of 600 lines); the service validates no other argument itself, so the remaining 554 lines are behaviour covered by the unit flag, not argument guards.",
-        "contract": "Contract tests drive the tenant isolation contract (fail-closed without a tenant, not-found for another tenant on all six lifecycle commands, owner lifecycle, submit tenant handling) plus the request-store contract, which reaches 317 of 600 lines; the remaining 283 lines are the Access, Rectification, Erasure and Portability handlers and their diagnostics, which depend on locator, executor and exporter behaviour that the IDSRService contract does not specify.",
-        "property": "Property tests prove that for any two tenants nothing of one is visible, cacheable or mutable by the other (queries, by-id, cache keys, all six lifecycle commands), which reaches 228 of 600 lines; the remaining 372 lines are the success paths of the lifecycle commands, submit, and the Access, Rectification, Erasure, Portability and Objection handlers, which have no cross-tenant invariant to state as a property.",
-        "integration": "Integration tests drive submit, all six lifecycle commands, the four tenant-scoped queries, restriction handling and the cache keys of two tenants against Marten, which reaches 371 of 600 lines; the remaining 229 lines are the Access, Rectification, Erasure and Portability handlers, which need personal data locators, executors and exporters that the Marten fixture does not provide."
+        "unit": "Every lifecycle command, query, tenant-scope rule (ambient filter, not-found for another tenant, cache keys, RequireTenantContext auto-detect and logged opt-out, SubmitRequest tenant handling), the rectification refusal, the persisted objection and every handler failure path is unit tested, which reaches 719 of 728 lines; only defensive branches remain.",
+        "guard": "Guard tests reach only the constructor null checks and the null-request checks of the handler operations (53 of 728 lines); the service validates only the subject and the processing purpose of an objection and the explanation and reason of a denial itself (those blank-argument branches are driven through behaviour in the unit flag), so the remaining lines are behaviour covered by the unit flag, not argument guards.",
+        "contract": "Contract tests drive the tenant isolation contract (fail-closed without a tenant, not-found for another tenant on all six lifecycle commands, owner lifecycle, submit tenant handling), the request-store contract, the rectification refusal contract and the erasure outcome contract (an erasure in which any field failed is an error, even when other fields were erased), which reaches 453 of 728 lines; the remaining 275 lines are mainly the Access and Portability handlers, the erasure success path, failure branches and their diagnostics, which depend on locator, executor and exporter behaviour that the IDSRService contract does not specify.",
+        "property": "Property tests prove that for any two tenants nothing of one is visible, cacheable or mutable by the other, that an erasure returns a Left exactly when at least one field failed and publishes the Article 19 notification exactly when at least one field was erased, that rectification never succeeds or notifies, and that an objection succeeds exactly when it was persisted, which reaches 384 of 728 lines; the remaining 344 lines are mainly the success paths of the lifecycle commands, submit, and the Access and Portability handlers, which have no cross-tenant or outcome invariant to state as a property.",
+        "integration": "Integration tests drive submit, all six lifecycle commands, the four tenant-scoped queries, restriction handling and the cache keys of two tenants against Marten, a persisted objection with a refused rectification, and a failed erasure with the default strategy (which touches no store), which reaches 505 of 728 lines; the remaining 223 lines are mainly the Access and Portability handlers and the erasure success path, which need personal data locators and exporters that the Marten fixture does not provide."
       }
     },
     "SubjectIdConversion.cs": {

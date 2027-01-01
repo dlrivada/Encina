@@ -1,0 +1,1 @@
+- `Encina.Compliance.GDPR` has a new error factory, `GDPRErrors.SubjectIdMissing`, with code `gdpr.subject_id_missing` and category `InvalidRequest` (HTTP 400), for a request whose data subject cannot be determined (#4777, part of #4716).

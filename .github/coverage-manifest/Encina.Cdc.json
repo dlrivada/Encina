@@ -130,14 +130,23 @@
         "guard"
       ],
       "defaultRule": "*Configuration.cs",
-      "reason": "Fluent builder with argument guards on public methods"
+      "reason": "Fluent builder with argument guards on public methods",
+      "targets": { "unit": 70, "guard": 20 },
+      "justifications": {
+        "unit": "Unit tests drive the fluent builder methods they register through (measured 70% on 2026-12-30).",
+        "guard": "Guard tests run the argument checks of the builder methods (measured 20% on 2026-12-30)."
+      }
     },
     "CdcLog.cs": {
       "defaultTests": [
         "unit"
       ],
       "defaultRule": "*Log.cs",
-      "reason": "LoggerMessage source-generated file — no guards, no invariants"
+      "reason": "LoggerMessage source-generated file — no guards, no invariants",
+      "targets": { "unit": 0 },
+      "justifications": {
+        "unit": "Internal static class of [LoggerMessage] partial method declarations with no bodies; the generated bodies are attributed to the generator output, not to this file."
+      }
     },
     "CdcOptions.cs": {
       "defaultTests": [
@@ -145,7 +154,12 @@
         "property"
       ],
       "defaultRule": "*Options.cs",
-      "reason": "Configuration POCO with defaults, ranges, and invariants (batch size, retries, intervals, filter behavior)"
+      "reason": "Configuration POCO with defaults, ranges, and invariants (batch size, retries, intervals, filter behavior)",
+      "targets": { "unit": 100, "property": 75 },
+      "justifications": {
+        "unit": "Unit tests read every option property and default (measured 100% on 2026-12-30).",
+        "property": "Property tests exercise the retry, batch and interval invariants of the options (measured 75% on 2026-12-30)."
+      }
     },
     "ChangeContext.cs": {
       "defaultTests": [
@@ -244,7 +258,12 @@
         "guard"
       ],
       "defaultRule": "*HealthCheck.cs",
-      "reason": "Health check with constructor null guards and mockeable service dependencies"
+      "reason": "Health check with constructor null guards and mockeable service dependencies",
+      "targets": { "unit": 95, "guard": 12 },
+      "justifications": {
+        "unit": "CdcDeadLetterHealthCheckTests run the real CheckHealthAsync against a substituted dead-letter store for the healthy, warning, critical and store-failure branches (measured 100% on 2026-12-08, #4567).",
+        "guard": "Guard tests run the constructor null checks, while the threshold evaluation stays with the unit flag (measured 12.73% on 2026-12-08)."
+      }
     },
     "Health/CdcHealthCheck.cs": {
       "defaultTests": [
@@ -252,7 +271,12 @@
         "guard"
       ],
       "defaultRule": "*HealthCheck.cs",
-      "reason": "Health check with constructor null guards and mockeable service dependencies"
+      "reason": "Health check with constructor null guards and mockeable service dependencies",
+      "targets": { "unit": 95, "guard": 18 },
+      "justifications": {
+        "unit": "CdcHealthCheckTests run the real CheckHealthAsync over substituted connectors for the healthy, failing and degraded branches, reporting only the error code (measured 100% on 2026-12-08, #4567).",
+        "guard": "Guard tests run the constructor null checks and the base construction of the provider health checks, while the health evaluation body stays with the unit flag (measured 18.52% on 2026-12-08)."
+      }
     },
     "Health/ShardedCdcHealthCheck.cs": {
       "defaultTests": [
@@ -260,7 +284,12 @@
         "guard"
       ],
       "defaultRule": "*HealthCheck.cs",
-      "reason": "Health check with constructor null guards and mockeable service dependencies"
+      "reason": "Health check with constructor null guards and mockeable service dependencies",
+      "targets": { "unit": 95, "guard": 15 },
+      "justifications": {
+        "unit": "ShardedCdcHealthCheckTests run the real CheckHealthAsync over substituted sharded connectors for healthy, partially failing and failing shard sets (measured 100% on 2026-12-08, #4567).",
+        "guard": "Guard tests run the constructor null checks, while the per-shard aggregation stays with the unit flag (measured 15.38% on 2026-12-08)."
+      }
     },
     "Messaging/CdcChangeNotification.cs": {
       "defaultTests": [
@@ -327,7 +356,12 @@
         "guard"
       ],
       "defaultRule": "*Processor.cs",
-      "reason": "Background processor with constructor null guards and mockeable dependencies"
+      "reason": "Background processor with constructor null guards and mockeable dependencies",
+      "targets": { "unit": 95, "guard": 35 },
+      "justifications": {
+        "unit": "CdcProcessorRetryTests and CdcProcessorDeadLetterTests drive the real processor through retry, dead letter, position and cancellation paths (measured 96.41% on 2026-12-30, #2343).",
+        "guard": "Guard tests run the constructor checks and the missing-service failure path up to the placeholder dead letter entry; event retry paths stay with the unit flag (measured 37.44% on 2026-12-30)."
+      }
     },
     "Processing/InMemoryCdcPositionStore.cs": {
       "defaultTests": [

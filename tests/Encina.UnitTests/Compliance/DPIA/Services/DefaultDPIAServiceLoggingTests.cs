@@ -1,6 +1,5 @@
 #pragma warning disable CA2012 // Use ValueTasks correctly
 
-using Encina.Caching;
 using Encina.Compliance.DPIA;
 using Encina.Compliance.DPIA.Aggregates;
 using Encina.Compliance.DPIA.Model;
@@ -69,7 +68,6 @@ public sealed class DefaultDPIAServiceLoggingTests
             Substitute.For<IReadModelRepository<DPIAReadModel>>(),
             Substitute.For<IDPIAAssessmentEngine>(),
             Substitute.For<IDocumentSession>(),
-            Substitute.For<ICacheProvider>(),
             time,
             Options.Create(new DPIAOptions()),
             logger);

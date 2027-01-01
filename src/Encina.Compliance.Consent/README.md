@@ -14,7 +14,7 @@ GDPR-compliant consent management for Encina. Provides declarative, attribute-ba
 - **Pipeline Enforcement** — `ConsentRequiredPipelineBehavior` validates consent before handler execution
 - **Three Enforcement Modes** — `Block` (reject), `Warn` (log and proceed), `Disabled` (no-op)
 - **Railway Oriented Programming** — All operations return `Either<EncinaError, T>`, no exceptions
-- **Cache-Aside Pattern** — `ICacheProvider` integration with fire-and-forget invalidation
+- **Read-after-write consistency** — every consent read goes to the Marten inline projection, with no cache in between
 - **Marten Projections** — `ConsentProjection` transforms events to `ConsentReadModel` for efficient querying
 - **Full Observability** — OpenTelemetry tracing, structured logging (EventId 8200-8299), 5 metric counters + 1 histogram, health check
 - **PostgreSQL via Marten** — Event store + document DB for event sourcing and projections
@@ -233,11 +233,13 @@ services.AddEncinaConsent(options =>
 // Mock the Marten repositories for unit testing
 var repository = Substitute.For<IAggregateRepository<ConsentAggregate>>();
 var readModelRepository = Substitute.For<IReadModelRepository<ConsentReadModel>>();
-var cache = Substitute.For<ICacheProvider>();
+var requestContextAccessor = Substitute.For<IRequestContextAccessor>();
 
 var service = new DefaultConsentService(
-    repository, readModelRepository, cache,
-    TimeProvider.System, NullLogger<DefaultConsentService>.Instance);
+    repository, readModelRepository,
+    TimeProvider.System, requestContextAccessor,
+    Options.Create(new ConsentOptions()),
+    NullLogger<DefaultConsentService>.Instance);
 ```
 
 ### Integration Tests (Docker + Marten)

@@ -18,14 +18,42 @@ This project provides comprehensive load testing scenarios for five categories:
 
 ### Database Load Tests
 
+The database runner (`DatabaseScenarioRunner`) is wired into the harness. The scenario name selects the function: `--scenario db-uow` runs the Unit of Work scenarios, `db-tenancy` the Tenancy scenarios and `db-readwrite` the Read/Write separation scenarios. `db-all` is not a scenario and exits with code 2 as unknown.
+
 ```bash
-# Run all database features for a provider
-dotnet run --project tests/Encina.NBomber -- \
+dotnet run --project tests/Encina.NBomber/Encina.NBomber.csproj -- \
     --scenario db-uow \
-    --provider efcore-sqlserver \
-    --feature UnitOfWork \
-    --duration 00:01:00
+    --provider efcore-postgresql
 ```
+
+- `--provider` is required for the three `db-*` names and accepts a comma-separated list. A missing or unrecognised value exits with code 2 and prints `Valid providers: ...`.
+- The 10 valid providers are `ado`, `dapper` and `efcore`, each with `sqlserver`, `postgresql` and `mysql` (for example `ado-mysql`), plus `mongodb`. SQLite is outside the provider matrix (ADR-024). `db-readwrite` with `mongodb` is rejected before any container starts (exit code 2, with a message naming the provider), because `mongodb` has no read/write separation.
+- Each provider starts its own Testcontainers container, so a Docker host is required. If any requested provider fails to initialise, the run fails with exit code 1 naming the provider(s), and the containers that did start are released; a run that builds zero scenarios also exits with code 1.
+- `--duration` and `--warmup` are not honoured by the three database scenario factories yet: each scenario has its own hard-coded load simulation and none has a warmup. Most scenarios inject at a fixed rate for one minute; the Unit of Work stress scenario injects for two minutes, and the tenant isolation scenario keeps up to 50 copies constant for two minutes.
+- `db-tenancy` creates its `load_test_tenants` table itself when a relational provider (PostgreSQL, SQL Server or MySQL) is initialised, together with an index on the tenant column. A run exits with code 1 if any scenario has no successful request, because that scenario measured nothing.
+- The profiles `tests/Encina.LoadTests/profiles/nbomber.database-uow.json`, `nbomber.database-tenancy.json` and `nbomber.database-readwrite.json` do not load today: their `providers` JSON array does not deserialize into a string, so `--profile` and the `--nbomber` alias of `run-load-harness` exit with code 1 for the database scenarios (tracked as a follow-up). Pass `--scenario` and `--provider` on the command line. `--feature` was removed.
+
+### Scenario table
+
+`--scenario` is resolved through one closed table (`ScenarioRouter`). The names are exact: there are no aliases and no prefixed names such as `msg-inmemory`, `cache-redis`, `lock-sqlserver`, `broker-kafka` or `db-all`.
+
+| Scenario | Workload |
+|----------|----------|
+| `send-burst` | `send_flow` ping workload (default when `--scenario` is omitted) |
+| `mixed-traffic` | `send_flow` and `publish_flow` ping workload; `publish_flow` runs only when the publish rate (`--publish-rate`) is above 0 |
+| `idgen-snowflake`, `idgen-ulid`, `idgen-uuidv7`, `idgen-shardprefixed`, `idgen-all` | ID generation |
+| `messaging` | Messaging; the feature comes from `--messaging-feature` |
+| `caching` | Caching; the provider comes from `--caching-provider` |
+| `locking` | Distributed locking; the provider comes from `--locking-provider` |
+| `brokers` | Message brokers; the provider comes from `--broker-provider` |
+| `db-uow`, `db-tenancy`, `db-readwrite` | Database Unit of Work, Tenancy and Read/Write separation; `--provider` is required |
+
+Exit codes:
+
+- `0`: the run finished and every scenario had at least one successful request. `--help` (or `-h`) also exits with `0`: it prints the usage (options, scenarios, exit codes) and is checked before the argument errors, so `--help --bogus` still exits with `0`; a `--profile` that fails to load or an invalid caching, locking or broker provider name exits with code 1 first, even with `--help`.
+- `1`: no scenario was built or ran; any scenario had no successful request (zero requests, or every request failed); a requested database provider failed to initialise; an invalid caching, locking or broker provider name; or a profile that is missing, cannot be parsed or fails to load. The line that reports a scenario with no successful request prints scenario names and counts, never error messages; the other messages (for example a provider that fails to initialise, or an invalid cache provider) name the provider.
+- `2`: an unknown `--scenario` (prints `Unknown scenario '<x>'. Known scenarios: <list>.` to stderr), a `db-*` scenario with a missing or unrecognised `--provider` or, for `db-readwrite`, a provider without read/write separation, or an unknown command-line option or an option without its value (only the option name is printed, never its value), or an invalid value of `--messaging-feature`, `--caching-feature`, `--locking-feature`, `--broker-feature` or `--idgen-feature` (the message names the option, never the value; the same invalid value inside a `--profile` file still exits with code 1 because the profile fails to load). An option followed by another option (any token starting with `--`) counts as missing its value. Argument errors are reported before a profile is loaded, so `--profile missing.json --bogus` exits with code 2 (an invalid caching, locking or broker provider name given together with another argument error still exits with code 1). `--feature` was removed, so it is an unknown option.
+- The exit code does not check an error-rate threshold. `global.maxErrorRate` is defined in the `.github/ci/nbomber-*-thresholds.json` files, but no workflow step or script reads it today. Enforcing the profile's error rate in the exit code is tracked in [#5746](https://github.com/dlrivada/Encina/issues/5746).
 
 ### Messaging Load Tests
 
@@ -97,15 +125,14 @@ dotnet run --project tests/Encina.NBomber -- \
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `--scenario` | Scenario category | Required |
+| `--scenario` | A name from the scenario table above | `send-burst` |
 | `--duration` | Test duration in `HH:MM:SS` format | `00:01:00` |
 
 ### Database Options
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `--provider` | Database provider name | `efcore-sqlserver` |
-| `--feature` | Feature: `UnitOfWork`, `Tenancy`, `ReadWrite`, `All` | `All` |
+| `--provider` | Database provider name or comma-separated list; required for `db-uow`, `db-tenancy` and `db-readwrite` | none |
 
 ### Messaging Options
 

@@ -25,6 +25,8 @@ $global:openPrs = @(
     @{ number = 210; title = 'New PR without card'; headRefName = 'fix/new-300'; body = 'Fixes #300'; isDraft = $false; createdAt = '2026-10-05T07:00:00Z'; author = @{ login = 'dlrivada' }; closingIssuesReferences = @(@{ number = 300 }) },
     @{ number = 211; title = 'Bump x'; headRefName = 'dependabot/x'; body = 'Fixes #301'; isDraft = $false; createdAt = '2026-10-05T07:00:00Z'; author = @{ login = 'app/dependabot'; is_bot = $true }; closingIssuesReferences = @() },
     @{ number = 212; title = 'No issue'; headRefName = 'docs/y'; body = 'Just docs'; isDraft = $true; createdAt = '2026-10-05T07:00:00Z'; author = @{ login = 'dlrivada' }; closingIssuesReferences = @() },
+    @{ number = 214; title = 'PR for an issue whose card was skipped'; headRefName = 'fix/s-310'; body = 'Fixes #310'; isDraft = $false; createdAt = '2026-10-05T07:00:00Z'; author = @{ login = 'dlrivada' }; closingIssuesReferences = @() },
+    @{ number = 215; title = 'PR named by a skipped card'; headRefName = 'fix/s-330'; body = 'Fixes #330'; isDraft = $false; createdAt = '2026-10-05T07:00:00Z'; author = @{ login = 'dlrivada' }; closingIssuesReferences = @() },
     @{ number = 213; title = 'Draft in progress'; headRefName = 'fix/d-107'; body = 'Fixes #107'; isDraft = $true; createdAt = '2026-10-05T07:00:00Z'; author = @{ login = 'dlrivada' }; closingIssuesReferences = @() },
     @{ number = 234; title = 'Implementation after plan'; headRefName = 'fix/i-412'; body = 'Fixes #412'; isDraft = $false; createdAt = '2026-10-05T07:30:00Z'; author = @{ login = 'dlrivada' }; closingIssuesReferences = @() },
     @{ number = 236; title = 'PR on a blocked card'; headRefName = 'fix/bl-114'; body = 'Fixes #114'; isDraft = $false; createdAt = '2026-10-05T07:30:00Z'; author = @{ login = 'dlrivada' }; closingIssuesReferences = @() },
@@ -112,6 +114,23 @@ Save-Doc 'work' '411' $planCard
 Save-Doc 'work' '412' (New-Card @(412) 'pr-open' 234 'w412')
 Save-Doc 'work' '114' (New-Card @(114) 'blocked' 236 'w114')
 Save-Doc 'work' '115' (New-Card @(115) 'queued' 237 'w115')
+# A card and a front whose pr field holds text instead of a number: warned about, skipped, never a crash.
+$textPr = New-Card @(120) 'pr-open' '#3802 (merged), #3848 (merged), #3901 (open)' 'w120'
+Save-Doc 'work' '120' $textPr
+Save-Doc 'flow' '420' @{ issue = 420; lane = 'urgent'; note = 'n'; pr = '#3802 (merged), #3848 (merged)'; stage = 'implementation'; status = 'in-progress'; title = 'Flow with text in pr'; updatedUtc = '2026-10-03T00:00:00Z' }
+# Documents whose id (or issue list) is not a number: warned about, skipped, never a crash.
+Save-Doc 'flow' '2026-10-25' @{ issue = $null; lane = 'urgent'; note = 'n'; pr = $null; stage = 'intake'; status = 'ready'; title = 'Flow named by a date'; updatedUtc = '2026-10-03T00:00:00Z' }
+Save-Doc 'flow' 'audit-58' @{ issue = 'audit-58'; lane = 'urgent'; note = 'n'; pr = $null; stage = 'intake'; status = 'ready'; title = 'Flow named by a word'; updatedUtc = '2026-10-03T00:00:00Z' }
+Save-Doc 'audits' 'audit-x' @{ issue = $null; note = ''; opened = @(); outcome = 'delivered'; pipeline = 'v2'; status = 'closed'; title = 'Audit named by a word' }
+Save-Doc 'work' 'hooks-utf8' (New-Card @('hooks-utf8') 'running' $null 'whooks')
+# A skipped card keeps its id: the open PR that closes #310 must not replace work/310 with an unpinned set.
+Save-Doc 'work' '310' (New-Card @('hooks-utf8') 'running' $null 'w310')
+# A skipped card that names its PR (215) covers it: no second card for it, and it still counts in the status line.
+Save-Doc 'work' '330' (New-Card @('hooks-utf8') 'queued' 215 'w330')
+# Markers in the text fields: no warning may print a field value or a local path.
+Save-Doc 'work' '340' (New-Card @(340) 'blocked' 'PRIVATEPRMARKER list' 'w340')
+Save-Doc 'work' '341' (New-Card @('PRIVATEISSUEMARKER') 'blocked' $null 'w341')
+Save-Doc 'flow' '342' @{ issue = 'PRIVATEFLOWMARKER'; lane = 'urgent'; note = 'n'; pr = $null; stage = 'intake'; status = 'ready'; title = 'Flow with text in issue'; updatedUtc = '2026-10-03T00:00:00Z' }
 Save-Doc 'flow' '412' @{ issue = 412; lane = 'urgent'; note = 'plan merged'; pr = 230; stage = 'implementation'; status = 'ready'; title = 'Flow after plan, impl open'; updatedUtc = '2026-10-03T00:00:00Z' }
 Save-Doc 'flow' '413' @{ issue = 413; lane = 'urgent'; note = 'plan merged'; pr = 230; stage = 'implementation'; status = 'ready'; title = 'Flow after plan, impl merged'; updatedUtc = '2026-10-03T00:00:00Z' }
 Save-Doc 'flow' '404' @{ issue = 404; lane = 'pilot'; note = 'n'; pr = $null; stage = 'intake'; status = 'ready'; title = 'Flow old not-planned'; updatedUtc = '2026-05-01T00:00:00Z' }
@@ -134,9 +153,17 @@ New-Item -ItemType Directory -Force (Join-Path $main 'artifacts' 'knowledge' 'op
 [IO.File]::WriteAllText((Join-Path $main 'artifacts' 'knowledge' 'open-audits' '0.json'), '{"issue":0,"worktree":"wia-0"}', [Text.UTF8Encoding]::new($false))
 
 $now = [datetime]::Parse('2026-10-05T11:00:00Z').ToUniversalTime()
-$docs = Read-BoardExport $export
-$facts = Get-BoardFacts $docs 'o/r' $main $now 14
-$changes = Get-BoardChanges $docs $facts $now
+# Regression: a text pr field, or a flow/audit id or card issue that is not a number, made [int] throw InvalidArgument
+# and ended the whole run; the warnings go to stderr.
+$errCapture = [IO.StringWriter]::new()
+$origErr = [Console]::Error
+[Console]::SetError($errCapture)
+try {
+    $docs = Read-BoardExport $export
+    $facts = Get-BoardFacts $docs 'o/r' $main $now 14
+    $changes = Get-BoardChanges $docs $facts $now
+}
+finally { [Console]::SetError($origErr) }
 function Find-Change([string]$Key) { $changes | Where-Object { "$($_.Collection)/$($_.Id)" -eq $Key } | Select-Object -First 1 }
 
 try {
@@ -179,6 +206,23 @@ try {
     Assert-That ($c.Data.status -eq 'merged' -and $c.Data.endedUtc -eq '2026-09-20T09:00:00Z') 'plan card is finished by its own merged plan PR'
     Assert-That ($null -eq (Find-Change 'work/114')) 'hand-set blocked card is not overwritten by an open PR'
     Assert-That ((Find-Change 'work/115').Data.status -eq 'running') 'queued card with a draft PR becomes running, not pr-open'
+    Assert-That ($null -eq (Find-Change 'work/120') -and $null -eq (Find-Change 'flow/420')) 'card and front with text in the pr field are skipped unchanged'
+    Assert-That ($errCapture.ToString() -match 'work/120' -and $errCapture.ToString() -match 'flow/420') 'the skipped card and front are named in a warning'
+    Assert-That ($errCapture.ToString() -notmatch 'PRIVATE' -and $errCapture.ToString() -notmatch [regex]::Escape($work) -and $errCapture.ToString() -match 'work/340' -and $errCapture.ToString() -match 'work/341' -and $errCapture.ToString() -match 'flow/342') 'the skipped warnings name collection and id only: no field value, no local path'
+    $skippedKeys = 'flow/2026-10-25', 'flow/audit-58', 'audits/audit-x', 'work/hooks-utf8', 'work/310', 'work/330'
+    Assert-That ($null -eq (Find-Change 'work/pr-215') -and $null -eq (Find-Change 'work/330')) 'a skipped card that names its PR gets no second card'
+    Assert-That ((Find-Change 'meta/board').Data.status -match ' 1 queued, ') 'skipped cards still count in the status line (the skipped queued card)'
+    $c = Find-Change 'work/pr-214'
+    Assert-That ($null -eq (Find-Change 'work/310') -and $c -and -not $c.Exists -and $c.Data.pr -eq 214) 'a skipped card keeps its id: the new card for its issue takes pr-<number>, work/310 is not replaced'
+    Assert-That (@($skippedKeys | Where-Object { $null -ne (Find-Change $_) }).Count -eq 0) 'documents with a non-numeric id or issue are skipped unchanged'
+    Assert-That (@($skippedKeys | Where-Object { $errCapture.ToString() -notmatch [regex]::Escape($_) }).Count -eq 0) 'each of them is named in a warning'
+    # An unparsable startedUtc ends the run with an error that names the document and never quotes the value.
+    $badCard = New-Card @(350) 'running' $null 'w350'
+    $badCard.startedUtc = 'PRIVATEDATE'
+    $badMessage = ''
+    try { $null = Get-BoardChanges @{ 'work/350' = @{ Collection = 'work'; Id = '350'; Data = $badCard } } $facts $now }
+    catch { $badMessage = $_.Exception.Message }
+    Assert-That ($badMessage -match 'work/350' -and $badMessage -match 'startedUtc is not a date' -and $badMessage -notmatch 'PRIVATE') 'an unparsable startedUtc: the error names work/350 and does not quote the value'
     # ---- audits
     Assert-That ((Find-Change 'audits/5').Data.status -eq 'closed') 'audit done in progress.csv: closed'
     Assert-That ($null -eq (Find-Change 'audits/6')) 'closed audit unchanged: no write'
@@ -192,7 +236,7 @@ try {
     Assert-That ($c -and $c.Data.status -eq 'open' -and $c.Data.openedUtc -eq '2026-10-05T09:30:00Z') 'open-audits/9.json (#2234): a second open audit created with its own start time'
     # ---- meta
     $c = Find-Change 'meta/board'
-    Assert-That ($c.Data.status -match 'Audits #8 #9 open\.' -and $c.Data.status -match 'Open PRs: #201 #210 #211 #212 \(draft\) #213 \(draft\) #221 #234 #236 #237 \(draft\)\.') 'meta.status lists both open audits and the open PRs'
+    Assert-That ($c.Data.status -match 'Audits #8 #9 open\.' -and $c.Data.status -match 'Open PRs: #201 #210 #211 #212 \(draft\) #213 \(draft\) #214 #215 #221 #234 #236 #237 \(draft\)\.') 'meta.status lists both open audits and the open PRs'
     Assert-That ($c.Data.status -match 'Merged last 48h: #200 #220 #235\.' -and $c.Data.current -eq 8 -and (@($c.Data.openAudits) -join ',') -eq '8,9' -and $c.Data.updatedUtc -eq '2026-10-05T11:00:00Z') 'meta.status lists recent merges; current (lowest open), openAudits and updatedUtc set'
     Assert-That ($c.Data.status -match ' Notes: hand written$') 'first run keeps the hand-written status behind the Notes marker'
     $noAudit = $facts.Clone(); $noAudit.OpenAudits = @()
@@ -210,7 +254,7 @@ try {
     Assert-That ($batch.Skipped -contains 'work/103' -and $batch.Skipped.Count -eq 1) 'existing doc without a version is skipped, never written unpinned'
     Assert-That ((@($all | Where-Object { $_.op -eq 'update' -and $_.if_version -gt 0 }).Count) -eq (@($all | Where-Object { $_.op -eq 'update' }).Count)) 'every update carries if_version'
     $creates = @($all | Where-Object { $_.op -eq 'set' })
-    Assert-That (@($creates | Where-Object { $_.Contains('if_version') }).Count -eq 0 -and $creates.Count -eq 5) "creates ($($creates.Count): $(($creates | ForEach-Object { "$($_.collection)/$($_.doc_id)" }) -join ',')) carry no if_version (work/300, work/401 for PR 221, audits/7, audits/8, audits/9)"
+    Assert-That (@($creates | Where-Object { $_.Contains('if_version') }).Count -eq 0 -and $creates.Count -eq 6) "creates ($($creates.Count): $(($creates | ForEach-Object { "$($_.collection)/$($_.doc_id)" }) -join ',')) carry no if_version (work/300, work/pr-214, work/401 for PR 221, audits/7, audits/8, audits/9)"
     Assert-That (($all | Where-Object { $_.collection -eq 'work' -and $_.doc_id -eq '100' }).if_version -eq 4) 'the version comes from the sidecar'
     $w100 = $all | Where-Object { $_.collection -eq 'work' -and $_.doc_id -eq '100' }
     Assert-That ((@($w100.data.Keys | Sort-Object) -join ',') -eq 'endedUtc,status') "update carries only the changed fields (got $(@($w100.data.Keys | Sort-Object) -join ','))"

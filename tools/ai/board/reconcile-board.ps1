@@ -137,13 +137,42 @@ function ConvertTo-PrFact($Pr) {
 
 # ---------------------------------------------------------------- reading the current board
 
+# A flow front and an audit are keyed by an issue number, and a work card lists issue numbers: a document whose
+# id (flow, audits) or issue values are text (a date, "audit-58", "hooks-utf8") cannot be reconciled and is skipped.
+function Get-UnusableReason($Doc) {
+    $data = $Doc.Data
+    if ($data -isnot [System.Collections.IDictionary]) { return $null }
+    switch ($Doc.Collection) {
+        'flow' {
+            if ($null -eq (ConvertTo-PrNumber $Doc.Id)) { return 'its id is not an issue number' }
+            if ($data.issue -and $null -eq (ConvertTo-PrNumber $data.issue)) { return 'its issue field is text' }
+        }
+        'audits' { if ($null -eq (ConvertTo-PrNumber $Doc.Id)) { return 'its id is not an issue number' } }
+        'work' {
+            foreach ($i in @($data.issues)) { if ($null -ne $i -and $null -eq (ConvertTo-PrNumber $i)) { return 'its issues list holds text' } }
+        }
+    }
+    return $null
+}
+
+# The "<collection>/<id>" of every exported document Read-BoardExport skipped: they stay reserved, so a new card never
+# takes the id of a card that exists (an unpinned set would replace it).
+$script:SkippedDocKeys = [System.Collections.Generic.HashSet[string]]::new()
+# The data of the skipped work cards: they still cover their PR and issues (no second card) and still count in the status line.
+$script:SkippedWork = [System.Collections.Generic.List[object]]::new()
+
 function Read-BoardExport([string]$Dir) {
+    $script:SkippedDocKeys.Clear()
+    $script:SkippedWork.Clear()
     $docs = @{}
     foreach ($c in 'work', 'flow', 'audits') {
         $d = Join-Path $Dir $c
         if (-not (Test-Path -LiteralPath $d)) { continue }
         foreach ($f in Get-ChildItem -LiteralPath $d -Filter *.json -File) {
-            $docs["$c/$($f.BaseName)"] = @{ Collection = $c; Id = $f.BaseName; Data = (Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json -AsHashtable) }
+            $doc = @{ Collection = $c; Id = $f.BaseName; Data = (Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json -AsHashtable) }
+            $why = Get-UnusableReason $doc
+            if ($why) { [Console]::Error.WriteLine("reconcile-board: skipped $c/$($f.BaseName): $why."); [void]$script:SkippedDocKeys.Add("$c/$($f.BaseName)"); if ($c -eq 'work' -and $doc.Data -is [System.Collections.IDictionary]) { $script:SkippedWork.Add($doc.Data) }; continue }
+            $docs["$c/$($f.BaseName)"] = $doc
         }
     }
     $m = Join-Path $Dir 'meta' 'board.json'
@@ -152,6 +181,19 @@ function Read-BoardExport([string]$Dir) {
 }
 
 function Test-CardTerminal($Card) { [string]$Card.status -in 'merged', 'done' }
+
+# The pr field of a card or front is a number, or empty. Hand-written text such as "#3802 (merged), #3848 (merged)" is
+# not: ConvertTo-PrNumber then returns $null and Test-PrFieldText is true, so the document is warned about and left alone.
+function ConvertTo-PrNumber($Value) {
+    $n = 0
+    if ($null -ne $Value -and [int]::TryParse([string]$Value, [ref]$n)) { return $n }
+    return $null
+}
+
+function Test-PrFieldText($Data) {
+    $pr = $Data.pr
+    return $pr -and $null -eq (ConvertTo-PrNumber $pr)
+}
 
 # ---------------------------------------------------------------- gathering facts (gh, git, audit files)
 
@@ -186,6 +228,10 @@ function Get-BoardFacts($Docs, [string]$Repo, [string]$MainRoot, [datetime]$Now,
         if ($d.Collection -notin 'work', 'flow' -or -not $d.Data.pr) { continue }
         if ($d.Collection -eq 'work' -and (Test-CardTerminal $d.Data)) { continue }
         if ($d.Collection -eq 'flow' -and [string]$d.Data.status -in 'merged', 'closed') { continue }
+        if (Test-PrFieldText $d.Data) {
+            [Console]::Error.WriteLine("reconcile-board: skipped $($d.Collection)/$($d.Id): its pr field is text, not a PR number.")
+            continue
+        }
         if ([int]$d.Data.pr -notin $known) { [void]$wanted.Add([int]$d.Data.pr) }
     }
     foreach ($n in $wanted) {
@@ -230,7 +276,7 @@ function Get-BoardFacts($Docs, [string]$Repo, [string]$MainRoot, [datetime]$Now,
         try { $state = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable } catch { $state = $null }
         $issueNumber = 0
         if ($state -isnot [hashtable] -or -not [int]::TryParse([string]$state['issue'], [ref]$issueNumber) -or $issueNumber -le 0) {
-            [Console]::Error.WriteLine("reconcile-board: skipped the open-audit state file $file (unreadable JSON or no positive issue number).")
+            [Console]::Error.WriteLine("reconcile-board: skipped the open-audit state file $(Split-Path -Leaf $file) (unreadable JSON or no positive issue number).")
             continue
         }
         $state['issue'] = $issueNumber
@@ -294,6 +340,7 @@ function Update-WorkCard($Data, $Facts, [string]$NowText) {
     $Now = ([datetime]$NowText).ToUniversalTime()
     $c = Copy-Data $Data
     if (Test-CardTerminal $c) { return $c }
+    if (Test-PrFieldText $c) { return $c }   # warned about in Get-BoardFacts
     $issues = @($c.issues | ForEach-Object { [int]$_ })
     $pr = Find-PrFor $Facts $c.pr $issues (Test-PlanCard $c)
     $wt = $null
@@ -327,7 +374,10 @@ function Update-WorkCard($Data, $Facts, [string]$NowText) {
         return $c
     }
     # Only after two hours: a freshly spawned worker may not have its worktree yet.
-    $stale = -not $c.startedUtc -or ([datetime]$c.startedUtc).ToUniversalTime() -lt $Now.AddHours(-2)
+    # The value of an unparsable startedUtc is never quoted in the error (board data): the caller names the document.
+    $started = [datetime]::MinValue
+    if ($c.startedUtc -and -not [datetime]::TryParse([string]$c.startedUtc, [cultureinfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$started)) { throw 'startedUtc is not a date' }
+    $stale = -not $c.startedUtc -or $started -lt $Now.AddHours(-2)
     if ($c.status -eq 'running' -and $c.kind -eq 'worker' -and -not $wt -and $stale) {
         $c.status = 'stopped'
         $c.endedUtc = $NowText
@@ -339,6 +389,7 @@ function Update-WorkCard($Data, $Facts, [string]$NowText) {
 function Update-FlowFront($Data, $Facts, [string]$NowText) {
     $f = Copy-Data $Data
     if ([string]$f.status -in 'merged', 'closed') { return $f }
+    if (Test-PrFieldText $f) { return $f }   # warned about in Get-BoardFacts
     $pr = Find-PrFor $Facts $f.pr @([int]$f.issue)
     $closed = $Facts.ClosedIssues[[string]$f.issue]
     if ($pr -and $pr.state -eq 'MERGED') {
@@ -434,17 +485,22 @@ function Get-BoardChanges($Docs, $Facts, [datetime]$Now) {
         }
     }
     foreach ($d in ($Docs.Values | Where-Object { $_.Collection -eq 'work' } | Sort-Object { $_.Id })) {
-        $new = Update-WorkCard $d.Data $Facts $nowText
+        try { $new = Update-WorkCard $d.Data $Facts $nowText }
+        catch { throw "reconcile-board: $($d.Collection)/$($d.Id): $($_.Exception.Message)" }
         $cards[$d.Id] = $new
         & $add 'work' $d.Id $new $d.Data
     }
     # New cards: open, non-bot PRs that close an issue and no card covers.
     foreach ($pr in ($Facts.OpenPrs | Sort-Object { $_.number })) {
         if ($pr.isBot -or $pr.closes.Count -eq 0) { continue }
-        $covered = $cards.Values | Where-Object { [int]$_.pr -eq $pr.number -or (@($_.issues | ForEach-Object { [int]$_ }) | Where-Object { $_ -in $pr.closes }) }
+        $covered = $cards.Values | Where-Object { (ConvertTo-PrNumber $_.pr) -eq $pr.number -or (@($_.issues | ForEach-Object { [int]$_ }) | Where-Object { $_ -in $pr.closes }) }
         if ($covered) { continue }
+        # A skipped card (text in its issues) that names this PR, or a numeric issue it lists, still covers it.
+        $skippedCover = $script:SkippedWork | Where-Object { (ConvertTo-PrNumber $_.pr) -eq $pr.number -or (@($_.issues | ForEach-Object { ConvertTo-PrNumber $_ }) | Where-Object { $null -ne $_ -and $_ -in $pr.closes }) }
+        if ($skippedCover) { continue }
         $id = [string]$pr.closes[0]
-        if ($Docs.ContainsKey("work/$id") -or $cards.ContainsKey($id)) { $id = "pr-$($pr.number)" }
+        if ($Docs.ContainsKey("work/$id") -or $cards.ContainsKey($id) -or $script:SkippedDocKeys.Contains("work/$id")) { $id = "pr-$($pr.number)" }
+        if ($Docs.ContainsKey("work/$id") -or $cards.ContainsKey($id) -or $script:SkippedDocKeys.Contains("work/$id")) { continue }   # the fallback id exists too: never replace a card
         $card = New-WorkCard $pr $Facts
         $cards[$id] = $card
         & $add 'work' $id $card $null
@@ -469,7 +525,7 @@ function Get-BoardChanges($Docs, $Facts, [datetime]$Now) {
     }
     if ($Docs.ContainsKey('meta/board')) {
         $m = Copy-Data $Docs['meta/board'].Data
-        $status = Get-StatusText $cards.Values $Facts ([string]$m.status) $Now
+        $status = Get-StatusText (@($cards.Values) + @($script:SkippedWork)) $Facts ([string]$m.status) $Now
         if ($status -ne [string]$m.status) { $m.status = $status; $m.updatedUtc = $nowText }
         # #2234: `current` keeps the lowest open audit for the existing board view; `openAudits` lists them all.
         $openNumbers = @($Facts.OpenAudits | ForEach-Object { [int]$_.issue } | Sort-Object)
