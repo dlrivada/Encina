@@ -30,6 +30,14 @@ public sealed class AIActErrorsAndExtensionsGuardTests
     }
 
     [Fact]
+    public void ValidatorError_NullRequestType_ThrowsArgumentNullException()
+    {
+        var act = () => AIActErrors.ValidatorError(null!, EncinaErrors.Create("inner.code", "inner failure"));
+
+        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("requestType");
+    }
+
+    [Fact]
     public void ValidatorError_ValidInnerError_ReturnsErrorWithValidatorErrorCode()
     {
         var error = AIActErrors.ValidatorError(typeof(string), EncinaErrors.Create("inner.code", "inner failure"));

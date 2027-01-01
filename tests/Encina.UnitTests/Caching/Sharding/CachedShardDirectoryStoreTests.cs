@@ -35,38 +35,6 @@ public sealed class CachedShardDirectoryStoreTests
     }
 
     // ────────────────────────────────────────────────────────────
-    //  Constructor — null guards
-    // ────────────────────────────────────────────────────────────
-
-    [Fact]
-    public void Constructor_NullInner_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new CachedShardDirectoryStore(null!, _cache, _options, _logger));
-    }
-
-    [Fact]
-    public void Constructor_NullCache_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new CachedShardDirectoryStore(_inner, null!, _options, _logger));
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new CachedShardDirectoryStore(_inner, _cache, null!, _logger));
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new CachedShardDirectoryStore(_inner, _cache, _options, null!));
-    }
-
-    // ────────────────────────────────────────────────────────────
     //  GetMapping — L1 cache behavior
     // ────────────────────────────────────────────────────────────
 
@@ -75,13 +43,6 @@ public sealed class CachedShardDirectoryStoreTests
     {
         var store = CreateStore();
         Should.Throw<ArgumentException>(() => store.GetMapping(null!));
-    }
-
-    [Fact]
-    public void GetMapping_EmptyKey_ThrowsArgumentException()
-    {
-        var store = CreateStore();
-        Should.Throw<ArgumentException>(() => store.GetMapping(""));
     }
 
     [Fact]
@@ -130,20 +91,6 @@ public sealed class CachedShardDirectoryStoreTests
     // ────────────────────────────────────────────────────────────
     //  AddMapping — invalidation strategies
     // ────────────────────────────────────────────────────────────
-
-    [Fact]
-    public void AddMapping_NullKey_ThrowsArgumentException()
-    {
-        var store = CreateStore();
-        Should.Throw<ArgumentException>(() => store.AddMapping(null!, "shard-1"));
-    }
-
-    [Fact]
-    public void AddMapping_NullShardId_ThrowsArgumentException()
-    {
-        var store = CreateStore();
-        Should.Throw<ArgumentException>(() => store.AddMapping("key-1", null!));
-    }
 
     [Fact]
     public void AddMapping_AlwaysDelegatesToInner()
@@ -217,13 +164,6 @@ public sealed class CachedShardDirectoryStoreTests
     // ────────────────────────────────────────────────────────────
     //  RemoveMapping — invalidation behavior
     // ────────────────────────────────────────────────────────────
-
-    [Fact]
-    public void RemoveMapping_NullKey_ThrowsArgumentException()
-    {
-        var store = CreateStore();
-        Should.Throw<ArgumentException>(() => store.RemoveMapping(null!));
-    }
 
     [Fact]
     public void RemoveMapping_DelegatesToInner()

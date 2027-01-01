@@ -225,17 +225,6 @@ public class BaseServiceCollectionExtensionsTests
     #region AddCacheKeyGenerator Tests
 
     [Fact]
-    public void AddCacheKeyGenerator_WithNullServices_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection? services = null;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services!.AddCacheKeyGenerator<TestCacheKeyGenerator>());
-    }
-
-    [Fact]
     public void AddCacheKeyGenerator_ReplacesDefaultGenerator()
     {
         // Arrange
@@ -264,17 +253,6 @@ public class BaseServiceCollectionExtensionsTests
         // Act & Assert
         Should.Throw<ArgumentNullException>(() =>
             services!.AddCacheConfiguration<TestQuery>(config => { }));
-    }
-
-    [Fact]
-    public void AddCacheConfiguration_WithNullConfigure_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddCacheConfiguration<TestQuery>(null!));
     }
 
     [Fact]

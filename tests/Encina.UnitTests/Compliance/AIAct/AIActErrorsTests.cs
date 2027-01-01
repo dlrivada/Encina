@@ -101,13 +101,25 @@ public class AIActErrorsTests
     // -- ValidatorError --
 
     [Fact]
-    public void ValidatorError_ShouldContainInnerErrorMessage()
+    public void ValidatorError_ShouldNameRequestTypeAndCarryOnlyTheInnerErrorCode()
     {
-        var inner = EncinaError.New("Registry unavailable");
+        var inner = EncinaErrors.Create("inner.code", ErrorCategory.Internal, "SECRET-42");
 
         var error = AIActErrors.ValidatorError(typeof(string), inner);
 
-        error.Message.ShouldContain("String");
-        error.Message.ShouldContain("Registry unavailable");
+        error.Message.ShouldBe("AI Act compliance validator failed for 'String'.");
+        var details = error.GetDetails();
+        details["innerErrorCode"].ShouldBe("inner.code");
+        details.ContainsKey("innerError").ShouldBeFalse();
+        details.Values.ShouldNotContain(value => value != null && value.ToString()!.Contains("SECRET-42"));
+    }
+
+    [Fact]
+    public void ValidatorError_InnerErrorWithoutCode_ShouldRecordUnknownCode()
+    {
+        var error = AIActErrors.ValidatorError(typeof(string), EncinaError.New("SECRET-42"));
+
+        error.Message.ShouldNotContain("SECRET-42");
+        error.GetDetails()["innerErrorCode"].ShouldBe("encina.unknown");
     }
 }

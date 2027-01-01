@@ -28,6 +28,13 @@ public sealed class CdcOptions
     /// Gets or sets the maximum number of retries for transient failures.
     /// Default is 3.
     /// </summary>
+    /// <remarks>
+    /// The CDC processor retries a change event whose dispatch fails in place, without leaving
+    /// the stream, up to this number of times, and then dead-letters it. Without a dead letter
+    /// queue, or while its write fails, the event is retried in further series of this length
+    /// and the stream does not advance. Failures of the stream itself are counted separately.
+    /// Sharded capture does not retry individual events.
+    /// </remarks>
     public int MaxRetries { get; set; } = 3;
 
     /// <summary>
@@ -84,7 +91,8 @@ public sealed class CdcOptions
     /// Gets or sets whether to enable the CDC dead letter queue.
     /// When enabled, events that fail processing after exhausting all retries
     /// are persisted to an <see cref="DeadLetter.ICdcDeadLetterStore"/> for
-    /// later inspection, replay, or discard.
+    /// later inspection, replay, or discard. Without it a failing event is retried in place
+    /// until it succeeds. Sharded capture does not use this queue.
     /// Default is <c>false</c>.
     /// </summary>
     public bool UseDeadLetterQueue { get; set; }
