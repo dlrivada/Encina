@@ -47,7 +47,7 @@ public sealed class ProblemDetailsGuardTests
     {
         // Null list entries, a null property name and a null message are tolerated (#3415): the null property goes
         // under the "" key and the null entries are skipped.
-        var fieldErrors = new List<Encina.Validation.ValidationError> { null!, new(null, null!) };
+        var fieldErrors = new List<global::Encina.Validation.ValidationError> { null!, new(null, null!) };
         var error = EncinaErrors.Validation(
             "Validation failed.",
             new Dictionary<string, object?> { [EncinaErrorMetadataKeys.ValidationErrors] = fieldErrors });
