@@ -1,5 +1,6 @@
 using Encina.Caching;
 using Encina.Caching.Sharding;
+using Encina.Sharding;
 using Encina.Sharding.Execution;
 using Encina.Sharding.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -98,19 +99,19 @@ public sealed class ShardingCacheDecoratorRegistrationTests
     {
         public int Calls { get; private set; }
 
-        public Task<Either<EncinaError, Encina.Sharding.ShardedQueryResult<T>>> ExecuteAsync<T>(
+        public Task<Either<EncinaError, ShardedQueryResult<T>>> ExecuteAsync<T>(
             IEnumerable<string> shardIds,
             Func<string, CancellationToken, Task<Either<EncinaError, IReadOnlyList<T>>>> queryFactory,
             CancellationToken cancellationToken = default) => Record<T>();
 
-        public Task<Either<EncinaError, Encina.Sharding.ShardedQueryResult<T>>> ExecuteAllAsync<T>(
+        public Task<Either<EncinaError, ShardedQueryResult<T>>> ExecuteAllAsync<T>(
             Func<string, CancellationToken, Task<Either<EncinaError, IReadOnlyList<T>>>> queryFactory,
             CancellationToken cancellationToken = default) => Record<T>();
 
-        private Task<Either<EncinaError, Encina.Sharding.ShardedQueryResult<T>>> Record<T>()
+        private Task<Either<EncinaError, ShardedQueryResult<T>>> Record<T>()
         {
             Calls++;
-            return Task.FromResult<Either<EncinaError, Encina.Sharding.ShardedQueryResult<T>>>(
+            return Task.FromResult<Either<EncinaError, ShardedQueryResult<T>>>(
                 EncinaError.New("recorded"));
         }
     }
