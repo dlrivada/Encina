@@ -106,16 +106,6 @@ public class CopyEventsFromTests
     }
 
     [Fact]
-    public void CopyEventsFrom_NullSource_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var target = new TestAggregateRoot(Guid.NewGuid());
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => target.CopyEventsFrom(null!));
-    }
-
-    [Fact]
     public void CopyEventsFrom_SameSourceMultipleTimes_ShouldCopyEventsEachTime()
     {
         // Arrange

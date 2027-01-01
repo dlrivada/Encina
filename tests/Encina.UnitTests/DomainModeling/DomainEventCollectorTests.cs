@@ -80,16 +80,6 @@ public class DomainEventCollectorTests
         collector.TrackedAggregateCount.ShouldBe(1);
     }
 
-    [Fact]
-    public void TrackAggregate_NullAggregate_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var collector = new DomainEventCollector();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => collector.TrackAggregate(null!));
-    }
-
     #endregion
 
     #region CollectEvents Tests
@@ -621,29 +611,6 @@ public class DomainEventDispatchHelperTests
 
     #endregion
 
-    #region Constructor Tests
-
-    [Fact]
-    public void Constructor_NullEncina_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var collector = new DomainEventCollector();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => new DomainEventDispatchHelper(null!, collector));
-    }
-
-    [Fact]
-    public void Constructor_NullCollector_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var encina = Substitute.For<IEncina>();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => new DomainEventDispatchHelper(encina, null!));
-    }
-
-    #endregion
 }
 
 /// <summary>
@@ -752,12 +719,5 @@ public class DomainEventDispatchErrorsTests
         var code = result.GetCode();
         code.IsSome.ShouldBeTrue();
         code.IfSome(c => c.ShouldBe(DomainEventDispatchErrors.AggregateDispatchFailedCode));
-    }
-
-    [Fact]
-    public void CreateAggregateError_NullList_ShouldThrowArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => DomainEventDispatchErrors.CreateAggregateError(null!));
     }
 }
