@@ -30,6 +30,11 @@ namespace Encina.Cdc.Processing;
 /// every <see cref="ICdcEventInterceptor"/> from it; the scope is disposed when the event is done, also when
 /// the dispatch fails.
 /// </para>
+/// <para>
+/// A dispatch succeeds only if the handler and every interceptor succeed. A <c>Left</c> or an exception from
+/// either one fails it, so <see cref="CdcProcessor"/> retries the event: delivery is at-least-once, and
+/// handlers and interceptors must be idempotent.
+/// </para>
 /// </remarks>
 internal sealed class CdcDispatcher : ICdcDispatcher
 {
@@ -138,12 +143,17 @@ internal sealed class CdcDispatcher : ICdcDispatcher
         var context = new ChangeContext(changeEvent.TableName, changeEvent.Metadata, cancellationToken);
         var result = await RouteAsync(handler, entityType, changeEvent, context).ConfigureAwait(false);
 
+        // Interceptors are part of the dispatch. Their failure fails the event, which the processor may then
+        // retry: the handler can run again, so handlers and interceptors must be idempotent (at-least-once).
+        if (result.IsRight)
+        {
+            result = await InvokeInterceptorsAsync(scopedProvider, changeEvent, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         if (result.IsRight)
         {
             CdcLog.DispatchedChangeEvent(_logger, changeEvent.Operation, changeEvent.TableName);
-
-            // Invoke interceptors after successful handler dispatch
-            await InvokeInterceptorsAsync(scopedProvider, changeEvent, cancellationToken).ConfigureAwait(false);
         }
 
         return result;
@@ -277,26 +287,32 @@ internal sealed class CdcDispatcher : ICdcDispatcher
         }
     }
 
-    private async ValueTask InvokeInterceptorsAsync(
+    /// <summary>Runs the interceptors in registration order and returns the first failure.</summary>
+    private async ValueTask<Either<EncinaError, Unit>> InvokeInterceptorsAsync(
         IServiceProvider scopedProvider,
         ChangeEvent changeEvent,
         CancellationToken cancellationToken)
     {
-        var interceptors = scopedProvider.GetServices<ICdcEventInterceptor>();
-
-        foreach (var interceptor in interceptors)
+        foreach (var interceptor in scopedProvider.GetServices<ICdcEventInterceptor>())
         {
             try
             {
-                await interceptor.OnEventDispatchedAsync(changeEvent, cancellationToken)
+                var outcome = await interceptor.OnEventDispatchedAsync(changeEvent, cancellationToken)
                     .ConfigureAwait(false);
+
+                if (!outcome.IsRight)
+                {
+                    return outcome;
+                }
             }
             catch (Exception ex)
             {
-                // Log but don't fail — interceptor errors should not prevent position saving
                 CdcLog.HandlerFailed(
                     _logger, ex.ForLogging(), interceptor.GetType().Name, changeEvent.Operation, changeEvent.TableName);
+                return Left(CdcErrors.HandlerFailed(changeEvent.TableName, ex));
             }
         }
+
+        return Right(unit);
     }
 }

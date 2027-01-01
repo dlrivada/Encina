@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using Encina.Cdc;
 using Encina.Cdc.Abstractions;
 using Encina.Cdc.DeadLetter;
+using Encina.Cdc.Messaging;
 using Encina.Cdc.Processing;
 using Encina.Testing.Fakes.Stores;
 
@@ -318,6 +319,68 @@ public sealed class CdcProcessorRetryTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_ProductionRegisteredDispatcher_RetriesAFailedEventWithAFreshHandlerScope()
+    {
+        // #5226: the singleton CdcDispatcher registered by AddEncinaCdc must not reuse the handler or its
+        // scoped dependencies on a retry.
+        var attempts = new AttemptRecorder();
+        await using var harness = new Harness(reyields: false, configureServices: services =>
+        {
+            services.AddSingleton(attempts);
+            services.AddScoped<AttemptState>();
+            AddProductionCdc<FailOnceHandler>(services);
+        });
+
+        await harness.RunUntilAsync(() => harness.Positions.Saved.Count >= 2);
+
+        harness.DeadLetters.GetEntries().ShouldBeEmpty();
+        attempts.Handlers.Count.ShouldBe(3);
+        attempts.Handlers[0].ShouldNotBeSameAs(attempts.Handlers[1]);
+        attempts.StatesDirtyOnEntry.ShouldAllBe(dirty => !dirty);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExecuteAsync_InterceptorFails_DoesNotSaveThePosition(bool throws)
+    {
+        // #5962: a Left or an exception from an interceptor fails the dispatch.
+        var interceptor = new FailingInterceptor(throws);
+        await using var harness = new Harness(reyields: false, withDeadLetterStore: false, configureServices: services =>
+        {
+            services.AddSingleton(new AttemptRecorder());
+            services.AddScoped<AttemptState>();
+            AddProductionCdc<SucceedingHandler>(services);
+            services.AddSingleton<ICdcEventInterceptor>(interceptor);
+        });
+
+        await harness.RunUntilAsync(() => interceptor.Calls >= 4 || !harness.Positions.Saved.IsEmpty);
+
+        harness.Positions.Saved.ShouldBeEmpty();
+        var records = harness.Logger.Collector.GetSnapshot();
+        records.ShouldContain(r => r.Id.Id == 11896);
+        records.ShouldNotContain(r => r.Message.Contains(SecretMessage));
+    }
+
+    /// <summary>Registers CDC as an application does: <c>AddEncinaCdc</c>, so the dispatcher is the singleton.</summary>
+    private static void AddProductionCdc<THandler>(IServiceCollection services)
+        where THandler : class, IChangeEventHandler<Row>
+    {
+        services.AddLogging();
+        services.AddEncinaCdc(configuration => configuration
+            .UseCdc()
+            .WithOptions(options =>
+            {
+                options.MaxRetries = 2;
+                options.BaseRetryDelay = TimeSpan.FromSeconds(1);
+                options.PollingInterval = TimeSpan.FromSeconds(1);
+            })
+            .WithTableMapping<Row>("A")
+            .WithTableMapping<Row>("B")
+            .AddHandler<Row, THandler>());
+    }
+
+    [Fact]
     public async Task ExecuteAsync_PositionTrackingDisabled_DeadLettersWithoutSavingAPosition()
     {
         await using var harness = new Harness(reyields: false, trackPosition: false);
@@ -361,6 +424,64 @@ public sealed class CdcProcessorRetryTests
 
         public ValueTask<Either<EncinaError, Unit>> HandleDeleteAsync(Row entity, ChangeContext context)
             => ValueTask.FromResult(Succeed());
+    }
+
+    private sealed class AttemptState
+    {
+        public bool Dirty { get; set; }
+    }
+
+    private sealed class AttemptRecorder
+    {
+        public List<object> Handlers { get; } = [];
+
+        public List<bool> StatesDirtyOnEntry { get; } = [];
+    }
+
+    private sealed class FailOnceHandler(AttemptState state, AttemptRecorder recorder) : IChangeEventHandler<Row>
+    {
+        public ValueTask<Either<EncinaError, Unit>> HandleInsertAsync(Row entity, ChangeContext context)
+        {
+            recorder.Handlers.Add(this);
+            recorder.StatesDirtyOnEntry.Add(state.Dirty);
+            state.Dirty = true;
+            return ValueTask.FromResult(recorder.Handlers.Count == 1 ? Fail() : Succeed());
+        }
+
+        public ValueTask<Either<EncinaError, Unit>> HandleUpdateAsync(Row before, Row after, ChangeContext context)
+            => ValueTask.FromResult(Succeed());
+
+        public ValueTask<Either<EncinaError, Unit>> HandleDeleteAsync(Row entity, ChangeContext context)
+            => ValueTask.FromResult(Succeed());
+    }
+
+    private sealed class SucceedingHandler : IChangeEventHandler<Row>
+    {
+        public ValueTask<Either<EncinaError, Unit>> HandleInsertAsync(Row entity, ChangeContext context)
+            => ValueTask.FromResult(Succeed());
+
+        public ValueTask<Either<EncinaError, Unit>> HandleUpdateAsync(Row before, Row after, ChangeContext context)
+            => ValueTask.FromResult(Succeed());
+
+        public ValueTask<Either<EncinaError, Unit>> HandleDeleteAsync(Row entity, ChangeContext context)
+            => ValueTask.FromResult(Succeed());
+    }
+
+    private sealed class FailingInterceptor(bool throws) : ICdcEventInterceptor
+    {
+        private int _calls;
+
+        public int Calls => Volatile.Read(ref _calls);
+
+        public ValueTask<Either<EncinaError, Unit>> OnEventDispatchedAsync(
+            ChangeEvent changeEvent,
+            CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _calls);
+            return throws
+                ? throw new InvalidOperationException(SecretMessage)
+                : ValueTask.FromResult(Fail());
+        }
     }
 
     private static Either<EncinaError, Unit> Fail() => Left(EncinaErrors.Create(FailureCode, SecretMessage));
