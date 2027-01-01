@@ -13,6 +13,21 @@ public class AssertionsGuardTests
     public class EitherAssertionsGuards
     {
         [Fact]
+        public void ShouldBeValidationErrorForProperty_NullPropertyNameWithObjectLevelError_Throws()
+        {
+            var result = LanguageExt.Prelude.Left<EncinaError, int>(EncinaErrors.Validation(
+                "Validation failed",
+                new Dictionary<string, object?>
+                {
+                    [EncinaErrorMetadataKeys.ValidationErrors] =
+                        new[] { new global::Encina.Validation.ValidationError(null, "The request is not valid") },
+                }));
+
+            Should.Throw<ArgumentNullException>(() =>
+                EitherAssertions.ShouldBeValidationErrorForProperty(result, null!));
+        }
+
+        [Fact]
         public void ShouldBeSuccess_ErrorResult_Throws()
         {
             var result = LanguageExt.Prelude.Left<string, int>("error");
