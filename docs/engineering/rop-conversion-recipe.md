@@ -119,9 +119,9 @@ Every `Option<` in `src/Encina.Cli/` (23 occurrences) is the `Option<T>` of `Sys
 | `Encina.Security.ABAC/Evaluation/XACMLPolicyDecisionPoint.cs`:238, 242 (`FindById`) | `T` | `class` | 3 | `T?`: a private helper that already holds the `T?` returned by `FirstOrDefault`. |
 | `Encina.Security.ABAC/Persistence/CachingPolicyStoreDecorator.cs`:302, 304, 354, 357 | `T` | `class` | 4 | `T?`: absence is never cached (see below). |
 | `Encina.DomainModeling/EitherExtensions.cs`:354 (`ToOption`), 370 (`ToEither`) | `T` | none | 2 | Deleted with the method (D11, [section 2.6](#26-encinadomainmodeling-eitherextensions)). |
-| `Encina.DomainModeling/DomainDsl.cs`:86, 89, 90 (`TryBuild`) | `T` | none | 3 | [Deleted](#deleted-helpers) (S-DomainModeling-01). |
-| `Encina.DomainModeling/ResultMapper.cs`:314, 320, 327, 328, 332 (`TryMap`) | `TDto` | none | 5 | [Deleted](#deleted-helpers) (S-DomainModeling-02). |
-| `Encina.DomainModeling/IntegrationEventExtensions.cs`:229 (`TryMapTo`) | `TIntegration` | `IIntegrationEvent` only, so a struct fits | 1 | [Deleted](#deleted-helpers) (S-DomainModeling-01). |
+| `Encina.DomainModeling/DomainDsl.cs`:86, 89, 90 (`TryBuild`) | `T` | none | 3 | [Deleted](#deleted-helpers) by [#6049](https://github.com/dlrivada/Encina/issues/6049). |
+| `Encina.DomainModeling/ResultMapper.cs`:314, 320, 327, 328, 332 (`TryMap`) | `TDto` | none | 5 | [Deleted](#deleted-helpers) by [#6049](https://github.com/dlrivada/Encina/issues/6049). |
+| `Encina.DomainModeling/IntegrationEventExtensions.cs`:229 (`TryMapTo`) | `TIntegration` | `IIntegrationEvent` only, so a struct fits | 1 | [Deleted](#deleted-helpers) by [#6049](https://github.com/dlrivada/Encina/issues/6049). |
 
 Two sites need a note:
 
@@ -134,13 +134,13 @@ Two sites need a note:
 
 Callers, from `git grep -n -w <name> 0d7af039b -- 'src/*.cs' 'tests/*.cs'`:
 
-| Method | Callers in `src/` | Callers in `tests/` | Deleted in |
-| --- | --- | --- | --- |
-| `DomainBuilder<T, TBuilder>.TryBuild` | none | none | S-DomainModeling-01 |
-| `TryMapTo<TDomain, TIntegration>` | none | `IntegrationEventMappingGuardTests.cs`:87, 92 | S-DomainModeling-01 |
-| `TryMap<TDomain, TDto>` | none | `ResultMapperGuardTests.cs`:78, 85 | S-DomainModeling-02, with a `removed` changelog fragment |
+| Method | Callers in `src/` | Callers in `tests/` |
+| --- | --- | --- |
+| `DomainBuilder<T, TBuilder>.TryBuild` | none | none |
+| `TryMapTo<TDomain, TIntegration>` | none | `IntegrationEventMappingGuardTests.cs`:87, 92 |
+| `TryMap<TDomain, TDto>` | none | `ResultMapperGuardTests.cs`:78, 85 |
 
-The slices belong to [#3667](https://github.com/dlrivada/Encina/issues/3667). S-DomainModeling-04 deletes the guard tests.
+Deleted by [#6049](https://github.com/dlrivada/Encina/issues/6049), together with their guard tests and `PublicAPI` lines.
 
 #### Lock contention
 
