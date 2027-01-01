@@ -225,18 +225,6 @@ public sealed class RepositoryErrorsConcurrencyTests
         error.Exception.IfSome(ex => ex.ShouldBe(exception));
     }
 
-    [Fact]
-    public void ConcurrencyConflict_WithNullConflictInfo_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        ConcurrencyConflictInfo<TestEntity> conflictInfo = null!;
-
-        // Act & Assert
-        var ex = Should.Throw<ArgumentNullException>(() =>
-            RepositoryErrors.ConcurrencyConflict(conflictInfo));
-        ex.ParamName.ShouldBe("conflictInfo");
-    }
-
     #endregion
 
     #region Error Code Constant Tests

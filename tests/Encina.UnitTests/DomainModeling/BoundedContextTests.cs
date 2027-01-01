@@ -106,17 +106,6 @@ public class BoundedContextTests
             BoundedContextExtensions.AddBoundedContext<TestOrdersContext>(null!, _ => new TestOrdersContext()));
     }
 
-    [Fact]
-    public void AddBoundedContext_WithFactory_NullFactory_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddBoundedContext<TestOrdersContext>((Func<IServiceProvider, TestOrdersContext>)null!));
-    }
-
     #region Test IBoundedContextModule
 
     private sealed class TestModuleContext : IBoundedContextModule

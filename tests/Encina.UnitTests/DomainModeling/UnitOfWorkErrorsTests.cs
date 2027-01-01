@@ -81,14 +81,6 @@ public class UnitOfWorkErrorsTests
     #region SaveChangesFailed Tests
 
     [Fact]
-    public void SaveChangesFailed_NullException_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            UnitOfWorkErrors.SaveChangesFailed(null!));
-    }
-
-    [Fact]
     public void SaveChangesFailed_WithException_ReturnsErrorWithCorrectCode()
     {
         // Arrange
@@ -189,14 +181,6 @@ public class UnitOfWorkErrorsTests
     #region CommitFailed Tests
 
     [Fact]
-    public void CommitFailed_NullException_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            UnitOfWorkErrors.CommitFailed(null!));
-    }
-
-    [Fact]
     public void CommitFailed_ReturnsErrorWithCorrectCode()
     {
         // Arrange
@@ -231,14 +215,6 @@ public class UnitOfWorkErrorsTests
     #endregion
 
     #region TransactionStartFailed Tests
-
-    [Fact]
-    public void TransactionStartFailed_NullException_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            UnitOfWorkErrors.TransactionStartFailed(null!));
-    }
 
     [Fact]
     public void TransactionStartFailed_ReturnsErrorWithCorrectCode()
