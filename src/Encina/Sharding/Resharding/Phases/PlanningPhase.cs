@@ -42,7 +42,7 @@ internal sealed class PlanningPhase : IReshardingPhase
             affectedRanges = _rebalancer.CalculateAffectedKeyRanges(
                 request.OldTopology, request.NewTopology);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             return Either<EncinaError, ReshardingPlan>.Left(
                 EncinaErrors.FromException(
