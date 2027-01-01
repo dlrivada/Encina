@@ -49,7 +49,15 @@
         "guard"
       ],
       "defaultRule": "*HostedService.cs",
-      "reason": "Hosted service — StartAsync/StopAsync testable with mocks"
+      "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
+      "targets": {
+        "unit": 95,
+        "guard": 11
+      },
+      "justifications": {
+        "unit": "Unit tests run StartAsync over attributed types and default bases and StopAsync; only the type-load fallback is left uncovered.",
+        "guard": "Guard tests reach the three constructor null checks; StartAsync and StopAsync have no arguments to guard."
+      }
     },
     "Diagnostics/LawfulBasisDiagnostics.cs": {
       "defaultTests": [
@@ -121,7 +129,15 @@
         "guard"
       ],
       "defaultRule": "*Extensions.cs",
-      "reason": "ServiceCollection extensions with conditional registration"
+      "reason": "ServiceCollection extensions with conditional registration",
+      "targets": {
+        "unit": 100,
+        "guard": 16
+      },
+      "justifications": {
+        "unit": "The DI test runs the whole registration method, so every line is reachable.",
+        "guard": "Guard tests reach only the null-services check; the other lines are registration calls with no argument to guard."
+      }
     },
     "LawfulBasisOptions.cs": {
       "defaultTests": [

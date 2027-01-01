@@ -41,8 +41,13 @@ public class LawfulBasisAutoRegistrationHostedServiceTests
         var loggerInstance = instanceField.GetValue(null)
             ?? throw new InvalidOperationException("NullLogger<T>.Instance returned null");
 
+        var services = new ServiceCollection();
+        services.AddScoped(_ => _service);
+        var scopeFactory = services.BuildServiceProvider(validateScopes: true)
+            .GetRequiredService<IServiceScopeFactory>();
+
         var ctor = HostedServiceType.GetConstructors().Single();
-        return ctor.Invoke(new object?[] { _service, descriptor, loggerInstance });
+        return ctor.Invoke(new object?[] { scopeFactory, descriptor, loggerInstance });
     }
 
     private static Task InvokeStartAsync(object hostedService)

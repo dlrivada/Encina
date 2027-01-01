@@ -1,7 +1,12 @@
+using Encina.Caching;
 using Encina.Compliance.GDPR;
 using Encina.Compliance.LawfulBasis;
 using Encina.Compliance.LawfulBasis.Abstractions;
+using Encina.Compliance.LawfulBasis.ReadModels;
 using Encina.Compliance.LawfulBasis.Services;
+using Encina.Marten;
+using Encina.Marten.Projections;
+using Marten;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 
@@ -152,4 +157,45 @@ public class ServiceCollectionExtensionsTests
             sd.ServiceType == typeof(IPipelineBehavior<,>));
         descriptor.Lifetime.ShouldBe(ServiceLifetime.Transient);
     }
+
+    [Fact]
+    public async Task AddEncinaLawfulBasis_WithMartenRegistration_BuildsWithValidationAndResolvesTheServices()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+
+        // Stand-ins for what the application supplies: the Marten store and session, the request
+        // context (#5570), the cache (#4965) and the mediator.
+        services.AddSingleton(Substitute.For<IDocumentStore>());
+        services.AddScoped(_ => Substitute.For<IDocumentSession>());
+        services.AddScoped(_ => Substitute.For<IRequestContext>());
+        services.AddSingleton(Substitute.For<ICacheProvider>());
+        services.AddSingleton(Substitute.For<IEncina>());
+
+        services.AddEncinaMarten();
+        services.AddEncinaLawfulBasis();
+        services.AddLawfulBasisAggregates();
+
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateOnBuild = true,
+            ValidateScopes = true
+        });
+
+        var registry = provider.GetRequiredService<ProjectionRegistry>();
+        registry.GetProjectionForReadModel<LawfulBasisReadModel>().ShouldNotBeNull();
+        registry.GetProjectionForReadModel<LIAReadModel>().ShouldNotBeNull();
+
+        await using var scope = provider.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<ILawfulBasisService>().ShouldNotBeNull();
+        scope.ServiceProvider.GetServices<IHostedService>()
+            .ShouldContain(s => s.GetType().Name == "LawfulBasisAutoRegistrationHostedService");
+
+        // ValidateOnBuild skips open generics, so close the pipeline behavior here.
+        scope.ServiceProvider.GetServices<IPipelineBehavior<ProbeCommand, string>>()
+            .OfType<LawfulBasisValidationPipelineBehavior<ProbeCommand, string>>()
+            .ShouldHaveSingleItem();
+    }
+
+    public sealed record ProbeCommand : ICommand<string>;
 }
