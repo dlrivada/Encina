@@ -1,0 +1,1 @@
+- The anonymization auto-registration scan now honours the start token: a host start cancelled during the scan throws `OperationCanceledException` instead of completing.
