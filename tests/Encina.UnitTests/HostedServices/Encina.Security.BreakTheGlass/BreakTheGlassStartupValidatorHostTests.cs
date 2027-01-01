@@ -26,7 +26,8 @@ public sealed class BreakTheGlassStartupValidatorHostTests
                 return store.Instance;
             }));
 
-        // The validator's own scope was disposed before StartAsync returned.
+        // The host started, which a synchronous disposal of the validator's scope would have prevented, and
+        // the probe was disposed asynchronously.
         disposals.Count.ShouldBeGreaterThanOrEqualTo(1);
     }
 

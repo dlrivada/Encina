@@ -70,7 +70,7 @@ public sealed class BreakTheGlassPurgeServiceHostTests
     }
 
     [Fact]
-    public async Task ThrowingScopeDisposal_IsAFailedRun_AndTheNextIntervalPurges()
+    public async Task ThrowingScopeDisposal_IsLogged_AndTheNextIntervalPurges()
     {
         var disposals = new BreakTheGlassHostRun.Signals();
         var store = new ScriptedStore();

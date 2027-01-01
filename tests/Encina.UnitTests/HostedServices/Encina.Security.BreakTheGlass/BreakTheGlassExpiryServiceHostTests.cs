@@ -52,7 +52,26 @@ public sealed class BreakTheGlassExpiryServiceHostTests
     }
 
     [Fact]
-    public async Task ThrowingScopeDisposal_IsAFailedCycle_AndTheNextTickSweepsAgain()
+    public async Task LeftFromTheStore_IsAFailedCycleByErrorCode_AndTheNextTickSweepsAgain()
+    {
+        var store = new ScriptedStore(sweep: (call, _) => call == 1
+            ? ValueTask.FromResult(Left<EncinaError, IReadOnlyList<BreakTheGlassElevation>>(
+                EncinaErrors.Create("break_glass.store_failed", BreakTheGlassHostRun.Secret)))
+            : ScriptedStore.NoRows());
+        await using var run = await BreakTheGlassHostRun.StartAsync(services => services.AddSingleton(store.Instance));
+
+        await run.Logged(SweepFailed);
+        run.Records.ShouldNotContain(r => r.Id.Id == SweepCompleted);
+        await run.AdvanceSweepAsync();
+        await run.Logged(SweepCompleted);
+
+        run.Records.Single(r => r.Id.Id == SweepFailed).Message.ShouldContain("break_glass.store_failed");
+        run.IsStopping.ShouldBeFalse();
+        run.ShouldNotHaveLoggedTheSecret();
+    }
+
+    [Fact]
+    public async Task ThrowingScopeDisposal_IsLogged_AndTheNextTickSweepsAgain()
     {
         var disposals = new BreakTheGlassHostRun.Signals();
         var store = new ScriptedStore(sweep: (_, _) => ScriptedStore.NoRows());
@@ -262,8 +281,9 @@ internal sealed class ScriptedStore
         Instance.PurgeAsync(Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(info =>
             {
-                var call = Purges.Next();
+                // Recorded before the call is signalled, so a test woken by the signal sees the cutoff.
                 PurgeCutoffs.Enqueue(info.ArgAt<DateTimeOffset>(0));
+                var call = Purges.Next();
                 return purge is null ? ValueTask.FromResult(Right<EncinaError, int>(0)) : purge(call, info.ArgAt<CancellationToken>(1));
             });
     }
