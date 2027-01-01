@@ -93,10 +93,12 @@
       "defaultRule": "*HostedService.cs",
       "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
       "targets": {
-        "guard": 95
+        "unit": 100,
+        "guard": 100
       },
       "justifications": {
-        "guard": "Measured 100% guard line coverage; the constructor has no null checks, and the guard tests run the StartAsync lines that scan a decorated assembly twice."
+        "unit": "The host tests run the real service through AddEncinaAIAct: success, a failed registration and cancellation, so every line is executed (measured 100%).",
+        "guard": "Measured 100% guard line coverage; the constructor has no null checks, and the guard tests run the scan of a decorated assembly, the failed-registration path and a cancelled start."
       }
     },
     "AIActCompliancePipelineBehavior.cs": {
