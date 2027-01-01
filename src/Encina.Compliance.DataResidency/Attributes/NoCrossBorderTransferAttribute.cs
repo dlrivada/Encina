@@ -9,7 +9,9 @@ namespace Encina.Compliance.DataResidency.Attributes;
 /// When applied to a request type, the <see cref="DataResidencyPipelineBehavior{TRequest, TResponse}"/>
 /// denies the request (error code <c>residency.region_not_allowed</c>) when the current region is not
 /// the home region of the deployment, <see cref="DataResidencyOptions.DefaultRegion"/>, and also when no
-/// home region is configured. The attribute works without <see cref="DataResidencyAttribute"/> and
+/// home region is configured (in <see cref="DataResidencyEnforcementMode.Block"/> mode options validation
+/// already fails at start without a <c>DefaultRegion</c>, so that case arises only in
+/// <see cref="DataResidencyEnforcementMode.Warn"/> mode). The attribute works without <see cref="DataResidencyAttribute"/> and
 /// without a stored policy, and a later policy change cannot relax it. <see cref="DefaultRegionRouter"/>
 /// applies the same rule. The denial does not depend on the enforcement mode: <see cref="DataResidencyEnforcementMode.Block"/>
 /// and <see cref="DataResidencyEnforcementMode.Warn"/> both deny; only <see cref="DataResidencyEnforcementMode.Disabled"/>
@@ -26,9 +28,8 @@ namespace Encina.Compliance.DataResidency.Attributes;
 /// <para>
 /// Limit: the default <see cref="IRegionContextProvider"/> reports <see cref="DataResidencyOptions.DefaultRegion"/>
 /// itself as the current region, so with <c>DefaultRegion</c> set and the default provider the check never
-/// denies. It denies only with a custom provider that resolves another region (or none). For this control the
-/// provider must report where the process really runs (host configuration or cloud metadata), never a
-/// client-supplied value such as an HTTP header, or the caller could claim the home region (see issue #3369).
+/// denies. It denies only with a custom provider that resolves another region (or none).
+/// The region must come from host configuration or cloud metadata, never from a client-supplied value (#3369).
 /// </para>
 /// <para>
 /// This attribute is useful for highly sensitive data categories (e.g., national security,
