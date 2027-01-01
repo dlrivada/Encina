@@ -102,7 +102,7 @@ Every `Option<string?>`, `Option<bool>` and `Option<int?>` occurrence is the `Op
 Two sites need a note:
 
 - `CachingPolicyStoreDecorator`: a cached "absent" could differ from a missing cache entry, but this decorator never stores one. `CacheSomeResultAsync` writes only a `Some` value, and `TryReadCachedAsync` already returns `T?`, where `null` means a miss or a logged cache failure; both go to the inner store. The `T?` form keeps that behavior.
-- `ToOption` and `ToEither`: a `Select-String` for their calls over the `src/` and `tests/` `.cs` files finds no caller of `ToOption`, and one of the `Option` overload of `ToEither`, a guard test (`EitherExtensionsGuardTests.cs`:146). The other `ToEither` hits are unrelated methods (`ActivityResult<T>`, the FsCheck generator). Neither is the extension with a caller in `src/` that section 2.6 keeps.
+- `ToOption` and `ToEither`: a `Select-String` for their calls over the `src/` and `tests/` `.cs` files finds no caller of `ToOption`, and one caller of the `Option` overload of `ToEither`, a guard test (`EitherExtensionsGuardTests.cs`:146). The other `ToEither` hits are unrelated methods (`ActivityResult<T>`, the FsCheck generator). Neither is the extension with a caller in `src/` that section 2.6 keeps.
 
 #### Open question: `TryBuild`
 
@@ -119,7 +119,7 @@ Lock contention ([ADR-052](../architecture/adr/052-distributed-lock-failure-cont
 
 #### Other `Option` replacements
 
-`EncinaErrorExtensions` (`src/Encina/Results/EncinaErrors.cs`): `GetCode()` now returns `Option<string>` and becomes `string?`; `GetCause()` now returns `Option<Exception>` and becomes `Exception?`. They are called in 193 files.
+`EncinaErrorExtensions` (`src/Encina/Results/EncinaErrors.cs`): `GetCode()` now returns `Option<string>` and becomes `string?`; `GetCause()` now returns `Option<Exception>` and becomes `Exception?`. They are called in 193 files (measured on `c226e3fa3`).
 
 | Option member | Replacement |
 | --- | --- |
@@ -131,6 +131,7 @@ Lock contention ([ADR-052](../architecture/adr/052-distributed-lock-failure-cont
 | `Some(x)` | `x` |
 | `None` | `null` |
 | `Optional(x)` | `x` |
+| `Map(f)` on an `Option` | `v is null ? null : f(v)` |
 | `Match` on an `Option` | a null check or a `switch` expression |
 
 ### 2.2 Combinators and predicates
@@ -168,7 +169,7 @@ Each member is classified from the hits on `c226e3fa3`, measured from the reposi
 
 ### 2.6 Encina.DomainModeling `EitherExtensions`
 
-`src/Encina.DomainModeling/EitherExtensions.cs` holds `Combine` (2, 3 and 4-tuples and a list), `When`, `Ensure`, `OrElse`, `GetOrDefault`, `GetOrElse`, `Tap`, `TapError`, `BindAsync`/`MapAsync`/`TapAsync` over `Task<Either>`, `ToOption`, `ToEither` and `GetOrThrow`. The file declares 19 public static methods. The 18 with no callers in `src/` are deleted and re-added only if a real use appears (D11). Deleting them also deletes what exercises or documents them: their guard tests (`tests/Encina.GuardTests/DomainModeling/EitherExtensionsGuardTests.cs` calls `Ensure`, `OrElse`, `GetOrElse`, `Tap`, `TapError`, `GetOrThrow` and `TapAsync`), the README sections that document `.Ensure(` (`src/Encina.GuardClauses/README.md`, around lines 237-303, 367 and 633-640; it documents the `Encina.DomainModeling` extension, `EitherExtensions.Ensure()`, not a GuardClauses method) and their `PublicAPI` lines. The decision does not name the 19th: the DomainModeling slice finds its caller with `git grep` before it deletes anything, and converts that one extension over `Result<T>` only if the caller is real code. The register's earlier "41 and 40 test files" figure matched `Path.Combine` and the aggregate `When`, not these extensions.
+`src/Encina.DomainModeling/EitherExtensions.cs` holds `Combine` (2, 3 and 4-tuples and a list), `When`, `Ensure`, `OrElse`, `GetOrDefault`, `GetOrElse`, `Tap`, `TapError`, `BindAsync`/`MapAsync`/`TapAsync` over `Task<Either>`, `ToOption`, `ToEither` and `GetOrThrow`. The file declares 19 public static methods. The 18 with no callers in `src/` are deleted and re-added only if a real use appears (D11). Deleting them also deletes what exercises or documents them: their guard tests (`tests/Encina.GuardTests/DomainModeling/EitherExtensionsGuardTests.cs` calls `Ensure`, `OrElse`, `GetOrElse`, `Tap`, `TapError`, `GetOrThrow`, `TapAsync` and the `Option` overload of `ToEither`), the README sections that document `.Ensure(` (`src/Encina.GuardClauses/README.md`, around lines 237-303, 367 and 633-640; it documents the `Encina.DomainModeling` extension, `EitherExtensions.Ensure()`, not a GuardClauses method) and their `PublicAPI` lines. The decision does not name the 19th: the DomainModeling slice finds its caller with `git grep` before it deletes anything, and converts that one extension over `Result<T>` only if the caller is real code. The register's earlier "41 and 40 test files" figure matched `Path.Combine` and the aggregate `When`, not these extensions.
 
 ## 3. Construction idiom
 
