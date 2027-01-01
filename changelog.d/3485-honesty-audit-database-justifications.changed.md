@@ -1,0 +1,1 @@
+- The weekly honesty audit (check H2) now forbids `Status: Not Implemented` and `Status: Deferred` justification files for database features under `tests/Encina.IntegrationTests`, and its baseline accepts the two existing CDC files (#3485).
