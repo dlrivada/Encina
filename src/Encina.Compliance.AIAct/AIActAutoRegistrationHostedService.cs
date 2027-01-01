@@ -50,9 +50,8 @@ internal sealed class AIActAutoRegistrationHostedService : IHostedService
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        var registered = 0;
-        var skipped = 0;
-        var failed = 0;
+        // Indexed by Outcome.
+        var counts = new int[3];
         var now = _timeProvider.GetUtcNow();
 
         foreach (var assembly in _descriptor.Assemblies)
@@ -60,60 +59,75 @@ internal sealed class AIActAutoRegistrationHostedService : IHostedService
             foreach (var type in assembly.GetTypes())
             {
                 var highRiskAttr = type.GetCustomAttribute<HighRiskAIAttribute>();
-                if (highRiskAttr is null)
+                if (highRiskAttr is not null)
                 {
-                    continue;
+                    counts[(int)await RegisterAsync(type, highRiskAttr, now, cancellationToken)]++;
                 }
-
-                var systemId = highRiskAttr.SystemId ?? type.FullName ?? type.Name;
-
-                if (_registry.IsRegistered(systemId))
-                {
-                    _logger.LogDebug(
-                        "AI Act auto-registration: system '{SystemId}' already registered, skipping",
-                        systemId);
-                    skipped++;
-                    continue;
-                }
-
-                var registration = new AISystemRegistration
-                {
-                    SystemId = systemId,
-                    Name = type.Name,
-                    Category = highRiskAttr.Category,
-                    RiskLevel = AIRiskLevel.HighRisk,
-                    Provider = highRiskAttr.Provider,
-                    Version = highRiskAttr.Version,
-                    Description = highRiskAttr.Description,
-                    RegisteredAtUtc = now
-                };
-
-                var result = await _registry.RegisterSystemAsync(registration, cancellationToken);
-
-                // A registry may answer a cancelled call with Left or ignore the token.
-                cancellationToken.ThrowIfCancellationRequested();
-
-                result.Match(
-                    Right: _ => registered++,
-                    Left: error =>
-                    {
-                        failed++;
-                        _logger.LogWarning(
-                            "AI Act auto-registration: failed to register '{SystemId}': {ErrorCode}",
-                            systemId,
-                            error.GetCode().IfNone("encina.unknown"));
-                    });
             }
         }
+
+        var failed = counts[(int)Outcome.Failed];
 
         _logger.Log(
             failed > 0 ? LogLevel.Warning : LogLevel.Information,
             "AI Act auto-registration completed. SystemsRegistered={SystemsRegistered}, SystemsSkipped={SystemsSkipped}, SystemsFailed={SystemsFailed}, AssembliesScanned={AssembliesScanned}",
-            registered,
-            skipped,
+            counts[(int)Outcome.Registered],
+            counts[(int)Outcome.Skipped],
             failed,
             _descriptor.Assemblies.Count);
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    private async Task<Outcome> RegisterAsync(
+        Type type,
+        HighRiskAIAttribute highRiskAttr,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var systemId = highRiskAttr.SystemId ?? type.FullName ?? type.Name;
+
+        if (_registry.IsRegistered(systemId))
+        {
+            _logger.LogDebug(
+                "AI Act auto-registration: system '{SystemId}' already registered, skipping",
+                systemId);
+            return Outcome.Skipped;
+        }
+
+        var registration = new AISystemRegistration
+        {
+            SystemId = systemId,
+            Name = type.Name,
+            Category = highRiskAttr.Category,
+            RiskLevel = AIRiskLevel.HighRisk,
+            Provider = highRiskAttr.Provider,
+            Version = highRiskAttr.Version,
+            Description = highRiskAttr.Description,
+            RegisteredAtUtc = now
+        };
+
+        var result = await _registry.RegisterSystemAsync(registration, cancellationToken);
+
+        // A registry may answer a cancelled call with Left or ignore the token.
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return result.Match(
+            Right: _ => Outcome.Registered,
+            Left: error =>
+            {
+                _logger.LogWarning(
+                    "AI Act auto-registration: failed to register '{SystemId}': {ErrorCode}",
+                    systemId,
+                    error.GetCode().IfNone("encina.unknown"));
+                return Outcome.Failed;
+            });
+    }
+
+    private enum Outcome
+    {
+        Registered,
+        Skipped,
+        Failed
+    }
 }
