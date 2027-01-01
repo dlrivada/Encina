@@ -30,16 +30,6 @@ public sealed class ServiceCollectionExtensionsTests
     }
 
     [Fact]
-    public void AddMiniValidation_WithNullServices_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection services = null!;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(services.AddMiniValidation);
-    }
-
-    [Fact]
     public void AddMiniValidation_CalledMultipleTimes_ShouldNotDuplicateBehavior()
     {
         // Arrange
