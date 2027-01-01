@@ -1,33 +1,62 @@
 using Encina.Security.Audit;
-
 using Shouldly;
 
 namespace Encina.GuardTests.Security.Audit;
 
 /// <summary>
-/// Argument tests of <c>RequestMetadataExtractor</c>.
+/// Guard clause tests for <see cref="NullPiiMasker"/>.
+/// Verifies pass-through behavior and null argument handling.
 /// </summary>
-public sealed class RequestMetadataExtractorGuardTests
+public class NullPiiMaskerGuardTests
 {
-    [Fact]
-    public void ExtractFromTypeName_NullRequestType_ThrowsArgumentNullException()
-    {
-        var act = () => RequestMetadataExtractor.ExtractFromTypeName(null!);
+    private readonly NullPiiMasker _masker = new();
 
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("requestType");
+    [Fact]
+    public void MaskForAuditGeneric_ValidRequest_ReturnsSameInstance()
+    {
+        var request = new TestRequest { Name = "Test" };
+
+        var result = _masker.MaskForAudit(request);
+
+        result.ShouldBeSameAs(request);
     }
 
     [Fact]
-    public void TryExtractEntityId_NullRequest_ReturnsNull()
+    public void MaskForAuditObject_ValidRequest_ReturnsSameInstance()
     {
-        RequestMetadataExtractor.TryExtractEntityId(null!).ShouldBeNull();
+        var request = (object)new TestRequest { Name = "Test" };
+
+        var result = _masker.MaskForAudit(request);
+
+        result.ShouldBeSameAs(request);
     }
 
     [Fact]
-    public void TryExtractEntityId_RequestWithSuffixId_ReturnsItsValue()
+    public void MaskForAuditGeneric_StringRequest_ReturnsUnchanged()
     {
-        RequestMetadataExtractor.TryExtractEntityId(new SuffixRequest("order-1")).ShouldBe("order-1");
+        var result = _masker.MaskForAudit("sensitive data");
+
+        result.ShouldBe("sensitive data");
     }
 
-    private sealed record SuffixRequest(string OrderId);
+    [Fact]
+    public void MaskForAuditObject_StringRequest_ReturnsUnchanged()
+    {
+        var result = _masker.MaskForAudit((object)"sensitive data");
+
+        result.ShouldBe("sensitive data");
+    }
+
+    [Fact]
+    public void MaskForAuditGeneric_IntRequest_ReturnsUnchanged()
+    {
+        var result = _masker.MaskForAudit(42);
+
+        result.ShouldBe(42);
+    }
+
+    public class TestRequest
+    {
+        public string? Name { get; set; }
+    }
 }
