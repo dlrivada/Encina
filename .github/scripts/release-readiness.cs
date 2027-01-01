@@ -807,6 +807,7 @@ static class Evaluators
             new("nuget-listing", "packageId:s;pattern:s", (i, v) => [Req($"nuget:{S(i, "packageId")}", "nuget", ("packageId", S(i, "packageId")))], NugetListing),
             new("release-asset", "namePattern:s;minCount:i", (i, v) => [Req($"release:v{v}", "release", ("tag", $"v{v}"))], ReleaseAsset),
             new("exclusive-dirs", "globs:s[]", (i, v) => [Req($"dirs:{string.Join('|', Ss(i, "globs"))}", "dirs", ("globs", string.Join('|', Ss(i, "globs"))))], ExclusiveDirs),
+            new("empty-json-array", "path:s", (i, v) => [Req($"json-array:{S(i, "path")}", "json-array", ("path", S(i, "path")))], EmptyJsonArray),
             new("alias", "item:s", (i, v) => [], (i, c) => Outcome.Fail("alias is resolved by the engine")),
         };
         return list.ToDictionary(d => d.Name, StringComparer.Ordinal);
@@ -1084,6 +1085,13 @@ static class Evaluators
         var hits = J.Strs(v?["assets"]).Count(a => rx.IsMatch(a));
         var min = i.Params["minCount"]!.GetValue<int>();
         return hits >= min ? Outcome.Pass($"release v{c.Version} exists with {hits} matching asset(s) (needs {min})") : Outcome.Fail($"release v{c.Version} has {hits} asset(s) matching /{rx}/, needs {min}");
+    }
+
+    static Outcome EmptyJsonArray(Item i, EvalCtx c)
+    {
+        var path = S(i, "path");
+        if (J.Int(c.Value($"json-array:{path}")?["count"]) is not { } n) return Outcome.Fail($"fact for {path} has no 'count'");
+        return n == 0 ? Outcome.Pass($"{path} has no entries") : Outcome.Fail($"{path} has {n} {(n == 1 ? "entry" : "entries")}");
     }
 
     static Outcome ExclusiveDirs(Item i, EvalCtx c)
@@ -1696,6 +1704,13 @@ static class Collectors
                 var m = Regex.Match(File.ReadAllText(Full(rel)), @"Verified on \*\*(\d{4}-\d{2}-\d{2})\*\*");
                 return (new JsonObject { ["date"] = m.Success ? m.Groups[1].Value : null }, Src(rel));
             }
+            case "json-array":
+            {
+                // A missing file or invalid JSON throws, and the fact records an error: fail closed.
+                var rel = A(r, "path");
+                var array = JsonNode.Parse(File.ReadAllText(Full(rel))) as JsonArray ?? throw new CollectException($"{rel} is not a JSON array", Src(rel));
+                return (new JsonObject { ["count"] = array.Count }, Src(rel));
+            }
             case "dirs":
             {
                 var counts = new JsonObject();
@@ -2038,6 +2053,13 @@ static class SelfTest
         Mutated("registry rejects a retired item without a reason", "\"reason\": \"Superseded", "\"why\": \"Superseded", "needs retired.reason");
         Mutated("registry rejects a parameter of the wrong type", "\"maxAgeDays\": 30", "\"maxAgeDays\": \"30\"", "'maxAgeDays' must be of type i");
         Case("the real registry is valid", () => { var r = Run(env, root, "--check-registry", "--root", root); return Expect(r.Code == 0, $"exit {r.Code}: {r.Err}"); });
+        Case("the real registry blocks rc and final, not minor, on the known-gaps baseline", () =>
+        {
+            var item = Registry.Load(Path.Combine(root, ".github", "release-checklist.json"), root).Registry?.Items.FirstOrDefault(i => i.Id == "known-gaps-empty");
+            return Expect(item is { CheckName: "empty-json-array", IsRetired: false } && J.Str(item.Params["path"]) == ".github/inventory/known-gaps.json"
+                && item.SeverityFor("minor") == "skip" && item.SeverityFor("rc") == "block" && item.SeverityFor("final") == "block",
+                "item known-gaps-empty is missing or has another check, path or severity");
+        });
     }
 
     // ---- One passing and one failing case per evaluator ----
@@ -2370,6 +2392,33 @@ static class SelfTest
             var f = Get("spec-verified", ("path", "docs/missing.md"));
             return Expect(f.Error is not null && f.Value is null, "expected an error fact");
         });
+        KnownGapsCases(ctx);
+    }
+
+    // #5336: the release gate item over a real file, from the collector to the verdict.
+    static void KnownGapsCases(CollectCtx baseCtx)
+    {
+        const string path = ".github/inventory/known-gaps.json";
+        void Gate(string name, string? content, string expected, string contains) => Case(name, () =>
+        {
+            var tmp = Path.Combine(Path.GetTempPath(), $"release-readiness-selftest-{Guid.NewGuid():N}");
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(tmp, ".github", "inventory"));
+                if (content is not null) File.WriteAllText(Path.Combine(tmp, ".github", "inventory", "known-gaps.json"), content);
+                var item = new Item("known-gaps", "g", ["#5336"], [], "auto", "Inventory", "empty-json-array", new JsonObject { ["path"] = path }, new Dictionary<string, string> { ["rc"] = "block" }, null, null, null);
+                var facts = Evaluators.Table["empty-json-array"].Needs(item, "0.14.0").ToDictionary(r => r.Key, r => OneSync(r, baseCtx with { Root = tmp }), StringComparer.Ordinal);
+                var run = Engine.Run(new Registry([], [item]), new EvalCtx(new FactsFile(1, "0.14.0", "rc", Sha, "2026-10-20T00:00:00Z", "t", facts), Signoff.Empty, Now), null);
+                var r0 = run.Results[0];
+                return Expect(r0.Status == expected && r0.Reason.Contains(contains, StringComparison.Ordinal), $"expected {expected} with '{contains}', got {r0.Status}: {r0.Reason}");
+            }
+            finally { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); }
+        });
+        Gate("known gaps: an empty baseline passes", "[\n]\n", "PASS", "has no entries");
+        Gate("known gaps: one entry fails and names the count", "[ { \"package\": \"Encina.X\", \"rule\": \"benchmark\", \"issue\": 1 } ]", "FAIL", "1 entry");
+        Gate("known gaps: a missing file fails closed", null, "FAIL", "could not be collected");
+        Gate("known gaps: invalid JSON fails", "[ {", "FAIL", "could not be collected");
+        Gate("known gaps: a JSON value that is not an array fails", "{}", "FAIL", "not a JSON array");
     }
 
     static Fact OneSync(FactRequest req, CollectCtx c) => Collectors.OneAsync(req, c).GetAwaiter().GetResult();
