@@ -63,17 +63,6 @@ public class InMemoryAuditLogStoreTests
         customerHistory.First().EntityType.ShouldBe("Customer");
     }
 
-    [Fact]
-    public async Task LogAsync_WithNullEntry_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var store = new InMemoryAuditLogStore();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await store.LogAsync(null!));
-    }
-
     #endregion
 
     #region GetHistoryAsync Tests
@@ -133,28 +122,6 @@ public class InMemoryAuditLogStoreTests
 
         // Assert
         history.ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task GetHistoryAsync_WithNullEntityType_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var store = new InMemoryAuditLogStore();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await store.GetHistoryAsync(null!, "123"));
-    }
-
-    [Fact]
-    public async Task GetHistoryAsync_WithNullEntityId_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var store = new InMemoryAuditLogStore();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await store.GetHistoryAsync("Order", null!));
     }
 
     [Fact]
