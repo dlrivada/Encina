@@ -21,7 +21,7 @@ namespace Encina.Compliance.DataResidency.Diagnostics;
 /// <item><term>8650-8659</term><description>Location tracking</description></item>
 /// <item><term>8660-8669</term><description>Audit trail</description></item>
 /// <item><term>8670-8679</term><description>Region resolution</description></item>
-/// <item><term>8680-8699</term><description>Reserved</description></item>
+/// <item><term>8680-8699</term><description>Service, tenant scoping and startup seeding</description></item>
 /// </list>
 /// </para>
 /// </remarks>
@@ -378,18 +378,18 @@ internal static partial class DataResidencyLogMessages
         Message = "Residency cache invalidated. CacheKey={CacheKey}")]
     internal static partial void ResidencyCacheInvalidated(this ILogger logger, string cacheKey);
 
-    /// <summary>Policy query refused because tenant isolation is required and no tenant is present (#5246).</summary>
+    /// <summary>Operation refused because tenant isolation is required and no tenant is present (#5246, #5329).</summary>
     [LoggerMessage(
         EventId = 8693,
         Level = LogLevel.Warning,
-        Message = "Residency policy query rejected: no tenant in the ambient request context. Operation={Operation}")]
+        Message = "Residency operation rejected: no tenant in the ambient request context. Operation={Operation}")]
     internal static partial void ResidencyTenantContextMissing(this ILogger logger, string operation);
 
     /// <summary>A multi-tenant application explicitly opted out of residency tenant-context enforcement (#5246).</summary>
     [LoggerMessage(
         EventId = 8694,
         Level = LogLevel.Warning,
-        Message = "Residency tenant context enforcement explicitly disabled (RequireTenantContext=false) while Encina.Tenancy is registered. A missing ambient tenant will query only tenantless residency policies instead of failing closed.")]
+        Message = "Residency tenant context enforcement explicitly disabled (RequireTenantContext=false) while Encina.Tenancy is registered. A missing ambient tenant will query only tenantless residency policies and data locations instead of failing closed.")]
     internal static partial void ResidencyTenantEnforcementOptedOut(this ILogger logger);
 
     /// <summary>A startup policy was not seeded because tenant isolation is required and startup has no tenant (#5326).</summary>
@@ -419,4 +419,11 @@ internal static partial class DataResidencyLogMessages
         Level = LogLevel.Warning,
         Message = "Residency startup seeding skipped: the startup scope carries an ambient tenant, and startup policies are tenantless. Create each tenant's policy with IResidencyPolicyService.CreatePolicyAsync, passing the tenant id.")]
     internal static partial void ResidencySeedingSkippedAmbientTenant(this ILogger logger);
+
+    /// <summary>A data location operation passed a tenant that contradicts the ambient tenant (#5329).</summary>
+    [LoggerMessage(
+        EventId = 8699,
+        Level = LogLevel.Warning,
+        Message = "Residency operation refused: the explicit tenant does not match the ambient tenant. Operation={Operation}")]
+    internal static partial void ResidencyTenantMismatch(this ILogger logger, string operation);
 }

@@ -62,10 +62,16 @@ public static class DataResidencyErrors
     public const string EventHistoryUnavailableCode = "residency.event_history_unavailable";
 
     /// <summary>
-    /// Error code when a policy query is refused because no tenant is present in the ambient
-    /// request context while tenant isolation is required.
+    /// Error code when a policy or data location operation is refused because no tenant is
+    /// present in the ambient request context while tenant isolation is required.
     /// </summary>
     public const string TenantRequiredCode = "residency.tenant_required";
+
+    /// <summary>
+    /// Error code when a tenant passed explicitly to a data location operation contradicts the
+    /// tenant of the ambient request context (#5329).
+    /// </summary>
+    public const string TenantMismatchCode = "residency.tenant_mismatch";
 
     // --- Region errors ---
 
@@ -281,20 +287,37 @@ public static class DataResidencyErrors
             });
 
     /// <summary>
-    /// Creates an error when a policy query is refused because no tenant is present in the
-    /// ambient request context while tenant isolation is required (#5246).
+    /// Creates an error when a policy or data location operation is refused because no tenant is
+    /// present in the ambient request context while tenant isolation is required (#5246, #5329).
     /// </summary>
-    /// <param name="operation">The policy query operation that was refused.</param>
+    /// <param name="operation">The operation that was refused.</param>
     /// <returns>
-    /// An error indicating the query was not run, so it can never return another tenant's
-    /// residency policy (SPEC-002 DEC-006). Contains no tenant identifier.
+    /// An error indicating the operation was not run, so it can never return or change another
+    /// tenant's residency data (SPEC-002 DEC-006). Contains no tenant identifier.
     /// </returns>
     public static EncinaError TenantRequired(string operation) =>
         EncinaErrors.Create(
             code: TenantRequiredCode,
             category: ErrorCategory.Internal, // pending decision (#3733 D38): one code, two causes; mirrors ConsentErrors.TenantRequired
-            message: $"Residency policy query '{operation}' was refused: no tenant is present in the "
+            message: $"Residency operation '{operation}' was refused: no tenant is present in the "
                 + "ambient request context and tenant isolation is required.",
+            details: new Dictionary<string, object?>
+            {
+                ["operation"] = operation,
+                [MetadataKeyStage] = MetadataKeyStage
+            });
+
+    /// <summary>
+    /// Creates an error when a tenant passed explicitly to a data location operation contradicts the
+    /// tenant of the ambient request context (#5329).
+    /// </summary>
+    /// <param name="operation">The operation that was refused.</param>
+    /// <returns>An error indicating nothing was recorded; it names no tenant.</returns>
+    public static EncinaError TenantMismatch(string operation) =>
+        EncinaErrors.Create(
+            code: TenantMismatchCode,
+            category: ErrorCategory.Forbidden,
+            message: $"The tenant passed to residency operation '{operation}' does not match the tenant of the request.",
             details: new Dictionary<string, object?>
             {
                 ["operation"] = operation,
