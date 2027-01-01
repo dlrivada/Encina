@@ -432,6 +432,29 @@ public sealed class RetentionFluentPolicyHostedServiceTests
         record.Message.ShouldContain(nameof(IRetentionPolicyService));
     }
 
+    [Fact]
+    public async Task StartAsync_SameCategoryConfiguredTwiceUnderTenancy_CountsItOnce()
+    {
+        var logger = new FakeLogger<RetentionFluentPolicyHostedService>();
+        var options = new RetentionOptions();
+        options.AddPolicy("tenant-cat", policy => policy.RetainForDays(30));
+        options.AddPolicy("tenant-cat", policy => policy.RetainForDays(60));
+        var services = new ServiceCollection();
+        services.AddSingleton<MultiTenancyMarker>();
+        await using var provider = services.BuildServiceProvider();
+        var sut = new RetentionFluentPolicyHostedService(
+            new RetentionFluentPolicyDescriptor(options.ConfiguredPolicies),
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            logger,
+            Options.Create(options));
+
+        await sut.StartAsync(CancellationToken.None);
+
+        var record = logger.Collector.GetSnapshot().ShouldHaveSingleItem();
+        record.Id.Id.ShouldBe(8556);
+        record.Message.ShouldContain("PolicyCount=1.");
+    }
+
     [Theory]
     [InlineData(true, false, false)]
     [InlineData(false, true, false)]

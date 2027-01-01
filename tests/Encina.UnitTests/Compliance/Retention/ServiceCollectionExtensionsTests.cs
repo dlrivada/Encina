@@ -335,6 +335,37 @@ public sealed class ServiceCollectionExtensionsTests
         records.ShouldNotContain(r => r.Id.Id == 8556);
     }
 
+    [Fact]
+    public async Task AddEncinaRetention_OptedOutWithNothingToSeed_LogsTheOptOutOnceAtHostStart()
+    {
+        var builder = Host.CreateApplicationBuilder();
+        builder.Logging.ClearProviders();
+        builder.Logging.AddFakeLogging();
+        var services = builder.Services;
+        services.AddSingleton(Substitute.For<ICacheProvider>());
+        services.AddSingleton(Substitute.For<IAggregateRepository<RetentionPolicyAggregate>>());
+        services.AddSingleton(Substitute.For<IAggregateRepository<RetentionRecordAggregate>>());
+        services.AddSingleton(Substitute.For<IAggregateRepository<LegalHoldAggregate>>());
+        services.AddSingleton(Substitute.For<IReadModelRepository<RetentionPolicyReadModel>>());
+        services.AddSingleton(Substitute.For<IReadModelRepository<RetentionRecordReadModel>>());
+        services.AddSingleton(Substitute.For<IReadModelRepository<LegalHoldReadModel>>());
+        services.AddSingleton<MultiTenancyMarker>();
+        services.AddEncinaRetention(options =>
+        {
+            options.EnableAutomaticEnforcement = false;
+            options.AutoRegisterFromAttributes = false;
+            options.RequireTenantContext = false;
+        });
+
+        using var host = builder.Build();
+        await host.StartAsync();
+
+        var records = host.Services.GetFakeLogCollector().GetSnapshot();
+        records.Count(r => r.Id.Id == 8599).ShouldBe(1);
+        records.ShouldNotContain(r => r.Id.Id == 8556);
+        await host.StopAsync();
+    }
+
     [RetentionPeriod(Days = 30, DataCategory = "opt-out-category")]
     private sealed record OptOutResponse
     {
