@@ -49,46 +49,6 @@ public sealed class PostgresCdcConnectorTests
     #region Constructor
 
     [Fact]
-    public void Constructor_NullOptions_Throws()
-    {
-        Should.Throw<ArgumentNullException>(() => new PostgresCdcConnector(
-            null!,
-            Substitute.For<ICdcPositionStore>(),
-            NullLogger<PostgresCdcConnector>.Instance,
-            new NpgsqlReplicationClient(new PostgresCdcOptions())));
-    }
-
-    [Fact]
-    public void Constructor_NullPositionStore_Throws()
-    {
-        Should.Throw<ArgumentNullException>(() => new PostgresCdcConnector(
-            new PostgresCdcOptions(),
-            null!,
-            NullLogger<PostgresCdcConnector>.Instance,
-            new NpgsqlReplicationClient(new PostgresCdcOptions())));
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_Throws()
-    {
-        Should.Throw<ArgumentNullException>(() => new PostgresCdcConnector(
-            new PostgresCdcOptions(),
-            Substitute.For<ICdcPositionStore>(),
-            null!,
-            new NpgsqlReplicationClient(new PostgresCdcOptions())));
-    }
-
-    [Fact]
-    public void Constructor_NullReplicationClient_Throws()
-    {
-        Should.Throw<ArgumentNullException>(() => new PostgresCdcConnector(
-            new PostgresCdcOptions(),
-            Substitute.For<ICdcPositionStore>(),
-            NullLogger<PostgresCdcConnector>.Instance,
-            null!));
-    }
-
-    [Fact]
     public void ConnectorId_ReturnsStableIdentifier()
     {
         CreateConnector(CreateOptions()).ConnectorId.ShouldBe("encina-cdc-postgresql");

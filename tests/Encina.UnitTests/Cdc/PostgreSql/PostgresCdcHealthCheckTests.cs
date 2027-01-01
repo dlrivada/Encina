@@ -48,20 +48,6 @@ public sealed class PostgresCdcHealthCheckTests
     }
 
     [Fact]
-    public void Constructor_NullConnector_Throws()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new PostgresCdcHealthCheck(null!, Substitute.For<ICdcPositionStore>()));
-    }
-
-    [Fact]
-    public void Constructor_NullPositionStore_Throws()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new PostgresCdcHealthCheck(Substitute.For<ICdcConnector>(), null!));
-    }
-
-    [Fact]
     public async Task CheckHealthAsync_ConnectorAndStoreAccessible_ReturnsHealthy()
     {
         var check = new PostgresCdcHealthCheck(

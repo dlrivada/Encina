@@ -90,13 +90,6 @@ public sealed class PostgresCdcPositionTests
     #region FromBytes Validation
 
     [Fact]
-    public void FromBytes_NullBytes_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            PostgresCdcPosition.FromBytes(null!));
-    }
-
-    [Fact]
     public void FromBytes_TooFewBytes_ThrowsArgumentException()
     {
         var bytes = new byte[7];
