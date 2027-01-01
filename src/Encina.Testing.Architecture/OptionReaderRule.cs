@@ -4,16 +4,10 @@ using System.Runtime.CompilerServices;
 
 namespace Encina.Testing.Architecture;
 
-/// <summary>
-/// How the code of the scanned assemblies consumes one public option property, as found by
-/// <see cref="OptionReaderRule.Analyze(IReadOnlyCollection{Type})"/>.
-/// </summary>
+/// <summary>How the scanned code consumes one public option property, as found by <see cref="OptionReaderRule"/>.</summary>
 public enum OptionPropertyReadKind
 {
-    /// <summary>
-    /// A method outside the option type's own declaration and its validator calls the getter, or the
-    /// value is copied into another option property that is itself read.
-    /// </summary>
+    /// <summary>Code outside the type and its validator reads it, or it is copied into an option property that is read.</summary>
     Read,
 
     /// <summary>Only the option type's validator reads the property.</summary>
@@ -26,10 +20,7 @@ public enum OptionPropertyReadKind
     Unread
 }
 
-/// <summary>
-/// The read state of one public property of an option type (a class named <c>*Options</c>,
-/// <c>*Settings</c> or <c>*Configuration</c>).
-/// </summary>
+/// <summary>The read state of one public property of an option type.</summary>
 public sealed class OptionPropertyReadResult
 {
     internal OptionPropertyReadResult(
@@ -42,9 +33,7 @@ public sealed class OptionPropertyReadResult
         CopiedInto = copiedInto;
     }
 
-    /// <summary>
-    /// Gets the identifiers of the option properties this property's value is copied into, ordered; empty when it is never copied.
-    /// </summary>
+    /// <summary>Gets the ordered identifiers of the option properties this value is copied into; empty when never copied.</summary>
     public IReadOnlyList<string> CopiedInto { get; }
 
     /// <summary>Gets the simple name of the assembly that declares the option type.</summary>
@@ -69,33 +58,22 @@ public sealed class OptionPropertyReadResult
     public override string ToString() => $"{Id} ({Kind})";
 }
 
-/// <summary>
-/// Architecture rule of #3480: every public property of an option type has a reader outside its own
-/// declaration and its own validator.
-/// </summary>
+/// <summary>Architecture rule of #3480: every public property of an option type has a reader.</summary>
 /// <remarks>
 /// <para>
-/// The readers are found in IL, not by name: a property is read when a method of a scanned type calls
-/// its getter (directly, through an interface it implements or through the virtual member it overrides)
-/// or takes its getter's token (an expression tree). A call is not a read when it comes from:
+/// Readers are found in IL, not by name: a method of a scanned type calls the getter (also through an implemented
+/// interface or the overridden virtual member) or takes its token (an expression tree). These do not count:
 /// </para>
 /// <list type="bullet">
-/// <item><description>the option type itself, a type nested in it or a type derived from it (its own declaration), unless
-/// code outside the type calls the member that reads it (<c>Describe() =&gt; Name</c>), directly or through other members of the
-/// type; <c>ToString</c>, <c>Equals</c>, <c>GetHashCode</c>, constructors and <c>Validate*</c> members do not count;</description></item>
-/// <item><description>its validator: an <c>IValidateOptions&lt;T&gt;</c> of the type, a type named <c>{Type}Validator</c>, or a <c>*Validator</c> whose base or interface takes the type as a generic argument;</description></item>
-/// <item><description>a pure copy, where the getter's value goes straight into the setter of another option property: the
-/// source counts as read only when the destination is read.</description></item>
+/// <item><description>the option type, a nested or a derived type, unless code outside calls the member that reads it, directly or
+/// through other members; <c>ToString</c>, <c>Equals</c>, <c>GetHashCode</c>, constructors and <c>Validate*</c> never count;</description></item>
+/// <item><description>its validator: an <c>IValidateOptions&lt;T&gt;</c>, a <c>{Type}Validator</c>, or a <c>*Validator</c> whose base takes the type as a generic argument;</description></item>
+/// <item><description>a pure copy into another option property: the source is read only when the destination is read.</description></item>
 /// </list>
 /// <para>
-/// <c>IConfiguration.Bind</c> and the options binder only set properties through reflection, so a property that is
-/// bound and never read by code stays unread: the host can set it and nothing happens.
-/// </para>
-/// <para>
-/// The analyzed properties are the public instance properties with a public getter, declared by a public class whose
-/// name ends with <c>Options</c>, <c>Settings</c> or <c>Configuration</c>. Indexers, static properties and computed
-/// get-only value or string properties (no setter and no compiler-generated backing field) are skipped, because a host
-/// cannot set them; a get-only collection view stays, because the host fills it through the type's methods.
+/// <c>IConfiguration.Bind</c> only sets values, so a property bound and never read by code stays unread. Analyzed are the
+/// public instance properties of public <c>*Options</c>, <c>*Settings</c> and <c>*Configuration</c> classes; indexers,
+/// static and computed get-only value or string properties are skipped, while a get-only collection view stays.
 /// </para>
 /// </remarks>
 public static class OptionReaderRule
@@ -112,10 +90,7 @@ public static class OptionReaderRule
         .Select(static field => (OpCode)field.GetValue(null)!)
         .ToDictionary(static code => code.Value);
 
-    /// <summary>
-    /// Returns whether a type name (with or without a generic arity suffix) names an option type:
-    /// it ends with <c>Options</c>, <c>Settings</c> or <c>Configuration</c>.
-    /// </summary>
+    /// <summary>Returns whether a type name (generic arity ignored) ends with <c>Options</c>, <c>Settings</c> or <c>Configuration</c>.</summary>
     /// <param name="typeName">The simple type name, for example <c>NatsOptions</c> or <c>CacheOptions`1</c>.</param>
     /// <returns><see langword="true"/> when the name ends with one of the option suffixes.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="typeName"/> is null.</exception>
@@ -127,9 +102,7 @@ public static class OptionReaderRule
         return OptionSuffixes.Any(suffix => name.EndsWith(suffix, StringComparison.Ordinal));
     }
 
-    /// <summary>
-    /// Analyzes every public option property declared in the given assemblies against the readers in the same assemblies.
-    /// </summary>
+    /// <summary>Analyzes the public option properties of the given assemblies against the readers in those assemblies.</summary>
     /// <param name="assemblies">The assemblies that declare the option types and hold their readers.</param>
     /// <returns>One result per public instance property of a public option type, ordered by <see cref="OptionPropertyReadResult.Id"/>.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="assemblies"/> is null.</exception>
@@ -140,10 +113,7 @@ public static class OptionReaderRule
         return Analyze(assemblies.SelectMany(LoadableTypes).ToList());
     }
 
-    /// <summary>
-    /// Analyzes every public option property declared by the given types (and the types nested in them) against
-    /// the readers among the same types.
-    /// </summary>
+    /// <summary>Analyzes the public option properties of the given types against the readers among the same types.</summary>
     /// <param name="types">The types that declare the option types and hold their readers; nested types are included.</param>
     /// <returns>One result per public instance property of a public option type, ordered by <see cref="OptionPropertyReadResult.Id"/>.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="types"/> is null.</exception>
@@ -167,8 +137,7 @@ public static class OptionReaderRule
     }
 
     /// <summary>
-    /// Compares the current unread properties with the committed baseline under a strict ratchet: a property that is
-    /// unread and not in the baseline fails, and a baseline entry that is no longer unread fails until it is removed.
+    /// Strict ratchet: an unread property missing from the baseline fails, and so does a baseline entry no longer unread.
     /// </summary>
     /// <param name="unreadIds">The <see cref="OptionPropertyReadResult.Id"/> of every property that counts as unread now.</param>
     /// <param name="baselineIds">The identifiers listed in the committed baseline.</param>
@@ -238,23 +207,14 @@ public static class OptionReaderRule
 
     private readonly record struct Instruction(OpCode Code, int Token);
 
-    private enum CallerRole
-    {
-        Other,
-        Self,
-        Validator
-    }
+    private enum CallerRole { Other, Self, Validator }
 
     private sealed class Candidate(PropertyInfo property)
     {
         public PropertyInfo Property { get; } = property;
-
         public Type OptionType { get; } = property.DeclaringType!;
-
         public bool DirectRead { get; set; }
-
         public bool ValidatorRead { get; set; }
-
         public HashSet<Candidate> CopyTargets { get; } = [];
     }
 
@@ -567,7 +527,7 @@ public static class OptionReaderRule
         private static Type[]? MethodArgumentsOf(MethodBase method) =>
             method is MethodInfo { IsGenericMethod: true } ? method.GetGenericArguments() : null;
 
-        private static bool IsResolutionFailure(Exception ex) => ResolutionFailures.Any(type => type.IsInstanceOfType(ex));
+        private static bool IsResolutionFailure(Exception ex) =>ResolutionFailures.Any(type => type.IsInstanceOfType(ex));
 
         private static bool IsAnalyzed(PropertyInfo property) =>
             property.GetMethod is { IsPublic: true } && property.GetIndexParameters().Length == 0 && !IsComputed(property);

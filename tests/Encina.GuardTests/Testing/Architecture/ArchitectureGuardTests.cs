@@ -384,37 +384,27 @@ public sealed class ArchitectureGuardTests
     // ─── OptionReaderRule (#3480) ───
 
     [Fact]
-    public void OptionReaderRule_IsOptionTypeName_NullName_Throws()
-    {
+    public void OptionReaderRule_IsOptionTypeName_NullName_Throws() =>
         Should.Throw<ArgumentNullException>(() => OptionReaderRule.IsOptionTypeName(null!))
             .ParamName.ShouldBe("typeName");
-    }
 
     [Fact]
-    public void OptionReaderRule_IsOptionTypeName_EmptyName_ReturnsFalse()
-    {
+    public void OptionReaderRule_IsOptionTypeName_EmptyName_ReturnsFalse() =>
         OptionReaderRule.IsOptionTypeName(string.Empty).ShouldBeFalse();
-    }
 
     [Fact]
-    public void OptionReaderRule_AnalyzeAssemblies_Null_Throws()
-    {
+    public void OptionReaderRule_AnalyzeAssemblies_Null_Throws() =>
         Should.Throw<ArgumentNullException>(() => OptionReaderRule.Analyze((IReadOnlyList<Assembly>)null!))
             .ParamName.ShouldBe("assemblies");
-    }
 
     [Fact]
-    public void OptionReaderRule_AnalyzeAssemblies_Empty_ReturnsEmpty()
-    {
+    public void OptionReaderRule_AnalyzeAssemblies_Empty_ReturnsEmpty() =>
         OptionReaderRule.Analyze(Array.Empty<Assembly>()).ShouldBeEmpty();
-    }
 
     [Fact]
-    public void OptionReaderRule_AnalyzeTypes_Null_Throws()
-    {
+    public void OptionReaderRule_AnalyzeTypes_Null_Throws() =>
         Should.Throw<ArgumentNullException>(() => OptionReaderRule.Analyze((IReadOnlyCollection<Type>)null!))
             .ParamName.ShouldBe("types");
-    }
 
     [Fact]
     public void OptionReaderRule_AnalyzeTypes_ClassifiesReadAndUnreadProperties()
@@ -429,30 +419,22 @@ public sealed class ArchitectureGuardTests
     }
 
     [Fact]
-    public void OptionReaderRule_CompareWithBaseline_NullUnread_Throws()
-    {
+    public void OptionReaderRule_CompareWithBaseline_NullUnread_Throws() =>
         Should.Throw<ArgumentNullException>(() => OptionReaderRule.CompareWithBaseline(null!, []))
             .ParamName.ShouldBe("unreadIds");
-    }
 
     [Fact]
-    public void OptionReaderRule_CompareWithBaseline_NullBaseline_Throws()
-    {
+    public void OptionReaderRule_CompareWithBaseline_NullBaseline_Throws() =>
         Should.Throw<ArgumentNullException>(() => OptionReaderRule.CompareWithBaseline([], null!))
             .ParamName.ShouldBe("baselineIds");
-    }
 
     [Fact]
-    public void OptionReaderRule_CompareWithBaseline_EmptySets_ReturnsNoViolation()
-    {
+    public void OptionReaderRule_CompareWithBaseline_EmptySets_ReturnsNoViolation() =>
         OptionReaderRule.CompareWithBaseline([], []).ShouldBeEmpty();
-    }
 
     [Fact]
-    public void OptionReaderRule_CompareWithBaseline_Mismatch_ReportsBothDirections()
-    {
+    public void OptionReaderRule_CompareWithBaseline_Mismatch_ReportsBothDirections() =>
         OptionReaderRule.CompareWithBaseline(["new"], ["gone"]).Count.ShouldBe(2);
-    }
 }
 
 /// <summary>A small real option type and its reader for the <see cref="OptionReaderRule"/> guard tests.</summary>
@@ -462,11 +444,8 @@ public static class GuardOptionSamples
     public sealed class SampleOptions
     {
         public int Used { get; set; }
-
         public int Unused { get; set; }
-
         public int ViaMember { get; set; }
-
         public int Copied { get; set; }
 
         public int Twice() => ViaMember * 2;
