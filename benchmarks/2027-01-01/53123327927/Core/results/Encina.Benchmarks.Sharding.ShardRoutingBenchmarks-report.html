@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Benchmarks.Sharding.ShardRoutingBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+INTEL XEON PLATINUM 8573C 0.80GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 10.32 GB Available
+.NET SDK 11.0.101
+  [Host]   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  ShortRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+</code></pre>
+<pre><code>Job=ShortRun  InvocationCount=1  IterationCount=3  
+LaunchCount=1  UnrollFactor=1  WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                    </th><th>ShardCount</th><th>Mean</th><th>Error</th><th>StdDev</th><th>Median</th><th>Ratio</th><th>RatioSD</th><th>Rank</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>&#39;Hash routing&#39;</td><td>3</td><td>12.269 μs</td><td>306.828 μs</td><td>16.818 μs</td><td>3.027 μs</td><td>1.00</td><td>0.00</td><td>4</td><td>112 B</td><td>1.00</td>
+</tr><tr><td>&#39;Range routing&#39;</td><td>3</td><td>8.298 μs</td><td>206.308 μs</td><td>11.308 μs</td><td>2.139 μs</td><td>2.32</td><td>3.67</td><td>1</td><td>104 B</td><td>0.93</td>
+</tr><tr><td>&#39;Directory routing&#39;</td><td>3</td><td>7.428 μs</td><td>171.858 μs</td><td>9.420 μs</td><td>2.464 μs</td><td>2.08</td><td>3.10</td><td>1</td><td>80 B</td><td>0.71</td>
+</tr><tr><td>&#39;Geo routing&#39;</td><td>3</td><td>13.862 μs</td><td>332.668 μs</td><td>18.235 μs</td><td>4.073 μs</td><td>3.87</td><td>5.95</td><td>5</td><td>152 B</td><td>1.36</td>
+</tr><tr><td>&#39;Hash routing (miss → re-route)&#39;</td><td>3</td><td>10.498 μs</td><td>172.591 μs</td><td>9.460 μs</td><td>5.209 μs</td><td>2.93</td><td>3.43</td><td>3</td><td>968 B</td><td>8.64</td>
+</tr><tr><td>GetAllShardIds</td><td>3</td><td>8.315 μs</td><td>171.158 μs</td><td>9.382 μs</td><td>3.880 μs</td><td>2.32</td><td>3.18</td><td>2</td><td>104 B</td><td>0.93</td>
+</tr><tr><td>GetShardConnectionString</td><td>3</td><td>8.760 μs</td><td>172.446 μs</td><td>9.452 μs</td><td>4.256 μs</td><td>2.45</td><td>3.24</td><td>2</td><td>120 B</td><td>1.07</td>
+</tr><tr><td>&#39;Directory add + lookup&#39;</td><td>3</td><td>10.473 μs</td><td>194.922 μs</td><td>10.684 μs</td><td>5.121 μs</td><td>2.93</td><td>3.72</td><td>3</td><td>200 B</td><td>1.79</td>
+</tr><tr><td>&#39;Hash routing&#39;</td><td>50</td><td>15.083 μs</td><td>349.507 μs</td><td>19.158 μs</td><td>4.720 μs</td><td>1.00</td><td>0.00</td><td>7</td><td>112 B</td><td>1.00</td>
+</tr><tr><td>&#39;Range routing&#39;</td><td>50</td><td>6.029 μs</td><td>115.785 μs</td><td>6.347 μs</td><td>3.011 μs</td><td>1.08</td><td>1.37</td><td>1</td><td>104 B</td><td>0.93</td>
+</tr><tr><td>&#39;Directory routing&#39;</td><td>50</td><td>11.421 μs</td><td>270.222 μs</td><td>14.812 μs</td><td>3.139 μs</td><td>2.05</td><td>3.05</td><td>3</td><td>80 B</td><td>0.71</td>
+</tr><tr><td>&#39;Geo routing&#39;</td><td>50</td><td>8.723 μs</td><td>122.425 μs</td><td>6.711 μs</td><td>5.705 μs</td><td>1.57</td><td>1.62</td><td>2</td><td>152 B</td><td>1.36</td>
+</tr><tr><td>&#39;Hash routing (miss → re-route)&#39;</td><td>50</td><td>15.071 μs</td><td>227.860 μs</td><td>12.490 μs</td><td>8.751 μs</td><td>2.70</td><td>2.93</td><td>6</td><td>968 B</td><td>8.64</td>
+</tr><tr><td>GetAllShardIds</td><td>50</td><td>12.596 μs</td><td>276.183 μs</td><td>15.139 μs</td><td>4.779 μs</td><td>2.26</td><td>3.17</td><td>5</td><td>480 B</td><td>4.29</td>
+</tr><tr><td>GetShardConnectionString</td><td>50</td><td>8.436 μs</td><td>117.211 μs</td><td>6.425 μs</td><td>5.562 μs</td><td>1.51</td><td>1.56</td><td>2</td><td>120 B</td><td>1.07</td>
+</tr><tr><td>&#39;Directory add + lookup&#39;</td><td>50</td><td>12.430 μs</td><td>202.277 μs</td><td>11.087 μs</td><td>7.407 μs</td><td>2.23</td><td>2.53</td><td>4</td><td>200 B</td><td>1.79</td>
+</tr></tbody></table>
+</body>
+</html>
