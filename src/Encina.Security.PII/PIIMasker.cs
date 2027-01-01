@@ -368,7 +368,8 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
         PropertyMaskingMetadata[] Properties,
         bool LogContextOnly,
         List<(PropertyMaskingMetadata Property, string MaskedValue)> Applied,
-        List<PropertyInfo> RedactedMembers,
+        List<MemberInfo> RedactedMembers,
+        List<string> UnlocatedKeys,
         bool FieldsRedacted);
 
     /// <summary>
@@ -404,10 +405,11 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
         }
 
         // The patterns run last and win: note the root-level members they will redact before they do.
-        var redactedMembers = FindRedactedRootMembers(jsonObj, type);
+        var redactedMembers = FindRedactedRootMembers(jsonObj, type, out var unlocatedKeys);
         var fieldsRedacted = MaskSensitiveFieldsInNode(jsonObj);
 
-        return new MaskedNode(node!, obj, type, properties, logContextOnly, applied, redactedMembers, fieldsRedacted);
+        return new MaskedNode(
+            node!, obj, type, properties, logContextOnly, applied, redactedMembers, unlocatedKeys, fieldsRedacted);
     }
 
     /// <summary>
@@ -446,6 +448,7 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
         EnsureMasked(copy, masked.Type, ExpectAfterFieldPatterns(masked.Type, masked.Applied));
         EnsureLocatedOrEmpty(masked, copy);
         EnsureRedacted(copy, masked.Type, masked.RedactedMembers);
+        EnsureUnlocatedRedacted(copy, masked.Type, masked.UnlocatedKeys);
     }
 
     /// <summary>
@@ -526,18 +529,30 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
     }
 
     /// <summary>
-    /// Returns the string members, by their CLR property, whose root-level JSON key matches a sensitive
-    /// field pattern and holds a non-empty value: the pattern replaces the value in the node, and the
-    /// copy must hold <see cref="RedactedValue"/>. A key that no property of the type produces (an
-    /// extension-data entry, a dictionary key) is not mapped and not checked; nested members are not
-    /// checked either.
+    /// Returns the string members (properties, or fields included by the serializer), by their CLR member,
+    /// whose root-level JSON key matches a sensitive field pattern and holds a non-empty value: the pattern
+    /// replaces the value in the node, and the copy must hold <see cref="RedactedValue"/>. A key that the
+    /// object contract of the type does not map to a member (the type has its own <c>JsonConverter</c>, or
+    /// the key is an extension-data entry or a dictionary key) is returned in <paramref name="unlocatedKeys"/>
+    /// and verified on the serialized copy instead. Nested members are not checked.
     /// </summary>
-    private List<PropertyInfo> FindRedactedRootMembers(JsonObject root, Type type)
+    private List<MemberInfo> FindRedactedRootMembers(JsonObject root, Type type, out List<string> unlocatedKeys)
     {
-        var members = new List<PropertyInfo>();
+        var members = new List<MemberInfo>();
+        unlocatedKeys = [];
+        var byKey = GetJsonKeys(type).ByKey;
         foreach (var (key, value) in root)
         {
-            if (TryGetRedactedMember(key, value, type, out var member))
+            if (!IsRedactedRootValue(key, value))
+            {
+                continue;
+            }
+
+            if (!byKey.TryGetValue(key, out var member))
+            {
+                unlocatedKeys.Add(key);
+            }
+            else if (GetMemberType(member) == typeof(string))
             {
                 members.Add(member);
             }
@@ -546,34 +561,72 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
         return members;
     }
 
-    private bool TryGetRedactedMember(
-        string key,
-        JsonNode? value,
-        Type type,
-        [NotNullWhen(true)] out PropertyInfo? member)
-    {
-        member = null;
-        return value is JsonValue jsonValue
-            && IsSensitiveField(key)
-            && !string.IsNullOrEmpty(jsonValue.ToString())
-            && GetJsonKeys(type).ByKey.TryGetValue(key, out member)
-            && member.PropertyType == typeof(string);
-    }
+    private bool IsRedactedRootValue(string key, JsonNode? value) =>
+        value is JsonValue jsonValue
+        && IsSensitiveField(key)
+        && !string.IsNullOrEmpty(jsonValue.ToString());
 
-    private static void EnsureRedacted(object copy, Type type, List<PropertyInfo> members)
+    private static Type? GetMemberType(MemberInfo member) => member switch
+    {
+        PropertyInfo property => property.PropertyType,
+        FieldInfo field => field.FieldType,
+        _ => null,
+    };
+
+    private static object? ReadMember(MemberInfo member, object instance) => member switch
+    {
+        PropertyInfo property => property.GetValue(instance),
+        FieldInfo field => field.GetValue(instance),
+        _ => null,
+    };
+
+    private static void EnsureRedacted(object copy, Type type, List<MemberInfo> members)
     {
         foreach (var member in members)
         {
             // A member declared on a derived type does not exist on a copy deserialized as its base type.
             if (member.DeclaringType!.IsInstanceOfType(copy)
-                && !string.Equals(member.GetValue(copy) as string, RedactedValue, StringComparison.Ordinal))
+                && !string.Equals(ReadMember(member, copy) as string, RedactedValue, StringComparison.Ordinal))
             {
                 throw new InvalidOperationException(
-                    $"Property '{member.Name}' of type '{type.Name}' matches a sensitive field pattern "
+                    $"Member '{member.Name}' of type '{type.Name}' matches a sensitive field pattern "
                     + "but could not be redacted on the copy.");
             }
         }
     }
+
+    /// <summary>
+    /// Fails closed when a key redacted by a field pattern that the object contract does not map to a
+    /// member (a type with its own <c>JsonConverter</c>) is written by the serializer with another value
+    /// than <see cref="RedactedValue"/> once the copy is serialized again: the converter recomputed it or
+    /// did not keep it. A key the copy does not write at all holds nothing to leak. The message names the
+    /// type and the key, never a value.
+    /// </summary>
+    private void EnsureUnlocatedRedacted(object copy, Type type, List<string> keys)
+    {
+        if (keys.Count == 0)
+        {
+            return;
+        }
+
+        var written = JsonSerializer.SerializeToNode(copy, copy.GetType(), _jsonOptions) as JsonObject;
+        foreach (var key in keys)
+        {
+            if (written is null || !HoldsRedactedValueOrNothing(written, key))
+            {
+                throw new InvalidOperationException(
+                    $"Member '{key}' of type '{type.Name}' matches a sensitive field pattern "
+                    + "but could not be redacted on the copy.");
+            }
+        }
+    }
+
+    private static bool HoldsRedactedValueOrNothing(JsonObject written, string key) =>
+        !written.TryGetPropertyValue(key, out var node)
+        || node is null
+        || node is JsonValue value
+            && value.TryGetValue<string>(out var text)
+            && string.Equals(text, RedactedValue, StringComparison.Ordinal);
 
     /// <summary>
     /// Fails closed when a masked property did not take effect on the deserialized copy (for example a
@@ -755,7 +808,7 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
     private JsonKeys BuildJsonKeys(Type type)
     {
         var byMember = new Dictionary<(Type Declaring, int Token), string>();
-        var byKey = new Dictionary<string, PropertyInfo>(StringComparer.Ordinal);
+        var byKey = new Dictionary<string, MemberInfo>(StringComparer.Ordinal);
 
         var typeInfo = _jsonOptions.GetTypeInfo(type);
         var isObject = typeInfo.Kind == JsonTypeInfoKind.Object;
@@ -763,7 +816,8 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
         {
             foreach (var info in typeInfo.Properties)
             {
-                if (info.AttributeProvider is PropertyInfo member)
+                // Properties, and public fields the serializer includes ([JsonInclude], IncludeFields).
+                if (info.AttributeProvider is MemberInfo { MemberType: MemberTypes.Property or MemberTypes.Field } member)
                 {
                     byMember[(member.DeclaringType!, member.MetadataToken)] = info.Name;
                     byKey[info.Name] = member;
@@ -777,7 +831,7 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
     /// <summary>The JSON keys the serializer uses for the properties of one type.</summary>
     private sealed record JsonKeys(
         Dictionary<(Type Declaring, int Token), string> ByMember,
-        Dictionary<string, PropertyInfo> ByKey,
+        Dictionary<string, MemberInfo> ByKey,
         bool IsObjectContract);
 
     private void LogStrategyApplied(PropertyMaskingMetadata prop) =>
