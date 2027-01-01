@@ -466,5 +466,18 @@
     "check": { "name": "exclusive-dirs", "params": { "globs": ["src/Encina.Secrets.*", "src/Encina.Security.Secrets.*"] } },
     "facts": { "dirs:src/Encina.Secrets.*|src/Encina.Security.Secrets.*": { "value": { "counts": { "src/Encina.Secrets.*": 1, "src/Encina.Security.Secrets.*": 2 } } } },
     "expect": "FAIL"
+  },
+  {
+    "name": "empty-json-array passes when the array has no entry",
+    "check": { "name": "empty-json-array", "params": { "path": ".github/inventory/known-gaps.json" } },
+    "facts": { "json-array:.github/inventory/known-gaps.json": { "value": { "count": 0 } } },
+    "expect": "PASS"
+  },
+  {
+    "name": "empty-json-array fails and names the count",
+    "check": { "name": "empty-json-array", "params": { "path": ".github/inventory/known-gaps.json" } },
+    "facts": { "json-array:.github/inventory/known-gaps.json": { "value": { "count": 3 } } },
+    "expect": "FAIL",
+    "contains": "3 entries"
   }
 ]

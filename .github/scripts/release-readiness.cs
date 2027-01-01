@@ -2370,6 +2370,33 @@ static class SelfTest
             var f = Get("spec-verified", ("path", "docs/missing.md"));
             return Expect(f.Error is not null && f.Value is null, "expected an error fact");
         });
+        KnownGapsCases(ctx);
+    }
+
+    // #5336: the release gate item over a real file, from the collector to the verdict.
+    static void KnownGapsCases(CollectCtx baseCtx)
+    {
+        const string path = ".github/inventory/known-gaps.json";
+        void Gate(string name, string? content, string expected, string contains) => Case(name, () =>
+        {
+            var tmp = Path.Combine(Path.GetTempPath(), $"release-readiness-selftest-{Guid.NewGuid():N}");
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(tmp, ".github", "inventory"));
+                if (content is not null) File.WriteAllText(Path.Combine(tmp, ".github", "inventory", "known-gaps.json"), content);
+                var item = new Item("known-gaps", "g", ["#5336"], [], "auto", "Inventory", "empty-json-array", new JsonObject { ["path"] = path }, new Dictionary<string, string> { ["rc"] = "block" }, null, null, null);
+                var facts = Evaluators.Table["empty-json-array"].Needs(item, "0.14.0").ToDictionary(r => r.Key, r => OneSync(r, baseCtx with { Root = tmp }), StringComparer.Ordinal);
+                var run = Engine.Run(new Registry([], [item]), new EvalCtx(new FactsFile(1, "0.14.0", "rc", Sha, "2026-10-20T00:00:00Z", "t", facts), Signoff.Empty, Now), null);
+                var r0 = run.Results[0];
+                return Expect(r0.Status == expected && r0.Reason.Contains(contains, StringComparison.Ordinal), $"expected {expected} with '{contains}', got {r0.Status}: {r0.Reason}");
+            }
+            finally { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); }
+        });
+        Gate("known gaps: an empty baseline passes", "[\n]\n", "PASS", "has no entries");
+        Gate("known gaps: one entry fails and names the count", "[ { \"package\": \"Encina.X\", \"rule\": \"benchmark\", \"issue\": 1 } ]", "FAIL", "1 entry");
+        Gate("known gaps: a missing file fails closed", null, "FAIL", "could not be collected");
+        Gate("known gaps: invalid JSON fails", "[ {", "FAIL", "could not be collected");
+        Gate("known gaps: a JSON value that is not an array fails", "{}", "FAIL", "not a JSON array");
     }
 
     static Fact OneSync(FactRequest req, CollectCtx c) => Collectors.OneAsync(req, c).GetAwaiter().GetResult();
