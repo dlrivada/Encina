@@ -8,7 +8,7 @@ nav_exclude: true
 
 This page is for contributors who want to understand which CI gates were chosen in [SPIKE #3407](https://github.com/dlrivada/Encina/issues/3407), why, and how they depend on each other.
 
-**None of these gates exists yet** (state on 2026-12-30). The page records decisions and plans, so it is not a description of what CI checks today.
+**Only gate F, the package description rule, exists** (state on 2027-01-01). Gates A to E and G are still planned. The page records decisions and plans, so apart from gate F it is not a description of what CI checks today.
 
 ## Why the gates exist
 
@@ -25,7 +25,7 @@ The letters are the options of dilemma D-15 in #3407. A *baseline* is a committe
 | C. Compiled doc samples | C# blocks in `docs/` and READMEs that do not compile or name missing symbols | Planned test project that extracts and compiles the blocks | Blocking CI (planned) | Not decided | [#1759](https://github.com/dlrivada/Encina/issues/1759), phase 4 | Not implemented |
 | D. Banned clock APIs | `DateTime.UtcNow`, `DateTime.Now`, `DateTimeOffset.UtcNow` and `DateTimeOffset.Now` in `src/` | `Microsoft.CodeAnalysis.BannedApiAnalyzers` with a planned `BannedSymbols.txt` | Blocking CI (the build) | Committed suppression file for current sites | [#3482](https://github.com/dlrivada/Encina/issues/3482) | Not implemented |
 | E. Health checks can fail | An `IHealthCheck` that no `AddEncina*` method registers, or that checks a dependency and has no `Unhealthy` test | Architecture test: a planned rule in `src/Encina.Testing.Architecture` | Blocking CI (unit tests) | Any list of stragglers only shrinks | [#3483](https://github.com/dlrivada/Encina/issues/3483) | Not implemented |
-| F. Package description | An empty or blank `Description` in a `src/` project | Planned rule in `.github/scripts/check-src-projects.cs` | Blocking CI (`coverage-citations` job of `ci.yml`) | None: the current offenders are fixed first | [#3484](https://github.com/dlrivada/Encina/issues/3484) | Not implemented |
+| F. Package description | An empty, blank or missing `Description` in the own csproj of a `src/` project, or a csproj that cannot be parsed | Rule in `.github/scripts/check-src-projects.cs`, which names the csproj | Blocking CI (`coverage-citations` job of `ci.yml`, in the step added for [#2838](https://github.com/dlrivada/Encina/issues/2838)) | None: the offenders were fixed first | [#3484](https://github.com/dlrivada/Encina/issues/3484) | Implemented |
 | G. No `.md` instead of integration tests | A `Status: Not Implemented` file for a database feature in `tests/Encina.IntegrationTests` | Planned extension of check H2 in `honesty-audit.cs` | Weekly audit | Strict ratchet | [#3485](https://github.com/dlrivada/Encina/issues/3485) | Not implemented |
 
 Some details that do not fit in a cell:
