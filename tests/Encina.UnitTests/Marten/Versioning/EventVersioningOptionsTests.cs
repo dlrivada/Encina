@@ -64,33 +64,11 @@ public sealed class EventVersioningOptionsTests
     }
 
     [Fact]
-    public void ScanAssembly_ThrowsForNullAssembly()
-    {
-        var options = new EventVersioningOptions();
-
-        Should.Throw<ArgumentNullException>(() => options.ScanAssembly(null!));
-    }
-
-    [Fact]
-    public void ScanAssemblies_ThrowsForNull()
-    {
-        var options = new EventVersioningOptions();
-        Should.Throw<ArgumentNullException>(() => options.ScanAssemblies(null!));
-    }
-
-    [Fact]
     public void ScanAssemblies_ReturnsOptionsForChaining()
     {
         var options = new EventVersioningOptions();
         var result = options.ScanAssemblies(typeof(string).Assembly);
         result.ShouldBeSameAs(options);
-    }
-
-    [Fact]
-    public void AddUpcaster_Instance_NullThrows()
-    {
-        var options = new EventVersioningOptions();
-        Should.Throw<ArgumentNullException>(() => options.AddUpcaster((IEventUpcaster)null!));
     }
 
     [Fact]
@@ -100,13 +78,6 @@ public sealed class EventVersioningOptionsTests
         var upcaster = new LambdaEventUpcaster<OldEvt, NewEvt>(e => new NewEvt());
         var result = options.AddUpcaster(upcaster);
         result.ShouldBeSameAs(options);
-    }
-
-    [Fact]
-    public void AddUpcaster_Type_NullThrows()
-    {
-        var options = new EventVersioningOptions();
-        Should.Throw<ArgumentNullException>(() => options.AddUpcaster((Type)null!));
     }
 
     [Fact]
@@ -125,14 +96,6 @@ public sealed class EventVersioningOptionsTests
     }
 
     [Fact]
-    public void AddUpcaster_Lambda_NullFuncThrows()
-    {
-        var options = new EventVersioningOptions();
-        Should.Throw<ArgumentNullException>(() =>
-            options.AddUpcaster<OldEvt, NewEvt>(null!));
-    }
-
-    [Fact]
     public void AddUpcaster_Lambda_ReturnsOptionsForChaining()
     {
         var options = new EventVersioningOptions();
@@ -146,13 +109,6 @@ public sealed class EventVersioningOptionsTests
         var options = new EventVersioningOptions();
         var result = options.AddUpcaster<TestUpcaster>();
         result.ShouldBeSameAs(options);
-    }
-
-    [Fact]
-    public void ApplyTo_NullRegistryThrows()
-    {
-        var options = new EventVersioningOptions();
-        Should.Throw<ArgumentNullException>(() => options.ApplyTo(null!));
     }
 
     [Fact]

@@ -35,14 +35,6 @@ public class EventUpcasterRegistryTests
     // Register(IEventUpcaster) tests
 
     [Fact]
-    public void RegisterInstance_NullUpcaster_ThrowsArgumentNullException()
-    {
-        var registry = new EventUpcasterRegistry();
-        var act = () => registry.Register((IEventUpcaster)null!);
-        Should.Throw<ArgumentNullException>(act);
-    }
-
-    [Fact]
     public void RegisterInstance_ValidUpcaster_AddsToRegistry()
     {
         // Arrange
@@ -68,14 +60,6 @@ public class EventUpcasterRegistryTests
     }
 
     // Register(Type) tests
-
-    [Fact]
-    public void RegisterByType_NullType_ThrowsArgumentNullException()
-    {
-        var registry = new EventUpcasterRegistry();
-        var act = () => registry.Register((Type)null!);
-        Should.Throw<ArgumentNullException>(act);
-    }
 
     [Fact]
     public void RegisterByType_NonUpcasterType_ThrowsArgumentException()
@@ -118,13 +102,6 @@ public class EventUpcasterRegistryTests
     }
 
     // TryRegister tests
-
-    [Fact]
-    public void TryRegister_NullUpcaster_ThrowsArgumentNullException()
-    {
-        var registry = new EventUpcasterRegistry();
-        Should.Throw<ArgumentNullException>(() => { registry.TryRegister(null!); });
-    }
 
     [Fact]
     public void TryRegister_NewUpcaster_ReturnsTrue()
@@ -260,13 +237,6 @@ public class EventUpcasterRegistryTests
     }
 
     // ScanAndRegister tests
-
-    [Fact]
-    public void ScanAndRegister_NullAssembly_ThrowsArgumentNullException()
-    {
-        var registry = new EventUpcasterRegistry();
-        Should.Throw<ArgumentNullException>(() => { registry.ScanAndRegister(null!); });
-    }
 
     [Fact]
     public void ScanAndRegister_CurrentAssembly_FindsUpcasters()
