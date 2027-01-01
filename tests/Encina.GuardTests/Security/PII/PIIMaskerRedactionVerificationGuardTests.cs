@@ -53,7 +53,7 @@ public sealed class PIIMaskerRedactionVerificationGuardTests
         var ex = Should.Throw<InvalidOperationException>(() => CreateSut().MaskObject(new ConverterDto()));
 
         ex.Message.ShouldContain(nameof(ConverterDto));
-        ex.Message.ShouldContain("Password");
+        ex.Message.ShouldNotContain("Password");
         ex.Message.ShouldNotContain(SecretValue);
     }
 

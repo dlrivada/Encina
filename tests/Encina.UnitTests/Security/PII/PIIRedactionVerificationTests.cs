@@ -175,18 +175,28 @@ public sealed class PIIRedactionVerificationTests : IDisposable
         ex.Message.ShouldNotContain(SecretNumber.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
+    // The key of a converter or dictionary can be runtime data: the message names the type only.
+    private static void AssertFailsClosedWithoutTheKey(Func<object> act, Type type, string key)
+    {
+        var ex = Should.Throw<InvalidOperationException>(act);
+
+        ex.Message.ShouldContain(type.Name);
+        ex.Message.ShouldNotContain(key);
+        ex.Message.ShouldNotContain(SecretValue);
+    }
+
     [Theory]
     [MemberData(nameof(Flows))]
     public void Flow_ConverterTypeWithGetOnlyStringMemberMatchingAPattern_FailsClosed(string flow)
     {
-        AssertFailsClosed(() => RunFlow(flow, new ConverterStringDto()), typeof(ConverterStringDto), "Password");
+        AssertFailsClosedWithoutTheKey(() => RunFlow(flow, new ConverterStringDto()), typeof(ConverterStringDto), "Password");
     }
 
     [Theory]
     [MemberData(nameof(Flows))]
     public void Flow_ConverterTypeWithNonStringMemberMatchingAPattern_FailsClosed(string flow)
     {
-        AssertFailsClosed(() => RunFlow(flow, new ConverterNumberDto()), typeof(ConverterNumberDto), "SecretCode");
+        AssertFailsClosedWithoutTheKey(() => RunFlow(flow, new ConverterNumberDto()), typeof(ConverterNumberDto), "SecretCode");
     }
 
     [Theory]
