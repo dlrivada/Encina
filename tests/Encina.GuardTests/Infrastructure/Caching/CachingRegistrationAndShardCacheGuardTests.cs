@@ -11,8 +11,8 @@ namespace Encina.GuardTests.Infrastructure.Caching;
 
 /// <summary>
 /// Guard tests for the caching registration extensions, the cached shard directory store, the cached
-/// shard topology provider and the static shard topology source. Only checks whose own removal makes
-/// the test fail are listed here.
+/// shard topology provider and the static shard topology source: argument checks whose own removal makes
+/// the test fail, plus the valid-input paths of the registration and the directory store.
 /// </summary>
 [Trait("Category", "Guard")]
 public sealed class CachingRegistrationAndShardCacheGuardTests
@@ -75,17 +75,18 @@ public sealed class CachingRegistrationAndShardCacheGuardTests
     [Fact]
     public void DirectoryStore_ReadWriteRemove_WithoutPubSub_ReachTheInnerStore()
     {
-        _inner.GetMapping("key-1").Returns("shard-1");
+        var mappings = new Dictionary<string, string> { ["key-2"] = "shard-2" };
         _inner.RemoveMapping("key-1").Returns(true);
+        _inner.GetAllMappings().Returns(mappings);
         var store = CreateDirectoryStore(CacheInvalidationStrategy.WriteThrough);
 
         store.AddMapping("key-1", "shard-1");
         store.GetMapping("key-1").ShouldBe("shard-1");
         store.RemoveMapping("key-1").ShouldBeTrue();
-        store.GetAllMappings();
+        store.GetAllMappings().ShouldBeSameAs(mappings);
 
         _inner.Received(1).AddMapping("key-1", "shard-1");
-        _inner.Received(1).GetAllMappings();
+        _inner.DidNotReceive().GetMapping("key-1");
     }
 
     [Fact]

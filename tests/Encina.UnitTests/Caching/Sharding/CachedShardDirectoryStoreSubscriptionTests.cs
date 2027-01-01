@@ -98,8 +98,7 @@ public sealed class CachedShardDirectoryStoreSubscriptionTests
         var store = CreateStore(pubSub: null, enableDistributedInvalidation: true);
 
         await Should.NotThrowAsync(() => store.SubscribeToInvalidationsAsync(CancellationToken.None));
-
-        _pubSub.ReceivedCalls().ShouldBeEmpty();
+        await Should.NotThrowAsync(store.UnsubscribeFromInvalidationsAsync);
     }
 
     private async Task<CachedShardDirectoryStore> SubscribedStoreAsync()
