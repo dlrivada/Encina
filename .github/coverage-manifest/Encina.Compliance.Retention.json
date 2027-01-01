@@ -299,11 +299,11 @@
       "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
       "targets": {
         "unit": 95,
-        "guard": 16
+        "guard": 37
       },
       "justifications": {
-        "unit": "Unit tests drive attribute discovery, the fluent merge and every lookup and create outcome through a substituted policy service (measured 97.44%).",
-        "guard": "Guard tests reach the constructor, StopAsync and the nothing-to-register paths; discovery and seeding are private and StartAsync takes only a cancellation token (measured 16.24%)."
+        "unit": "Unit tests drive attribute discovery, the fluent merge, the multi-tenancy skip and every lookup and create outcome through a substituted policy service (measured 99.21%).",
+        "guard": "Guard tests reach the constructor, StopAsync, the nothing-to-register paths and the skip under multi-tenancy; creation outcomes through a substituted policy service are owned by the unit tests (measured 37.80%)."
       }
     },
     "RetentionEnforcementMode.cs": {
@@ -362,11 +362,11 @@
       "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
       "targets": {
         "unit": 95,
-        "guard": 70
+        "guard": 75
       },
       "justifications": {
-        "unit": "Unit tests drive creation, the existing-policy skip, every lookup failure, cancellation and create failures through a substituted policy service (measured 98%).",
-        "guard": "Guard tests reach the constructor, StopAsync, the empty-policy path and the cancelled-token path through the lookup and the create; the remaining lines are the success and failure outcomes, which the unit tests own (measured 72.73%)."
+        "unit": "Unit tests drive creation, the multi-tenancy skip, the existing-policy skip, every lookup failure, cancellation and create failures through a substituted policy service, and the opt-out log service in the same file at host start (measured 98.75%).",
+        "guard": "Guard tests reach the constructor with and without options, StopAsync, the empty-policy path, the skip under multi-tenancy, the cancelled-token path through the lookup and the create, and the opt-out log service in the same file; the remaining lines are the success and failure outcomes, which the unit tests own (measured 81.25%)."
       }
     },
     "RetentionMartenExtensions.cs": {
@@ -483,14 +483,14 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Tenant scoping rules of the policy service and the opt-out log it shares with the pipeline",
+      "reason": "Tenant scoping rules shared by the policy service, the pipeline behavior and the startup seeding services",
       "targets": {
         "unit": 100,
-        "guard": 41
+        "guard": 47
       },
       "justifications": {
-        "unit": "Unit tests drive every scoping, refusal and opt-out path through the policy service (measured 100%).",
-        "guard": "Guard tests reach the constructor argument checks and the argument checks of RefusesMissingTenant and LogOptOutOnce (measured 41.07%)."
+        "unit": "Unit tests drive every scoping, refusal, opt-out and seeding-skip path through the policy service, the pipeline behavior and the hosted services (measured 100%).",
+        "guard": "Guard tests reach the argument checks of the constructor, RefusesMissingTenant, LogOptOutOnce and SkipsSeeding, and the skip decision through the hosted service guard tests (measured 47.62%)."
       }
     }
   }
