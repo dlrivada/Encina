@@ -642,6 +642,33 @@ public class DataResidencyPipelineBehaviorTests
     }
 
     [Fact]
+    public async Task Handle_NoCrossBorderAttribute_BlankHomeRegionCode_Denies()
+    {
+        // Arrange: a blank home code is "no home region", even when the current region has the same blank code
+        var blank = GermanyRegion with { Code = " " };
+        _regionContextProvider.GetCurrentRegionAsync(Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult<Either<EncinaError, Region>>(blank));
+        var sut = CreateBehavior<NoCrossCommand>(
+            o =>
+            {
+                o.EnforcementMode = DataResidencyEnforcementMode.Warn;
+                o.DefaultRegion = blank;
+            });
+        var nextStepCalled = false;
+
+        // Act
+        var result = await sut.Handle(
+            new NoCrossCommand(),
+            RequestContext.CreateForTest(),
+            NextStep(() => nextStepCalled = true),
+            CancellationToken.None);
+
+        // Assert
+        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(DataResidencyErrors.RegionNotAllowedCode);
+        nextStepCalled.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Handle_NoCrossBorderAttribute_HomeRegionDifferingOnlyInLetterCase_Proceeds()
     {
         // Arrange: the provider reports the home region with another letter case

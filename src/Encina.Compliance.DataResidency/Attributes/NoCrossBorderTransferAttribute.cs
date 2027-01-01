@@ -10,7 +10,7 @@ namespace Encina.Compliance.DataResidency.Attributes;
 /// denies the request (error code <c>residency.region_not_allowed</c>) when the current region is not
 /// the home region of the deployment, <see cref="DataResidencyOptions.DefaultRegion"/>, and also when no
 /// home region is configured (in <see cref="DataResidencyEnforcementMode.Block"/> mode options validation
-/// already fails at start without a <c>DefaultRegion</c>, so that case arises only in
+/// already fails when the options are first resolved without a <c>DefaultRegion</c>, so that case arises only in
 /// <see cref="DataResidencyEnforcementMode.Warn"/> mode). The attribute works without <see cref="DataResidencyAttribute"/> and
 /// without a stored policy, and a later policy change cannot relax it. <see cref="DefaultRegionRouter"/>
 /// applies the same rule. The denial does not depend on the enforcement mode: <see cref="DataResidencyEnforcementMode.Block"/>

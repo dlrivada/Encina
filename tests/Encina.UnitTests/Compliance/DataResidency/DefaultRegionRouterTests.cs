@@ -86,6 +86,21 @@ public class DefaultRegionRouterTests
     }
 
     [Fact]
+    public async Task DetermineTargetRegionAsync_WhenTheHomeRegionCodeIsBlank_ShouldDenyAMarkedRequest()
+    {
+        // Arrange: a blank home code is "no home region", even when the current region has the same blank code
+        var blank = RegionRegistry.US with { Code = " " };
+        var sut = CreateRouter(homeRegion: blank);
+        SetCurrentRegion(blank);
+
+        // Act
+        var result = await sut.DetermineTargetRegionAsync(new MarkedOnlyRequest());
+
+        // Assert
+        ErrorCodeOf(result).ShouldBe(DataResidencyErrors.RegionNotAllowedCode);
+    }
+
+    [Fact]
     public async Task DetermineTargetRegionAsync_WhenNoHomeRegionIsConfigured_ShouldNotAffectAnUnmarkedRequest()
     {
         // Arrange
