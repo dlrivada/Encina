@@ -212,12 +212,12 @@
       "defaultRule": "*.cs",
       "reason": "Default: assume testable with mocks",
       "targets": {
-        "unit": 95,
-        "guard": 11
+        "unit": 98,
+        "guard": 43
       },
       "justifications": {
-        "unit": "Measured 95%; the uncovered lines are unreachable defensive null branches.",
-        "guard": "Guard tests assert every ArgumentNullException of the constructor and of each public method (the guard statements are the only lines a guard test can reach, because the call throws before the rest runs); the remaining lines are covered by the unit flag. Measured 11%."
+        "unit": "Every line but two unreachable defensive null branches is executed, including each placeholder value format (measured 98.28%).",
+        "guard": "Guard tests assert every ArgumentNullException of the constructor and public methods and the valid null-request result of GeneratePatternFromTemplate, and the caching behavior guard tests run the default key path (measured 43.97%); the template and placeholder branches are covered by the unit flag."
       }
     },
     "ServiceCollectionExtensions.cs": {
