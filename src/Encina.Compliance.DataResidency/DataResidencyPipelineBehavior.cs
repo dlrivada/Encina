@@ -195,7 +195,16 @@ public sealed class DataResidencyPipelineBehavior<TRequest, TResponse> : IPipeli
         RequestHandlerCallback<TResponse> nextStep,
         CancellationToken cancellationToken)
     {
-        // Step 4: [DataResidency] validation — check allowed regions via IResidencyPolicyService
+        // Step 4: [NoCrossBorderTransfer] — only the home region (DefaultRegion) may run the request.
+        // Checked before any stored policy so that a policy can never relax it.
+        var homeResult = ValidateHomeRegion(currentRegion, dataCategory, requestTypeName);
+
+        if (homeResult.IsLeft)
+        {
+            return Left<EncinaError, TResponse>((EncinaError)homeResult);
+        }
+
+        // Step 5: [DataResidency] validation — check allowed regions via IResidencyPolicyService
         var policyResult = await ValidateResidencyAttributeAsync(
             CachedResidencyInfo, currentRegion, dataCategory, requestTypeName, cancellationToken)
             .ConfigureAwait(false);
@@ -204,9 +213,6 @@ public sealed class DataResidencyPipelineBehavior<TRequest, TResponse> : IPipeli
         {
             return Left<EncinaError, TResponse>((EncinaError)policyResult);
         }
-
-        // Step 5: [NoCrossBorderTransfer] — record constraint and validate no movement
-        LogNoCrossBorderConstraint(requestTypeName, currentRegion);
 
         // Step 6: Call next handler
         var result = await nextStep().ConfigureAwait(false);
@@ -218,14 +224,33 @@ public sealed class DataResidencyPipelineBehavior<TRequest, TResponse> : IPipeli
         return result;
     }
 
-    private void LogNoCrossBorderConstraint(string requestTypeName, Region currentRegion)
+    private Either<EncinaError, Unit> ValidateHomeRegion(
+        Region currentRegion,
+        string dataCategory,
+        string requestTypeName)
     {
-        if (CachedNoCrossInfo is not null)
+        if (CachedNoCrossInfo is null)
+        {
+            return Right<EncinaError, Unit>(unit);
+        }
+
+        // Fail closed: with no home region configured, no region can be the home region.
+        // The denial does not depend on EnforcementMode (Warn does not soften it); only Disabled
+        // skips the behavior entirely, before this method is reached.
+        if (_options.DefaultRegion is { } home && home.Equals(currentRegion))
         {
             _logger.LogDebug(
-                "No cross-border transfer constraint active for '{RequestType}' in region '{RegionCode}'",
+                "No cross-border transfer constraint satisfied for '{RequestType}' in home region '{RegionCode}'",
                 requestTypeName, currentRegion.Code);
+            return Right<EncinaError, Unit>(unit);
         }
+
+        _logger.LogWarning(
+            "Request '{RequestType}' is marked [NoCrossBorderTransfer] and region '{RegionCode}' is not the home region "
+            + "(home region configured: {HomeRegionConfigured})",
+            requestTypeName, currentRegion.Code, _options.DefaultRegion is not null);
+
+        return Left<EncinaError, Unit>(DataResidencyErrors.RegionNotAllowed(dataCategory, currentRegion.Code));
     }
 
     private static string ResolveDataCategory(
@@ -243,7 +268,9 @@ public sealed class DataResidencyPipelineBehavior<TRequest, TResponse> : IPipeli
             "Cannot resolve current region for request '{RequestType}': {ErrorCode}",
             requestTypeName, regionError.GetCode().IfNone("encina.unknown"));
 
-        if (_options.EnforcementMode == DataResidencyEnforcementMode.Block)
+        // Fail closed: a [NoCrossBorderTransfer] request needs a resolved region to be checked against the
+        // home region, so Warn mode does not let it through either (same error as the Block path).
+        if (_options.EnforcementMode == DataResidencyEnforcementMode.Block || CachedNoCrossInfo is not null)
         {
             return Left<EncinaError, TResponse>(regionError);
         }

@@ -368,7 +368,56 @@ public class DataResidencyPipelineBehaviorTests
     #region NoCrossBorderTransfer Attribute
 
     [Fact]
-    public async Task Handle_NoCrossBorderAttribute_LogsAndProceeds()
+    public async Task Handle_NoCrossBorderAttribute_InHomeRegion_Proceeds()
+    {
+        // Arrange
+        var sut = CreateBehavior<NoCrossCommand>(
+            o =>
+            {
+                o.EnforcementMode = DataResidencyEnforcementMode.Block;
+                o.DefaultRegion = GermanyRegion;
+            });
+        var nextStepCalled = false;
+
+        // Act
+        var result = await sut.Handle(
+            new NoCrossCommand(),
+            RequestContext.CreateForTest(),
+            NextStep(() => nextStepCalled = true),
+            CancellationToken.None);
+
+        // Assert
+        result.IsRight.ShouldBeTrue();
+        nextStepCalled.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Handle_NoCrossBorderAttribute_OutsideHomeRegion_BlockMode_DeniesWithRegionNotAllowed()
+    {
+        // Arrange: a stored policy that allows the current region (the default mock) cannot relax it
+        var sut = CreateBehavior<NoCrossCommand>(
+            o =>
+            {
+                o.EnforcementMode = DataResidencyEnforcementMode.Block;
+                o.DefaultRegion = UsRegion;
+            });
+        var nextStepCalled = false;
+
+        // Act
+        var result = await sut.Handle(
+            new NoCrossCommand(),
+            RequestContext.CreateForTest(),
+            NextStep(() => nextStepCalled = true),
+            CancellationToken.None);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(DataResidencyErrors.RegionNotAllowedCode);
+        nextStepCalled.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Handle_NoCrossBorderAttribute_NoHomeRegionConfigured_BlockMode_Denies()
     {
         // Arrange
         var sut = CreateBehavior<NoCrossCommand>(
@@ -383,8 +432,200 @@ public class DataResidencyPipelineBehaviorTests
             CancellationToken.None);
 
         // Assert
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(DataResidencyErrors.RegionNotAllowedCode);
+        nextStepCalled.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Handle_NoCrossBorderAttributeWithoutDataResidency_WithoutStoredPolicy_StillDenies()
+    {
+        // Arrange: the policy lookup fails (no stored policy); the attribute decides on its own
+        _residencyPolicyService.IsAllowedAsync(
+                Arg.Any<string>(), Arg.Any<Region>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult<Either<EncinaError, bool>>(
+                DataResidencyErrors.PolicyNotFound("classified")));
+        var sut = CreateBehavior<NoCrossCommand>(
+            o =>
+            {
+                o.EnforcementMode = DataResidencyEnforcementMode.Block;
+                o.DefaultRegion = UsRegion;
+            });
+
+        // Act
+        var result = await sut.Handle(
+            new NoCrossCommand(), RequestContext.CreateForTest(), NextStep(), CancellationToken.None);
+
+        // Assert
+        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(DataResidencyErrors.RegionNotAllowedCode);
+    }
+
+    [Fact]
+    public async Task Handle_NoCrossBorderAttribute_OutsideHomeRegion_WarnMode_StillDenies()
+    {
+        // Arrange: Warn mode must not soften the home-region check
+        var sut = CreateBehavior<NoCrossCommand>(
+            o =>
+            {
+                o.EnforcementMode = DataResidencyEnforcementMode.Warn;
+                o.DefaultRegion = UsRegion;
+            });
+        var nextStepCalled = false;
+
+        // Act
+        var result = await sut.Handle(
+            new NoCrossCommand(),
+            RequestContext.CreateForTest(),
+            NextStep(() => nextStepCalled = true),
+            CancellationToken.None);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(DataResidencyErrors.RegionNotAllowedCode);
+        nextStepCalled.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Handle_NoCrossBorderAttribute_NoHomeRegionConfigured_WarnMode_StillDenies()
+    {
+        // Arrange
+        var sut = CreateBehavior<NoCrossCommand>(
+            o => o.EnforcementMode = DataResidencyEnforcementMode.Warn);
+        var nextStepCalled = false;
+
+        // Act
+        var result = await sut.Handle(
+            new NoCrossCommand(),
+            RequestContext.CreateForTest(),
+            NextStep(() => nextStepCalled = true),
+            CancellationToken.None);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        nextStepCalled.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Handle_NoCrossBorderAndDataResidency_OutsideHomeRegion_NeverAsksTheAllowingPolicy()
+    {
+        // Arrange: the stored policy would allow the region, but the home-region check comes first
+        _residencyPolicyService.IsAllowedAsync(
+                Arg.Any<string>(), Arg.Any<Region>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult<Either<EncinaError, bool>>(true));
+        var sut = CreateBehavior<NoCrossCategoryCommand>(
+            o =>
+            {
+                o.EnforcementMode = DataResidencyEnforcementMode.Block;
+                o.DefaultRegion = UsRegion;
+            });
+
+        // Act
+        var result = await sut.Handle(
+            new NoCrossCategoryCommand(), RequestContext.CreateForTest(), NextStep(), CancellationToken.None);
+
+        // Assert
+        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(DataResidencyErrors.RegionNotAllowedCode);
+        await _residencyPolicyService.DidNotReceive().IsAllowedAsync(
+            Arg.Any<string>(), Arg.Any<Region>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_NoCrossBorderAttribute_DisabledMode_PassesThroughWithoutAnyLookup()
+    {
+        // Arrange: Disabled switches the whole behavior off, even for a marked request
+        var sut = CreateBehavior<NoCrossCommand>(
+            o =>
+            {
+                o.EnforcementMode = DataResidencyEnforcementMode.Disabled;
+                o.DefaultRegion = UsRegion;
+            });
+        var nextStepCalled = false;
+
+        // Act
+        var result = await sut.Handle(
+            new NoCrossCommand(),
+            RequestContext.CreateForTest(),
+            NextStep(() => nextStepCalled = true),
+            CancellationToken.None);
+
+        // Assert
         result.IsRight.ShouldBeTrue();
         nextStepCalled.ShouldBeTrue();
+        await _regionContextProvider.DidNotReceive()
+            .GetCurrentRegionAsync(Arg.Any<CancellationToken>());
+        await _residencyPolicyService.DidNotReceive().IsAllowedAsync(
+            Arg.Any<string>(), Arg.Any<Region>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_NoCrossBorderAttribute_DefaultProviderWithoutDefaultRegion_WarnMode_DoesNotRunTheHandler()
+    {
+        // Arrange: the out-of-the-box wiring (Warn mode, default provider, no DefaultRegion)
+        var options = Options.Create(new DataResidencyOptions { EnforcementMode = DataResidencyEnforcementMode.Warn });
+        var sut = new DataResidencyPipelineBehavior<NoCrossCommand, Unit>(
+            new DefaultRegionContextProvider(options, NullLogger<DefaultRegionContextProvider>.Instance),
+            _residencyPolicyService,
+            _transferValidator,
+            _dataLocationService,
+            _adequacyProvider,
+            _certificationResolver,
+            options,
+            TimeProvider.System,
+            NullLogger<DataResidencyPipelineBehavior<NoCrossCommand, Unit>>.Instance);
+        var nextStepCalled = false;
+
+        // Act
+        var result = await sut.Handle(
+            new NoCrossCommand(),
+            RequestContext.CreateForTest(),
+            NextStep(() => nextStepCalled = true),
+            CancellationToken.None);
+
+        // Assert: fails closed with the region-not-resolved error, like the Block path
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(DataResidencyErrors.RegionNotResolvedCode);
+        nextStepCalled.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Handle_NoCrossBorderAttribute_RegionNotResolved_BlockMode_Denies()
+    {
+        // Arrange
+        _regionContextProvider.GetCurrentRegionAsync(Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult<Either<EncinaError, Region>>(
+                DataResidencyErrors.RegionNotResolved("no context")));
+        var sut = CreateBehavior<NoCrossCommand>(
+            o =>
+            {
+                o.EnforcementMode = DataResidencyEnforcementMode.Block;
+                o.DefaultRegion = GermanyRegion;
+            });
+
+        // Act
+        var result = await sut.Handle(
+            new NoCrossCommand(), RequestContext.CreateForTest(), NextStep(), CancellationToken.None);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Handle_UnmarkedRequest_OutsideConfiguredDefaultRegion_IsNotAffected()
+    {
+        // Arrange
+        var sut = CreateBehavior<ResidencyCommand>(
+            o =>
+            {
+                o.EnforcementMode = DataResidencyEnforcementMode.Block;
+                o.DefaultRegion = UsRegion;
+            });
+
+        // Act
+        var result = await sut.Handle(
+            new ResidencyCommand(), RequestContext.CreateForTest(), NextStep(), CancellationToken.None);
+
+        // Assert
+        result.IsRight.ShouldBeTrue();
     }
 
     #endregion
@@ -475,7 +716,11 @@ public class DataResidencyPipelineBehaviorTests
     {
         // Arrange
         var sut = CreateBehavior<NoCrossCategoryCommand>(
-            o => o.EnforcementMode = DataResidencyEnforcementMode.Block);
+            o =>
+            {
+                o.EnforcementMode = DataResidencyEnforcementMode.Block;
+                o.DefaultRegion = GermanyRegion;
+            });
 
         // Act
         await sut.Handle(new NoCrossCategoryCommand(), RequestContext.CreateForTest(), NextStep(), CancellationToken.None);

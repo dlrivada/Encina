@@ -49,6 +49,12 @@ public sealed class DataResidencyOptions
     /// When <see cref="EnforcementMode"/> is <see cref="DataResidencyEnforcementMode.Block"/>,
     /// this value should be set to ensure region resolution always succeeds.
     /// </para>
+    /// <para>
+    /// It is also the home region of the deployment for <see cref="Attributes.NoCrossBorderTransferAttribute"/>:
+    /// a request marked with that attribute is denied when the current region is not this region, and
+    /// also when this value is not set. With the default region provider, which reports this value as the
+    /// current region, the check never denies while it is set.
+    /// </para>
     /// </remarks>
     public Region? DefaultRegion { get; set; }
 

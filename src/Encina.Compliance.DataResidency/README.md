@@ -14,7 +14,7 @@ GDPR Chapter V (Articles 44-49) data sovereignty and residency enforcement for E
 - **Fluent Policy Configuration** -- `AddPolicy()` builder API with `AllowEU()`, `AllowEEA()`, `AllowAdequate()`, `RequireAdequacyDecision()`
 - **Three Enforcement Modes** -- `Block` (reject), `Warn` (log and proceed), `Disabled` (no-op)
 - **Data Location Tracking** -- Record where data is stored for GDPR Article 30 compliance
-- **No-Cross-Border Attribute** -- `[NoCrossBorderTransfer]` for same-region-only processing
+- **No-Cross-Border Attribute** -- `[NoCrossBorderTransfer]` for home-region-only processing (`DefaultRegion`)
 - **Immutable Audit Trail** -- Every residency decision recorded via `IResidencyAuditStore`
 - **Railway Oriented Programming** -- All operations return `Either<EncinaError, T>`, no exceptions
 - **Full Observability** -- OpenTelemetry tracing, 7 counters, 2 histograms, 35 structured log events, health check
@@ -220,7 +220,7 @@ regionResult.Match(
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `DefaultRegion` | `Region?` | `null` | Default deployment region (fallback for region resolution) |
+| `DefaultRegion` | `Region?` | `null` | Default deployment region (fallback for region resolution); also the home region that `[NoCrossBorderTransfer]` requires |
 | `EnforcementMode` | `DataResidencyEnforcementMode` | `Warn` | How to handle residency violations |
 | `TrackDataLocations` | `bool` | `true` | Record data locations via `IDataLocationStore` |
 | `TrackAuditTrail` | `bool` | `true` | Record all residency decisions in audit store |

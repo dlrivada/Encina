@@ -210,6 +210,49 @@ public class DataResidencyPipelineBehaviorContractTests
     }
 
     // ================================================================
+    // Contract: [NoCrossBorderTransfer] allows only the home region (DefaultRegion), in every enforcement mode
+    // ================================================================
+
+    [Theory]
+    [InlineData(DataResidencyEnforcementMode.Block)]
+    [InlineData(DataResidencyEnforcementMode.Warn)]
+    public async Task Handle_NoCrossBorderRequest_OutsideHomeRegion_ShouldDenyInBlockAndWarnMode(
+        DataResidencyEnforcementMode mode)
+    {
+        var (sut, regionProvider, policyService) = CreateBehavior<MarkedRequest, DecoratedResponse>(
+            mode, RegionRegistry.DE);
+        regionProvider.GetCurrentRegionAsync(Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Region>(RegionRegistry.US));
+
+        var result = await sut.Handle(
+            new MarkedRequest(),
+            Substitute.For<IRequestContext>(),
+            () => ValueTask.FromResult<Either<EncinaError, DecoratedResponse>>(new DecoratedResponse()),
+            CancellationToken.None);
+
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(DataResidencyErrors.RegionNotAllowedCode);
+        await policyService.DidNotReceiveWithAnyArgs().IsAllowedAsync(default!, default!, default);
+    }
+
+    [Fact]
+    public async Task Handle_NoCrossBorderRequest_InHomeRegion_ShouldPassThrough()
+    {
+        var (sut, regionProvider, _) = CreateBehavior<MarkedRequest, DecoratedResponse>(
+            DataResidencyEnforcementMode.Block, RegionRegistry.DE);
+        regionProvider.GetCurrentRegionAsync(Arg.Any<CancellationToken>())
+            .Returns(Right<EncinaError, Region>(RegionRegistry.DE));
+
+        var result = await sut.Handle(
+            new MarkedRequest(),
+            Substitute.For<IRequestContext>(),
+            () => ValueTask.FromResult<Either<EncinaError, DecoratedResponse>>(new DecoratedResponse()),
+            CancellationToken.None);
+
+        result.IsRight.ShouldBeTrue();
+    }
+
+    // ================================================================
     // Helpers
     // ================================================================
 
@@ -217,7 +260,7 @@ public class DataResidencyPipelineBehaviorContractTests
         DataResidencyPipelineBehavior<TRequest, TResponse> Behavior,
         IRegionContextProvider RegionProvider,
         IResidencyPolicyService PolicyService)
-        CreateBehavior<TRequest, TResponse>(DataResidencyEnforcementMode mode)
+        CreateBehavior<TRequest, TResponse>(DataResidencyEnforcementMode mode, Region? homeRegion = null)
         where TRequest : IRequest<TResponse>
     {
         var regionProvider = Substitute.For<IRegionContextProvider>();
@@ -230,6 +273,7 @@ public class DataResidencyPipelineBehaviorContractTests
         var options = Options.Create(new DataResidencyOptions
         {
             EnforcementMode = mode,
+            DefaultRegion = homeRegion,
             TrackDataLocations = false
         });
 
@@ -257,6 +301,9 @@ public class DataResidencyPipelineBehaviorContractTests
 
     [DataResidency("DE")]
     private sealed record UncategorizedRequest : IRequest<DecoratedResponse>;
+
+    [NoCrossBorderTransfer(DataCategory = "classified")]
+    private sealed record MarkedRequest : IRequest<DecoratedResponse>;
 
     private sealed record DecoratedResponse;
 }

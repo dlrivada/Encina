@@ -89,13 +89,16 @@ Request → [DataResidencyPipelineBehavior] (pre-handler validation)
                  +-- Step 2: No [DataResidency] or [NoCrossBorderTransfer] attributes? → Skip
                  +-- Step 3: Resolve current region from IRegionContextProvider
                  |   +-- Failure + Block mode → Return error
-                 |   +-- Failure + Warn mode → Proceed without validation
-                 +-- Step 4: [DataResidency] → Check allowed regions via IDataResidencyPolicy
+                 |   +-- Failure + Warn mode → Proceed without validation, except a [NoCrossBorderTransfer] request: Return error (residency.region_not_resolved)
+                 +-- Step 4: [NoCrossBorderTransfer] → Current region must be the home region (DefaultRegion)
+                 |   +-- Not the home region, or no DefaultRegion configured → Return error (Block and Warn mode alike)
+                 |   +-- Same check before any policy lookup: no stored policy can relax it
+                 |   +-- Disabled mode never gets here: Step 1 already skipped the whole behavior
+                 +-- Step 5: [DataResidency] → Check allowed regions via IDataResidencyPolicy
                  |   +-- Region not allowed + Block → Return error
                  |   +-- RequireAdequacyDecision=true → ask IRecipientCertificationResolver
                  |   |   for a partial-adequacy region (US, CA), then IAdequacyDecisionProvider
                  |   +-- Adequacy required but missing or not certified + Block → Return error
-                 +-- Step 5: [NoCrossBorderTransfer] → Record constraint in audit trail
                  +-- Step 6: Call next handler
                  +-- Step 7: Record data location (on success, if TrackDataLocations enabled)
                  +-- Step 8: Record outcome audit entry (if TrackAuditTrail enabled)
@@ -252,7 +255,7 @@ The attribute is applied to the **request type** (not the response) and is evalu
 
 ## NoCrossBorderTransfer Attribute
 
-The `[NoCrossBorderTransfer]` attribute declares that data processed by a request must remain in the current processing region with no cross-border transfer permitted:
+The `[NoCrossBorderTransfer]` attribute declares that a request may run only in the home region of the deployment, `DataResidencyOptions.DefaultRegion`:
 
 ```csharp
 // Strict no-transfer policy for classified data
@@ -272,6 +275,16 @@ public record UpdateLocalHealthRecordCommand(string PatientId) : ICommand;
 | `Reason` | `string?` | `null` | Documents the legal or business justification for prohibiting cross-border transfers (Article 5(2) accountability) |
 
 This attribute enforces a blanket prohibition on cross-border transfers -- the strictest level of data sovereignty enforcement. It is suitable for highly sensitive data categories where ANY transfer is prohibited regardless of adequacy decisions, SCCs, or other transfer mechanisms.
+
+How it is enforced:
+
+- The request is denied with error code `residency.region_not_allowed` when the current region is not `DataResidencyOptions.DefaultRegion`, and also when no `DefaultRegion` is configured (the check fails closed).
+- The attribute works without `[DataResidency]` and without a stored policy. The home-region check runs before any policy check, so a later policy change cannot relax it.
+- `DefaultRegionRouter` applies the same rule, also to requests that have no `[DataResidency]`. The router does not read `EnforcementMode`: it denies in every mode.
+- This check ignores the difference between `Block` and `Warn`: the pipeline behavior denies in both modes, and `Warn` does not soften it. When `IRegionContextProvider` cannot resolve the region, a `[NoCrossBorderTransfer]` request is also denied in both modes, with `residency.region_not_resolved` (Step 3); requests without the attribute keep the usual behavior (`Warn` proceeds without validation, `Block` denies). Only `Disabled` checks nothing, because it switches the whole behavior off. The router likewise denies in every mode.
+- Limit: the default `IRegionContextProvider` (`DefaultRegionContextProvider`) reports `DataResidencyOptions.DefaultRegion` itself as the current region. With `DefaultRegion` set and the default provider, the home-region check therefore never denies. It denies only with a custom provider that resolves another region, or none. With no `DefaultRegion` and the default provider, every `[NoCrossBorderTransfer]` request is denied (region not resolved).
+- `DefaultRegion` has a double role: it is the fallback deployment region and the home region this attribute requires. A home region per tenant is not supported.
+- Limit: the attribute decides where the request may run. It does not stop the handler's own code from calling a service in another region.
 
 ---
 
@@ -623,7 +636,7 @@ services.AddEncinaDataResidency(options =>
 
 | Property | Type | Default | Description |
 |----------|------|---------|-------------|
-| `DefaultRegion` | `Region?` | `null` | Fallback region when `IRegionContextProvider` cannot resolve the current region |
+| `DefaultRegion` | `Region?` | `null` | Fallback region when `IRegionContextProvider` cannot resolve the current region; also the home region of the deployment that `[NoCrossBorderTransfer]` requires (a request with that attribute is denied in any other region, and when this is not set). The default `DefaultRegionContextProvider` reports this value as the current region, so with it the home-region check never denies |
 | `EnforcementMode` | `DataResidencyEnforcementMode` | `Warn` | Pipeline behavior enforcement mode (Block / Warn / Disabled) |
 | `TrackDataLocations` | `bool` | `true` | Record where data is stored via `IDataLocationStore` (Article 30) |
 | `TrackAuditTrail` | `bool` | `true` | Record audit trail entries for accountability (Article 5(2)) |
@@ -653,6 +666,8 @@ options.EnforcementMode = DataResidencyEnforcementMode.Warn;
 // Development: skip entirely
 options.EnforcementMode = DataResidencyEnforcementMode.Disabled;
 ```
+
+Exception: the home-region check of `[NoCrossBorderTransfer]` denies in `Block` and in `Warn` mode alike, also when the region cannot be resolved (`residency.region_not_resolved`); `Warn` does not log and proceed for it. Only `Disabled` skips it. See [NoCrossBorderTransfer Attribute](#nocrossbordertransfer-attribute).
 
 ---
 
@@ -929,6 +944,9 @@ Residency validation (Steps 1-5) runs **before** the handler executes. If the re
 
 **Q: What happens if no `[DataResidency]` or `[NoCrossBorderTransfer]` attribute is present?**
 The pipeline behavior skips all residency checks with zero overhead. Attribute presence is resolved once per closed generic type via `static readonly` fields.
+
+**Q: What does `[NoCrossBorderTransfer]` do when the request has no `[DataResidency]` attribute or no stored policy?**
+It is still enforced. The pipeline denies the request with `residency.region_not_allowed` when the current region is not `DataResidencyOptions.DefaultRegion`, or when no `DefaultRegion` is configured. The home-region check runs before any policy check, so a policy change cannot relax it. It denies in both `Block` and `Warn` mode, also when the region cannot be resolved (`residency.region_not_resolved`, Step 3); only in `Disabled` mode is nothing checked. With the default region provider and `DefaultRegion` set, the check never denies (see the limit under [NoCrossBorderTransfer Attribute](#nocrossbordertransfer-attribute)).
 
 **Q: How does the pipeline resolve the entity ID for data location tracking?**
 The behavior looks for a public readable property named `EntityId` (preferred) or `Id` (fallback) on the response type, using case-insensitive matching. If neither property exists, data location tracking is silently skipped for that response.

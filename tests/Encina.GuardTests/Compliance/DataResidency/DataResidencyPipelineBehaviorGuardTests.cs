@@ -1,5 +1,7 @@
 using Encina.Compliance.DataResidency;
 using Encina.Compliance.DataResidency.Abstractions;
+using Encina.Compliance.DataResidency.Attributes;
+using Encina.Compliance.DataResidency.Model;
 
 using LanguageExt;
 
@@ -7,6 +9,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 using NSubstitute;
+
+#pragma warning disable CA2012 // Use ValueTasks correctly (NSubstitute setup)
 
 namespace Encina.GuardTests.Compliance.DataResidency;
 
@@ -121,6 +125,77 @@ public class DataResidencyPipelineBehaviorGuardTests
 
         await Should.ThrowAsync<ArgumentNullException>(act);
     }
+
+    [Fact]
+    public async Task Handle_MarkedRequestOutsideTheHomeRegion_InWarnMode_DeniesWithoutCallingNext()
+    {
+        var sut = CreateMarkedBehavior(RegionRegistry.US, RegionRegistry.DE);
+        var nextCalled = false;
+
+        var result = await sut.Handle(
+            new MarkedCommand(),
+            Substitute.For<IRequestContext>(),
+            () =>
+            {
+                nextCalled = true;
+                return ValueTask.FromResult<Either<EncinaError, Unit>>(Unit.Default);
+            },
+            CancellationToken.None);
+
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(DataResidencyErrors.RegionNotAllowedCode);
+        nextCalled.ShouldBeFalse();
+        await _policyService.DidNotReceiveWithAnyArgs().IsAllowedAsync(default!, default!, default);
+    }
+
+    [Fact]
+    public async Task Handle_MarkedRequestWithNoHomeRegion_DeniesWithoutCallingNext()
+    {
+        var sut = CreateMarkedBehavior(null, RegionRegistry.DE);
+
+        var result = await sut.Handle(
+            new MarkedCommand(),
+            Substitute.For<IRequestContext>(),
+            () => ValueTask.FromResult<Either<EncinaError, Unit>>(Unit.Default),
+            CancellationToken.None);
+
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(DataResidencyErrors.RegionNotAllowedCode);
+    }
+
+    [Fact]
+    public async Task Handle_MarkedRequestInTheHomeRegion_CallsNext()
+    {
+        var sut = CreateMarkedBehavior(RegionRegistry.DE, RegionRegistry.DE);
+
+        var result = await sut.Handle(
+            new MarkedCommand(),
+            Substitute.For<IRequestContext>(),
+            () => ValueTask.FromResult<Either<EncinaError, Unit>>(Unit.Default),
+            CancellationToken.None);
+
+        result.IsRight.ShouldBeTrue();
+    }
+
+    private DataResidencyPipelineBehavior<MarkedCommand, Unit> CreateMarkedBehavior(Region? home, Region current)
+    {
+        _regionCtx.GetCurrentRegionAsync(Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<Either<EncinaError, Region>>(current));
+
+        return new DataResidencyPipelineBehavior<MarkedCommand, Unit>(
+            _regionCtx, _policyService, _transferValidator, _locationService, _adequacyProvider, _certificationResolver,
+            Options.Create(new DataResidencyOptions
+            {
+                EnforcementMode = DataResidencyEnforcementMode.Warn,
+                DefaultRegion = home,
+                TrackDataLocations = false
+            }),
+            _timeProvider,
+            NullLoggerFactory.Instance.CreateLogger<DataResidencyPipelineBehavior<MarkedCommand, Unit>>());
+    }
+
+    [NoCrossBorderTransfer(DataCategory = "classified")]
+    private sealed record MarkedCommand : IRequest<Unit>;
 
     #endregion
 }
