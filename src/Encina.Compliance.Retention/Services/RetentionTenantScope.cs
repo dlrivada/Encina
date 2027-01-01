@@ -4,12 +4,14 @@ using System.Runtime.CompilerServices;
 using Encina.Compliance.Retention.Diagnostics;
 using Encina.Tenancy;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Encina.Compliance.Retention.Services;
 
 /// <summary>
-/// Resolves the tenant a retention policy operation runs under.
+/// The tenant rules of retention, shared by the policy service, the pipeline behavior and the startup
+/// seeding services.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -26,7 +28,8 @@ namespace Encina.Compliance.Retention.Services;
 /// <para>
 /// <see cref="RetentionOptions.RequireTenantContext"/> decides whether a missing tenant is refused:
 /// its default (<c>null</c>) refuses when multi-tenancy is registered; an explicit <c>false</c> in a
-/// multi-tenant application is an opt-out logged at construction.
+/// multi-tenant application is an opt-out logged once per options instance, by whichever component
+/// first evaluates the scope.
 /// </para>
 /// </remarks>
 internal sealed class RetentionTenantScope
@@ -82,6 +85,28 @@ internal sealed class RetentionTenantScope
         {
             logger.RetentionTenantEnforcementOptedOut();
         }
+    }
+
+    /// <summary>
+    /// Whether startup seeding must create nothing: a tenant is required (see the type remarks) and there
+    /// is no tenant at startup. Logs the explicit opt-out (see <see cref="LogOptOutOnce"/>).
+    /// </summary>
+    /// <param name="options">The module options.</param>
+    /// <param name="services">The services of the seeding scope, used to detect multi-tenancy.</param>
+    /// <param name="logger">The logger of the seeding service.</param>
+    /// <returns><c>true</c> when seeding must be skipped.</returns>
+    public static bool SkipsSeeding(RetentionOptions options, IServiceProvider services, ILogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(logger);
+
+        var isMultiTenantApplication =
+            services.GetService<MultiTenancyMarker>() is not null || services.GetService<ITenantProvider>() is not null;
+
+        LogOptOutOnce(options, isMultiTenantApplication, logger);
+
+        return IsTenantContextRequired(options, isMultiTenantApplication);
     }
 
     /// <summary>

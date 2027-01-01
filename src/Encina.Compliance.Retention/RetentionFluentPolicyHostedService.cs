@@ -1,6 +1,7 @@
 using Encina.Compliance.Retention.Abstractions;
 using Encina.Compliance.Retention.Diagnostics;
 using Encina.Compliance.Retention.Model;
+using Encina.Compliance.Retention.Services;
 using Encina.Diagnostics;
 
 using LanguageExt;
@@ -8,6 +9,7 @@ using LanguageExt;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Encina.Compliance.Retention;
 
@@ -15,35 +17,62 @@ namespace Encina.Compliance.Retention;
 /// Hosted service that creates fluent-configured retention policies in the store at startup.
 /// </summary>
 /// <remarks>
-/// This service is only registered when fluent policies are configured via
-/// <see cref="RetentionOptions.AddPolicy"/> and auto-registration from attributes is disabled.
+/// This service is registered when auto-registration from attributes is disabled and fluent
+/// policies are configured via <see cref="RetentionOptions.AddPolicy"/>.
 /// When auto-registration is enabled, the <see cref="RetentionAutoRegistrationHostedService"/>
 /// handles both attribute-discovered and fluent-configured policies.
+/// <para>
+/// When a tenant is required (multi-tenancy is in use and <see cref="RetentionOptions.RequireTenantContext"/>
+/// is not <c>false</c>) nothing is looked up or created, because there is no tenant at startup; one warning
+/// names the categories to create per tenant.
+/// </para>
 /// </remarks>
 internal sealed class RetentionFluentPolicyHostedService : IHostedService
 {
     private readonly RetentionFluentPolicyDescriptor _descriptor;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<RetentionFluentPolicyHostedService> _logger;
+    private readonly RetentionOptions _options;
 
     public RetentionFluentPolicyHostedService(
         RetentionFluentPolicyDescriptor descriptor,
         IServiceScopeFactory scopeFactory,
-        ILogger<RetentionFluentPolicyHostedService> logger)
+        ILogger<RetentionFluentPolicyHostedService> logger,
+        IOptions<RetentionOptions>? options = null)
     {
         _descriptor = descriptor;
         _scopeFactory = scopeFactory;
         _logger = logger;
+
+        // Without options the defaults apply, which require a tenant under multi-tenancy.
+        _options = options?.Value ?? new RetentionOptions();
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        await using var scope = _scopeFactory.CreateAsyncScope();
+
+        // Evaluated before looking at the policies, so the explicit opt-out is logged at every startup.
+        var skipsSeeding = RetentionTenantScope.SkipsSeeding(_options, scope.ServiceProvider, _logger);
+
         if (_descriptor.Policies.Count == 0)
         {
             return;
         }
 
-        await using var scope = _scopeFactory.CreateAsyncScope();
+        if (skipsSeeding)
+        {
+            // The same category configured twice is one policy to create.
+            var categories = _descriptor.Policies
+                .Select(p => p.DataCategory)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            _logger.RetentionSeedingSkippedUnderTenancy(
+                nameof(RetentionFluentPolicyHostedService), categories.Count, string.Join(", ", categories));
+            return;
+        }
+
         var policyService = scope.ServiceProvider.GetRequiredService<IRetentionPolicyService>();
         var policiesCreated = 0;
 
@@ -120,6 +149,44 @@ internal sealed class RetentionFluentPolicyHostedService : IHostedService
             _logger.RetentionAutoRegistrationPolicyFailed(descriptor.DataCategory, ex.ForLogging());
             return false;
         }
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
+/// <summary>
+/// Hosted service that logs the explicit tenancy opt-out at startup when no seeding service is registered.
+/// </summary>
+/// <remarks>
+/// It only evaluates <see cref="RetentionTenantScope.SkipsSeeding"/> (which logs the opt-out once per options
+/// instance). It creates no policy and registers no policy descriptor, so it cannot change what the seeding
+/// service of another <c>AddEncinaRetention</c> call stores.
+/// </remarks>
+internal sealed class RetentionTenantOptOutHostedService : IHostedService
+{
+    private readonly IServiceScopeFactory _scopeFactory;
+    private readonly ILogger<RetentionTenantOptOutHostedService> _logger;
+    private readonly RetentionOptions _options;
+
+    public RetentionTenantOptOutHostedService(
+        IOptions<RetentionOptions> options,
+        IServiceScopeFactory scopeFactory,
+        ILogger<RetentionTenantOptOutHostedService> logger)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(scopeFactory);
+        ArgumentNullException.ThrowIfNull(logger);
+
+        _options = options.Value;
+        _scopeFactory = scopeFactory;
+        _logger = logger;
+    }
+
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = _scopeFactory.CreateAsyncScope();
+
+        _ = RetentionTenantScope.SkipsSeeding(_options, scope.ServiceProvider, _logger);
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

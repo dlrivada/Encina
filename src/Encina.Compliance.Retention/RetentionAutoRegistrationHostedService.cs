@@ -3,6 +3,7 @@ using System.Reflection;
 using Encina.Compliance.Retention.Abstractions;
 using Encina.Compliance.Retention.Diagnostics;
 using Encina.Compliance.Retention.Model;
+using Encina.Compliance.Retention.Services;
 using Encina.Diagnostics;
 
 using LanguageExt;
@@ -30,6 +31,11 @@ namespace Encina.Compliance.Retention;
 /// for all categories of personal data. This auto-registration ensures that attribute-based
 /// retention declarations are reflected in the event-sourced policy aggregates.
 /// </para>
+/// <para>
+/// When a tenant is required (multi-tenancy is in use and <see cref="RetentionOptions.RequireTenantContext"/>
+/// is not <c>false</c>) nothing is looked up or created, because there is no tenant at startup; one warning
+/// names the categories to create per tenant.
+/// </para>
 /// </remarks>
 internal sealed class RetentionAutoRegistrationHostedService : IHostedService
 {
@@ -55,52 +61,93 @@ internal sealed class RetentionAutoRegistrationHostedService : IHostedService
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        var hasAttributeWork = _options.AutoRegisterFromAttributes && _descriptor.Assemblies.Count > 0;
-        var hasFluentWork = _fluentDescriptor is { Policies.Count: > 0 };
+        // Evaluated before looking at the policies, so the explicit opt-out is logged at every startup.
+        var skipsSeeding = await SkipsSeedingAsync().ConfigureAwait(false);
 
-        if (!hasAttributeWork && !hasFluentWork)
+        if (!HasConfiguredWork())
         {
             _logger.RetentionAutoRegistrationSkipped();
             return;
         }
 
-        var discoveredPolicies = hasAttributeWork
-            ? DiscoverRetentionPolicies(_descriptor.Assemblies)
-            : [];
-
-        // Merge fluent-configured policies
-        if (hasFluentWork)
-        {
-            foreach (var fluentPolicy in _fluentDescriptor!.Policies)
-            {
-                var existing = discoveredPolicies.Find(p =>
-                    string.Equals(p.DataCategory, fluentPolicy.DataCategory, StringComparison.OrdinalIgnoreCase));
-
-                if (existing is null)
-                {
-                    discoveredPolicies.Add(new DiscoveredRetentionPolicy(
-                        fluentPolicy.DataCategory,
-                        fluentPolicy.RetentionPeriod,
-                        fluentPolicy.AutoDelete,
-                        fluentPolicy.Reason ?? fluentPolicy.LegalBasis ?? "Configured via AddPolicy() fluent API",
-                        "FluentConfiguration"));
-                }
-            }
-        }
-
-        if (discoveredPolicies.Count == 0)
-        {
-            _logger.RetentionAutoRegistrationCompleted(0, _descriptor.Assemblies.Count);
-            return;
-        }
-
-        var policiesCreated = await CreatePoliciesAsync(discoveredPolicies, cancellationToken)
+        var policiesCreated = await SeedAsync(CollectPolicies(), skipsSeeding, cancellationToken)
             .ConfigureAwait(false);
 
-        _logger.RetentionAutoRegistrationCompleted(policiesCreated, _descriptor.Assemblies.Count);
+        // Null when seeding was skipped under multi-tenancy, which has its own warning.
+        if (policiesCreated is int created)
+        {
+            _logger.RetentionAutoRegistrationCompleted(created, _descriptor.Assemblies.Count);
+        }
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    private bool HasAttributeWork => _options.AutoRegisterFromAttributes && _descriptor.Assemblies.Count > 0;
+
+    private bool HasConfiguredWork() => HasAttributeWork || _fluentDescriptor is { Policies.Count: > 0 };
+
+    /// <summary>The attribute policies plus the fluent ones.</summary>
+    private List<DiscoveredRetentionPolicy> CollectPolicies()
+    {
+        var policies = HasAttributeWork ? DiscoverRetentionPolicies(_descriptor.Assemblies) : [];
+        MergeFluentPolicies(policies, _fluentDescriptor?.Policies ?? []);
+        return policies;
+    }
+
+    /// <summary>Creates the missing policies.</summary>
+    /// <returns>The number created, or <c>null</c> when seeding was skipped under multi-tenancy.</returns>
+    private async Task<int?> SeedAsync(
+        List<DiscoveredRetentionPolicy> policies,
+        bool skipsSeeding,
+        CancellationToken cancellationToken)
+    {
+        if (policies.Count == 0)
+        {
+            return 0;
+        }
+
+        if (skipsSeeding)
+        {
+            // One policy per category: both the attribute scan and the fluent merge ignore case.
+            _logger.RetentionSeedingSkippedUnderTenancy(
+                nameof(RetentionAutoRegistrationHostedService),
+                policies.Count,
+                string.Join(", ", policies.Select(p => p.DataCategory)));
+            return null;
+        }
+
+        return await CreatePoliciesAsync(policies, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Adds the fluent policies whose category no attribute declares.</summary>
+    private static void MergeFluentPolicies(
+        List<DiscoveredRetentionPolicy> discoveredPolicies,
+        IReadOnlyList<RetentionPolicyDescriptor> fluentPolicies)
+    {
+        foreach (var fluentPolicy in fluentPolicies)
+        {
+            var existing = discoveredPolicies.Find(p =>
+                string.Equals(p.DataCategory, fluentPolicy.DataCategory, StringComparison.OrdinalIgnoreCase));
+
+            if (existing is null)
+            {
+                discoveredPolicies.Add(new DiscoveredRetentionPolicy(
+                    fluentPolicy.DataCategory,
+                    fluentPolicy.RetentionPeriod,
+                    fluentPolicy.AutoDelete,
+                    fluentPolicy.Reason ?? fluentPolicy.LegalBasis ?? "Configured via AddPolicy() fluent API",
+                    "FluentConfiguration"));
+            }
+        }
+    }
+
+    /// <summary>See <see cref="RetentionTenantScope.SkipsSeeding"/>.</summary>
+    private async Task<bool> SkipsSeedingAsync()
+    {
+        await using var scope = _scopeFactory.CreateAsyncScope();
+
+        return RetentionTenantScope.SkipsSeeding(_options, scope.ServiceProvider, _logger);
+    }
 
     /// <summary>
     /// Scans assemblies for types and properties decorated with <see cref="RetentionPeriodAttribute"/>
