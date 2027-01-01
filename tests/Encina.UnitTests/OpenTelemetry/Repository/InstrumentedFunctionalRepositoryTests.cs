@@ -160,6 +160,17 @@ public sealed class InstrumentedFunctionalRepositoryTests
         public override System.Linq.Expressions.Expression<Func<TestEntity, bool>> ToExpression() => _ => true;
     }
 
+    private sealed class PagedSpec : IPagedSpecification<TestEntity>
+    {
+        public PaginationOptions Pagination { get; } = new(1, 20);
+
+        public System.Linq.Expressions.Expression<Func<TestEntity, bool>> ToExpression() => _ => true;
+
+        public Func<TestEntity, bool> ToFunc() => _ => true;
+
+        public bool IsSatisfiedBy(TestEntity entity) => true;
+    }
+
     private static StubFunctionalRepository CreateSucceedingInner()
     {
         var entity = new TestEntity { Id = Guid.NewGuid(), Name = "patient-secret-name" };
@@ -224,7 +235,7 @@ public sealed class InstrumentedFunctionalRepositoryTests
         var spec = new AllSpecification();
         var paging = new PaginationOptions(1, 20);
 
-        await (call switch
+        Task invocation = call switch
         {
             nameof(IFunctionalRepository<TestEntity, Guid>.GetByIdAsync) => sut.GetByIdAsync(entity.Id),
             "List" => sut.ListAsync(),
@@ -236,7 +247,7 @@ public sealed class InstrumentedFunctionalRepositoryTests
             "Any" => sut.AnyAsync(),
             "GetPaged" => sut.GetPagedAsync(paging),
             "GetPagedSpec" => sut.GetPagedAsync(spec, paging),
-            "GetPagedPagedSpec" => sut.GetPagedAsync(NSubstitute.Substitute.For<IPagedSpecification<TestEntity>>()),
+            "GetPagedPagedSpec" => sut.GetPagedAsync(new PagedSpec()),
             "Add" => sut.AddAsync(entity),
             "Update" => sut.UpdateAsync(entity),
             "DeleteById" => sut.DeleteAsync(entity.Id),
@@ -245,7 +256,8 @@ public sealed class InstrumentedFunctionalRepositoryTests
             "UpdateRange" => sut.UpdateRangeAsync([entity]),
             "DeleteRange" => sut.DeleteRangeAsync(spec),
             _ => sut.UpdateImmutableAsync(entity)
-        });
+        };
+        await invocation;
 
         var span = stopped.ShouldHaveSingleItem();
         span.OperationName.ShouldBe($"encina.repository.{expectedOperation}");

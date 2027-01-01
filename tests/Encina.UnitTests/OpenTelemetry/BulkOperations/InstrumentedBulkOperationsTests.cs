@@ -144,14 +144,15 @@ public sealed class InstrumentedBulkOperationsTests
         var sut = new InstrumentedBulkOperations<TestEntity>(inner, "test-provider");
         TestEntity[] entities = [new TestEntity()];
 
-        await (call switch
+        Task invocation = call switch
         {
             "BulkInsert" => sut.BulkInsertAsync(entities),
             "BulkUpdate" => sut.BulkUpdateAsync(entities),
             "BulkDelete" => sut.BulkDeleteAsync(entities),
             "BulkMerge" => sut.BulkMergeAsync(entities),
             _ => sut.BulkReadAsync([Guid.NewGuid()])
-        });
+        };
+        await invocation;
 
         var span = stopped.ShouldHaveSingleItem();
         span.OperationName.ShouldBe($"encina.bulk.{expectedOperation}");
