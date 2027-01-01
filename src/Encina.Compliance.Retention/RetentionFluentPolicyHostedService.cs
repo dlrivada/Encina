@@ -24,7 +24,7 @@ namespace Encina.Compliance.Retention;
 /// <para>
 /// When a tenant is required (multi-tenancy is in use and <see cref="RetentionOptions.RequireTenantContext"/>
 /// is not <c>false</c>) nothing is looked up or created, because there is no tenant at startup; one warning
-/// reports how many policies to create per tenant.
+/// names the categories to create per tenant.
 /// </para>
 /// </remarks>
 internal sealed class RetentionFluentPolicyHostedService : IHostedService

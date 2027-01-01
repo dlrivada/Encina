@@ -416,6 +416,7 @@ public sealed class ServiceCollectionExtensionsTests
 
         services.AddEncinaRetention(options =>
         {
+            options.EnableAutomaticEnforcement = false;
             options.AutoRegisterFromAttributes = true;
             options.AssembliesToScan.Add(typeof(ServiceCollectionExtensionsTests).Assembly);
             options.AddPolicy("two-calls-category", policy => policy.RetainForDays(30));
