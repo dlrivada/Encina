@@ -31,7 +31,7 @@ One replacement per inventory row. "Files" is the number of `src/` files that ma
 | Symbol (pattern) | Files | Replacement |
 | --- | --- | --- |
 | `Either<EncinaError, T>` (`Either<`) | 836 | `Result<T>`, namespace `Encina`, folder `src/Encina/Results/` (register D4). Streams: `IAsyncEnumerable<Either<EncinaError, TItem>>` becomes `IAsyncEnumerable<Result<TItem>>` (D18). |
-| `Option<T>` (`Option<`) | 138 | `T?`. The site review found no case for an Encina `Option<T>`; one method is an open question. See [section 2.1](#21-option). |
+| `Option<T>` (`Option<`) | 138 | `T?`. The site review found no case for an Encina `Option<T>`. See [section 2.1](#21-option). |
 | `Unit`, `unit` (`\bUnit\b`, `\bunit\b`) | 438, 207 | `Result<Unit>` with an Encina `readonly struct Unit` and `Unit.Default` (D7). `unit` becomes `Unit.Default`. |
 | `Prelude`, `using static LanguageExt.Prelude`, `using LanguageExt;` (`Prelude`, `using static LanguageExt`, `using LanguageExt;`) | 320, 312, 854 | Removed. There is no Encina Prelude-style helper class (D9). `Right(x)` becomes `return x;`; `Left(e)` becomes `return e;`. |
 | `Left(` / `Right(` | 406 | The same two rules: `return error;` and `return value;`. Named `Match` arguments `Left:` and `Right:` are handled in the next row. |
@@ -55,19 +55,39 @@ Member-access occurrence census (all hits, `git grep -h -o -E "\.(names)\b"` ove
 
 ### 2.1 Option
 
-The default replacement is the nullable type (D8, [maintainer decision](https://github.com/dlrivada/Encina/issues/4228#issuecomment-7216812394)): `Option<string>` becomes `string?`, and a value type uses `Nullable<T>` (the private `Option<DateTime>` members of `DeadLetterOrchestrator.cs` become `DateTime?`). An Encina `Option<T>` exists only if a review justifies one at a named site.
+The default replacement is the nullable type (D8, [maintainer decision](https://github.com/dlrivada/Encina/issues/4228#issuecomment-7216812394)): `Option<string>` becomes `string?`, and a value type becomes `Nullable<T>`. An Encina `Option<T>` exists only if a review justifies one at a named site.
 
-The site-by-site review ([#6003](https://github.com/dlrivada/Encina/issues/6003)) justifies no Encina `Option<T>`. 33 generic occurrences become `T?`, 2 are in methods that D11 deletes, and 3, all in `DomainBuilder<T, TBuilder>.TryBuild`, wait for the [open question](#open-question-trybuild) below.
+The site-by-site review ([#6003](https://github.com/dlrivada/Encina/issues/6003)) justifies no Encina `Option<T>`. 33 generic occurrences become `T?` and 11 are in helpers that are [deleted](#deleted-helpers). D8 is complete.
 
-The figures and line numbers in this section were measured on `origin/main` at `0d7af039b` (the rest of the page uses `c226e3fa3`). The pattern `Option<` has 566 occurrences in 139 `src/` `.cs` files. Reproduce the generic count (38) with:
+The figures and line numbers in this section were measured on `origin/main` at `0d7af039b` (the rest of the page uses `c226e3fa3`). The pattern `Option<` has 566 occurrences in 139 `src/` `.cs` files.
+
+#### How the sites were found
+
+The search goes by the shape of the type argument, not by its name. This command lists every non-nested type argument of `Option<...>`:
 
 ```powershell
-git grep -h -o -E 'Option<(TEntity|T|TSelf)>' 0d7af039b -- 'src/*.cs' | Measure-Object
+git grep -h -o -E '\bOption<[^<>]+>' 0d7af039b -- 'src/*.cs' | Group-Object -NoElement
 ```
+
+Each argument that is a type parameter (`T`, `TDto`, `TEntity`, `TIntegration`, `TSelf`) was checked against the `where` clauses of its containing type or method, and each concrete type against its declaration. The nested arguments that the pattern skips, `Snapshot<TAggregate>` and `SagaStateSnapshot<TSagaData>`, are classes. Reproduce the generic count (44) with:
+
+```powershell
+git grep -h -o -E '\bOption<(T|TDto|TEntity|TIntegration|TSelf)>' 0d7af039b -- 'src/*.cs' | Measure-Object
+```
+
+#### Concrete value types
+
+A `T?` over a value type is `Nullable<T>`, so absence stays distinct from every value. The concrete LanguageExt value types (the `bool` and `int?` arguments are `System.CommandLine`, below) are:
+
+| Argument | Where | Becomes |
+| --- | --- | --- |
+| `DateTime` | private members of `DeadLetterOrchestrator.cs` | `DateTime?` |
+| `DateRange` (a `readonly struct`) | `DateRange.Intersect` in `DomainDsl.cs`:660, 663, 667 | `DateRange?` (`Nullable<DateRange>`) |
+| `(PolicySet Parent, Policy Policy)` (a tuple) | `PersistentPolicyAdministrationPoint.cs`:355, 505, 587, 601, 617 | `(PolicySet Parent, Policy Policy)?` (`Nullable<(PolicySet, Policy)>`) |
 
 #### Sites that are not LanguageExt
 
-Every `Option<string?>`, `Option<bool>` and `Option<int?>` occurrence is the `Option<T>` of `System.CommandLine` (`using System.CommandLine;`), not of LanguageExt. The conversion does not touch them and they are not part of the exception list.
+Every `Option<` in `src/Encina.Cli/` (23 occurrences) is the `Option<T>` of `System.CommandLine` (`using System.CommandLine;`), not of LanguageExt. The conversion does not touch them and they are not part of the exception list.
 
 | File in `src/Encina.Cli/Commands/` | Type | Lines | Occurrences |
 | --- | --- | --- | --- |
@@ -76,6 +96,8 @@ Every `Option<string?>`, `Option<bool>` and `Option<int?>` occurrence is the `Op
 | `GenerateCommand.cs` | `Option<bool>` | 404 | 1 |
 | `NewCommand.cs` | `Option<string?>` | 24, 29, 34, 39 | 4 |
 | `NewCommand.cs` | `Option<bool>` | 44 | 1 |
+| `GenerateCommand.cs` | `Option<string>` | 88, 134, 372 | 3 |
+| `GenerateCommand.cs` | `Option<string[]?>` | 378 | 1 |
 
 #### Generic LanguageExt sites
 
@@ -97,21 +119,28 @@ Every `Option<string?>`, `Option<bool>` and `Option<int?>` occurrence is the `Op
 | `Encina.Security.ABAC/Evaluation/XACMLPolicyDecisionPoint.cs`:238, 242 (`FindById`) | `T` | `class` | 3 | `T?`: a private helper that already holds the `T?` returned by `FirstOrDefault`. |
 | `Encina.Security.ABAC/Persistence/CachingPolicyStoreDecorator.cs`:302, 304, 354, 357 | `T` | `class` | 4 | `T?`: absence is never cached (see below). |
 | `Encina.DomainModeling/EitherExtensions.cs`:354 (`ToOption`), 370 (`ToEither`) | `T` | none | 2 | Deleted with the method (D11, [section 2.6](#26-encinadomainmodeling-eitherextensions)). |
-| `Encina.DomainModeling/DomainDsl.cs`:86, 89, 90 (`TryBuild`) | `T` | none | 3 | [Open question](#open-question-trybuild). |
+| `Encina.DomainModeling/DomainDsl.cs`:86, 89, 90 (`TryBuild`) | `T` | none | 3 | [Deleted](#deleted-helpers) (S-DomainModeling-01). |
+| `Encina.DomainModeling/ResultMapper.cs`:314, 320, 327, 328, 332 (`TryMap`) | `TDto` | none | 5 | [Deleted](#deleted-helpers) (S-DomainModeling-02). |
+| `Encina.DomainModeling/IntegrationEventExtensions.cs`:229 (`TryMapTo`) | `TIntegration` | `IIntegrationEvent` only, so a struct fits | 1 | [Deleted](#deleted-helpers) (S-DomainModeling-01). |
 
 Two sites need a note:
 
 - `CachingPolicyStoreDecorator`: a cached "absent" could differ from a missing cache entry, but this decorator never stores one. `CacheSomeResultAsync` writes only a `Some` value, and `TryReadCachedAsync` already returns `T?`, where `null` means a miss or a logged cache failure; both go to the inner store. The `T?` form keeps that behavior.
 - `ToOption` and `ToEither`: a `Select-String` for their calls over the `src/` and `tests/` `.cs` files finds no caller of `ToOption`, and one caller of the `Option` overload of `ToEither`, a guard test (`EitherExtensionsGuardTests.cs`:146). The other `ToEither` hits are unrelated methods (`ActivityResult<T>`, the FsCheck generator). Neither is the extension with a caller in `src/` that section 2.6 keeps.
 
-#### Open question: `TryBuild`
+#### Deleted helpers
 
-`DomainBuilder<T, TBuilder>.TryBuild()` (`src/Encina.DomainModeling/DomainDsl.cs`) returns `Option<T>` and `T` has no constraint. With a value type as `T`, an unconstrained `T?` is plain `T`: a failed build returns `default(T)`, which is a valid value, so "absent" is lost. D8 does not say which way out to take, and a `git grep` for `TryBuild` over `src/` and `tests/` finds no caller. The choice is the maintainer's and is not made here:
+`TryBuild`, `TryMap` and `TryMapTo` are deleted. Their type argument is not constrained to `class`, so with a value type an unconstrained `T?` is plain `T` and a failure would return `default(T)`. None has a use in `src/`, so the D11 precedent applies (a helper with no use in `src/` is deleted and returns only if a real use appears), together with [AGENTS.md](../../AGENTS.md) section 3, "every line serves a current purpose". This is settled by that rule and stays open to the maintainer's veto.
 
-- add a constraint such as `where T : class` and return `T?`;
-- delete `TryBuild`, because `Build()` already returns the outcome;
-- replace it with a `bool TryBuild(out T value)` form;
-- write an Encina `Option<T>` for this method.
+Callers, from `git grep -n -w <name> 0d7af039b -- 'src/*.cs' 'tests/*.cs'`:
+
+| Method | Callers in `src/` | Callers in `tests/` | Deleted in |
+| --- | --- | --- | --- |
+| `DomainBuilder<T, TBuilder>.TryBuild` | none | none | S-DomainModeling-01 |
+| `TryMapTo<TDomain, TIntegration>` | none | `IntegrationEventMappingGuardTests.cs`:87, 92 | S-DomainModeling-01 |
+| `TryMap<TDomain, TDto>` | none | `ResultMapperGuardTests.cs`:78, 85 | S-DomainModeling-02, with a `removed` changelog fragment |
+
+The slices belong to [#3667](https://github.com/dlrivada/Encina/issues/3667). S-DomainModeling-04 deletes the guard tests.
 
 #### Lock contention
 
