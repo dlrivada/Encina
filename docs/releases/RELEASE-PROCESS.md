@@ -167,7 +167,7 @@ Use the profile of your branch in the first command (`minor`, `rc` or `final`). 
 dotnet run --file .github/scripts/release-readiness.cs -- --evaluate --facts docs/releases/v0.14.0/facts.json --from-branch release/v0.14.0 --signoff docs/releases/v0.14.0/checklist.md
 ```
 
-How to check it worked: the `SUMMARY` line ends in `result=PASS`, and the exit code is 0. The evaluation rejects facts older than 24 hours, so run it soon after the collection.
+How to check it worked: every item passes except possibly `ci-full-on-sha` and the items that alias it. They read the checkout's `HEAD`, which is not the release commit yet, and the pull request gate checks them again below. If they fail, the `SUMMARY` line ends in `result=FAIL`; otherwise it ends in `result=PASS` and the exit code is 0. The evaluation rejects facts older than 24 hours, so run it soon after the collection.
 
 ### Open the pull request and merge it
 
@@ -178,6 +178,16 @@ git push -u origin release/v0.14.0
 gh pr create --repo dlrivada/Encina --base main --head release/v0.14.0 --title "chore(release): bump version to 0.14.0" --body "Cuts v0.14.0. Refs #1100."
 gh pr merge release/v0.14.0 --repo dlrivada/Encina --auto --squash
 ```
+
+The `release-readiness` job runs the full gate on the pull request's head commit, so `ci-result` fails until `CI Full` is green on that commit. Start it, wait for success, then re-run the failed jobs of the PR's `CI` run:
+
+```powershell
+gh workflow run ci-full.yml --repo dlrivada/Encina --ref release/v0.14.0
+gh run watch <ci-full-run-id> --repo dlrivada/Encina
+gh run rerun <ci-run-id> --repo dlrivada/Encina --failed
+```
+
+Any later commit on the branch needs a new `CI Full` run. The check on the merge commit in Step 2 is still required.
 
 How to check it worked: the PR passes the same required checks as any other PR and merges; `gh pr view --repo dlrivada/Encina release/v0.14.0 --json state,mergeCommit` shows `MERGED` and the merge commit. A CodeRabbit thread must be resolved like on any PR before it merges.
 

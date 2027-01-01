@@ -855,6 +855,81 @@ jobs:
           --head ${{ github.event.pull_request.head.sha }}
           --pr ${{ github.event.pull_request.number }}
 
+  # ADR-038 points 3, 4, 5 and 9 (#6057): a pull request from a release/* head fails ci-result while a
+  # blocking item of its profile fails or is unanswered. Forks are not excluded: without the App secret the
+  # facts that need it carry an error and the gate fails closed. A skipped job counts as passing in ci-result.
+  # ci-full-on-sha reads the head commit: run CI Full by hand on the release branch, then re-run this job.
+  release-readiness:
+    name: Release readiness
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read # workflow runs and their jobs
+      contents: read # checkout, tags and releases
+      issues: read # issues and milestones
+      security-events: read # code-scanning alerts
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # Passed through env only, never interpolated into a script: a branch name is attacker-controlled text.
+      HEAD_REF: ${{ github.head_ref }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Checkout the pull request head
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_SDK_VERSION }}
+
+      # Read-only App (ADR-038 point 9). continue-on-error: a missing token must reach the tool as a failed
+      # fact, not skip the evaluation. No permission-* inputs: asking for a permission the installation has
+      # not accepted yet would fail the whole token, not only the fact that needs it.
+      - name: Mint the release gate App token
+        id: app-token
+        if: vars.RELEASE_GATE_APP_ID != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.RELEASE_GATE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_GATE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+
+      - name: Collect the release facts
+        shell: pwsh
+        env:
+          RELEASE_GATE_APP_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          $facts = Join-Path $env:RUNNER_TEMP 'release-readiness/facts.json'
+          dotnet run --file .github/scripts/release-readiness.cs -- --collect --from-branch "$env:HEAD_REF" --sha "$env:HEAD_SHA" --out "$facts"
+
+      - name: Evaluate the release readiness gate
+        shell: pwsh
+        run: |
+          $map = dotnet run --file .github/scripts/release-readiness.cs -- --from-branch "$env:HEAD_REF"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = $map | Where-Object { $_ -like 'version=*' } | ForEach-Object { $_.Substring('version='.Length) }
+          if (-not $version) { Write-Host '::error::release-readiness.cs printed no version'; exit 1 }
+          $facts = Join-Path $env:RUNNER_TEMP 'release-readiness/facts.json'
+          $options = @('--evaluate', '--facts', $facts, '--from-branch', $env:HEAD_REF)
+          $signoff = "docs/releases/v$version/checklist.md"
+          if (Test-Path -LiteralPath $signoff) { $options += @('--signoff', $signoff) }
+          dotnet run --file .github/scripts/release-readiness.cs -- @options
+
+      - name: Upload the facts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-readiness-facts
+          path: ${{ runner.temp }}/release-readiness/facts.json
+          if-no-files-found: warn
+
   # #3289: hand-off to coverage-comment.yml, which posts the per-file coverage comment. This workflow runs
   # with a read-only token on pull requests from forks too, so it posts nothing itself: it records the pull
   # request number and head SHA, and the test-results-* artifacts above carry the Cobertura data. The
@@ -888,7 +963,7 @@ jobs:
   # by change detection, and fails only if a job it depends on failed or was cancelled.
   ci-result:
     name: ci-result
-    needs: [changes, build, test-unit, test-integration, test-contract, test-property, test-guard, test-ef-providers, crap-gate, coverage-citations, changelog-fragments, knowledge-records, internal-links, target-ratchet, pr-size]
+    needs: [changes, build, test-unit, test-integration, test-contract, test-property, test-guard, test-ef-providers, crap-gate, coverage-citations, changelog-fragments, knowledge-records, internal-links, target-ratchet, pr-size, release-readiness]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
