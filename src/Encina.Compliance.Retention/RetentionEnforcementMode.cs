@@ -39,6 +39,9 @@ public enum RetentionEnforcementMode
     /// <remarks>
     /// Useful during migration or testing phases when retention tracking is being gradually introduced.
     /// All failures are logged at Warning level with full field and policy details.
+    /// With multi-tenancy in use, a tracked request without a tenant is refused in every mode except
+    /// <see cref="Disabled"/>; this mode does not let it through (see
+    /// <see cref="RetentionOptions.RequireTenantContext"/>, whose <c>false</c> value opts out).
     /// </remarks>
     Warn = 1,
 
