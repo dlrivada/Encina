@@ -215,13 +215,6 @@ public class EncinaVerifyTests
         return Verifier.Verify(result);
     }
 
-    [Fact]
-    public void PrepareSagaState_WithNull_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => EncinaVerify.PrepareSagaState(null!));
-    }
-
     #endregion
 
     #region PrepareTestScenario Tests

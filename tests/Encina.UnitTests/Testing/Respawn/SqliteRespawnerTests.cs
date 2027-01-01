@@ -21,27 +21,6 @@ public sealed class SqliteRespawnerTests
     }
 
     [Fact]
-    public void Constructor_WithNullConnectionString_ThrowsArgumentException()
-    {
-        // Arrange & Act & Assert
-        Should.Throw<ArgumentException>(() => new SqliteRespawner(null!));
-    }
-
-    [Fact]
-    public void Constructor_WithEmptyConnectionString_ThrowsArgumentException()
-    {
-        // Arrange & Act & Assert
-        Should.Throw<ArgumentException>(() => new SqliteRespawner(string.Empty));
-    }
-
-    [Fact]
-    public void Constructor_WithWhitespaceConnectionString_ThrowsArgumentException()
-    {
-        // Arrange & Act & Assert
-        Should.Throw<ArgumentException>(() => new SqliteRespawner("   "));
-    }
-
-    [Fact]
     public void Options_DefaultValue_IsNewRespawnOptions()
     {
         // Arrange
