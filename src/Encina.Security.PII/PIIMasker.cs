@@ -562,9 +562,16 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
     }
 
     private bool IsRedactedRootValue(string key, JsonNode? value) =>
-        value is JsonValue jsonValue
-        && IsSensitiveField(key)
-        && !string.IsNullOrEmpty(jsonValue.ToString());
+        IsSensitiveField(key) && HasContent(value);
+
+    // A non-empty scalar, array or object: the pattern overwrites all of them with RedactedValue.
+    private static bool HasContent(JsonNode? node) => node switch
+    {
+        JsonValue value => !string.IsNullOrEmpty(value.ToString()),
+        JsonArray array => array.Count > 0,
+        JsonObject obj => obj.Count > 0,
+        _ => false,
+    };
 
     // Only properties and fields are admitted by BuildJsonKeys.
     private static Type GetMemberType(MemberInfo member) =>
@@ -590,10 +597,11 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
 
     /// <summary>
     /// Fails closed when a key redacted by a field pattern that the object contract does not map to a
-    /// member (a type with its own <c>JsonConverter</c>) is written by the serializer with another value
-    /// than <see cref="RedactedValue"/> once the copy is serialized again: the converter recomputed it or
-    /// did not keep it. A key the copy does not write at all holds nothing to leak. The message names the
-    /// type and the key, never a value.
+    /// member (a type with its own <c>JsonConverter</c>) leaves a value other than
+    /// <see cref="RedactedValue"/> once the copy is serialized again: the converter recomputed it, wrote
+    /// it under another spelling of the key, or the copy does not serialize to an object. A key the copy
+    /// does not write, or writes as <c>null</c> or empty, holds nothing to leak. The message names the
+    /// type only (a key of a converter or dictionary can be data), never a key or a value.
     /// </summary>
     private void EnsureUnlocatedRedacted(object copy, Type type, List<string> keys)
     {
@@ -602,24 +610,32 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
             return;
         }
 
-        var written = JsonSerializer.SerializeToNode(copy, copy.GetType(), _jsonOptions) as JsonObject;
-        foreach (var key in keys)
+        if (JsonSerializer.SerializeToNode(copy, copy.GetType(), _jsonOptions) is not JsonObject written
+            || HoldsUnredactedUnmappedKey(written, GetJsonKeys(type).ByKey))
         {
-            if (written is null || !HoldsRedactedValueOrNothing(written, key))
-            {
-                throw new InvalidOperationException(
-                    $"Member '{key}' of type '{type.Name}' matches a sensitive field pattern "
-                    + "but could not be redacted on the copy.");
-            }
+            throw new InvalidOperationException(
+                $"Type '{type.Name}' has a member matching a sensitive field pattern "
+                + "that could not be redacted on the copy.");
         }
     }
 
-    private static bool HoldsRedactedValueOrNothing(JsonObject written, string key) =>
-        !written.TryGetPropertyValue(key, out var node)
-        || node is null
-        || node is JsonValue value
-            && value.TryGetValue<string>(out var text)
-            && string.Equals(text, RedactedValue, StringComparison.Ordinal);
+    private bool HoldsUnredactedUnmappedKey(JsonObject written, Dictionary<string, MemberInfo> mapped)
+    {
+        foreach (var (key, node) in written)
+        {
+            if (IsSensitiveField(key) && !mapped.ContainsKey(key) && HasContent(node) && !IsRedactedNode(node))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsRedactedNode(JsonNode? node) =>
+        node is JsonValue value
+        && value.TryGetValue<string>(out var text)
+        && string.Equals(text, RedactedValue, StringComparison.Ordinal);
 
     /// <summary>
     /// Fails closed when a masked property did not take effect on the deserialized copy (for example a
