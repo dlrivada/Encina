@@ -82,3 +82,4 @@ An ADR takes the next number that is neither used nor reserved. A plan or spike 
 | 049 | [pipeline-execution-order-implementation-plan-2184.md](../../plans/pipeline-execution-order-implementation-plan-2184.md) (#2184) | Pipeline behavior execution-order contract (named stages) | Reserved, ADR not written |
 | 059 | [#2770](https://github.com/dlrivada/Encina/issues/2770) (PR 2b) | AES-GCM decrypt sites (DefaultTokenizer, DefaultPseudonymizer, Audit.Marten EncryptedField) | Reserved, ADR not written |
 | 061 | `docs/plans/audit-projection-resolver-implementation-plan-3049.md` (#3049) | Audited operator resolution of unreadable Marten audit events | Reserved, ADR not written |
+| 066 | [#4288](https://github.com/dlrivada/Encina/issues/4288) | Platform move to .NET 11 and C# 15 | Reserved, ADR not written |
