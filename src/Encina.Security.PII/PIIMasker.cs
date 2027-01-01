@@ -344,8 +344,8 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
 
             maskedCount = masked.Applied.Count;
 
-            var result = masked.Node.Deserialize<T>(_jsonOptions) ?? obj;
-            VerifyCopy(masked, result!);
+            var result = RequireCopy(masked.Node.Deserialize<T>(_jsonOptions), type);
+            VerifyCopy(masked, result);
             return result;
         }
         catch (JsonException ex)
@@ -860,10 +860,18 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
             return obj;
         }
 
-        var result = masked.Node.Deserialize<T>(_jsonOptions) ?? obj;
-        VerifyCopy(masked, result!);
+        var result = RequireCopy(masked.Node.Deserialize<T>(_jsonOptions), type);
+        VerifyCopy(masked, result);
         return result;
     }
+
+    /// <summary>
+    /// Fails closed when the serializer returns no copy (a converter whose <c>Read</c> returns
+    /// <c>null</c>): the original, whose nested members were not redacted, is never returned instead.
+    /// </summary>
+    private static T RequireCopy<T>(T? copy, Type type) =>
+        copy ?? throw new InvalidOperationException(
+            $"Type '{type.Name}' could not be copied after masking: the serializer returned no copy.");
 
     // An unmaskable log-only ([MaskInLogs]) property only matters to the log context (it fails closed
     // there); the response and audit contexts ignore it, so a type decorated only that way is not
@@ -886,7 +894,7 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
             return obj;
         }
 
-        var result = masked.Node.Deserialize(type, _jsonOptions) ?? obj;
+        var result = RequireCopy(masked.Node.Deserialize(type, _jsonOptions), type);
         VerifyCopy(masked, result);
         return result;
     }
