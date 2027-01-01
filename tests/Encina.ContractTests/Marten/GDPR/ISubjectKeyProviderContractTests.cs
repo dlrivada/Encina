@@ -230,6 +230,26 @@ public sealed class ISubjectKeyProviderContractTests
             "Contract: GetKey for unknown subject must return an error");
     }
 
+    [Fact]
+    public async Task Contract_InMemory_CancelledToken_ReturnsKeyStoreError()
+    {
+        // Arrange
+        var sut = CreateInMemoryProvider();
+        await sut.GetOrCreateSubjectKeyAsync("contract-cancel");
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        // Act
+        var info = await sut.GetSubjectInfoAsync("contract-cancel", cts.Token);
+        var rotation = await sut.RotateSubjectKeyAsync("contract-cancel", cts.Token);
+
+        // Assert
+        info.IsLeft.ShouldBeTrue("Contract: a cancelled GetSubjectInfo must return an error");
+        info.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe(CryptoShreddingErrors.KeyStoreErrorCode));
+        rotation.IsLeft.ShouldBeTrue("Contract: a cancelled rotation must return an error");
+        rotation.IfLeft(e => e.GetCode().IfNone(string.Empty).ShouldBe(CryptoShreddingErrors.KeyStoreErrorCode));
+    }
+
     #endregion
 
     #region Helpers
