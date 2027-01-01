@@ -31,7 +31,7 @@ One replacement per inventory row. "Files" is the number of `src/` files that ma
 | Symbol (pattern) | Files | Replacement |
 | --- | --- | --- |
 | `Either<EncinaError, T>` (`Either<`) | 836 | `Result<T>`, namespace `Encina`, folder `src/Encina/Results/` (register D4). Streams: `IAsyncEnumerable<Either<EncinaError, TItem>>` becomes `IAsyncEnumerable<Result<TItem>>` (D18). |
-| `Option<T>` (`Option<`) | 138 | `T?` by default, with a reviewed exception list. See [section 2.1](#21-option). |
+| `Option<T>` (`Option<`) | 138 | `T?`. The site review found no case for an Encina `Option<T>`; one method is an open question. See [section 2.1](#21-option). |
 | `Unit`, `unit` (`\bUnit\b`, `\bunit\b`) | 438, 207 | `Result<Unit>` with an Encina `readonly struct Unit` and `Unit.Default` (D7). `unit` becomes `Unit.Default`. |
 | `Prelude`, `using static LanguageExt.Prelude`, `using LanguageExt;` (`Prelude`, `using static LanguageExt`, `using LanguageExt;`) | 320, 312, 854 | Removed. There is no Encina Prelude-style helper class (D9). `Right(x)` becomes `return x;`; `Left(e)` becomes `return e;`. |
 | `Left(` / `Right(` | 406 | The same two rules: `return error;` and `return value;`. Named `Match` arguments `Left:` and `Right:` are handled in the next row. |
@@ -55,14 +55,69 @@ Member-access occurrence census (all hits, `git grep -h -o -E "\.(names)\b"` ove
 
 ### 2.1 Option
 
-`Option<` has 557 occurrences in 138 files. The default replacement is the nullable type: `Option<string>` becomes `string?`, and a value type uses `Nullable<T>` (`Option<DateTime>` 6 sites and `Option<bool>` 2 sites, plus `Option<int?>` 3 sites). The reviewed exception list (register D8, maintainer decision):
+The default replacement is the nullable type (D8, [maintainer decision](https://github.com/dlrivada/Encina/issues/4228#issuecomment-7216812394)): `Option<string>` becomes `string?`, and a value type uses `Nullable<T>` (the private `Option<DateTime>` members of `DeadLetterOrchestrator.cs` become `DateTime?`). An Encina `Option<T>` exists only if a review justifies one at a named site.
 
-- The 14 `Option<string?>` sites lose the difference between "absent" and "present null" under `T?`.
-- The 38 unconstrained-generic sites (`Option<TEntity>` 20, `Option<T>` 12, `Option<TSelf>` 6) cannot use `T?` without a constraint.
+The site-by-site review ([#6003](https://github.com/dlrivada/Encina/issues/6003)) justifies no Encina `Option<T>`. 33 generic occurrences become `T?`, 2 are in methods that D11 deletes, and 3, all in `DomainBuilder<T, TBuilder>.TryBuild`, wait for the [open question](#open-question-trybuild) below.
 
-Each of those 52 sites is reviewed one by one before any Encina `Option<T>` is written. No Encina `Option<T>` exists unless that review justifies one at a named site.
+The figures and line numbers in this section were measured on `origin/main` at `0d7af039b` (the rest of the page uses `c226e3fa3`). The pattern `Option<` has 566 occurrences in 139 `src/` `.cs` files. Reproduce the generic count (38) with:
 
-Lock contention ([ADR-052](../architecture/adr/052-distributed-lock-failure-contract.md)) becomes a success whose value is `null`; the ADR amendment is issue [#4601](https://github.com/dlrivada/Encina/issues/4601). If the review finds the lock is the first site that justifies an own type, that is the exception. R02a fixes "success with `null`" with a test.
+```powershell
+git grep -h -o -E 'Option<(TEntity|T|TSelf)>' 0d7af039b -- 'src/*.cs' | Measure-Object
+```
+
+#### Sites that are not LanguageExt
+
+Every `Option<string?>`, `Option<bool>` and `Option<int?>` occurrence is the `Option<T>` of `System.CommandLine` (`using System.CommandLine;`), not of LanguageExt. The conversion does not touch them and they are not part of the exception list.
+
+| File in `src/Encina.Cli/Commands/` | Type | Lines | Occurrences |
+| --- | --- | --- | --- |
+| `GenerateCommand.cs` | `Option<string?>` | 42, 47, 52, 94, 99, 140, 145, 178, 183, 384 | 10 |
+| `GenerateCommand.cs` | `Option<int?>` | 389, 394, 399 | 3 |
+| `GenerateCommand.cs` | `Option<bool>` | 404 | 1 |
+| `NewCommand.cs` | `Option<string?>` | 24, 29, 34, 39 | 4 |
+| `NewCommand.cs` | `Option<bool>` | 44 | 1 |
+
+#### Generic LanguageExt sites
+
+"Constraint" is the constraint on the type parameter of the containing type or method. A class constraint makes `T?` a nullable reference, so `null` can only mean "absent". File paths are under `src/`.
+
+| Site (file:lines) | Type parameter | Constraint | Occurrences | Verdict and reason |
+| --- | --- | --- | --- | --- |
+| `Encina.ADO.PostgreSQL/Temporal/TemporalRepositoryADO.cs`:128, 188 | `TEntity` | `class` | 2 | `T?`: a missing row is the only absence. |
+| `Encina.ADO.SqlServer/Temporal/TemporalRepositoryADO.cs`:118, 178 | `TEntity` | `class` | 2 | `T?`: a missing row is the only absence. |
+| `Encina.Dapper.PostgreSQL/Temporal/TemporalRepositoryDapper.cs`:121, 151 | `TEntity` | `class` | 2 | `T?`: a missing row is the only absence. |
+| `Encina.Dapper.SqlServer/Temporal/TemporalRepositoryDapper.cs`:110, 140 | `TEntity` | `class` | 2 | `T?`: a missing row is the only absence. |
+| `Encina.EntityFrameworkCore/Temporal/TemporalRepositoryEF.cs`:94, 121 | `TEntity` | `class` | 2 | `T?`: a missing row is the only absence. |
+| `Encina.EntityFrameworkCore/Temporal/TemporalRepositoryPostgreSqlEF.cs`:125, 152 | `TEntity` | `class` | 2 | `T?`: a missing row is the only absence. |
+| `Encina.EntityFrameworkCore/SoftDelete/SoftDeleteRepositoryEF.cs`:73, 100 | `TEntity` | `class` | 2 | `T?`: a missing row is the only absence. |
+| `Encina.DomainModeling/Repository.cs`:31, 56 (`IReadOnlyRepository`) | `TEntity` | `class` | 2 | `T?`: the contract has one meaning, "no such entity". |
+| `Encina.Security.Audit/AuditedReadOnlyRepository.cs`:86, 127 | `TEntity` | `class` | 2 | `T?`: a decorator that passes the inner repository's absence through. |
+| `Encina.Security.Audit/AuditedRepository.cs`:90, 131 | `TEntity` | `class` | 2 | `T?`: a decorator that passes the inner repository's absence through. |
+| `Encina.DomainModeling/StronglyTypedId.cs`:243, 250, 290, 297, 331, 338 (`TryParse`) | `TSelf` | `class` (a CRTP class bound) | 6 | `T?`: `null` means the string did not parse, and a parsed ID is never `null`. |
+| `Encina.Security.ABAC/Evaluation/XACMLPolicyDecisionPoint.cs`:238, 242 (`FindById`) | `T` | `class` | 3 | `T?`: a private helper that already holds the `T?` returned by `FirstOrDefault`. |
+| `Encina.Security.ABAC/Persistence/CachingPolicyStoreDecorator.cs`:302, 304, 354, 357 | `T` | `class` | 4 | `T?`: absence is never cached (see below). |
+| `Encina.DomainModeling/EitherExtensions.cs`:354 (`ToOption`), 370 (`ToEither`) | `T` | none | 2 | Deleted with the method (D11, [section 2.6](#26-encinadomainmodeling-eitherextensions)). |
+| `Encina.DomainModeling/DomainDsl.cs`:86, 89, 90 (`TryBuild`) | `T` | none | 3 | [Open question](#open-question-trybuild). |
+
+Two sites need a note:
+
+- `CachingPolicyStoreDecorator`: a cached "absent" could differ from a missing cache entry, but this decorator never stores one. `CacheSomeResultAsync` writes only a `Some` value, and `TryReadCachedAsync` already returns `T?`, where `null` means a miss or a logged cache failure; both go to the inner store. The `T?` form keeps that behavior.
+- `ToOption` and `ToEither`: a `Select-String` for their calls over the `src/` and `tests/` `.cs` files finds no caller of `ToOption`, and one of the `Option` overload of `ToEither`, a guard test (`EitherExtensionsGuardTests.cs`:146). The other `ToEither` hits are unrelated methods (`ActivityResult<T>`, the FsCheck generator). Neither is the extension with a caller in `src/` that section 2.6 keeps.
+
+#### Open question: `TryBuild`
+
+`DomainBuilder<T, TBuilder>.TryBuild()` (`src/Encina.DomainModeling/DomainDsl.cs`) returns `Option<T>` and `T` has no constraint. With a value type as `T`, an unconstrained `T?` is plain `T`: a failed build returns `default(T)`, which is a valid value, so "absent" is lost. D8 does not say which way out to take, and a `git grep` for `TryBuild` over `src/` and `tests/` finds no caller. The choice is the maintainer's and is not made here:
+
+- add a constraint such as `where T : class` and return `T?`;
+- delete `TryBuild`, because `Build()` already returns the outcome;
+- replace it with a `bool TryBuild(out T value)` form;
+- write an Encina `Option<T>` for this method.
+
+#### Lock contention
+
+Lock contention ([ADR-052](../architecture/adr/052-distributed-lock-failure-contract.md)) becomes a success whose value is `null`; the ADR amendment is issue [#4601](https://github.com/dlrivada/Encina/issues/4601). The lock does not justify an own type: a lock handle is a reference type and "not acquired" is its only absence. R02a fixes "success with `null`" with a test.
+
+#### Other `Option` replacements
 
 `EncinaErrorExtensions` (`src/Encina/Results/EncinaErrors.cs`): `GetCode()` now returns `Option<string>` and becomes `string?`; `GetCause()` now returns `Option<Exception>` and becomes `Exception?`. They are called in 193 files.
 
