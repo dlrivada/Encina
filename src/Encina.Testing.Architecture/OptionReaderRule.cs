@@ -527,7 +527,7 @@ public static class OptionReaderRule
         private static Type[]? MethodArgumentsOf(MethodBase method) =>
             method is MethodInfo { IsGenericMethod: true } ? method.GetGenericArguments() : null;
 
-        private static bool IsResolutionFailure(Exception ex) =>ResolutionFailures.Any(type => type.IsInstanceOfType(ex));
+        private static bool IsResolutionFailure(Exception ex) => ResolutionFailures.Any(type => type.IsInstanceOfType(ex));
 
         private static bool IsAnalyzed(PropertyInfo property) =>
             property.GetMethod is { IsPublic: true } && property.GetIndexParameters().Length == 0 && !IsComputed(property);

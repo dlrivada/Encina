@@ -83,6 +83,8 @@ public sealed class OptionReaderGateTests
         Results.Value.Count.ShouldBeGreaterThan(1000, "the scan must see the option types of the whole src/ tree");
         Results.Value.Count(static result => result.Kind == OptionPropertyReadKind.Read)
             .ShouldBeGreaterThan(Results.Value.Count / 2, "most option properties have a reader");
+        // The rule skips types that fail to load, so a load failure here would let a dead option escape the gate.
+        Should.NotThrow(() => LoadShippedAssemblies().ForEach(static assembly => assembly.GetTypes()));
     }
 
     [Fact]
