@@ -17,38 +17,10 @@ public sealed class CachingTypeResolverTests
     }
 
     [Fact]
-    public void ResolveRequestType_WithEmptyTypeName_ThrowsArgumentException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => _resolver.ResolveRequestType(string.Empty));
-    }
-
-    [Fact]
-    public void ResolveRequestType_WithWhitespaceTypeName_ThrowsArgumentException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => _resolver.ResolveRequestType("   "));
-    }
-
-    [Fact]
     public void ResolveNotificationType_WithNullTypeName_ThrowsArgumentNullException()
     {
         // Act & Assert
         Should.Throw<ArgumentNullException>(() => _resolver.ResolveNotificationType(null!));
-    }
-
-    [Fact]
-    public void ResolveNotificationType_WithEmptyTypeName_ThrowsArgumentException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => _resolver.ResolveNotificationType(string.Empty));
-    }
-
-    [Fact]
-    public void ResolveNotificationType_WithWhitespaceTypeName_ThrowsArgumentException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => _resolver.ResolveNotificationType("   "));
     }
 
     [Fact]

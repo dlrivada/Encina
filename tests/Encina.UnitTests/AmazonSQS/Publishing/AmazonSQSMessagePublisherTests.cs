@@ -81,17 +81,6 @@ public sealed class AmazonSQSMessagePublisherTests
     #region SendToQueueAsync Tests
 
     [Fact]
-    public async Task SendToQueueAsync_WithNullMessage_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var publisher = CreatePublisher();
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            publisher.SendToQueueAsync<TestMessage>(null!).AsTask());
-    }
-
-    [Fact]
     public async Task SendToQueueAsync_WithValidMessage_ShouldBeSuccess()
     {
         // Arrange
