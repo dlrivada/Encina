@@ -438,7 +438,7 @@ public sealed class RetentionFluentPolicyHostedServiceTests
         var logger = new FakeLogger<RetentionFluentPolicyHostedService>();
         var options = new RetentionOptions();
         options.AddPolicy("tenant-cat", policy => policy.RetainForDays(30));
-        options.AddPolicy("tenant-cat", policy => policy.RetainForDays(60));
+        options.AddPolicy("Tenant-Cat", policy => policy.RetainForDays(60));
         var services = new ServiceCollection();
         services.AddSingleton<MultiTenancyMarker>();
         await using var provider = services.BuildServiceProvider();

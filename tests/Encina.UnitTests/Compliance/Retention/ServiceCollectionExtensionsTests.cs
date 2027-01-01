@@ -339,6 +339,8 @@ public sealed class ServiceCollectionExtensionsTests
     public async Task AddEncinaRetention_OptedOutWithNothingToSeed_LogsTheOptOutOnceAtHostStart()
     {
         var builder = Host.CreateApplicationBuilder();
+        builder.ConfigureContainer(new DefaultServiceProviderFactory(
+            new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }));
         builder.Logging.ClearProviders();
         builder.Logging.AddFakeLogging();
         var services = builder.Services;
