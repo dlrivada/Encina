@@ -140,7 +140,7 @@ public sealed class BreakTheGlassOperationsTests
     }
 
     [Fact]
-    public async Task Purge_RunsOnItsOwnDailyCadence_NotAtStart()
+    public async Task Purge_RunsAtStart_WithoutTheClockMoving()
     {
         var rig = new PurgeRig();
         var old = await AddReviewedAsync(rig.Store, Now.AddDays(-60), "old", close: true);
@@ -150,10 +150,12 @@ public sealed class BreakTheGlassOperationsTests
             (await rig.Store.GetByIdAsync(old.TenantId, old.ElevationId)).Match(Right: row => row.IsSome, Left: _ => false);
 
         await service.StartAsync(CancellationToken.None);
-        // Nothing runs at start: the purge waits for its own interval (24 hours in this rig).
-        (await StillThereAsync()).ShouldBeTrue();
 
-        await WaitUntilPurgedAsync(rig.Time, StillThereAsync);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (await StillThereAsync())
+        {
+            await Task.Delay(1, timeout.Token);
+        }
 
         await service.StopAsync(CancellationToken.None);
     }

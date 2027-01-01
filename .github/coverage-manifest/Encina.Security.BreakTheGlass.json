@@ -429,13 +429,13 @@
       "defaultRule": "*Service.cs",
       "reason": "Background sweeper that records each expired elevation exactly once",
       "targets": {
-        "unit": 90,
+        "unit": 93,
         "guard": 12,
         "contract": 75,
         "property": 68
       },
       "justifications": {
-        "unit": "BreakTheGlassExpiryServiceTests cover Active-past-expiry, Expired-unrecorded, two sweepers, audit failures that continue, store failures that stop, cycles not marked completed and the loop (measured 94.2%).",
+        "unit": "BreakTheGlassExpiryServiceTests cover Active-past-expiry, Expired-unrecorded, two sweepers, audit failures that continue, store failures that stop, cycles not marked completed and the loop, and BreakTheGlassExpiryServiceHostTests drive a faulting cycle, a failing scope disposal and a stop on a real host (measured 94.29%).",
         "guard": "ExpiryService_RejectsEachNullDependency rejects the null constructor arguments (measured 12.38%).",
         "contract": "ExpirySweeper_FollowsTheStoreContract_ClosedRowsAreRecordedOnce and HostedServices_StartAndStopCleanly_InRegistrationOrder run the sweeper through the store contract (measured 78.1%). The contract tests never drive the failure paths of the sweep, which only the unit flag reaches.",
         "property": "ExpiredElevation_IsNeverHonouredAgain_AndRecordedOnce_AcrossSweeperRuns sweeps generated expired elevations (measured 69.52%). The property sweeps one tenant and one scope; the batch-limit and failure paths stay with the unit flag."
@@ -450,15 +450,15 @@
       "defaultRule": "*Service.cs",
       "reason": "Opt-in background purge of closed break-the-glass rows past retention",
       "targets": {
-        "unit": 90,
+        "unit": 95,
         "guard": 18,
-        "contract": 28,
+        "contract": 54,
         "property": 0
       },
       "justifications": {
-        "unit": "BreakTheGlassOperationsTests Purge_* cover the retention cutoff and the purge cycle (measured 95.7%).",
+        "unit": "BreakTheGlassOperationsTests Purge_* cover the retention cutoff and the purge cycle, and BreakTheGlassPurgeServiceHostTests drive the start-up purge, the interval, failed runs and a stop on a real host (measured 96%).",
         "guard": "PurgeService_RejectsEachNullDependency rejects the null constructor arguments (measured 18%).",
-        "contract": "HostedServices_StartAndStopCleanly_InRegistrationOrder starts and stops the purge service (measured 28%). The contract flag only starts and stops the service; the retention cycle itself is behaviour for the unit flag.",
+        "contract": "HostedServices_StartAndStopCleanly_InRegistrationOrder starts and stops the purge service, which now purges once at start-up (measured 56%). The failure and interval paths are behaviour for the unit flag.",
         "property": "No invariant beyond the examples; the example tests cover retention (measured 0%)."
       }
     },
@@ -471,15 +471,15 @@
       "defaultRule": "*.cs",
       "reason": "Start-up check of the break-the-glass prerequisites per environment",
       "targets": {
-        "unit": 92,
+        "unit": 96,
         "guard": 13,
-        "contract": 55,
+        "contract": 68,
         "property": 0
       },
       "justifications": {
-        "unit": "BreakTheGlassOperationsTests Startup_* cover the missing audit store, the in-memory audit and elevation stores per environment, the tenancy rule with and without opt-out, the eligible types and Enabled=false (measured 96.6%).",
+        "unit": "BreakTheGlassOperationsTests Startup_* cover the missing audit store, the in-memory audit and elevation stores per environment, the tenancy rule with and without opt-out, the eligible types and Enabled=false, and BreakTheGlassStartupValidatorHostTests cover the asynchronous scope and the refused host start (measured 97.7%).",
         "guard": "StartupValidator_RejectsEachNullDependency rejects the null constructor arguments (measured 13.79%).",
-        "contract": "HostedServices_StartAndStopCleanly_InRegistrationOrder runs the validator as a hosted service (measured 56.32%).",
+        "contract": "HostedServices_StartAndStopCleanly_InRegistrationOrder runs the validator as a hosted service (measured 70.11%).",
         "property": "No invariant beyond the examples; the start-up rules are asserted by example-based tests (measured 1.1%)."
       }
     },

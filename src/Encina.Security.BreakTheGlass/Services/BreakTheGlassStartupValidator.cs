@@ -58,26 +58,24 @@ internal sealed class BreakTheGlassStartupValidator : IHostedService
         _logger = logger;
     }
 
-    public Task StartAsync(CancellationToken cancellationToken)
+    public async Task StartAsync(CancellationToken cancellationToken)
     {
         var options = _options.Value;
         if (!options.Enabled)
         {
-            return Task.CompletedTask;
+            return;
         }
 
         var failures = new List<string>();
         CheckTenant(options, failures);
         CheckEligibleTypes(options, failures);
-        CheckStores(options, failures);
+        await CheckStoresAsync(options, failures).ConfigureAwait(false);
 
         if (failures.Count > 0)
         {
             BreakTheGlassLogMessages.StartupValidationFailed(_logger, failures.Count);
             throw new InvalidOperationException("Break-the-glass start-up validation failed: " + string.Join(" ", failures));
         }
-
-        return Task.CompletedTask;
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
@@ -157,9 +155,9 @@ internal sealed class BreakTheGlassStartupValidator : IHostedService
             : $"The subject id property of request type '{type.Name}' has a type that cannot be converted to a subject id.";
     }
 
-    private void CheckStores(BreakTheGlassOptions options, List<string> failures)
+    private async Task CheckStoresAsync(BreakTheGlassOptions options, List<string> failures)
     {
-        using var scope = _scopeFactory.CreateScope();
+        await using var scope = _scopeFactory.CreateAsyncScope();
         var provider = scope.ServiceProvider;
 
         var auditStore = provider.GetService<IOperationAuditStore>();
