@@ -3,6 +3,7 @@ using Encina.Compliance.Retention;
 using Encina.Compliance.Retention.Abstractions;
 using Encina.Compliance.Retention.Aggregates;
 using Encina.Compliance.Retention.Health;
+using Encina.Compliance.Retention.Model;
 using Encina.Compliance.Retention.ReadModels;
 using Encina.Compliance.Retention.Services;
 using Encina.Marten;
@@ -367,6 +368,70 @@ public sealed class ServiceCollectionExtensionsTests
         records.ShouldNotContain(r => r.Id.Id == 8556);
         await host.StopAsync();
     }
+
+    [Fact]
+    public async Task AddEncinaRetention_TwoCalls_AttributePeriodWinsAsWithTheSecondCallAlone()
+    {
+        var alone = await SeedTwoCallsAsync(withFirstCall: false);
+        var both = await SeedTwoCallsAsync(withFirstCall: true);
+
+        alone.ShouldBe(TimeSpan.FromDays(365));
+        both.ShouldBe(alone);
+    }
+
+    /// <summary>
+    /// Seeds "two-calls-category" (attribute: 365 days, fluent: 30) and returns the period stored first.
+    /// The optional first call opts out of tenancy with nothing to seed.
+    /// </summary>
+    private static async Task<TimeSpan> SeedTwoCallsAsync(bool withFirstCall)
+    {
+        var created = new Dictionary<string, TimeSpan>(StringComparer.Ordinal);
+        var policyService = Substitute.For<IRetentionPolicyService>();
+        policyService.GetPolicyByCategoryAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => created.ContainsKey(call.Arg<string>())
+                ? Prelude.Right<EncinaError, RetentionPolicyReadModel>(new RetentionPolicyReadModel())
+                : Prelude.Left<EncinaError, RetentionPolicyReadModel>(
+                    RetentionErrors.NoPolicyForCategory(call.Arg<string>())));
+        policyService.CreatePolicyAsync(
+                Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<bool>(), Arg.Any<RetentionPolicyType>(),
+                Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<string?>(),
+                Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                created[call.ArgAt<string>(0)] = call.ArgAt<TimeSpan>(1);
+                return Prelude.Right<EncinaError, Guid>(Guid.NewGuid());
+            });
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(policyService);
+        if (withFirstCall)
+        {
+            services.AddEncinaRetention(options =>
+            {
+                options.AutoRegisterFromAttributes = false;
+                options.RequireTenantContext = false;
+            });
+        }
+
+        services.AddEncinaRetention(options =>
+        {
+            options.AutoRegisterFromAttributes = true;
+            options.AssembliesToScan.Add(typeof(ServiceCollectionExtensionsTests).Assembly);
+            options.AddPolicy("two-calls-category", policy => policy.RetainForDays(30));
+        });
+
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        foreach (var hosted in provider.GetServices<IHostedService>())
+        {
+            await hosted.StartAsync(CancellationToken.None);
+        }
+
+        return created["two-calls-category"];
+    }
+
+    [RetentionPeriod(Days = 365, DataCategory = "two-calls-category")]
+    private sealed record TwoCallsEntity;
 
     [RetentionPeriod(Days = 30, DataCategory = "opt-out-category")]
     private sealed record OptOutResponse

@@ -427,7 +427,7 @@ public sealed class RetentionFluentPolicyHostedServiceTests
         var record = logger.Collector.GetSnapshot().ShouldHaveSingleItem();
         record.Id.Id.ShouldBe(8556);
         record.Level.ShouldBe(LogLevel.Warning);
-        record.Message.ShouldContain("PolicyCount=2");
+        record.Message.ShouldContain("PolicyCount=2, Categories=tenant-cat-1, tenant-cat-2.");
         record.Message.ShouldContain(nameof(RetentionFluentPolicyHostedService));
         record.Message.ShouldContain(nameof(IRetentionPolicyService));
     }
@@ -452,7 +452,8 @@ public sealed class RetentionFluentPolicyHostedServiceTests
 
         var record = logger.Collector.GetSnapshot().ShouldHaveSingleItem();
         record.Id.Id.ShouldBe(8556);
-        record.Message.ShouldContain("PolicyCount=1.");
+        // Pins the case-insensitive count and casing of today; #6103 and #5740 will change it.
+        record.Message.ShouldContain("PolicyCount=1, Categories=tenant-cat.");
     }
 
     [Theory]

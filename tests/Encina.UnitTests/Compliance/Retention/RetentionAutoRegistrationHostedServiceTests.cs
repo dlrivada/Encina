@@ -540,7 +540,7 @@ public sealed class RetentionAutoRegistrationHostedServiceTests
         var record = logger.Collector.GetSnapshot().ShouldHaveSingleItem();
         record.Id.Id.ShouldBe(8556);
         record.Level.ShouldBe(LogLevel.Warning);
-        record.Message.ShouldContain("PolicyCount=2");
+        record.Message.ShouldContain("PolicyCount=2, Categories=tenant-cat-1, tenant-cat-2.");
         record.Message.ShouldContain(nameof(RetentionAutoRegistrationHostedService));
         record.Message.ShouldContain(nameof(IRetentionPolicyService));
     }

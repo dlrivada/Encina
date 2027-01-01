@@ -108,8 +108,11 @@ internal sealed class RetentionAutoRegistrationHostedService : IHostedService
 
         if (skipsSeeding)
         {
+            // One policy per category: both the attribute scan and the fluent merge ignore case.
             _logger.RetentionSeedingSkippedUnderTenancy(
-                nameof(RetentionAutoRegistrationHostedService), policies.Count);
+                nameof(RetentionAutoRegistrationHostedService),
+                policies.Count,
+                string.Join(", ", policies.Select(p => p.DataCategory)));
             return null;
         }
 

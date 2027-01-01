@@ -377,8 +377,9 @@ internal static partial class RetentionLogMessages
     [LoggerMessage(
         EventId = 8556,
         Level = LogLevel.Warning,
-        Message = "Retention policy seeding skipped: a tenant is required and there is none at startup. Source={Source}, PolicyCount={PolicyCount}. Create them per tenant through IRetentionPolicyService under each tenant's context.")]
-    internal static partial void RetentionSeedingSkippedUnderTenancy(this ILogger logger, string source, int policyCount);
+        Message = "Retention policy seeding skipped: a tenant is required and there is none at startup. Source={Source}, PolicyCount={PolicyCount}, Categories={Categories}. Create them per tenant through IRetentionPolicyService under each tenant's context.")]
+    internal static partial void RetentionSeedingSkippedUnderTenancy(
+        this ILogger logger, string source, int policyCount, string categories);
 
     /// <summary>Erasure of one data category of an entity failed during enforcement; the record is retried next cycle.</summary>
     [LoggerMessage(

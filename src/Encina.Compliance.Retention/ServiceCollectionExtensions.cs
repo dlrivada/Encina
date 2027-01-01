@@ -47,8 +47,9 @@ public static class ServiceCollectionExtensions
     /// <item>Enforcement service: Only registered when <see cref="RetentionOptions.EnableAutomaticEnforcement"/> is <c>true</c></item>
     /// <item>Auto-registration: Only registered when <see cref="RetentionOptions.AutoRegisterFromAttributes"/> is <c>true</c></item>
     /// <item>Startup policy service without attribute registration: registered when policies are configured with
-    /// <see cref="RetentionOptions.AddPolicy"/>, or when <see cref="RetentionOptions.RequireTenantContext"/> is <c>false</c>,
-    /// so that the opt-out is logged at startup</item>
+    /// <see cref="RetentionOptions.AddPolicy"/></item>
+    /// <item>Opt-out log service: registered when there are no policies and no attribute registration and
+    /// <see cref="RetentionOptions.RequireTenantContext"/> is <c>false</c>; it creates nothing</item>
     /// </list>
     /// </para>
     /// <para>
@@ -177,10 +178,9 @@ public static class ServiceCollectionExtensions
         }
         else if (!options.AutoRegisterFromAttributes && options.RequireTenantContext == false)
         {
-            // Nothing to seed, but the explicit opt-out must still be logged at startup. TryAdd keeps
-            // the policies of an earlier call.
-            services.TryAddSingleton(new RetentionFluentPolicyDescriptor([]));
-            services.AddHostedService<RetentionFluentPolicyHostedService>();
+            // Nothing to seed, but the explicit opt-out must still be logged at startup. This service
+            // neither seeds nor registers a descriptor, so a later call decides what is seeded.
+            services.AddHostedService<RetentionTenantOptOutHostedService>();
         }
     }
 }

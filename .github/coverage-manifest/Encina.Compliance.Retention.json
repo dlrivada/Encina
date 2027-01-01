@@ -402,6 +402,22 @@
       "defaultRule": "*Validator.cs",
       "reason": "Validation logic with invariants"
     },
+    "RetentionTenantOptOutHostedService.cs": {
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
+      "defaultRule": "*HostedService.cs",
+      "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
+      "targets": {
+        "unit": 95,
+        "guard": 95
+      },
+      "justifications": {
+        "unit": "Unit tests build the host with the opt-out and nothing to seed, which runs the constructor, StartAsync and StopAsync.",
+        "guard": "Guard tests reach the three constructor null checks, StartAsync and StopAsync, which is the whole class."
+      }
+    },
     "RetentionValidationPipelineBehavior.cs": {
       "defaultTests": [
         "unit",
