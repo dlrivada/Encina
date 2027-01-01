@@ -252,26 +252,35 @@ public class DefaultAIActComplianceValidatorTests
         handlerCalls.ShouldBe(0);
     }
 
-    [Fact]
-    public async Task Pipeline_ProhibitedSystem_WithFailingOversightLookup_ShouldDenyAsProhibitedUse()
+    [Theory]
+    [InlineData(AIActEnforcementMode.Block)]
+    [InlineData(AIActEnforcementMode.Warn)]
+    public async Task Pipeline_ProhibitedSystem_WithFailingOversightLookup_ShouldDenyAsProhibitedUse(
+        AIActEnforcementMode mode)
     {
         // Arrange
         SetupFailingOversightLookup(classifiedRequiresOversight: false, classifiedProhibited: true);
         var behavior = new AIActCompliancePipelineBehavior<SampleHighRiskWithIdRequest, Unit>(
             _sut,
-            Options.Create(new AIActOptions { EnforcementMode = AIActEnforcementMode.Block }),
+            Options.Create(new AIActOptions { EnforcementMode = mode }),
             new NullLogger<AIActCompliancePipelineBehavior<SampleHighRiskWithIdRequest, Unit>>());
+        var handlerCalls = 0;
 
         // Act
         var result = await behavior.Handle(
             new SampleHighRiskWithIdRequest(),
             RequestContext.CreateForTest(),
-            () => ValueTask.FromResult<Either<EncinaError, Unit>>(Unit.Default),
+            () =>
+            {
+                handlerCalls++;
+                return ValueTask.FromResult<Either<EncinaError, Unit>>(Unit.Default);
+            },
             CancellationToken.None);
 
         // Assert
         result.IsLeft.ShouldBeTrue();
         ((EncinaError)result).GetCode().IfNone(string.Empty).ShouldBe(AIActErrors.ProhibitedUseCode);
+        handlerCalls.ShouldBe(0);
     }
 
     [Fact]
