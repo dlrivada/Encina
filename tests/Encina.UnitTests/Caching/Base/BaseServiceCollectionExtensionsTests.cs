@@ -12,16 +12,6 @@ public class BaseServiceCollectionExtensionsTests
     #region AddEncinaCaching Tests
 
     [Fact]
-    public void AddEncinaCaching_WithNullServices_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection? services = null;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => services!.AddEncinaCaching());
-    }
-
-    [Fact]
     public void AddEncinaCaching_RegistersDefaultOptions()
     {
         // Arrange
@@ -243,17 +233,6 @@ public class BaseServiceCollectionExtensionsTests
     #endregion
 
     #region AddCacheConfiguration Tests
-
-    [Fact]
-    public void AddCacheConfiguration_WithNullServices_ThrowsArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection? services = null;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services!.AddCacheConfiguration<TestQuery>(config => { }));
-    }
 
     [Fact]
     public void AddCacheConfiguration_RegistersConfiguration()

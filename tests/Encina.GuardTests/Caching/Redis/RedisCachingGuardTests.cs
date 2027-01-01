@@ -29,7 +29,8 @@ public sealed class RedisCachingGuardTests
         Should.Throw<ArgumentNullException>(() =>
             new RedisCacheProvider(null!,
                 Options.Create(new RedisCacheOptions()),
-                NullLogger<RedisCacheProvider>.Instance));
+                NullLogger<RedisCacheProvider>.Instance))
+            .ParamName.ShouldBe("connection");
     }
 
     [Fact]
@@ -37,7 +38,8 @@ public sealed class RedisCachingGuardTests
     {
         Should.Throw<ArgumentNullException>(() =>
             new RedisCacheProvider(Mux, null!,
-                NullLogger<RedisCacheProvider>.Instance));
+                NullLogger<RedisCacheProvider>.Instance))
+            .ParamName.ShouldBe("options");
     }
 
     [Fact]
@@ -45,7 +47,8 @@ public sealed class RedisCachingGuardTests
     {
         Should.Throw<ArgumentNullException>(() =>
             new RedisCacheProvider(Mux,
-                Options.Create(new RedisCacheOptions()), null!));
+                Options.Create(new RedisCacheOptions()), null!))
+            .ParamName.ShouldBe("logger");
     }
 
     [Fact]
@@ -65,7 +68,8 @@ public sealed class RedisCachingGuardTests
         Should.Throw<ArgumentNullException>(() =>
             new RedisDistributedLockProvider(null!,
                 Options.Create(new RedisLockOptions()),
-                NullLogger<RedisDistributedLockProvider>.Instance));
+                NullLogger<RedisDistributedLockProvider>.Instance))
+            .ParamName.ShouldBe("connection");
     }
 
     [Fact]
@@ -73,7 +77,8 @@ public sealed class RedisCachingGuardTests
     {
         Should.Throw<ArgumentNullException>(() =>
             new RedisDistributedLockProvider(Mux, null!,
-                NullLogger<RedisDistributedLockProvider>.Instance));
+                NullLogger<RedisDistributedLockProvider>.Instance))
+            .ParamName.ShouldBe("options");
     }
 
     [Fact]
@@ -81,7 +86,8 @@ public sealed class RedisCachingGuardTests
     {
         Should.Throw<ArgumentNullException>(() =>
             new RedisDistributedLockProvider(Mux,
-                Options.Create(new RedisLockOptions()), null!));
+                Options.Create(new RedisLockOptions()), null!))
+            .ParamName.ShouldBe("logger");
     }
 
     [Fact]
@@ -100,14 +106,16 @@ public sealed class RedisCachingGuardTests
     {
         Should.Throw<ArgumentNullException>(() =>
             new RedisPubSubProvider(null!,
-                NullLogger<RedisPubSubProvider>.Instance));
+                NullLogger<RedisPubSubProvider>.Instance))
+            .ParamName.ShouldBe("connection");
     }
 
     [Fact]
     public void PubSubProvider_NullLogger_Throws()
     {
         Should.Throw<ArgumentNullException>(() =>
-            new RedisPubSubProvider(Mux, null!));
+            new RedisPubSubProvider(Mux, null!))
+            .ParamName.ShouldBe("logger");
     }
 
     [Fact]
