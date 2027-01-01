@@ -185,7 +185,7 @@ A gate must not base its decision on `IHumanOversightEnforcer.HasHumanApprovalAs
 
 A request requires human oversight when its type carries `[RequireHumanOversight]` or its compliance result asks for it. In Block mode, such a request runs only when the registered `IHumanOversightGate` returns `Right`. No gate is registered by default, so the request is refused with `aiact.human_oversight_not_configured` (category Internal). A `Left` from your gate is returned to the caller unchanged. A system registered as high risk requires oversight, so `[HighRiskAI]` alone (auto-registered as high risk) also needs the gate.
 
-Known limitation until [#5408](https://github.com/dlrivada/Encina/issues/5408) is fixed: the default `IAIActComplianceValidator` asks `IHumanOversightEnforcer.RequiresHumanReviewAsync` whether a request needs review. If a custom enforcer returns `Left` there, the validator treats the answer as "no" and logs nothing. The request is then not held for oversight when its system is not high risk and its type has no `[RequireHumanOversight]`.
+A failed oversight lookup denies the request: the default `IAIActComplianceValidator` asks `IHumanOversightEnforcer.RequiresHumanReviewAsync` for a registered, non-prohibited system (a prohibited one is denied with `aiact.prohibited_use` without asking), and if a custom enforcer returns `Left` there, the pipeline returns `aiact.validator_error` in Block and Warn mode alike.
 
 This example approves only `ApproveLoanCommand` and refuses every other request type; your gate must handle each request that needs oversight, such as the Quick Start's `ScreenCandidateCommand`.
 
@@ -372,6 +372,7 @@ result.Match(
         "aiact.prohibited_use" => HandleProhibitedUse(error),
         "aiact.compliance_validation_failed" => HandleViolations(error),
         "aiact.human_oversight_not_configured" => HandleMissingGate(error),
+        "aiact.validator_error" => HandleValidatorFailure(error),
         "loan.approval_missing" => HandleOversightRequired(error), // your gate's own code
         _ => HandleGenericError(error)
     }
