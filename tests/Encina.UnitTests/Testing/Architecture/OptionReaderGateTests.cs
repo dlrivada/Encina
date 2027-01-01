@@ -54,11 +54,13 @@ public sealed class OptionReaderGateTests
     public void ValidatorSwitches_AreStillReadOnlyByTheirValidator()
     {
         // A validator switch (AllowInsecureHttp, AllowLocalEndpoints) configures the validation itself, so its
-        // validator is its only reader by design. An entry that is now read elsewhere, or no longer read at all, is stale.
+        // validator is its only reader by design. An entry that is now read elsewhere, or no longer read at all, is stale;
+        // any other property name is not a validator switch and belongs in the unread baseline instead.
         var byId = Results.Value.ToDictionary(static result => result.Id, StringComparer.Ordinal);
 
         var stale = ReadBaseline().ValidatorSwitches
-            .Where(id => !byId.TryGetValue(id, out var result) || result.Kind != OptionPropertyReadKind.ValidatorOnly)
+            .Where(id => !byId.TryGetValue(id, out var result) || result.Kind != OptionPropertyReadKind.ValidatorOnly
+                || result.PropertyName is not ("AllowInsecureHttp" or "AllowLocalEndpoints"))
             .ToList();
 
         stale.ShouldBeEmpty("remove these entries from validatorSwitches: " + string.Join(", ", stale));

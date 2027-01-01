@@ -11,7 +11,7 @@ namespace Encina.UnitTests.Testing.Architecture;
 
 /// <summary>
 /// Unit tests of <see cref="OptionReaderRule"/> (#3480) over the small real option types of
-/// <see cref="OptionReaderRuleFixtures"/>: read, unread, validator-only, copy-only and bound-only properties.
+/// <see cref="OptionReaderRuleFixtures"/>: read, unread, validator-only, copy-only, bound-only and member-read properties.
 /// </summary>
 public sealed class OptionReaderRuleTests
 {
@@ -20,11 +20,18 @@ public sealed class OptionReaderRuleTests
     private static readonly Lazy<Dictionary<string, OptionPropertyReadResult>> Results = new(() =>
         OptionReaderRule.Analyze([typeof(OptionReaderRuleFixtures)]).ToDictionary(static result => result.Id, StringComparer.Ordinal));
 
-    [Fact]
-    public void ADirectlyReadProperty_IsRead()
-    {
-        Kind("ReadOptions.Value").ShouldBe(OptionPropertyReadKind.Read);
-    }
+    [Theory]
+    [InlineData("ReadOptions.Value")]
+    [InlineData("ContractOptions.Limit")]
+    [InlineData("BaseOptions.Depth")]
+    [InlineData("DerivedOptions.Depth")]
+    [InlineData("LambdaOptions.Name")]
+    [InlineData("ExpressionOptions.Value")]
+    [InlineData("GenericOptions`1.Item")]
+    [InlineData("SourceOptions.CopiedToRead")]
+    [InlineData("TargetSettings.Used")]
+    public void APropertyWithAReaderOutsideItsType_IsRead(string member) =>
+        Kind(member).ShouldBe(OptionPropertyReadKind.Read);
 
     [Fact]
     public void APropertyNothingReads_IsUnread()
@@ -36,23 +43,14 @@ public sealed class OptionReaderRuleTests
         result.CopiedInto.ShouldBeEmpty();
     }
 
-    [Fact]
-    public void APropertyOnlyItsValidatorReads_IsValidatorOnly()
+    [Theory]
+    [InlineData("ValidatedOptions.Value")]
+    [InlineData("NamedOptions.Value")]
+    [InlineData("GenericValidatedOptions.Value")]
+    public void APropertyOnlyItsValidatorReads_IsValidatorOnly(string member)
     {
-        Kind("ValidatedOptions.Value").ShouldBe(OptionPropertyReadKind.ValidatorOnly);
-        Result("ValidatedOptions.Value").IsUnread.ShouldBeTrue();
-    }
-
-    [Fact]
-    public void APropertyOnlyANamedValidatorReads_IsValidatorOnly()
-    {
-        Kind("NamedOptions.Value").ShouldBe(OptionPropertyReadKind.ValidatorOnly);
-    }
-
-    [Fact]
-    public void APropertyOnlyAGenericValidatorReads_IsValidatorOnly()
-    {
-        Kind("GenericValidatedOptions.Value").ShouldBe(OptionPropertyReadKind.ValidatorOnly);
+        Kind(member).ShouldBe(OptionPropertyReadKind.ValidatorOnly);
+        Result(member).IsUnread.ShouldBeTrue();
     }
 
     [Fact]
@@ -66,13 +64,6 @@ public sealed class OptionReaderRuleTests
     }
 
     [Fact]
-    public void APropertyCopiedIntoAReadOption_IsRead()
-    {
-        Kind("SourceOptions.CopiedToRead").ShouldBe(OptionPropertyReadKind.Read);
-        Kind("TargetSettings.Used").ShouldBe(OptionPropertyReadKind.Read);
-    }
-
-    [Fact]
     public void ACopyChain_IsReadWhenItsLastLinkIsRead()
     {
         Kind("SourceOptions.Chained").ShouldBe(OptionPropertyReadKind.Read);
@@ -80,51 +71,31 @@ public sealed class OptionReaderRuleTests
     }
 
     [Fact]
-    public void APropertyOnlyBoundThroughConfigurationBind_IsUnread()
-    {
+    public void APropertyOnlyBoundThroughConfigurationBind_IsUnread() =>
         Kind("BoundConfiguration.Url").ShouldBe(OptionPropertyReadKind.Unread);
-    }
 
     [Fact]
-    public void APropertyReadThroughItsInterface_IsRead()
-    {
-        Kind("ContractOptions.Limit").ShouldBe(OptionPropertyReadKind.Read);
-    }
-
-    [Fact]
-    public void AnOverrideReadThroughItsBaseProperty_IsRead()
-    {
-        Kind("BaseOptions.Depth").ShouldBe(OptionPropertyReadKind.Read);
-        Kind("DerivedOptions.Depth").ShouldBe(OptionPropertyReadKind.Read);
-    }
-
-    [Fact]
-    public void APropertyReadOnlyByItsOwnDeclaration_IsUnread()
-    {
+    public void APropertyReadOnlyByToString_IsUnread() =>
         Kind("DerivedOptions.Self").ShouldBe(OptionPropertyReadKind.Unread);
-    }
 
     [Fact]
-    public void APropertyReadInsideALambda_IsRead()
-    {
-        Kind("LambdaOptions.Name").ShouldBe(OptionPropertyReadKind.Read);
-    }
+    public void APropertyReadByAMemberOfItsTypeThatOutsideCodeCalls_IsRead() =>
+        Kind("MemberOptions.Name").ShouldBe(OptionPropertyReadKind.Read);
 
     [Fact]
-    public void APropertyUsedInAnExpressionTree_IsRead()
-    {
-        Kind("ExpressionOptions.Value").ShouldBe(OptionPropertyReadKind.Read);
-    }
+    public void APropertyReadByAMemberOfItsTypeThatNobodyCalls_IsUnread() =>
+        Kind("MemberOptions.Hidden").ShouldBe(OptionPropertyReadKind.Unread);
 
     [Fact]
-    public void AGenericOptionTypeReadThroughAConstructedType_IsRead()
-    {
-        Results.Value.Keys.ShouldContain(Prefix + "GenericOptions`1.Item");
-        Kind("GenericOptions`1.Item").ShouldBe(OptionPropertyReadKind.Read);
-    }
+    public void APropertyReadByAnAsyncMemberOfItsType_IsRead() =>
+        Kind("MemberOptions.Delay").ShouldBe(OptionPropertyReadKind.Read);
 
     [Fact]
-    public void TypesThatAreNotPublicOptionClasses_AreNotAnalyzed()
+    public void AViewWhoseFieldAMemberCalledFromOutsideReads_IsRead() =>
+        Kind("ViewOptions.Items").ShouldBe(OptionPropertyReadKind.Read);
+
+    [Fact]
+    public void TypesAndPropertiesAHostCannotSet_AreNotAnalyzed()
     {
         Results.Value.Keys.ShouldNotContain(Prefix + "NotAHolder.Value");
         Results.Value.Keys.ShouldNotContain(Prefix + "HiddenOptions.Value");
@@ -133,17 +104,11 @@ public sealed class OptionReaderRuleTests
         Results.Value.Keys.ShouldNotContain(Prefix + "ReadOptions.IsSet");
     }
 
-    [Fact]
-    public void AGetOnlyAutoPropertyTheHostFills_IsAnalyzed()
-    {
-        Kind("ReadOptions.Names").ShouldBe(OptionPropertyReadKind.Unread);
-    }
-
-    [Fact]
-    public void AGetOnlyCollectionViewFilledByAMethod_IsAnalyzed()
-    {
-        Kind("ReadOptions.Views").ShouldBe(OptionPropertyReadKind.Unread);
-    }
+    [Theory]
+    [InlineData("ReadOptions.Names")]
+    [InlineData("ReadOptions.Views")]
+    public void AGetOnlyCollectionTheHostFills_IsAnalyzed(string member) =>
+        Kind(member).ShouldBe(OptionPropertyReadKind.Unread);
 
     [Fact]
     public void Results_AreOrderedById_AndDescribeThemselves()
@@ -159,12 +124,8 @@ public sealed class OptionReaderRuleTests
     }
 
     [Fact]
-    public void AnalyzeAssemblies_ScansTheTypesOfEachAssembly()
-    {
-        var results = OptionReaderRule.Analyze([typeof(OptionReaderRule).Assembly]);
-
-        results.ShouldBeEmpty("Encina.Testing.Architecture declares no option types");
-    }
+    public void AnalyzeAssemblies_ScansTheTypesOfEachAssembly() =>
+        OptionReaderRule.Analyze([typeof(OptionReaderRule).Assembly]).ShouldBeEmpty("Encina.Testing.Architecture declares no option types");
 
     [Theory]
     [InlineData("NatsOptions", true)]
@@ -174,16 +135,12 @@ public sealed class OptionReaderRuleTests
     [InlineData("OptionsBuilder", false)]
     [InlineData("OutboxMessage", false)]
     [InlineData("Options`", true)]
-    public void IsOptionTypeName_MatchesTheThreeSuffixes(string name, bool expected)
-    {
+    public void IsOptionTypeName_MatchesTheThreeSuffixes(string name, bool expected) =>
         OptionReaderRule.IsOptionTypeName(name).ShouldBe(expected);
-    }
 
     [Fact]
-    public void CompareWithBaseline_IsEmptyWhenTheSetsMatch()
-    {
+    public void CompareWithBaseline_IsEmptyWhenTheSetsMatch() =>
         OptionReaderRule.CompareWithBaseline(["b", "a"], ["a", "b"]).ShouldBeEmpty();
-    }
 
     [Fact]
     public void CompareWithBaseline_FailsOnANewUnreadProperty()
@@ -204,12 +161,8 @@ public sealed class OptionReaderRuleTests
     }
 
     [Fact]
-    public void CompareWithBaseline_FailsOnADuplicatedBaselineEntry()
-    {
-        var violations = OptionReaderRule.CompareWithBaseline(["a"], ["a", "a"]);
-
-        violations.ShouldBe(["'a' is listed 2 times in the baseline."]);
-    }
+    public void CompareWithBaseline_FailsOnADuplicatedBaselineEntry() =>
+        OptionReaderRule.CompareWithBaseline(["a"], ["a", "a"]).ShouldBe(["'a' is listed 2 times in the baseline."]);
 
     private static OptionPropertyReadResult Result(string member) => Results.Value[Prefix + member];
 
@@ -222,6 +175,8 @@ public static class OptionReaderRuleFixtures
 {
     public sealed class ReadOptions
     {
+        private readonly List<string> _views = [];
+
         public static int Shared { get; set; }
 
         public int Value { get; set; }
@@ -234,20 +189,12 @@ public static class OptionReaderRuleFixtures
 
         public int this[int index] => index;
 
-        private readonly List<string> _views = [];
-
         public void AddView(string view) => _views.Add(view);
     }
 
-    public sealed class UnreadOptions
-    {
-        public int Value { get; set; }
-    }
+    public sealed class UnreadOptions { public int Value { get; set; } }
 
-    public sealed class ValidatedOptions
-    {
-        public int Value { get; set; }
-    }
+    public sealed class ValidatedOptions { public int Value { get; set; } }
 
     public sealed class ValidatedOptionsCheck : IValidateOptions<ValidatedOptions>
     {
@@ -255,25 +202,13 @@ public static class OptionReaderRuleFixtures
             options.Value < 0 ? ValidateOptionsResult.Fail("negative") : ValidateOptionsResult.Success;
     }
 
-    public sealed class NamedOptions
-    {
-        public int Value { get; set; }
-    }
+    public sealed class NamedOptions { public int Value { get; set; } }
 
-    public sealed class NamedOptionsValidator
-    {
-        public static bool IsValid(NamedOptions options) => options.Value > 0;
-    }
+    public sealed class NamedOptionsValidator { public static bool IsValid(NamedOptions options) => options.Value > 0; }
 
-    public sealed class GenericValidatedOptions
-    {
-        public int Value { get; set; }
-    }
+    public sealed class GenericValidatedOptions { public int Value { get; set; } }
 
-    public abstract class RuleSet<T>
-    {
-        public abstract bool Check(T item);
-    }
+    public abstract class RuleSet<T> { public abstract bool Check(T item); }
 
     public sealed class GenericRulesValidator : RuleSet<GenericValidatedOptions>
     {
@@ -300,25 +235,13 @@ public static class OptionReaderRuleFixtures
         public int Last { get; set; }
     }
 
-    public sealed class BoundConfiguration
-    {
-        public string? Url { get; set; }
-    }
+    public sealed class BoundConfiguration { public string? Url { get; set; } }
 
-    public interface IContract
-    {
-        int Limit { get; }
-    }
+    public interface IContract { int Limit { get; } }
 
-    public sealed class ContractOptions : IContract
-    {
-        public int Limit { get; set; }
-    }
+    public sealed class ContractOptions : IContract { public int Limit { get; set; } }
 
-    public class BaseOptions
-    {
-        public virtual int Depth { get; set; }
-    }
+    public class BaseOptions { public virtual int Depth { get; set; } }
 
     public sealed class DerivedOptions : BaseOptions
     {
@@ -329,30 +252,45 @@ public static class OptionReaderRuleFixtures
         public override string ToString() => Self.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    public sealed class LambdaOptions
+    public sealed class MemberOptions
     {
         public string Name { get; set; } = string.Empty;
+
+        public int Hidden { get; set; }
+
+        public int Delay { get; set; }
+
+        public string Describe() => Format();
+
+        public int Twice() => Hidden * 2;
+
+        public async Task<int> WaitAsync()
+        {
+            await Task.Yield();
+            return Delay;
+        }
+
+        private string Format() => Name.ToUpperInvariant();
     }
 
-    public sealed class ExpressionOptions
+    public sealed class ViewOptions
     {
-        public int Value { get; set; }
+        private readonly List<string> _items = [];
+
+        public IReadOnlyList<string> Items => _items;
+
+        public bool Has(string item) => _items.Contains(item);
     }
 
-    public sealed class GenericOptions<T>
-    {
-        public T? Item { get; set; }
-    }
+    public sealed class LambdaOptions { public string Name { get; set; } = string.Empty; }
 
-    public sealed class NotAHolder
-    {
-        public int Value { get; set; }
-    }
+    public sealed class ExpressionOptions { public int Value { get; set; } }
 
-    internal sealed class HiddenOptions
-    {
-        public int Value { get; set; }
-    }
+    public sealed class GenericOptions<T> { public T? Item { get; set; } }
+
+    public sealed class NotAHolder { public int Value { get; set; } }
+
+    internal sealed class HiddenOptions { public int Value { get; set; } }
 
     public static class Consumer
     {
@@ -375,6 +313,9 @@ public static class OptionReaderRuleFixtures
         public static Func<string> Lazy(LambdaOptions options) => () => options.Name;
 
         public static Expression<Func<ExpressionOptions, int>> Select() => options => options.Value;
+
+        public static async Task<string> UseMembers(MemberOptions options, ViewOptions view) =>
+            $"{options.Describe()}{await options.WaitAsync()}{view.Has("a")}";
     }
 }
 #pragma warning restore CA1034

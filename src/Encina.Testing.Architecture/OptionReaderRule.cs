@@ -80,7 +80,9 @@ public sealed class OptionPropertyReadResult
 /// or takes its getter's token (an expression tree). A call is not a read when it comes from:
 /// </para>
 /// <list type="bullet">
-/// <item><description>the option type itself, a type nested in it or a type derived from it (its own declaration);</description></item>
+/// <item><description>the option type itself, a type nested in it or a type derived from it (its own declaration), unless
+/// code outside the type calls the member that reads it (<c>Describe() =&gt; Name</c>), directly or through other members of the
+/// type; <c>ToString</c>, <c>Equals</c>, <c>GetHashCode</c>, constructors and <c>Validate*</c> members do not count;</description></item>
 /// <item><description>its validator: an <c>IValidateOptions&lt;T&gt;</c> of the type, a type named <c>{Type}Validator</c>, or a <c>*Validator</c> whose base or interface takes the type as a generic argument;</description></item>
 /// <item><description>a pure copy, where the getter's value goes straight into the setter of another option property: the
 /// source counts as read only when the destination is read.</description></item>
@@ -230,9 +232,9 @@ public static class OptionReaderRule
         }
     }
 
-    private static MethodKey KeyOf(MethodBase method) => new(method.Module, method.MetadataToken);
+    private static MemberKey KeyOf(MemberInfo member) => new(member.Module, member.MetadataToken);
 
-    private readonly record struct MethodKey(Module Module, int Token);
+    private readonly record struct MemberKey(Module Module, int Token);
 
     private readonly record struct Instruction(OpCode Code, int Token);
 
@@ -258,9 +260,20 @@ public static class OptionReaderRule
 
     private sealed class Scan
     {
+        private static readonly Type[] ResolutionFailures =
+            [typeof(ArgumentException), typeof(TypeLoadException), typeof(FileNotFoundException), typeof(MissingMemberException), typeof(BadImageFormatException)];
+
+        private static readonly HashSet<string> NotEntryPoints =
+            new(["ToString", "Equals", "GetHashCode", "PrintMembers", "<Clone>$"], StringComparer.Ordinal);
+
         private readonly List<Candidate> _candidates = [];
-        private readonly Dictionary<MethodKey, List<Candidate>> _getters = [];
-        private readonly Dictionary<MethodKey, Candidate> _setters = [];
+        private readonly HashSet<Type> _optionTypes = [];
+        private readonly Dictionary<MemberKey, List<Candidate>> _getters = [];
+        private readonly Dictionary<MemberKey, Candidate> _setters = [];
+        private readonly Dictionary<MemberKey, Candidate> _viewFields = [];
+        private readonly Dictionary<MemberKey, HashSet<Candidate>> _selfReads = [];
+        private readonly Dictionary<MemberKey, HashSet<MemberKey>> _selfCalls = [];
+        private readonly HashSet<MemberKey> _entryPoints = [];
         private readonly Dictionary<(Type Caller, Type Option), CallerRole> _roles = [];
 
         public Scan(IEnumerable<Type> optionTypes)
@@ -271,26 +284,35 @@ public static class OptionReaderRule
             }
         }
 
+        // A read inside the option type's own members (Describe() => Name) counts when code outside the type calls
+        // that member, directly or through other members of the type: _selfReads, _selfCalls and _entryPoints hold it.
         public void Visit(MethodBase method)
         {
+            var caller = KeyOf(method);
+            AddStateMachine(method, caller);
             var instructions = Decode(method);
             for (var index = 0; index < instructions.Count; index++)
             {
-                if (ResolveGetterTargets(method, instructions[index]) is not { } targets)
+                var next = index + 1 < instructions.Count ? instructions[index + 1] : (Instruction?)null;
+                switch (ResolveMember(method, instructions[index]))
                 {
-                    continue;
-                }
-
-                var copyTarget = index + 1 < instructions.Count ? ResolveSetter(method, instructions[index + 1]) : null;
-                foreach (var candidate in targets)
-                {
-                    Record(candidate, RoleOf(method.DeclaringType!, candidate.OptionType), copyTarget);
+                    case MethodBase called:
+                        VisitCall(method, caller, called, next);
+                        break;
+                    case FieldInfo field when _viewFields.TryGetValue(KeyOf(field), out var view):
+                        RecordRead(method, caller, view, copyTarget: null);
+                        break;
                 }
             }
         }
 
         public List<OptionPropertyReadResult> Results()
         {
+            foreach (var reads in Reachable().Select(key => _selfReads.GetValueOrDefault(key)).OfType<HashSet<Candidate>>())
+            {
+                reads.ToList().ForEach(static candidate => candidate.DirectRead = true);
+            }
+
             var read = _candidates.Where(static candidate => candidate.DirectRead).ToHashSet();
             while (_candidates.Where(candidate => !read.Contains(candidate) && candidate.CopyTargets.Overlaps(read)).ToList() is { Count: > 0 } reached)
             {
@@ -319,6 +341,102 @@ public static class OptionReaderRule
             : candidate.ValidatorRead
                 ? OptionPropertyReadKind.ValidatorOnly
                 : candidate.CopyTargets.Count > 0 ? OptionPropertyReadKind.CopyOnly : OptionPropertyReadKind.Unread;
+
+        private static void AddTo<TValue>(Dictionary<MemberKey, HashSet<TValue>> map, MemberKey key, TValue value)
+        {
+            if (!map.TryGetValue(key, out var set))
+            {
+                map[key] = set = [];
+            }
+
+            set.Add(value);
+        }
+
+        private static bool IsEntryPoint(MethodBase method) =>
+            !method.IsConstructor
+            && !NotEntryPoints.Contains(method.Name)
+            && !method.Name.StartsWith("Validate", StringComparison.Ordinal);
+
+        private HashSet<MemberKey> Reachable()
+        {
+            var reached = new HashSet<MemberKey>(_entryPoints);
+            var pending = new Queue<MemberKey>(_entryPoints);
+            while (pending.TryDequeue(out var current))
+            {
+                foreach (var callee in _selfCalls.GetValueOrDefault(current) ?? [])
+                {
+                    if (reached.Add(callee))
+                    {
+                        pending.Enqueue(callee);
+                    }
+                }
+            }
+
+            return reached;
+        }
+
+        private void VisitCall(MethodBase method, MemberKey caller, MethodBase called, Instruction? next)
+        {
+            var key = KeyOf(called);
+            if (_getters.TryGetValue(key, out var targets))
+            {
+                var copyTarget = next is { } following ? ResolveSetter(method, following) : null;
+                targets.ForEach(candidate => RecordRead(method, caller, candidate, copyTarget));
+            }
+
+            if (OwnerOf(called.DeclaringType) is { } owner && IsEntryPoint(called))
+            {
+                RecordCall(method, caller, owner, key);
+            }
+        }
+
+        private void RecordRead(MethodBase method, MemberKey caller, Candidate candidate, Candidate? copyTarget)
+        {
+            var role = RoleOf(method.DeclaringType!, candidate.OptionType);
+            if (role == CallerRole.Self)
+            {
+                AddTo(_selfReads, caller, candidate);
+                return;
+            }
+
+            Record(candidate, role, copyTarget);
+        }
+
+        private void RecordCall(MethodBase method, MemberKey caller, Type owner, MemberKey callee)
+        {
+            var role = RoleOf(method.DeclaringType!, owner);
+            if (role == CallerRole.Self)
+            {
+                AddTo(_selfCalls, caller, callee);
+            }
+            else if (role == CallerRole.Other)
+            {
+                _entryPoints.Add(callee);
+            }
+        }
+
+        // An async or iterator member runs its body in a compiler-generated MoveNext that no IL calls directly.
+        private void AddStateMachine(MethodBase method, MemberKey caller)
+        {
+            if (method.GetCustomAttribute<StateMachineAttribute>(inherit: false)?.StateMachineType.GetMethod("MoveNext", AllDeclared) is { } moveNext)
+            {
+                AddTo(_selfCalls, caller, KeyOf(moveNext));
+            }
+        }
+
+        private Type? OwnerOf(Type? type)
+        {
+            for (; type is not null; type = type.DeclaringType)
+            {
+                var definition = type.IsConstructedGenericType ? type.GetGenericTypeDefinition() : type;
+                if (_optionTypes.Contains(definition))
+                {
+                    return definition;
+                }
+            }
+
+            return null;
+        }
 
         private static void Record(Candidate candidate, CallerRole role, Candidate? copyTarget)
         {
@@ -371,7 +489,7 @@ public static class OptionReaderRule
             for (var position = 0; position < il.Length;)
             {
                 var code = ReadOpCode(il, ref position);
-                var token = code.OperandType is OperandType.InlineMethod or OperandType.InlineTok ? BitConverter.ToInt32(il, position) : 0;
+                var token = IsMemberOperand(code) ? BitConverter.ToInt32(il, position) : 0;
                 instructions.Add(new Instruction(code, token));
                 position += OperandSize(code, il, position);
             }
@@ -413,16 +531,17 @@ public static class OptionReaderRule
             _ => 4
         };
 
-        private static MethodBase? ResolveMethod(MethodBase context, Instruction instruction) =>
-            instruction.Code.OperandType is OperandType.InlineMethod or OperandType.InlineTok
-                ? ResolveToken(context, instruction.Token)
-                : null;
+        private static bool IsMemberOperand(OpCode code) =>
+            code.OperandType is OperandType.InlineMethod or OperandType.InlineTok or OperandType.InlineField;
 
-        private static MethodBase? ResolveToken(MethodBase context, int token)
+        private static MemberInfo? ResolveMember(MethodBase context, Instruction instruction) =>
+            IsMemberOperand(instruction.Code) ? ResolveToken(context, instruction.Token) : null;
+
+        private static MemberInfo? ResolveToken(MethodBase context, int token)
         {
             try
             {
-                return context.Module.ResolveMember(token, TypeArgumentsOf(context), MethodArgumentsOf(context)) as MethodBase;
+                return context.Module.ResolveMember(token, TypeArgumentsOf(context), MethodArgumentsOf(context));
             }
             catch (Exception ex) when (IsResolutionFailure(ex))
             {
@@ -437,14 +556,14 @@ public static class OptionReaderRule
         private static Type[]? MethodArgumentsOf(MethodBase method) =>
             method is MethodInfo { IsGenericMethod: true } ? method.GetGenericArguments() : null;
 
-        private static bool IsResolutionFailure(Exception ex) =>
-            ex is ArgumentException or TypeLoadException or FileNotFoundException or MissingMemberException or BadImageFormatException;
+        private static bool IsResolutionFailure(Exception ex) => ResolutionFailures.Any(type => type.IsInstanceOfType(ex));
 
         private static bool IsAnalyzed(PropertyInfo property) =>
             property.GetMethod is { IsPublic: true } && property.GetIndexParameters().Length == 0 && !IsComputed(property);
 
         private void Register(Type type)
         {
+            _optionTypes.Add(type);
             foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).Where(IsAnalyzed))
             {
                 AddCandidate(property);
@@ -464,6 +583,18 @@ public static class OptionReaderRule
             {
                 _setters[KeyOf(setter)] = candidate;
             }
+            else if (ViewFieldOf(getter) is { } field)
+            {
+                _viewFields[KeyOf(field)] = candidate;
+            }
+        }
+
+        // A get-only view (Items => _items) is read wherever a member of its type reads the field it returns.
+        private static FieldInfo? ViewFieldOf(MethodInfo getter)
+        {
+            var fields = Decode(getter).Where(static instruction => instruction.Code == OpCodes.Ldfld)
+                .Select(instruction => ResolveToken(getter, instruction.Token)).OfType<FieldInfo>().ToList();
+            return fields.Count == 1 ? fields[0] : null;
         }
 
         private void AddInterfaceGetters(Type type)
@@ -476,7 +607,7 @@ public static class OptionReaderRule
             }
         }
 
-        private void AddInterfaceMap(InterfaceMapping? mapping, Dictionary<MethodKey, Candidate> byGetter)
+        private void AddInterfaceMap(InterfaceMapping? mapping, Dictionary<MemberKey, Candidate> byGetter)
         {
             if (mapping is not { } map)
             {
@@ -511,7 +642,7 @@ public static class OptionReaderRule
             }
         }
 
-        private void AddGetter(MethodKey key, Candidate candidate)
+        private void AddGetter(MemberKey key, Candidate candidate)
         {
             if (!_getters.TryGetValue(key, out var list))
             {
@@ -524,12 +655,9 @@ public static class OptionReaderRule
             }
         }
 
-        private List<Candidate>? ResolveGetterTargets(MethodBase context, Instruction instruction) =>
-            ResolveMethod(context, instruction) is { } called && _getters.TryGetValue(KeyOf(called), out var targets) ? targets : null;
-
         private Candidate? ResolveSetter(MethodBase context, Instruction instruction) =>
             instruction.Code.OperandType == OperandType.InlineMethod
-            && ResolveMethod(context, instruction) is { } called
+            && ResolveMember(context, instruction) is MethodBase called
             && _setters.TryGetValue(KeyOf(called), out var target)
                 ? target
                 : null;
