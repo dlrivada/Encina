@@ -13,8 +13,9 @@
 //       ReferenceTables, MongoDB (which covers Infrastructure/MongoDB), ADO, Dapper, EFCore, EntityFrameworkCore,
 //       SqlServer, PostgreSQL, MySQL (the areas of the 10-provider rule, AGENTS.md section 5), and the folders of
 //       database-backed features outside those areas: Outbox, Inbox, Sagas, Scheduling, DeadLetter, Audit,
-//       BreakTheGlass, DecisionAudit, SchemaScripts, Concurrency, Recoverability. Other files under
-//       IntegrationTests are only reported, and their `Status: Deferred` is not counted.
+//       BreakTheGlass, DecisionAudit, SchemaScripts, Concurrency, Recoverability, and Marten and Compliance (AGENTS.md
+//       section 3: event-sourced compliance modules have integration tests against Marten on PostgreSQL). Other files
+//       under IntegrationTests are only reported, and their `Status: Deferred` is not counted.
 //   H3  reflection-only contract test files: tests/Encina.ContractTests/**/*.cs that contain [Fact] or [Theory]
 //       and none of the tokens that mean product code runs (the heuristic written in #1749). Files and attributes gate.
 //   H4  boilerplate justification strings in the manifests: total, distinct, most repeated. Reported only.
@@ -272,9 +273,9 @@ static class Audit
     static readonly string[] StaleProjects = ["Encina.BenchmarkTests", "Encina.LoadTests"];
 
     // Folders below tests/Encina.IntegrationTests that make a justification file one of a database feature (#3485).
-    static readonly string[] DatabaseFeatureFolders = ["Cdc", "Sharding", "ReferenceTables", "MongoDB", "ADO", "Dapper", "EFCore", "EntityFrameworkCore", "SqlServer", "PostgreSQL", "MySQL", "Outbox", "Inbox", "Sagas", "Scheduling", "DeadLetter", "Audit", "BreakTheGlass", "DecisionAudit", "SchemaScripts", "Concurrency", "Recoverability"];
+    static readonly string[] DatabaseFeatureFolders = ["Cdc", "Sharding", "ReferenceTables", "MongoDB", "ADO", "Dapper", "EFCore", "EntityFrameworkCore", "SqlServer", "PostgreSQL", "MySQL", "Outbox", "Inbox", "Sagas", "Scheduling", "DeadLetter", "Audit", "BreakTheGlass", "DecisionAudit", "SchemaScripts", "Concurrency", "Recoverability", "Marten", "Compliance"];
 
-// `## Status: Not Implemented` (the form of the real files), also as a plain or bold `Status:` line, any case.
+    // `## Status: Not Implemented` (the form of the real files), also as a plain or bold `Status:` line, any case.
     const string StatusLine = @"^[ \t]*(?:#{1,6}[ \t]*)?\*{0,2}Status\*{0,2}[ \t]*:[ \t]*\*{0,2}[ \t]*";
     const RegexOptions StatusOptions = RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.Compiled;
     static readonly Regex NotImplemented = new(StatusLine + @"Not[ \t]+Implemented\b", StatusOptions);
@@ -1075,7 +1076,7 @@ static class SelfTest
             Put(segmentRoot, "src/Encina.Foo/Foo.cs", "class Foo {}");
             Put(segmentRoot, ".github/coverage-manifest/Encina.Foo.json", "{\"files\":{}}");
             Put(segmentRoot, "tests/Encina.ContractTests/A.cs", "class A {}");
-            string[] segments = ["Cdc", "Sharding", "ReferenceTables", "MongoDB", "ADO", "Dapper", "EFCore", "SqlServer", "PostgreSQL", "MySQL", "Infrastructure/MongoDB", "Messaging/postgresql", "efcore/Auditing", "Infrastructure/EntityFrameworkCore/Caching", "Messaging/Outbox", "Messaging/Inbox", "Infrastructure/Sagas", "Messaging/Scheduling", "Messaging/DeadLetter", "Security/Audit/ReadAudit", "Security/BreakTheGlass", "Security/ABAC/DecisionAudit", "SchemaScripts", "Concurrency", "Recoverability"];
+            string[] segments = ["Cdc", "Sharding", "ReferenceTables", "MongoDB", "ADO", "Dapper", "EFCore", "SqlServer", "PostgreSQL", "MySQL", "Infrastructure/MongoDB", "Messaging/postgresql", "efcore/Auditing", "Infrastructure/EntityFrameworkCore/Caching", "Messaging/Outbox", "Messaging/Inbox", "Infrastructure/Sagas", "Messaging/Scheduling", "Messaging/DeadLetter", "Security/Audit/ReadAudit", "Security/BreakTheGlass", "Security/ABAC/DecisionAudit", "SchemaScripts", "Concurrency", "Recoverability", "Infrastructure/Marten", "compliance/Consent"];
             for (var s = 0; s < segments.Length; s++)
             {
                 Put(segmentRoot, $"{it}{segments[s]}/S{s}.md", "Status: Not Implemented\n");
