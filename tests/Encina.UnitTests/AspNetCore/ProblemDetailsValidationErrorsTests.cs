@@ -327,7 +327,10 @@ public sealed class ProblemDetailsValidationErrorsTests
     [Fact]
     public async Task TheWrittenBody_HasTheErrorsMember_AndNeverTheSubmittedValue()
     {
-        var context = CreateContext();
+        var context = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider()
+        };
         context.Response.Body = new MemoryStream();
 
         await ValidationFailure(new ValidationError("Name", $"'Name' must not be {Secret}."))

@@ -90,8 +90,8 @@ public sealed class EncinaAspNetCoreOptions
     /// <c>errorsTruncated: true</c>; otherwise that member is absent.
     /// </para>
     /// <para>
-    /// A request replayed from the inbox or the idempotency store keeps only the error code, so its 400 has no
-    /// <c>errors</c> member.
+    /// A request replayed from the inbox or the idempotency store keeps only the error code and category, so its 400
+    /// has no <c>errors</c> member.
     /// </para>
     /// <para>
     /// When false, the 400 has no <c>errors</c> member and <see cref="IncludeValidationMessagesInProblemDetails"/>
@@ -115,7 +115,7 @@ public sealed class EncinaAspNetCoreOptions
     /// <item><description><c>Equal</c>, <c>NotEqual</c>, <c>GreaterThan</c>, <c>GreaterThanOrEqualTo</c>,
     /// <c>LessThan</c> and <c>LessThanOrEqualTo</c> quote <c>{ComparisonValue}</c>, which is the value of another
     /// field when the rule compares two properties.</description></item>
-    /// <item><description><c>InclusiveBetween</c>, <c>ExclusiveBetween</c> and <c>IsInEnum</c> quote
+    /// <item><description><c>InclusiveBetween</c>, <c>ExclusiveBetween</c>, <c>IsInEnum</c> and <c>IsEnumName</c> quote
     /// <c>{PropertyValue}</c>, the submitted value.</description></item>
     /// <item><description><c>Length</c>, <c>MinimumLength</c>, <c>MaximumLength</c> and <c>Length(exact)</c> quote
     /// <c>{TotalLength}</c>, the length of the submitted value, and <c>PrecisionScale</c> quotes its digit and
@@ -124,7 +124,7 @@ public sealed class EncinaAspNetCoreOptions
     /// <para>
     /// A message longer than 512 characters is cut, and the body then carries <c>errorsTruncated: true</c>. The
     /// option applies in every environment and only when <see cref="IncludeValidationErrorsInProblemDetails"/> is
-    /// true. A request replayed from the inbox or the idempotency store keeps only the error code, so its 400 has no
+    /// true. A request replayed from the inbox or the idempotency store keeps only the error code and category, so its 400 has no
     /// <c>errors</c> member and no message.
     /// </para>
     /// </remarks>

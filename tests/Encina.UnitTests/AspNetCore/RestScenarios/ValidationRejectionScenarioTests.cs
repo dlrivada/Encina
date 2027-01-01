@@ -17,11 +17,14 @@ namespace Encina.UnitTests.AspNetCore.RestScenarios;
 /// </summary>
 public sealed class ValidationRejectionScenarioTests
 {
+    // An explicit message: the default FluentValidation text follows the culture of the test run.
+    private const string NameRequired = "Name is required.";
+
     public sealed record FluentRegisterCommand(string? Name) : ICommand<string>;
 
     public sealed class FluentRegisterCommandValidator : AbstractValidator<FluentRegisterCommand>
     {
-        public FluentRegisterCommandValidator() => RuleFor(command => command.Name).NotEmpty();
+        public FluentRegisterCommandValidator() => RuleFor(command => command.Name).NotEmpty().WithMessage(NameRequired);
     }
 
     public sealed record AnnotatedRegisterCommand([property: Required] string? Name) : ICommand<string>;
@@ -103,7 +106,7 @@ public sealed class ValidationRejectionScenarioTests
         var rejected = await app.PostAsync("/register", new { name = "" });
 
         rejected.Status.ShouldBe(StatusCodes.Status400BadRequest);
-        ReadErrors(rejected.Body)["Name"].ShouldBe(["'Name' must not be empty."]);
+        ReadErrors(rejected.Body)["Name"].ShouldBe([NameRequired]);
     }
 
     [Fact]
