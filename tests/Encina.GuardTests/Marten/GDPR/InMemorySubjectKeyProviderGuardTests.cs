@@ -152,6 +152,9 @@ public sealed class InMemorySubjectKeyProviderGuardTests
         ex.ParamName.ShouldBe("subjectId");
     }
 
+    // Current behavior, not a rule: cancellation should propagate (ADR-052). These Lefts come from the provider's
+    // explicit pre-cancel checks, pending the same cleanup as the R1 debt that source-rules-baseline.json records
+    // for this provider; this test changes with it.
     [Fact]
     public async Task ValidArguments_CancelledToken_ReturnLeftInsteadOfThrowing()
     {
