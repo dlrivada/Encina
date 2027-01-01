@@ -870,10 +870,10 @@ The `RetentionEnforcementService` checks `ILegalHoldService.HasActiveHoldsAsync`
 Yes. The retention module does not depend on DataSubjectRights. Without a registered `IRetentionDataEraser` the enforcer does not erase data and never marks a record `Deleted`: expired records stay `Expired`, are counted as failed and a warning (EventId 8519) is logged once per enforcement cycle. Register an `IRetentionDataEraser` (see [Erasing Expired Data](#erasing-expired-data)) to complete the lifecycle.
 
 **Q: How are retention policies auto-registered from attributes?**
-When `AutoRegisterFromAttributes` is `true`, the `RetentionAutoRegistrationHostedService` scans the configured assemblies for types and properties decorated with `[RetentionPeriod]`. Policies declared with `AddPolicy` are seeded at startup too. Unless seeding is skipped, a new `RetentionPolicy` is created in the store for each `DataCategory` without an existing policy. `RetentionOptions.RequireTenantContext` decides whether seeding is skipped:
+When `AutoRegisterFromAttributes` is `true`, the `RetentionAutoRegistrationHostedService` scans the configured assemblies for types and properties decorated with `[RetentionPeriod]`. Policies declared with `AddPolicy` are seeded at startup whatever that option says. Unless seeding is skipped, a new `RetentionPolicy` is created in the store for each `DataCategory` without an existing policy. `RetentionOptions.RequireTenantContext` decides whether seeding is skipped:
 
 - `true`, or `null` (the default) with multi-tenancy registered: there is no tenant at startup, so no policy is created and a warning (EventId 8556) is logged. Create the policies per tenant through `IRetentionPolicyService` under each tenant's context.
-- `false` (the explicit opt-out): policies are created without a tenant. A multi-tenant application logs the opt-out (EventId 8599) once per options instance.
+- `false` (the explicit opt-out), or `null` without multi-tenancy: policies are created without a tenant. In a multi-tenant application no tenant's requests see them, and the opt-out is logged (EventId 8599) once per options instance.
 
 **Q: How often does the enforcement service run?**
 By default, every 60 minutes (`EnforcementInterval = TimeSpan.FromMinutes(60)`). The first cycle runs immediately at service startup, then subsequent cycles are triggered by `PeriodicTimer`. Shorter intervals increase enforcement responsiveness but may add database load.
