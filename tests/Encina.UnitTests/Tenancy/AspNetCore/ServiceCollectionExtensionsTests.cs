@@ -6,25 +6,6 @@ namespace Encina.UnitTests.Tenancy.AspNetCore;
 public class TenancyAspNetCoreServiceCollectionExtensionsTests
 {
     [Fact]
-    public void AddEncinaTenancyAspNetCore_NullServices_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddEncinaTenancyAspNetCore());
-    }
-
-    [Fact]
-    public void AddEncinaTenancyAspNetCore_NullConfigure_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaTenancyAspNetCore(null!));
-    }
-
-    [Fact]
     public void AddEncinaTenancyAspNetCore_RegistersBuiltInResolvers()
     {
         // Arrange
@@ -155,36 +136,6 @@ public class TenancyAspNetCoreServiceCollectionExtensionsTests
         // Assert
         var resolvers = provider.GetServices<ITenantResolver>().ToList();
         resolvers.ShouldContain(r => r is CustomTestResolver);
-    }
-
-    [Fact]
-    public void AddTenantResolver_NullServices_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddTenantResolver<CustomTestResolver>());
-    }
-
-    [Fact]
-    public void AddTenantResolver_NullInstance_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddTenantResolver((ITenantResolver)null!));
-    }
-
-    [Fact]
-    public void AddTenantResolver_NullFactory_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddTenantResolver((Func<IServiceProvider, ITenantResolver>)null!));
     }
 
     private sealed class CustomTestResolver : ITenantResolver

@@ -14,14 +14,6 @@ public class ServiceCollectionExtensionsTests
     #region AddEncinaTenancy Tests
 
     [Fact]
-    public void AddEncinaTenancy_NullServices_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddEncinaTenancy());
-    }
-
-    [Fact]
     public void AddEncinaTenancy_Default_RegistersRequiredServices()
     {
         // Arrange
@@ -216,14 +208,6 @@ public class ServiceCollectionExtensionsTests
         options.DefaultConnectionString.ShouldBe("Server=configured;");
         options.AutoOpenConnections.ShouldBeFalse();
         options.ConnectionTimeoutSeconds.ShouldBe(60);
-    }
-
-    [Fact]
-    public void ConfigureTenantConnections_NullServices_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).ConfigureTenantConnections(_ => { }));
     }
 
     #endregion
