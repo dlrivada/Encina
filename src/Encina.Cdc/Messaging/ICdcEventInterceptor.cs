@@ -14,8 +14,10 @@ namespace Encina.Cdc.Messaging;
 /// actions like publishing to the messaging system.
 /// </para>
 /// <para>
-/// If the interceptor returns a Left (error), the error is logged but does not
-/// prevent the position from being saved (handler execution was already successful).
+/// If the interceptor returns a Left (error) or throws, the dispatch of the event fails, even though the
+/// handler already succeeded. The processor does not save the position for it and, in <c>CdcProcessor</c>,
+/// retries the event, so the handler and the interceptors run again and must be idempotent (at-least-once).
+/// Later interceptors are not invoked for that attempt.
 /// </para>
 /// </remarks>
 public interface ICdcEventInterceptor

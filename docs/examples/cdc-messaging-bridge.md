@@ -113,6 +113,8 @@ The messaging bridge runs as an `ICdcEventInterceptor` **after** the entity-spec
 
 This means you can have entity-specific logic in the typed handler and cross-cutting logic in the notification handler.
 
+A failed publish (a `Left` or exception from `IEncina.Publish()`) fails the event. `CdcProcessor` retries it, so the typed handler can run again; make both handlers idempotent. See [Error Handling](../features/cdc.md#error-handling) for retries, dead-lettering and the sharded processor.
+
 ## Related
 
 - [CDC Feature Guide](../features/cdc.md)
