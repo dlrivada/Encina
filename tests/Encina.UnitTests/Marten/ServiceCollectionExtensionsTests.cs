@@ -92,19 +92,6 @@ public class ServiceCollectionExtensionsTests
     }
 
     [Fact]
-    public void AddEncinaMarten_WithNullConfigure_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act
-        var act = () => services.AddEncinaMarten(null!);
-
-        // Assert
-        Should.Throw<ArgumentNullException>(act);
-    }
-
-    [Fact]
     public void EncinaMartenOptions_HasCorrectDefaults()
     {
         // Arrange & Act

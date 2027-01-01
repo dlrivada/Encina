@@ -8,13 +8,6 @@ public class LambdaEventUpcasterTests
     // Constructor tests
 
     [Fact]
-    public void Constructor_NullUpcastFunc_ThrowsArgumentNullException()
-    {
-        var act = () => new LambdaEventUpcaster<OldEvent, NewEvent>(null!);
-        Should.Throw<ArgumentNullException>(act);
-    }
-
-    [Fact]
     public void Constructor_DefaultEventTypeName_UsesSourceTypeName()
     {
         // Arrange & Act
@@ -77,16 +70,6 @@ public class LambdaEventUpcasterTests
     }
 
     // IEventUpcaster<TFrom, TTo>.Upcast tests
-
-    [Fact]
-    public void Upcast_NullOldEvent_ThrowsArgumentNullException()
-    {
-        IEventUpcaster<OldEvent, NewEvent> upcaster = new LambdaEventUpcaster<OldEvent, NewEvent>(
-            old => new NewEvent(old.Data, "default"));
-
-        var act = () => upcaster.Upcast(null!);
-        Should.Throw<ArgumentNullException>(act);
-    }
 
     [Fact]
     public void Upcast_ValidOldEvent_AppliesTransformation()

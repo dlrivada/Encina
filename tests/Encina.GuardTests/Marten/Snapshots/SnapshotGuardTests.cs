@@ -39,6 +39,22 @@ public class SnapshotGuardTests
 
     #endregion
 
+    #region SnapshotOptions
+
+    [Fact]
+    public void SnapshotOptions_ConfigureAggregate_ZeroSnapshotEvery_Throws()
+        => Should.Throw<ArgumentOutOfRangeException>(() =>
+                new SnapshotOptions().ConfigureAggregate<TestSnapAgg>(snapshotEvery: 0))
+            .ParamName.ShouldBe("snapshotEvery");
+
+    [Fact]
+    public void SnapshotOptions_ConfigureAggregate_NegativeKeepSnapshots_Throws()
+        => Should.Throw<ArgumentOutOfRangeException>(() =>
+                new SnapshotOptions().ConfigureAggregate<TestSnapAgg>(snapshotEvery: 10, keepSnapshots: -1))
+            .ParamName.ShouldBe("keepSnapshots.Value");
+
+    #endregion
+
     #region SnapshotEnvelope
 
     [Fact]

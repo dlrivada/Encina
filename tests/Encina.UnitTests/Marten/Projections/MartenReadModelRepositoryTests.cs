@@ -102,14 +102,6 @@ public class MartenReadModelRepositoryTests
     // GetByIdsAsync tests
 
     [Fact]
-    public async Task GetByIdsAsync_NullIds_ThrowsArgumentNullException()
-    {
-        var sut = CreateSut();
-        var act = () => sut.GetByIdsAsync(null!);
-        await Should.ThrowAsync<ArgumentNullException>(act);
-    }
-
-    [Fact]
     public async Task GetByIdsAsync_ExceptionThrown_ReturnsLeft()
     {
         // Arrange
@@ -126,25 +118,7 @@ public class MartenReadModelRepositoryTests
         result.IsLeft.ShouldBeTrue();
     }
 
-    // QueryAsync tests
-
-    [Fact]
-    public async Task QueryAsync_NullPredicate_ThrowsArgumentNullException()
-    {
-        var sut = CreateSut();
-        var act = () => sut.QueryAsync(null!);
-        await Should.ThrowAsync<ArgumentNullException>(act);
-    }
-
     // StoreAsync tests
-
-    [Fact]
-    public async Task StoreAsync_NullReadModel_ThrowsArgumentNullException()
-    {
-        var sut = CreateSut();
-        var act = () => sut.StoreAsync(null!);
-        await Should.ThrowAsync<ArgumentNullException>(act);
-    }
 
     [Fact]
     public async Task StoreAsync_ValidReadModel_StoresAndSaves()
@@ -197,14 +171,6 @@ public class MartenReadModelRepositoryTests
     }
 
     // StoreManyAsync tests
-
-    [Fact]
-    public async Task StoreManyAsync_NullReadModels_ThrowsArgumentNullException()
-    {
-        var sut = CreateSut();
-        var act = () => sut.StoreManyAsync(null!);
-        await Should.ThrowAsync<ArgumentNullException>(act);
-    }
 
     [Fact]
     public async Task StoreManyAsync_ExceptionThrown_ReturnsLeft()
@@ -350,15 +316,6 @@ public class MartenReadModelRepositoryTests
     }
 
     // CountAsync with predicate tests
-
-    [Fact]
-    public async Task CountAsync_WithNullPredicate_ThrowsArgumentNullException()
-    {
-        var sut = CreateSut();
-        Func<IQueryable<TestReadModel>, IQueryable<TestReadModel>>? predicate = null;
-        var act = () => sut.CountAsync(predicate!);
-        await Should.ThrowAsync<ArgumentNullException>(act);
-    }
 
     [Fact]
     public async Task CountAsync_WithPredicate_ExceptionThrown_ReturnsLeft()
