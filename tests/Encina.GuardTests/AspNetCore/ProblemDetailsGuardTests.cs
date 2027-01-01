@@ -85,6 +85,30 @@ public sealed class ProblemDetailsGuardTests
     }
 
     [Fact]
+    public async Task ToActionResult_ValidContext_WritesTheValidationProblemWithoutThrowing()
+    {
+        var fieldErrors = new List<global::Encina.Validation.ValidationError> { new("Name", "must not be empty") };
+        var error = EncinaErrors.Validation(
+            "Validation failed.",
+            new Dictionary<string, object?> { [EncinaErrorMetadataKeys.ValidationErrors] = fieldErrors });
+        var context = new DefaultHttpContext
+        {
+            RequestServices = new Microsoft.Extensions.DependencyInjection.ServiceCollection()
+                .AddLogging()
+                .BuildServiceProvider()
+        };
+        context.Response.Body = new MemoryStream();
+
+        await error.ToActionResult(context)
+            .ExecuteResultAsync(new Microsoft.AspNetCore.Mvc.ActionContext { HttpContext = context });
+
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
+        context.Response.Body.Position = 0;
+        (await new StreamReader(context.Response.Body).ReadToEndAsync())
+            .ShouldContain("\"errors\":{\"Name\":[\"The value is not valid.\"]}");
+    }
+
+    [Fact]
     public void StartupWarningService_NullArguments_Throw()
     {
         var options = Options.Create(new EncinaAspNetCoreOptions());

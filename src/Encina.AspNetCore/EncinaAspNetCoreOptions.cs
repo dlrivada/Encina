@@ -83,6 +83,9 @@ public sealed class EncinaAspNetCoreOptions
     /// The field errors come only from the validation orchestrator, through
     /// <see cref="Validation.ValidationErrorExtensions.GetValidationErrors(EncinaError)"/>. An error of another
     /// category, or one whose field error list is missing or malformed, is answered with no <c>errors</c> member.
+    /// A validation failure of a nested internal request that a handler returns unchanged reaches the endpoint too,
+    /// so the field names of that internal request are listed; map such failures in the handler when those names
+    /// must stay private.
     /// </para>
     /// <para>
     /// The body is bounded: at most 100 fields, 10 entries per field, field names cut to 256 characters and
