@@ -345,7 +345,7 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
             maskedCount = masked.Applied.Count;
 
             var result = RequireCopy(masked.Node.Deserialize<T>(_jsonOptions), type);
-            VerifyCopy(masked, result);
+            VerifyCopy(masked, result!);
             return result;
         }
         catch (JsonException ex)
@@ -877,7 +877,7 @@ public sealed class PIIMasker : IPIIMasker, IPiiMasker
         }
 
         var result = RequireCopy(masked.Node.Deserialize<T>(_jsonOptions), type);
-        VerifyCopy(masked, result);
+        VerifyCopy(masked, result!);
         return result;
     }
 
