@@ -72,7 +72,7 @@
         "integration"
       ],
       "defaultRule": "*BulkOperations*.cs",
-      "reason": "Bulk operations need real DB",
+      "reason": "One-shot initializer that only constructs a metrics object; no database is involved",
       "targets": {
         "unit": 100,
         "integration": 0
@@ -120,11 +120,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 100,
-        "guard": 75
+        "guard": 100
       },
       "justifications": {
         "unit": "Host tests start the initializer with and without its callbacks and reach every line (measured 100%).",
-        "guard": "Guard tests start and stop it with a provider that has no callbacks (measured 75%); the construction of the gauges is covered by the unit flag."
+        "guard": "Guard tests start and stop it with and without its callbacks, which reaches every line (measured 100%)."
       }
     },
     "DatabasePoolMetricsInitializer.cs": {
@@ -136,11 +136,11 @@
       "reason": "Default: assume testable with mocks",
       "targets": {
         "unit": 100,
-        "guard": 90
+        "guard": 100
       },
       "justifications": {
         "unit": "Host tests start the initializer with and without a health monitor and reach every line (measured 100%).",
-        "guard": "Guard tests start and stop it with a provider that has no health monitor (measured 90%); the construction of the gauges is covered by the unit flag."
+        "guard": "Guard tests start and stop it with and without a health monitor, which reaches every line (measured 100%)."
       }
     },
     "EncinaOpenTelemetryOptions.cs": {

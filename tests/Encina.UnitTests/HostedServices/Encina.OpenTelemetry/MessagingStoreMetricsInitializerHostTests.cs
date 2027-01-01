@@ -1,17 +1,16 @@
 using Encina.Messaging.Diagnostics;
 using Encina.OpenTelemetry.MessagingStores;
-using Microsoft.Extensions.Hosting;
-using static Encina.UnitTests.HostedServices.OpenTelemetryHost.MetricsInitializerHostSupport;
+using static Encina.UnitTests.HostedServices.OpenTelemetryHost.OpenTelemetryBHostHarness;
 
 namespace Encina.UnitTests.HostedServices.OpenTelemetryHost;
 
 /// <summary>
 /// Issue #4315: <see cref="MessagingStoreMetricsInitializer"/> on a real host. It is a one-shot
 /// initializer, with no loop, no scope and no store call: the host tests prove that it registers the
-/// outbox and saga gauges when the callbacks are registered, that it starts without them, that stopping
-/// logs no failure and that the host can run it again.
+/// outbox and saga gauges when the callbacks are registered, that it creates the metrics without them, that
+/// stopping logs no failure and that the host can run it again.
 /// </summary>
-[Collection(MetricsInitializerHostSupport.CollectionName)]
+[Collection(OpenTelemetryGaugeHostGroup.Name)]
 [Trait("Category", "Unit")]
 public sealed class MessagingStoreMetricsInitializerHostTests
 {
@@ -22,7 +21,7 @@ public sealed class MessagingStoreMetricsInitializerHostTests
         var callbacks = new MessagingStoreMetricsCallbacks(
             () => Interlocked.Increment(ref reads),
             () => Interlocked.Increment(ref reads));
-        using var host = BuildHost<MessagingStoreMetricsInitializer>(s => s.AddSingleton(callbacks));
+        using var host = Build(s => s.AddSingleton(callbacks));
         await host.StartAsync();
 
         ObserveEncinaGauges("encina.outbox.pending_count");
@@ -35,7 +34,7 @@ public sealed class MessagingStoreMetricsInitializerHostTests
     }
 
     [Fact]
-    public async Task FaultingPull_DoesNotStopTheHostAndTheNextPullCallsTheCallbacks()
+    public async Task FailingRead_ReachesTheReaderAndTheNextReadWorks()
     {
         var failing = true;
         var reads = 0;
@@ -43,9 +42,12 @@ public sealed class MessagingStoreMetricsInitializerHostTests
             ? throw new InvalidOperationException("host-test")
             : Interlocked.Increment(ref reads);
         var callbacks = new MessagingStoreMetricsCallbacks(Read, Read);
-        using var host = BuildHost<MessagingStoreMetricsInitializer>(s => s.AddSingleton(callbacks));
+        using var host = Build(s => s.AddSingleton(callbacks));
         await host.StartAsync();
 
+        // The read runs on the test thread, not inside the host: this proves that the failure reaches the
+        // reader, not that the host is resilient. The gauge stays on the static meter, so it is disarmed
+        // even if the assertion fails.
         try
         {
             Should.Throw<AggregateException>(() => ObserveEncinaGauges("encina.outbox.pending_count"));
@@ -58,18 +60,20 @@ public sealed class MessagingStoreMetricsInitializerHostTests
         ObserveEncinaGauges("encina.outbox.pending_count");
 
         reads.ShouldBe(1);
-        ShouldNotBeStopping(host);
         await host.StopAsync();
     }
 
     [Fact]
-    public async Task HostStartWithoutCallbacks_StartsAndStopsWithoutGauges()
+    public async Task HostStartWithoutCallbacks_CreatesTheMetricsWithoutGauges()
     {
-        using var host = BuildHost<MessagingStoreMetricsInitializer>();
+        using var host = Build();
+        var initializer = Initializer<MessagingStoreMetricsInitializer>(host);
         var outboxBefore = ObservableInstruments("encina.outbox.");
         var sagaBefore = ObservableInstruments("encina.saga.");
+        HoldsMetrics(initializer).ShouldBeFalse();
 
         await host.StartAsync();
+        HoldsMetrics(initializer).ShouldBeTrue();
         ObservableInstruments("encina.outbox.").Except(outboxBefore).ShouldBeEmpty();
         ObservableInstruments("encina.saga.").Except(sagaBefore).ShouldBeEmpty();
         ShouldNotBeStopping(host);
@@ -81,9 +85,9 @@ public sealed class MessagingStoreMetricsInitializerHostTests
     [Fact]
     public async Task StopWithACancelledToken_DoesNotThrowBecauseNothingIsAwaited()
     {
-        using var host = BuildHost<MessagingStoreMetricsInitializer>();
+        using var host = Build();
         await host.StartAsync();
-        var service = host.Services.GetServices<IHostedService>().OfType<MessagingStoreMetricsInitializer>().Single();
+        var service = Initializer<MessagingStoreMetricsInitializer>(host);
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
 
@@ -99,8 +103,8 @@ public sealed class MessagingStoreMetricsInitializerHostTests
         var callbacks = new MessagingStoreMetricsCallbacks(
             () => Interlocked.Increment(ref reads),
             () => Interlocked.Increment(ref reads));
-        using var host = BuildHost<MessagingStoreMetricsInitializer>(s => s.AddSingleton(callbacks));
-        var service = host.Services.GetServices<IHostedService>().OfType<MessagingStoreMetricsInitializer>().Single();
+        using var host = Build(s => s.AddSingleton(callbacks));
+        var service = Initializer<MessagingStoreMetricsInitializer>(host);
 
         await service.StartAsync(CancellationToken.None);
         await service.StopAsync(CancellationToken.None);
@@ -109,6 +113,9 @@ public sealed class MessagingStoreMetricsInitializerHostTests
 
         ObserveEncinaGauges("encina.outbox.pending_count");
         ObserveEncinaGauges("encina.saga.active_count");
+
+        // Pins today's behaviour, the defect #5934: the gauges on the static meter outlive the host, so a
+        // restart registers a second set.
         reads.ShouldBe(4);
     }
 }

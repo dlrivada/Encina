@@ -1,7 +1,6 @@
 using Encina.Database;
 using Encina.OpenTelemetry;
-using Microsoft.Extensions.Hosting;
-using static Encina.UnitTests.HostedServices.OpenTelemetryHost.MetricsInitializerHostSupport;
+using static Encina.UnitTests.HostedServices.OpenTelemetryHost.OpenTelemetryBHostHarness;
 
 namespace Encina.UnitTests.HostedServices.OpenTelemetryHost;
 
@@ -11,7 +10,7 @@ namespace Encina.UnitTests.HostedServices.OpenTelemetryHost;
 /// gauges only when a health monitor is registered, that stopping logs no failure and that the host
 /// can run it again.
 /// </summary>
-[Collection(MetricsInitializerHostSupport.CollectionName)]
+[Collection(OpenTelemetryGaugeHostGroup.Name)]
 [Trait("Category", "Unit")]
 public sealed class DatabasePoolMetricsInitializerHostTests
 {
@@ -32,7 +31,7 @@ public sealed class DatabasePoolMetricsInitializerHostTests
     {
         var reads = 0;
         var monitor = MonitorReading(() => Interlocked.Increment(ref reads));
-        using var host = BuildHost<DatabasePoolMetricsInitializer>(s => s.AddSingleton(monitor));
+        using var host = Build(s => s.AddSingleton(monitor));
         await host.StartAsync();
 
         ObserveEncinaGauges("Encina.db.");
@@ -45,7 +44,7 @@ public sealed class DatabasePoolMetricsInitializerHostTests
     }
 
     [Fact]
-    public async Task FaultingPull_DoesNotStopTheHostAndTheNextPullReadsThePool()
+    public async Task FailingRead_ReachesTheReaderAndTheNextReadWorks()
     {
         var failing = true;
         var reads = 0;
@@ -58,10 +57,12 @@ public sealed class DatabasePoolMetricsInitializerHostTests
 
             Interlocked.Increment(ref reads);
         });
-        using var host = BuildHost<DatabasePoolMetricsInitializer>(s => s.AddSingleton(monitor));
+        using var host = Build(s => s.AddSingleton(monitor));
         await host.StartAsync();
 
-        // The gauge stays on the static meter, so it is disarmed even if the assertion fails.
+        // The read runs on the test thread, not inside the host: this proves that the failure reaches the
+        // reader, not that the host is resilient. The gauge stays on the static meter, so it is disarmed
+        // even if the assertion fails.
         try
         {
             Should.Throw<AggregateException>(() => ObserveEncinaGauges("Encina.db."));
@@ -74,17 +75,18 @@ public sealed class DatabasePoolMetricsInitializerHostTests
         ObserveEncinaGauges("Encina.db.");
 
         reads.ShouldBe(3);
-        ShouldNotBeStopping(host);
         await host.StopAsync();
     }
 
     [Fact]
     public async Task HostStartWithoutAMonitor_RegistersNoGaugeAndStopsCleanly()
     {
-        using var host = BuildHost<DatabasePoolMetricsInitializer>();
+        using var host = Build();
+        var initializer = Initializer<DatabasePoolMetricsInitializer>(host);
         var before = ObservableInstruments("Encina.db.");
 
         await host.StartAsync();
+        HoldsMetrics(initializer).ShouldBeFalse();
         ObservableInstruments("Encina.db.").Except(before).ShouldBeEmpty();
         ShouldNotBeStopping(host);
         await host.StopAsync();
@@ -95,9 +97,9 @@ public sealed class DatabasePoolMetricsInitializerHostTests
     [Fact]
     public async Task StopWithACancelledToken_DoesNotThrowBecauseNothingIsAwaited()
     {
-        using var host = BuildHost<DatabasePoolMetricsInitializer>();
+        using var host = Build();
         await host.StartAsync();
-        var service = host.Services.GetServices<IHostedService>().OfType<DatabasePoolMetricsInitializer>().Single();
+        var service = Initializer<DatabasePoolMetricsInitializer>(host);
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
 
@@ -111,8 +113,8 @@ public sealed class DatabasePoolMetricsInitializerHostTests
     {
         var reads = 0;
         var monitor = MonitorReading(() => Interlocked.Increment(ref reads));
-        using var host = BuildHost<DatabasePoolMetricsInitializer>(s => s.AddSingleton(monitor));
-        var service = host.Services.GetServices<IHostedService>().OfType<DatabasePoolMetricsInitializer>().Single();
+        using var host = Build(s => s.AddSingleton(monitor));
+        var service = Initializer<DatabasePoolMetricsInitializer>(host);
 
         await service.StartAsync(CancellationToken.None);
         await service.StopAsync(CancellationToken.None);
@@ -121,7 +123,8 @@ public sealed class DatabasePoolMetricsInitializerHostTests
 
         ObserveEncinaGauges("Encina.db.");
 
-        // Current behaviour: a restart registers a second set of gauges on the static meter.
+        // Pins today's behaviour, the defect #5934: the gauges on the static meter outlive the host, so a
+        // restart registers a second set.
         reads.ShouldBe(6);
     }
 }

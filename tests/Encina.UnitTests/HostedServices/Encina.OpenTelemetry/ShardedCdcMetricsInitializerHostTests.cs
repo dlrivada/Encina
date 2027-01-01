@@ -1,6 +1,5 @@
 using Encina.OpenTelemetry.Cdc;
-using Microsoft.Extensions.Hosting;
-using static Encina.UnitTests.HostedServices.OpenTelemetryHost.MetricsInitializerHostSupport;
+using static Encina.UnitTests.HostedServices.OpenTelemetryHost.OpenTelemetryBHostHarness;
 
 namespace Encina.UnitTests.HostedServices.OpenTelemetryHost;
 
@@ -10,7 +9,7 @@ namespace Encina.UnitTests.HostedServices.OpenTelemetryHost;
 /// gauges only when the callbacks are registered, that stopping logs no failure and that the host can
 /// run it again.
 /// </summary>
-[Collection(MetricsInitializerHostSupport.CollectionName)]
+[Collection(OpenTelemetryGaugeHostGroup.Name)]
 [Trait("Category", "Unit")]
 public sealed class ShardedCdcMetricsInitializerHostTests
 {
@@ -32,7 +31,7 @@ public sealed class ShardedCdcMetricsInitializerHostTests
     {
         var reads = 0;
         var callbacks = CallbacksCounting(() => Interlocked.Increment(ref reads));
-        using var host = BuildHost<ShardedCdcMetricsInitializer>(s => s.AddSingleton(callbacks));
+        using var host = Build(s => s.AddSingleton(callbacks));
         await host.StartAsync();
 
         ObserveEncinaGauges("encina.cdc.sharded.");
@@ -44,7 +43,7 @@ public sealed class ShardedCdcMetricsInitializerHostTests
     }
 
     [Fact]
-    public async Task FaultingPull_DoesNotStopTheHostAndTheNextPullCallsTheCallbacks()
+    public async Task FailingRead_ReachesTheReaderAndTheNextReadWorks()
     {
         var failing = true;
         var reads = 0;
@@ -57,9 +56,12 @@ public sealed class ShardedCdcMetricsInitializerHostTests
 
             Interlocked.Increment(ref reads);
         });
-        using var host = BuildHost<ShardedCdcMetricsInitializer>(s => s.AddSingleton(callbacks));
+        using var host = Build(s => s.AddSingleton(callbacks));
         await host.StartAsync();
 
+        // The read runs on the test thread, not inside the host: this proves that the failure reaches the
+        // reader, not that the host is resilient. The gauge stays on the static meter, so it is disarmed
+        // even if the assertion fails.
         try
         {
             Should.Throw<AggregateException>(() => ObserveEncinaGauges("encina.cdc.sharded."));
@@ -72,17 +74,18 @@ public sealed class ShardedCdcMetricsInitializerHostTests
         ObserveEncinaGauges("encina.cdc.sharded.");
 
         reads.ShouldBe(2);
-        ShouldNotBeStopping(host);
         await host.StopAsync();
     }
 
     [Fact]
     public async Task HostStartWithoutCallbacks_RegistersNoGaugeAndStopsCleanly()
     {
-        using var host = BuildHost<ShardedCdcMetricsInitializer>();
+        using var host = Build();
+        var initializer = Initializer<ShardedCdcMetricsInitializer>(host);
         var before = ObservableInstruments("encina.cdc.sharded.");
 
         await host.StartAsync();
+        HoldsMetrics(initializer).ShouldBeFalse();
         ObservableInstruments("encina.cdc.sharded.").Except(before).ShouldBeEmpty();
         ShouldNotBeStopping(host);
         await host.StopAsync();
@@ -93,9 +96,9 @@ public sealed class ShardedCdcMetricsInitializerHostTests
     [Fact]
     public async Task StopWithACancelledToken_DoesNotThrowBecauseNothingIsAwaited()
     {
-        using var host = BuildHost<ShardedCdcMetricsInitializer>();
+        using var host = Build();
         await host.StartAsync();
-        var service = host.Services.GetServices<IHostedService>().OfType<ShardedCdcMetricsInitializer>().Single();
+        var service = Initializer<ShardedCdcMetricsInitializer>(host);
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
 
@@ -109,8 +112,8 @@ public sealed class ShardedCdcMetricsInitializerHostTests
     {
         var reads = 0;
         var callbacks = CallbacksCounting(() => Interlocked.Increment(ref reads));
-        using var host = BuildHost<ShardedCdcMetricsInitializer>(s => s.AddSingleton(callbacks));
-        var service = host.Services.GetServices<IHostedService>().OfType<ShardedCdcMetricsInitializer>().Single();
+        using var host = Build(s => s.AddSingleton(callbacks));
+        var service = Initializer<ShardedCdcMetricsInitializer>(host);
 
         await service.StartAsync(CancellationToken.None);
         await service.StopAsync(CancellationToken.None);
@@ -118,6 +121,9 @@ public sealed class ShardedCdcMetricsInitializerHostTests
         await service.StopAsync(CancellationToken.None);
 
         ObserveEncinaGauges("encina.cdc.sharded.");
+
+        // Pins today's behaviour, the defect #5934: the gauges on the static meter outlive the host, so a
+        // restart registers a second set.
         reads.ShouldBe(4);
     }
 }

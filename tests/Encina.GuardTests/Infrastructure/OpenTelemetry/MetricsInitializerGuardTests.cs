@@ -1,4 +1,5 @@
 using System.Reflection;
+using Encina.Database;
 using Encina.OpenTelemetry;
 using Encina.OpenTelemetry.Cdc;
 using Encina.OpenTelemetry.MessagingStores;
@@ -114,6 +115,25 @@ public sealed class MetricsInitializerGuardTests
         await using var provider = Provider();
 
         (await StartThenStopAsync(new ShardedCdcMetricsInitializer(provider))).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task DatabasePoolMetricsInitializer_WithAHealthMonitor_CreatesMetrics()
+    {
+        var monitor = Substitute.For<IDatabaseHealthMonitor>();
+        monitor.GetPoolStatistics().Returns(ConnectionPoolStats.CreateEmpty());
+        await using var provider = Provider(services => services.AddSingleton(monitor));
+
+        (await StartThenStopAsync(new DatabasePoolMetricsInitializer(provider))).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ShardedCdcMetricsInitializer_WithCallbacks_CreatesMetrics()
+    {
+        await using var provider = Provider(services =>
+            services.AddSingleton(new ShardedCdcMetricsCallbacks(() => 0, () => [])));
+
+        (await StartThenStopAsync(new ShardedCdcMetricsInitializer(provider))).ShouldBeTrue();
     }
 
     [Fact]

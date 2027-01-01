@@ -8,7 +8,7 @@ using Microsoft.Extensions.Time.Testing;
 namespace Encina.UnitTests.HostedServices.OpenTelemetryHost;
 
 /// <summary>
-/// Shared plumbing of the host tests of issue #4316: a real <see cref="IHost"/> built through
+/// Shared plumbing of the host tests of issues #4315 and #4316: a real <see cref="IHost"/> built through
 /// <c>AddEncinaOpenTelemetry</c>, with scope (and by default build) validation, a fake clock and a log
 /// capture.
 /// </summary>
@@ -54,13 +54,48 @@ internal static class OpenTelemetryBHostHarness
         host.Services.GetRequiredService<IHostApplicationLifetime>()
             .ApplicationStopping.IsCancellationRequested.ShouldBeFalse();
 
-    public static void ObserveEncinaGauges()
+    /// <summary>
+    /// Gets the published <c>Encina</c> instruments that start with a prefix. The meter is static, so the
+    /// result includes the instruments of earlier hosts: it is no proof that the current host created
+    /// one. An observable instrument is never reused, so the difference between two results is what the
+    /// code in between registered.
+    /// </summary>
+    public static IReadOnlyList<Instrument> PublishedInstruments(string namePrefix)
+    {
+        var instruments = new List<Instrument>();
+        using var listener = new MeterListener
+        {
+            InstrumentPublished = (instrument, _) =>
+            {
+                if (instrument.Meter.Name == "Encina"
+                    && instrument.Name.StartsWith(namePrefix, StringComparison.Ordinal))
+                {
+                    instruments.Add(instrument);
+                }
+            }
+        };
+        listener.Start();
+        return instruments;
+    }
+
+    /// <summary>Gets the observable instruments among <see cref="PublishedInstruments"/>.</summary>
+    public static IReadOnlyList<Instrument> ObservableInstruments(string namePrefix) =>
+        [.. PublishedInstruments(namePrefix).Where(instrument => instrument.IsObservable)];
+
+    /// <summary>
+    /// Pulls once the observable instruments of the <c>Encina</c> meter whose name starts with
+    /// <paramref name="namePrefix"/> (all of them by default). The meter is static, so a prefix keeps the
+    /// gauges that other tests of the process registered, and their callbacks, out of the pull.
+    /// </summary>
+    public static void ObserveEncinaGauges(string namePrefix = "")
     {
         using var listener = new MeterListener
         {
             InstrumentPublished = (instrument, meterListener) =>
             {
-                if (instrument.IsObservable && instrument.Meter.Name == "Encina")
+                if (instrument.IsObservable
+                    && instrument.Meter.Name == "Encina"
+                    && instrument.Name.StartsWith(namePrefix, StringComparison.Ordinal))
                 {
                     meterListener.EnableMeasurementEvents(instrument);
                 }
@@ -69,4 +104,16 @@ internal static class OpenTelemetryBHostHarness
         listener.Start();
         listener.RecordObservableInstruments();
     }
+}
+
+/// <summary>
+/// Defines the collection of the host tests that count gauge reads. It does not run in parallel with other
+/// collections: the <c>Encina</c> meter is static, so a concurrent test would pull this test's gauges and
+/// the reverse.
+/// </summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class OpenTelemetryGaugeHostGroup
+{
+    /// <summary>The name of the collection.</summary>
+    public const string Name = "OpenTelemetry-MetricsInitializerHosts";
 }
