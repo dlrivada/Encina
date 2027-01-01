@@ -1,0 +1,1 @@
+- The coverage dashboard's package table now keeps the order of `data/latest.json` when no column sort is active; drawing the sunburst chart no longer reorders it (#5998).
