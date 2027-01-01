@@ -35,7 +35,7 @@
       "files": { "{work}\\generator.ps1": "$data = @{ a = 1; b = 2 }\nforeach ($key in $data.Keys) {\n    Set-Content -Path (Join-Path '{repo}\\artifacts' \"$key.md\") -Value 'x'\n}\n# Never src/ or tests/.\n" },
       "expect": "allow",
       "source": "#3241",
-      "pending": "#3241",
+      "pending": null,
       "note": "The foreach over .Keys with Join-Path shape, writing under artifacts."
     },
     {
@@ -1600,6 +1600,80 @@
       "source": "#5518",
       "pending": null,
       "note": "-wo is a prefix of -WorkingDirectory: the relative target resolves against it, under src, and is denied."
+    },
+    {
+      "id": "g-5584-artifacts-prefix-unresolved-leaf-allow",
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\write-issues.ps1",
+      "files": { "{work}\\write-issues.ps1": "$root = '{repo}'; $out = \"$root\\artifacts\\issues\\1749\"\n$items = @(@{ Id = 'a'; Body = 'see src/Encina/Foo.cs and tests/' })\nforeach ($i in $items) { Set-Content -Path \"$out\\$($i.Id).md\" -Value $i.Body }\nSet-Content \"$out\\README.md\" 'x'\n" },
+      "expect": "allow",
+      "source": "#5584",
+      "pending": null,
+      "note": "A target unresolved only in its last segment is judged by its fixed prefix under artifacts."
+    },
+    {
+      "id": "g-5584-src-prefix-unresolved-leaf-deny",
+      "messageContains": ["which writes to src/ or tests/"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\write-issues.ps1",
+      "files": { "{work}\\write-issues.ps1": "$out = '{repo}\\src\\Encina'\nforeach ($i in $items) { Set-Content -Path \"$out\\$($i.Id).cs\" -Value 'x' }\n" },
+      "expect": "deny",
+      "source": "#5584",
+      "pending": null,
+      "note": "The same shape with a prefix under src is denied by that prefix."
+    },
+    {
+      "id": "g-5584-no-prefix-deny",
+      "messageContains": ["cannot resolve"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\write-issues.ps1",
+      "files": { "{work}\\write-issues.ps1": "# never under src/ or tests/\nforeach ($i in $items) { Set-Content -Path \"$($i.Dir)\\a.md\" -Value 'x' }\n" },
+      "expect": "deny",
+      "source": "#5584",
+      "pending": null,
+      "note": "A target with no resolvable prefix stays unresolved and is denied next to a src word."
+    },
+    {
+      "id": "g-5996-filled-default-artifacts-allow",
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {work}\\weekly.ps1 -Week 2026-W52",
+      "files": { "{work}\\weekly.ps1": "param([string]$Week, [string]$OutDir, [string]$RepoRoot)\n# never under tests/\nif (-not $RepoRoot) { $RepoRoot = (Resolve-Path '{repo}').Path }\nif (-not $OutDir) { $OutDir = Join-Path $RepoRoot 'artifacts/reports/retro' }\n$outFile = Join-Path $OutDir \"$Week.json\"\n[System.IO.File]::WriteAllText($outFile, '{}')\n" },
+      "expect": "allow",
+      "source": "#5996",
+      "pending": null,
+      "note": "A parameter the command does not pass takes the value the script fills it with, and the target lands under artifacts."
+    },
+    {
+      "id": "g-5996-outdir-variable-deny",
+      "messageContains": ["cannot resolve"],
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "$d = '{repo}\\artifacts\\x'; pwsh -NoProfile -File {work}\\weekly.ps1 -Week 2026-W52 -OutDir $d",
+      "files": { "{work}\\weekly.ps1": "param([string]$Week, [string]$OutDir, [string]$RepoRoot)\n# never under tests/\nif (-not $RepoRoot) { $RepoRoot = (Resolve-Path '{repo}').Path }\nif (-not $OutDir) { $OutDir = Join-Path $RepoRoot 'artifacts/reports/retro' }\n$outFile = Join-Path $OutDir \"$Week.json\"\n[System.IO.File]::WriteAllText($outFile, '{}')\n" },
+      "expect": "deny",
+      "source": "#5996",
+      "pending": null,
+      "note": "The output folder passed through a variable is not a value the hook can read, so the target stays unresolved."
+    },
+    {
+      "id": "g-5996-collect-weekly-allow",
+      "hook": "guard-orchestrator-writes.ps1",
+      "agent": "orchestrator",
+      "tool": "PowerShell",
+      "command": "pwsh -NoProfile -File {repo}\\tools\\ai\\retro\\collect-weekly.ps1 -Week 2026-W52",
+      "expect": "allow",
+      "source": "#5996",
+      "pending": "#5996",
+      "note": "The real collector: its targets resolve under artifacts, but its git and gh calls and date methods are constructs the analysis does not know."
     }
   ]
 }
