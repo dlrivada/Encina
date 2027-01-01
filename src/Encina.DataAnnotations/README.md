@@ -88,6 +88,9 @@ public sealed class CreateUserHandler : ICommandHandler<CreateUser, UserId>
 ### 4. Handle Validation Errors Functionally
 
 ```csharp
+using Encina;
+using Encina.Validation;
+
 var result = await Encina.Send(new CreateUser
 {
     Email = "invalid-email",
@@ -99,20 +102,14 @@ result.Match(
     Right: userId => Console.WriteLine($"User created: {userId}"),
     Left: error =>
     {
-        // Validation failed - error contains ValidationException
-        Console.WriteLine($"Validation failed: {error.Message}");
+        // "Validation failed for CreateUser with 3 error(s)"
+        Console.WriteLine(error.Message);
 
-        error.Exception.IfSome(ex =>
+        // Field names only: the validator texts may quote submitted values
+        foreach (var fieldError in error.GetValidationErrors())
         {
-            if (ex is ValidationException validationEx &&
-                ex.Data["ValidationResults"] is List<ValidationResult> results)
-            {
-                foreach (var failure in results)
-                {
-                    Console.WriteLine($"  - {string.Join(", ", failure.MemberNames)}: {failure.ErrorMessage}");
-                }
-            }
-        });
+            Console.WriteLine($"  - {fieldError.PropertyName}");
+        }
     }
 );
 ```
@@ -227,27 +224,18 @@ services.AddEncinaFluentValidation(typeof(CreateUser).Assembly);
 
 ## Validation Failure Structure
 
-When validation fails, the error structure looks like this:
+When validation fails, the `EncinaError` holds:
 
-```csharp
-EncinaError
-{
-    Message = "Validation failed for CreateUser with 3 error(s): Email is required, Name is required, Age must be between 18 and 120.",
-    Exception = Some(ValidationException
-    {
-        Message = "Validation failed for CreateUser with 3 error(s): ...",
-        Data =
-        {
-            ["ValidationResults"] = List<ValidationResult>
-            [
-                { MemberNames = ["Email"], ErrorMessage = "Email is required" },
-                { MemberNames = ["Name"], ErrorMessage = "Name is required" },
-                { MemberNames = ["Age"], ErrorMessage = "Age must be between 18 and 120" }
-            ]
-        }
-    })
-}
-```
+| Part | Value |
+| --- | --- |
+| `Message` | `Validation failed for CreateUser with 3 error(s)` (no field texts) |
+| Code | `encina.validation.failed` |
+| Category | `Validation` (HTTP 400) |
+| Details, `encina.validation_errors` | one `ValidationError` (`PropertyName`, `ErrorMessage`) per failure |
+
+No validation exception is attached (`error.GetCause()` is `None`; do not rely on `error.Exception`). Read the field errors with `error.GetValidationErrors()`. Their texts may quote submitted values, so do not log them or return them to clients as they are.
+
+A failure replayed from the inbox or the distributed idempotency cache keeps the `Validation` category (HTTP 400) but not the field errors, so `GetValidationErrors()` returns an empty list. Distributed idempotency also keeps the error code; the inbox reports `inbox.cached_error`.
 
 ## How It Works
 
@@ -294,26 +282,34 @@ The centralized `Encina.Validation.ValidationPipelineBehavior<TRequest, TRespons
 
 ## Integration with ASP.NET Core
 
-Example of extracting validation errors in minimal APIs:
+Example of using the field errors in minimal APIs:
 
 ```csharp
+using Encina;
+using Encina.Validation;
+
 app.MapPost("/users", async (CreateUser request, IEncina Encina) =>
 {
     var result = await Encina.Send(request);
 
     return result.Match(
         Right: userId => Results.Created($"/users/{userId}", userId),
-        Left: error => error.Exception.Match(
-            Some: ex => ex is ValidationException validationEx &&
-                ex.Data["ValidationResults"] is List<ValidationResult> results
-                ? Results.ValidationProblem(results
-                    .GroupBy(r => r.MemberNames.FirstOrDefault() ?? "")
-                    .ToDictionary(
-                        g => g.Key,
-                        g => g.Select(r => r.ErrorMessage ?? "").ToArray()))
-                : Results.Problem(error.Message),
-            None: () => Results.Problem(error.Message)
-        )
+        Left: error =>
+        {
+            var fieldErrors = error.GetValidationErrors();
+
+            // Replayed failures and other errors carry no field errors
+            if (fieldErrors.Count == 0)
+            {
+                return Results.Problem(statusCode: error.GetStatusCode());
+            }
+
+            // A generic text per field: ErrorMessage may quote what the user submitted
+            return Results.ValidationProblem(fieldErrors
+                .Select(e => e.PropertyName ?? string.Empty)
+                .Distinct()
+                .ToDictionary(field => field, _ => new[] { "The value is not valid." }));
+        }
     );
 });
 ```
