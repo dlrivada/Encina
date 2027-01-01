@@ -77,37 +77,47 @@ internal sealed class AnonymizationAutoRegistrationHostedService : IHostedServic
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var decoratedProperties = type
-                    .GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                    .Where(p =>
-                        p.GetCustomAttribute<AnonymizeAttribute>() is not null ||
-                        p.GetCustomAttribute<PseudonymizeAttribute>() is not null ||
-                        p.GetCustomAttribute<TokenizeAttribute>() is not null)
-                    .ToList();
-
-                if (decoratedProperties.Count == 0)
-                {
-                    continue;
-                }
-
-                var entityTypeName = type.FullName ?? type.Name;
-                _logger.AnonymizationEntityDiscovered(entityTypeName, decoratedProperties.Count);
-
-                foreach (var property in decoratedProperties)
-                {
-                    var transformationType = GetTransformationType(property);
-                    _logger.AnonymizationFieldDiscovered(
-                        entityTypeName,
-                        property.Name,
-                        transformationType);
-                }
-
-                totalFieldCount += decoratedProperties.Count;
+                totalFieldCount += LogDecoratedFields(type);
             }
         }
 
+        // A cancellation raised while the last type was scanned must not be reported as completion
+        cancellationToken.ThrowIfCancellationRequested();
+
         return totalFieldCount;
     }
+
+    /// <summary>Logs the decorated properties of a type and returns how many there are.</summary>
+    private int LogDecoratedFields(Type type)
+    {
+        var decoratedProperties = type
+            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(IsDecorated)
+            .ToList();
+
+        if (decoratedProperties.Count == 0)
+        {
+            return 0;
+        }
+
+        var entityTypeName = type.FullName ?? type.Name;
+        _logger.AnonymizationEntityDiscovered(entityTypeName, decoratedProperties.Count);
+
+        foreach (var property in decoratedProperties)
+        {
+            _logger.AnonymizationFieldDiscovered(
+                entityTypeName,
+                property.Name,
+                GetTransformationType(property));
+        }
+
+        return decoratedProperties.Count;
+    }
+
+    private static bool IsDecorated(PropertyInfo property) =>
+        property.GetCustomAttribute<AnonymizeAttribute>() is not null ||
+        property.GetCustomAttribute<PseudonymizeAttribute>() is not null ||
+        property.GetCustomAttribute<TokenizeAttribute>() is not null;
 
     private static string GetTransformationType(PropertyInfo property)
     {
