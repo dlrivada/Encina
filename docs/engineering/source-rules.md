@@ -145,4 +145,4 @@ One rule per pull request, within the size limits of `AGENTS.md` section 11. Pla
 
 - [AGENTS.md](https://github.com/dlrivada/Encina/blob/main/AGENTS.md) section 3 (code rules) and section 9 (testing obligations).
 - [ADR-006](../architecture/adr/006-pure-rop-exception-handling.md) and [ADR-052](../architecture/adr/052-distributed-lock-failure-contract.md): ADR-052 is the reason behind R1; ADR-006 is context only (see R1).
-- [CI gates against honesty gaps](ci-gates.md): the further gates chosen in SPIKE #3407; of those, only the package description rule (gate F, #3484) is implemented so far.
+- [CI gates against honesty gaps](ci-gates.md): the further gates chosen in SPIKE #3407; of those, only the package description rule (gate F, #3484) and the extension of check H2 (gate G, #3485) are implemented so far.
