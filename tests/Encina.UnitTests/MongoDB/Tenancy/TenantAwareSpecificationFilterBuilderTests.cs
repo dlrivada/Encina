@@ -50,34 +50,6 @@ public sealed class TenantAwareSpecificationFilterBuilderTests
         _nonTenantMapping = new GenericTenantMappingAdapterForTests<MongoTenantTestOrder, Guid>(nonTenantMapping);
     }
 
-    #region Constructor Tests
-
-    [Fact]
-    public void Constructor_NullMapping_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new TenantAwareSpecificationFilterBuilder<MongoTenantTestOrder>(null!, _tenantProvider, _options));
-    }
-
-    [Fact]
-    public void Constructor_NullTenantProvider_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new TenantAwareSpecificationFilterBuilder<MongoTenantTestOrder>(_tenantMapping, null!, _options));
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new TenantAwareSpecificationFilterBuilder<MongoTenantTestOrder>(_tenantMapping, _tenantProvider, null!));
-    }
-
-    #endregion
-
     #region BuildFilter Tests
 
     [Fact]

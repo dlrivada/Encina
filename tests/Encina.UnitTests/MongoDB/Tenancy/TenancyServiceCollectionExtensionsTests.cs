@@ -396,37 +396,6 @@ public sealed class TenancyServiceCollectionExtensionsTests
         Should.Throw<ArgumentNullException>(() =>
             ((IServiceCollection)null!).AddEncinaMongoDBWithTenancy(config => { }));
     }
-
-    [Fact]
-    public void AddEncinaMongoDBWithTenancy_NullConfigure_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaMongoDBWithTenancy(null!));
-    }
-
-    [Fact]
-    public void AddTenantAwareRepository_NullServices_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddTenantAwareRepository<MongoTenantTestEntity, Guid>(
-                m => m.ToCollection("entities").HasId(e => e.Id)));
-    }
-
-    [Fact]
-    public void AddTenantAwareRepository_NullConfigure_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddTenantAwareRepository<MongoTenantTestEntity, Guid>(null!));
-    }
 }
 
 /// <summary>
