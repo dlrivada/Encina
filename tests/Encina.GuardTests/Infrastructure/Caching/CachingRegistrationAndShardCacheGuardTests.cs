@@ -2,6 +2,7 @@ using Encina.Caching;
 using Encina.Caching.Sharding;
 using Encina.Caching.Sharding.Configuration;
 using Encina.Sharding;
+using Encina.Sharding.Execution;
 using Encina.Sharding.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -55,8 +56,8 @@ public sealed class CachingRegistrationAndShardCacheGuardTests
         services.AddSingleton(_cache);
         services.AddSingleton(_topology);
         services.AddLogging();
-        services.AddSingleton<Encina.Sharding.Routing.IShardDirectoryStore>(_inner);
-        services.AddSingleton(Substitute.For<Encina.Sharding.Execution.IShardedQueryExecutor>());
+        services.AddSingleton<IShardDirectoryStore>(_inner);
+        services.AddSingleton(Substitute.For<IShardedQueryExecutor>());
 
         services.AddEncinaShardingCaching(o =>
         {
@@ -67,7 +68,7 @@ public sealed class CachingRegistrationAndShardCacheGuardTests
 
         using var provider = services.BuildServiceProvider(validateScopes: true);
         provider.GetRequiredService<IShardDirectoryStore>().ShouldBeOfType<CachedShardDirectoryStore>();
-        provider.GetRequiredService<Encina.Sharding.Execution.IShardedQueryExecutor>()
+        provider.GetRequiredService<IShardedQueryExecutor>()
             .ShouldBeOfType<CachedShardedQueryExecutor>();
         provider.GetRequiredService<IShardTopologyProvider>().ShouldBeOfType<CachedShardTopologyProvider>();
     }
