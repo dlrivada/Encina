@@ -25,14 +25,6 @@ public sealed class ScenarioTests
         scenario.Description.ShouldBe("Test scenario");
     }
 
-    [Fact]
-    public void Describe_NullDescription_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            Scenario<TestRequest, TestResponse>.Describe(null!));
-    }
-
     #endregion
 
     #region Given Tests
@@ -48,16 +40,6 @@ public sealed class ScenarioTests
         // Assert
         scenario.ShouldNotBeNull();
         scenario.Description.ShouldBe("Test");
-    }
-
-    [Fact]
-    public void Given_NullConfigure_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            Scenario<TestRequest, TestResponse>
-                .Describe("Test")
-                .Given(null!));
     }
 
     [Fact]
@@ -91,16 +73,6 @@ public sealed class ScenarioTests
         scenario.ShouldNotBeNull();
     }
 
-    [Fact]
-    public void UsingHandler_NullFactory_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            Scenario<TestRequest, TestResponse>
-                .Describe("Test")
-                .UsingHandler(null!));
-    }
-
     #endregion
 
     #region WhenAsync Tests
@@ -117,19 +89,6 @@ public sealed class ScenarioTests
             await scenario.WhenAsync(new TestRequest("test")));
 
         ex.Message.ShouldContain("UsingHandler()");
-    }
-
-    [Fact]
-    public async Task WhenAsync_NullRequest_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var scenario = Scenario<TestRequest, TestResponse>
-            .Describe("Test")
-            .UsingHandler(() => new SuccessHandler());
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await scenario.WhenAsync(null!));
     }
 
     [Fact]

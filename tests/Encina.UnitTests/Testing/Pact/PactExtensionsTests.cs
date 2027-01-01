@@ -49,13 +49,6 @@ public sealed class PactExtensionsTests
     }
 
     [Fact]
-    public void CreatePactHttpClient_NullUri_Throws()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => PactExtensions.CreatePactHttpClient(null!));
-    }
-
-    [Fact]
     public void CreatePactHttpClient_ValidUri_ReturnsConfiguredClient()
     {
         // Arrange

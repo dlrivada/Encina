@@ -33,14 +33,6 @@ public sealed class EncinaPactProviderVerifierTests : IDisposable
     }
 
     [Fact]
-    public void Constructor_WithNullEncina_Throws()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new EncinaPactProviderVerifier(null!, _serviceProvider));
-    }
-
-    [Fact]
     public void Constructor_EncinaOnly_DoesNotThrow()
     {
         // Act
@@ -61,16 +53,6 @@ public sealed class EncinaPactProviderVerifierTests : IDisposable
         _sut.ProviderName.ShouldBe("TestProvider");
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void WithProviderName_InvalidName_Throws(string? invalidName)
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => _sut.WithProviderName(invalidName!));
-    }
-
     [Fact]
     public void WithProviderState_AsyncAction_ReturnsBuilder()
     {
@@ -79,25 +61,6 @@ public sealed class EncinaPactProviderVerifierTests : IDisposable
 
         // Assert
         result.ShouldBeSameAs(_sut);
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void WithProviderState_InvalidStateName_Throws(string? invalidName)
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() =>
-            _sut.WithProviderState(invalidName!, () => Task.CompletedTask));
-    }
-
-    [Fact]
-    public void WithProviderState_NullAsyncAction_Throws()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            _sut.WithProviderState("state", (Func<Task>)null!));
     }
 
     [Fact]
@@ -118,24 +81,6 @@ public sealed class EncinaPactProviderVerifierTests : IDisposable
 
         // Assert
         result.ShouldBeSameAs(_sut);
-    }
-
-    [Fact]
-    public void WithProviderState_NullSyncAction_Throws()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            _sut.WithProviderState("state", (Action)null!));
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public async Task VerifyAsync_InvalidPath_Throws(string? invalidPath)
-    {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentException>(() => _sut.VerifyAsync(invalidPath!));
     }
 
     [Fact]

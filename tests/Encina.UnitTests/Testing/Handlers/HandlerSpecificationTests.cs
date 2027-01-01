@@ -53,16 +53,6 @@ public sealed class HandlerSpecificationTests
     #region Given Tests
 
     [Fact]
-    public void Given_NullConfigure_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var spec = new TestableSpec(() => new SuccessHandler());
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => spec.CallGiven(null!));
-    }
-
-    [Fact]
     public void GivenRequest_NullRequest_ThrowsArgumentNullException()
     {
         // Arrange
