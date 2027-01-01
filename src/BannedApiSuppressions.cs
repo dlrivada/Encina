@@ -1,11 +1,12 @@
-// Shrink-only baseline of the banned clock reads (RS0030, #3482; AGENTS.md section 3).
+// Baseline of the banned clock reads (RS0030, #3482; AGENTS.md section 3). It may only shrink.
 //
 // Directory.Build.props compiles this one file into every src project. An entry whose target is not in
 // the project being compiled is ignored, so one list serves them all. Each entry covers one member that
 // read DateTime/DateTimeOffset.UtcNow when the gate was added.
 //
 // Do NOT add entries: new code takes an injected TimeProvider. When you fix a member, delete its entry
-// (a left-over entry does not break the build, so review has to catch it).
+// (a left-over entry does not break the build, so review has to catch it). An entry covers its whole
+// member, so a second read added to a listed member is not flagged either.
 
 using System.Diagnostics.CodeAnalysis;
 
