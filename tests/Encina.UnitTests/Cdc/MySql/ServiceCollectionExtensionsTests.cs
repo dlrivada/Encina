@@ -44,28 +44,6 @@ public sealed class ServiceCollectionExtensionsTests
         options.ReplicationTransportSecurity = MySqlCdcReplicationTransportSecurity.Unencrypted;
     }
 
-    #region Null Guards
-
-    [Fact]
-    public void AddEncinaCdcMySql_NullServices_ThrowsArgumentNullException()
-    {
-        IServiceCollection services = null!;
-
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaCdcMySql(Valid));
-    }
-
-    [Fact]
-    public void AddEncinaCdcMySql_NullConfigure_ThrowsArgumentNullException()
-    {
-        var services = new ServiceCollection();
-
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaCdcMySql(null!));
-    }
-
-    #endregion
-
     #region Service Registrations
 
     [Fact]

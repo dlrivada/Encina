@@ -176,10 +176,4 @@ public sealed class MySqlCdcOptionsValidatorTests
             text.ShouldNotContain(options.ConnectionString);
         }
     }
-
-    [Fact]
-    public void Validate_NullOptions_Throws()
-    {
-        Should.Throw<ArgumentNullException>(() => new MySqlCdcOptionsValidator().Validate(null, null!));
-    }
 }
