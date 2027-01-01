@@ -41,6 +41,7 @@ public static class AntiTamperingErrors
     public static EncinaError SignatureInvalid(string keyId) =>
         EncinaErrors.Create(
             code: SignatureInvalidCode,
+            category: ErrorCategory.Unauthenticated,
             message: $"HMAC signature verification failed for key '{keyId}'.",
             details: new Dictionary<string, object?>
             {
@@ -56,6 +57,7 @@ public static class AntiTamperingErrors
     public static EncinaError SignatureMissing(string headerName) =>
         EncinaErrors.Create(
             code: SignatureMissingCode,
+            category: ErrorCategory.InvalidRequest,
             message: $"Required signature header '{headerName}' is missing.",
             details: new Dictionary<string, object?>
             {
@@ -72,6 +74,7 @@ public static class AntiTamperingErrors
     public static EncinaError TimestampExpired(DateTimeOffset timestamp, int toleranceMinutes) =>
         EncinaErrors.Create(
             code: TimestampExpiredCode,
+            category: ErrorCategory.Unauthenticated,
             message: $"Request timestamp '{timestamp:O}' exceeds the {toleranceMinutes}-minute tolerance window.",
             details: new Dictionary<string, object?>
             {
@@ -88,6 +91,7 @@ public static class AntiTamperingErrors
     public static EncinaError NonceReused(string nonce) =>
         EncinaErrors.Create(
             code: NonceReusedCode,
+            category: ErrorCategory.Unauthenticated,
             message: $"Nonce '{nonce}' has already been used. Possible replay attack.",
             details: new Dictionary<string, object?>
             {
@@ -103,6 +107,7 @@ public static class AntiTamperingErrors
     public static EncinaError NonceMissing(string headerName) =>
         EncinaErrors.Create(
             code: NonceMissingCode,
+            category: ErrorCategory.InvalidRequest,
             message: $"Required nonce header '{headerName}' is missing.",
             details: new Dictionary<string, object?>
             {
@@ -115,9 +120,15 @@ public static class AntiTamperingErrors
     /// </summary>
     /// <param name="keyId">The key identifier that was not found.</param>
     /// <returns>An error indicating the key was not found.</returns>
+    /// <remarks>
+    /// The error is a server fault because the signing side uses it for a key that the application itself
+    /// configured. The validation pipeline never returns it to a caller: it answers with
+    /// <see cref="SignatureInvalid"/> instead, the same error a well-formed wrong signature gets.
+    /// </remarks>
     public static EncinaError KeyNotFound(string keyId) =>
         EncinaErrors.Create(
             code: KeyNotFoundCode,
+            category: ErrorCategory.Internal,
             message: $"Signing key '{keyId}' was not found.",
             details: new Dictionary<string, object?>
             {
@@ -134,6 +145,7 @@ public static class AntiTamperingErrors
     public static EncinaError NoHttpContext(string requestType) =>
         EncinaErrors.Create(
             code: NoHttpContextCode,
+            category: ErrorCategory.Internal,
             message: $"Request '{requestType}' requires a signature but no HttpContext was available to validate it. " +
                      "Fail closed by default; opt in explicitly via AntiTamperingOptions.SkipWhenNoHttpContext or " +
                      "RequireSignatureAttribute.WhenNoHttpContext if this request type is meant to run outside HTTP.",

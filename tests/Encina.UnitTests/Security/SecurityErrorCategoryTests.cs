@@ -1,5 +1,6 @@
 using Encina.Security;
 using Encina.Security.ABAC;
+using Encina.Security.AntiTampering;
 using Encina.Security.Audit;
 using Encina.Security.BreakTheGlass;
 using Encina.Security.Encryption;
@@ -13,7 +14,7 @@ namespace Encina.UnitTests.Security;
 
 /// <summary>
 /// Runs every reachable <c>EncinaErrors.Create</c> producer of the security packages (Security, ABAC, Audit,
-/// BreakTheGlass, Encryption, PII, Sanitization, Secrets) and reads the declared category and the HTTP status
+/// AntiTampering, BreakTheGlass, Encryption, PII, Sanitization, Secrets) and reads the declared category and the HTTP status
 /// back (#3732, ADR-062). D30-D34 were decided on 2026-12-01 (#4695).
 /// </summary>
 [Trait("Category", "Unit")]
@@ -111,6 +112,15 @@ public sealed class SecurityErrorCategoryTests
         yield return R("BTG.StoreFailed(exception)", BreakTheGlassErrors.StoreFailed(ex), BreakTheGlassErrors.StoreFailedCode, ErrorCategory.Internal, 500);
         // tenant_required stays uncategorized until #3420: today's status is kept by the legacy inference.
         yield return R("BTG.TenantRequired (#3420)", BreakTheGlassErrors.TenantRequired(), BreakTheGlassErrors.TenantRequiredCode, ErrorCategory.Internal, 500);
+
+        // AntiTampering (#3422). KeyNotFound also serves the signing side, so it stays a server fault.
+        yield return R("AntiTampering.SignatureInvalid", AntiTamperingErrors.SignatureInvalid("k"), AntiTamperingErrors.SignatureInvalidCode, ErrorCategory.Unauthenticated, 401);
+        yield return R("AntiTampering.SignatureMissing", AntiTamperingErrors.SignatureMissing("h"), AntiTamperingErrors.SignatureMissingCode, ErrorCategory.InvalidRequest, 400);
+        yield return R("AntiTampering.TimestampExpired", AntiTamperingErrors.TimestampExpired(DateTimeOffset.UnixEpoch, 5), AntiTamperingErrors.TimestampExpiredCode, ErrorCategory.Unauthenticated, 401);
+        yield return R("AntiTampering.NonceReused", AntiTamperingErrors.NonceReused("n"), AntiTamperingErrors.NonceReusedCode, ErrorCategory.Unauthenticated, 401);
+        yield return R("AntiTampering.NonceMissing", AntiTamperingErrors.NonceMissing("h"), AntiTamperingErrors.NonceMissingCode, ErrorCategory.InvalidRequest, 400);
+        yield return R("AntiTampering.KeyNotFound", AntiTamperingErrors.KeyNotFound("k"), AntiTamperingErrors.KeyNotFoundCode, ErrorCategory.Internal, 500);
+        yield return R("AntiTampering.NoHttpContext", AntiTamperingErrors.NoHttpContext("T"), AntiTamperingErrors.NoHttpContextCode, ErrorCategory.Internal, 500);
 
         // Encryption, PII, Sanitization
         yield return R("Encryption.KeyNotFound", EncryptionErrors.KeyNotFound("k"), EncryptionErrors.KeyNotFoundCode, ErrorCategory.Internal, 500);
