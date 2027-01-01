@@ -545,6 +545,30 @@ public sealed class RetentionAutoRegistrationHostedServiceTests
         record.Message.ShouldContain(nameof(IRetentionPolicyService));
     }
 
+    [Fact]
+    public async Task StartAsync_AttributePoliciesUnderTenantScoping_SeedsNothing()
+    {
+        var logger = new FakeLogger<RetentionAutoRegistrationHostedService>();
+        var services = new ServiceCollection();
+        services.AddSingleton(_policyService);
+        services.AddSingleton<MultiTenancyMarker>();
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        var sut = new RetentionAutoRegistrationHostedService(
+            new RetentionAutoRegistrationDescriptor([typeof(AutoRegTestFinancialRecord).Assembly]),
+            Options.Create(new RetentionOptions { AutoRegisterFromAttributes = true }),
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            logger);
+
+        await sut.StartAsync(CancellationToken.None);
+
+        _policyService.ReceivedCalls().ShouldBeEmpty();
+        var warning = logger.Collector.GetSnapshot()
+            .Where(r => r.Level >= LogLevel.Warning)
+            .ShouldHaveSingleItem();
+        warning.Id.Id.ShouldBe(8556);
+        warning.Message.ShouldNotContain("PolicyCount=0");
+    }
+
     [Theory]
     [InlineData(true, false, false)]
     [InlineData(false, false, null)]
