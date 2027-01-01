@@ -79,7 +79,8 @@ public sealed class SecretCachePubSubHostedServiceHostTests
         await stop.WaitAsync(SafetyTimeout);
 
         var logged = ServiceRecords(host).Where(r => r.Level >= LogLevel.Warning).ShouldHaveSingleItem();
-        logged.Exception.ShouldNotBeNull();
+        logged.Id.Id.ShouldBe(50319); // PubSubSubscriptionStopError
+        logged.Exception.ShouldNotBeNull().ToString().ShouldContain(nameof(TaskCanceledException));
         ServiceRecords(host).ShouldNotContain(r => r.Message.Contains("subscription stopped", StringComparison.Ordinal));
 
         unsubscribe.Complete();
