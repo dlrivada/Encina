@@ -260,7 +260,7 @@ static int SelfTest()
         "<Project xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\"><PropertyGroup><Description>A.</Description></PropertyGroup></Project>"),
         expectFail: false);
 
-    Case("an unparseable csproj is reported",r => Pkg(r, "Encina.A", "<Project><PropertyGroup></Project>"),
+    Case("an unparseable csproj is reported", r => Pkg(r, "Encina.A", "<Project><PropertyGroup></Project>"),
         expectFail: true, expectText: "src/Encina.A/Encina.A.csproj: cannot be read as XML");
 
     Case("each csproj of a directory is checked", r =>
