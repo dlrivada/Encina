@@ -1,5 +1,5 @@
 using Encina.DomainModeling;
-using Encina.OpenTelemetry.Repository;
+using Encina.DomainModeling.Diagnostics;
 using Encina.Testing;
 using LanguageExt;
 using Shouldly;
@@ -153,5 +153,119 @@ public sealed class InstrumentedFunctionalRepositoryTests
         await sut.GetByIdAsync(Guid.NewGuid());
 
         capture.ShouldHaveErrorStatus("test.repo_failure", secret);
+    }
+
+    private sealed class AllSpecification : Specification<TestEntity>
+    {
+        public override System.Linq.Expressions.Expression<Func<TestEntity, bool>> ToExpression() => _ => true;
+    }
+
+    private static StubFunctionalRepository CreateSucceedingInner()
+    {
+        var entity = new TestEntity { Id = Guid.NewGuid(), Name = "patient-secret-name" };
+        IReadOnlyList<TestEntity> two = [entity, new TestEntity()];
+        return new StubFunctionalRepository
+        {
+            GetByIdResult = entity,
+            ListResult = Either<EncinaError, IReadOnlyList<TestEntity>>.Right(two),
+            AddResult = entity,
+            UpdateResult = entity,
+            DeleteResult = Unit.Default,
+            CountResult = 5,
+            AnyResult = true,
+            AddRangeResult = Either<EncinaError, IReadOnlyList<TestEntity>>.Right(two),
+            UpdateRangeResult = Unit.Default,
+            DeleteRangeResult = 3,
+            PagedResult = new PagedResult<TestEntity>(two, 1, 20, 2),
+            UpdateImmutableResult = Unit.Default
+        };
+    }
+
+    public static TheoryData<string, string, int?> Operations() => new()
+    {
+        { nameof(IFunctionalRepository<TestEntity, Guid>.GetByIdAsync), "get_by_id", 1 },
+        { "List", "list", 2 },
+        { "ListSpec", "list", 2 },
+        { "FirstOrDefault", "first_or_default", 1 },
+        { "Count", "count", 5 },
+        { "CountSpec", "count", 5 },
+        { "AnySpec", "any", null },
+        { "Any", "any", null },
+        { "GetPaged", "get_paged", 2 },
+        { "GetPagedSpec", "get_paged", 2 },
+        { "GetPagedPagedSpec", "get_paged", 2 },
+        { "Add", "add", null },
+        { "Update", "update", null },
+        { "DeleteById", "delete", null },
+        { "DeleteEntity", "delete", null },
+        { "AddRange", "add_range", 2 },
+        { "UpdateRange", "update_range", null },
+        { "DeleteRange", "delete_range", 3 },
+        { "UpdateImmutable", "update_immutable", null }
+    };
+
+    [Theory]
+    [MemberData(nameof(Operations))]
+    public async Task Operation_StartsSpanWithOperationEntityTypeProviderAndResultCount(
+        string call, string expectedOperation, int? expectedCount)
+    {
+        var stopped = new List<System.Diagnostics.Activity>();
+        using var listener = new System.Diagnostics.ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "Encina.Repository",
+            Sample = (ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _) =>
+                System.Diagnostics.ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = stopped.Add
+        };
+        System.Diagnostics.ActivitySource.AddActivityListener(listener);
+        var inner = CreateSucceedingInner();
+        var sut = new InstrumentedFunctionalRepository<TestEntity, Guid>(inner, "test-provider");
+        var entity = new TestEntity { Id = Guid.NewGuid(), Name = "patient-secret-name" };
+        var spec = new AllSpecification();
+        var paging = new PaginationOptions(1, 20);
+
+        await (call switch
+        {
+            nameof(IFunctionalRepository<TestEntity, Guid>.GetByIdAsync) => sut.GetByIdAsync(entity.Id),
+            "List" => sut.ListAsync(),
+            "ListSpec" => sut.ListAsync(spec),
+            "FirstOrDefault" => sut.FirstOrDefaultAsync(spec),
+            "Count" => sut.CountAsync(),
+            "CountSpec" => sut.CountAsync(spec),
+            "AnySpec" => sut.AnyAsync(spec),
+            "Any" => sut.AnyAsync(),
+            "GetPaged" => sut.GetPagedAsync(paging),
+            "GetPagedSpec" => sut.GetPagedAsync(spec, paging),
+            "GetPagedPagedSpec" => sut.GetPagedAsync(NSubstitute.Substitute.For<IPagedSpecification<TestEntity>>()),
+            "Add" => sut.AddAsync(entity),
+            "Update" => sut.UpdateAsync(entity),
+            "DeleteById" => sut.DeleteAsync(entity.Id),
+            "DeleteEntity" => sut.DeleteAsync(entity),
+            "AddRange" => sut.AddRangeAsync([entity]),
+            "UpdateRange" => sut.UpdateRangeAsync([entity]),
+            "DeleteRange" => sut.DeleteRangeAsync(spec),
+            _ => sut.UpdateImmutableAsync(entity)
+        });
+
+        var span = stopped.ShouldHaveSingleItem();
+        span.OperationName.ShouldBe($"encina.repository.{expectedOperation}");
+        span.GetTagItem("repository.operation").ShouldBe(expectedOperation);
+        span.GetTagItem("repository.entity_type").ShouldBe(nameof(TestEntity));
+        span.GetTagItem("repository.provider").ShouldBe("test-provider");
+        span.GetTagItem("repository.result_count").ShouldBe((object?)expectedCount);
+        span.Status.ShouldBe(System.Diagnostics.ActivityStatusCode.Ok);
+        span.TagObjects.Any(t => t.Value?.ToString()?.Contains("patient-secret-name") == true).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Operation_WithoutListener_StartsNoSpanAndStillForwards()
+    {
+        var inner = CreateSucceedingInner();
+        var sut = new InstrumentedFunctionalRepository<TestEntity, Guid>(inner, "test-provider");
+
+        var result = await sut.CountAsync();
+
+        result.ShouldBeSuccess().ShouldBe(5);
+        inner.CallCount.ShouldBe(1);
     }
 }

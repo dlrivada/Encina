@@ -1,5 +1,5 @@
 using Encina.DomainModeling;
-using Encina.OpenTelemetry.Repository;
+using Encina.DomainModeling.Diagnostics;
 using LanguageExt;
 using Shouldly;
 

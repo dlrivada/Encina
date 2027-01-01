@@ -1,4 +1,5 @@
 using Encina.DomainModeling;
+using Encina.DomainModeling.Diagnostics;
 using Encina.OpenTelemetry.BulkOperations;
 using Encina.OpenTelemetry.UnitOfWork;
 using LanguageExt;

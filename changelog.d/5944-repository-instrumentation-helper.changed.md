@@ -1,0 +1,1 @@
+- The repository and bulk-operation tracing decorators moved from `Encina.OpenTelemetry` to `Encina.DomainModeling`, and the new public helper `RepositoryInstrumentation.Wrap` returns them so provider packages can apply them without an OpenTelemetry dependency (#5944, #4948)

@@ -1,5 +1,5 @@
 using Encina.DomainModeling;
-using Encina.OpenTelemetry.BulkOperations;
+using Encina.DomainModeling.Diagnostics;
 using Encina.Testing;
 using LanguageExt;
 using Shouldly;
@@ -110,5 +110,67 @@ public sealed class InstrumentedBulkOperationsTests
         await sut.BulkInsertAsync(new[] { new TestEntity() });
 
         capture.ShouldHaveErrorStatus("test.bulk_failure", secret);
+    }
+
+    public static TheoryData<string, string, int> Operations() => new()
+    {
+        { "BulkInsert", "insert", 4 },
+        { "BulkUpdate", "update", 4 },
+        { "BulkDelete", "delete", 4 },
+        { "BulkMerge", "merge", 4 },
+        { "BulkRead", "read", 2 }
+    };
+
+    [Theory]
+    [MemberData(nameof(Operations))]
+    public async Task Operation_StartsSpanWithOperationEntityTypeProviderAndRows(
+        string call, string expectedOperation, int expectedRows)
+    {
+        var stopped = new List<System.Diagnostics.Activity>();
+        using var listener = new System.Diagnostics.ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "Encina.BulkOperations",
+            Sample = (ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _) =>
+                System.Diagnostics.ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = stopped.Add
+        };
+        System.Diagnostics.ActivitySource.AddActivityListener(listener);
+        IReadOnlyList<TestEntity> two = [new TestEntity(), new TestEntity()];
+        var inner = new StubBulkOperations
+        {
+            IntResult = 4,
+            ReadResult = Either<EncinaError, IReadOnlyList<TestEntity>>.Right(two)
+        };
+        var sut = new InstrumentedBulkOperations<TestEntity>(inner, "test-provider");
+        TestEntity[] entities = [new TestEntity()];
+
+        await (call switch
+        {
+            "BulkInsert" => sut.BulkInsertAsync(entities),
+            "BulkUpdate" => sut.BulkUpdateAsync(entities),
+            "BulkDelete" => sut.BulkDeleteAsync(entities),
+            "BulkMerge" => sut.BulkMergeAsync(entities),
+            _ => sut.BulkReadAsync([Guid.NewGuid()])
+        });
+
+        var span = stopped.ShouldHaveSingleItem();
+        span.OperationName.ShouldBe($"encina.bulk.{expectedOperation}");
+        span.GetTagItem("bulk.operation").ShouldBe(expectedOperation);
+        span.GetTagItem("bulk.entity_type").ShouldBe(nameof(TestEntity));
+        span.GetTagItem("bulk.provider").ShouldBe("test-provider");
+        span.GetTagItem("bulk.rows_affected").ShouldBe(expectedRows);
+        span.Status.ShouldBe(System.Diagnostics.ActivityStatusCode.Ok);
+    }
+
+    [Fact]
+    public async Task Operation_WithoutListener_StillForwardsToInner()
+    {
+        var inner = new StubBulkOperations { IntResult = 4 };
+        var sut = new InstrumentedBulkOperations<TestEntity>(inner, "test-provider");
+
+        var result = await sut.BulkInsertAsync([new TestEntity()]);
+
+        result.ShouldBeSuccess().ShouldBe(4);
+        inner.CallCount.ShouldBe(1);
     }
 }

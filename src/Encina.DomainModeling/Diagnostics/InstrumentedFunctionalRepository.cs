@@ -1,24 +1,22 @@
-using System.Diagnostics;
 using Encina.Diagnostics;
-using Encina.DomainModeling;
-using Encina.DomainModeling.Diagnostics;
 using LanguageExt;
 
-namespace Encina.OpenTelemetry.Repository;
+namespace Encina.DomainModeling.Diagnostics;
 
 /// <summary>
-/// Decorator that adds OpenTelemetry tracing and metrics to any <see cref="IFunctionalRepository{TEntity, TId}"/> implementation.
+/// Decorator that adds distributed tracing to any <see cref="IFunctionalRepository{TEntity, TId}"/> implementation.
 /// </summary>
 /// <typeparam name="TEntity">The entity type.</typeparam>
 /// <typeparam name="TId">The entity identifier type.</typeparam>
 /// <remarks>
 /// <para>
-/// This decorator wraps any repository implementation and adds:
-/// <list type="bullet">
-///   <item><description>Distributed tracing via <see cref="RepositoryActivitySource"/></description></item>
-///   <item><description>Metrics recording via <see cref="RepositoryMetrics"/></description></item>
-/// </list>
-/// All instrumentation is zero-cost when no OpenTelemetry listener is attached.
+/// This decorator wraps any repository implementation and starts one span per operation through
+/// <see cref="RepositoryActivitySource"/>. The span carries only the operation name, the entity type name,
+/// the provider name and the result count, never entity data. No metrics are recorded here.
+/// </para>
+/// <para>
+/// All instrumentation is zero-cost when no <see cref="System.Diagnostics.ActivityListener"/> is attached.
+/// Applications obtain the decorator through <see cref="RepositoryInstrumentation"/>.
 /// </para>
 /// </remarks>
 internal sealed class InstrumentedFunctionalRepository<TEntity, TId> : IFunctionalRepository<TEntity, TId>
@@ -41,11 +39,9 @@ internal sealed class InstrumentedFunctionalRepository<TEntity, TId> : IFunction
         TId id, CancellationToken cancellationToken = default)
     {
         var activity = RepositoryActivitySource.StartOperation("get_by_id", _entityType, _provider);
-        var sw = Stopwatch.StartNew();
 
         var result = await _inner.GetByIdAsync(id, cancellationToken).ConfigureAwait(false);
 
-        sw.Stop();
         result.Match(
             Right: _ => RepositoryActivitySource.Complete(activity, resultCount: 1),
             Left: e => RepositoryActivitySource.Failed(activity, ActivityStatusDescriptions.ForError(e)));
@@ -57,11 +53,9 @@ internal sealed class InstrumentedFunctionalRepository<TEntity, TId> : IFunction
         CancellationToken cancellationToken = default)
     {
         var activity = RepositoryActivitySource.StartOperation("list", _entityType, _provider);
-        var sw = Stopwatch.StartNew();
 
         var result = await _inner.ListAsync(cancellationToken).ConfigureAwait(false);
 
-        sw.Stop();
         result.Match(
             Right: entities => RepositoryActivitySource.Complete(activity, resultCount: entities.Count),
             Left: e => RepositoryActivitySource.Failed(activity, ActivityStatusDescriptions.ForError(e)));
@@ -73,11 +67,9 @@ internal sealed class InstrumentedFunctionalRepository<TEntity, TId> : IFunction
         Specification<TEntity> specification, CancellationToken cancellationToken = default)
     {
         var activity = RepositoryActivitySource.StartOperation("list", _entityType, _provider);
-        var sw = Stopwatch.StartNew();
 
         var result = await _inner.ListAsync(specification, cancellationToken).ConfigureAwait(false);
 
-        sw.Stop();
         result.Match(
             Right: entities => RepositoryActivitySource.Complete(activity, resultCount: entities.Count),
             Left: e => RepositoryActivitySource.Failed(activity, ActivityStatusDescriptions.ForError(e)));
@@ -89,11 +81,9 @@ internal sealed class InstrumentedFunctionalRepository<TEntity, TId> : IFunction
         Specification<TEntity> specification, CancellationToken cancellationToken = default)
     {
         var activity = RepositoryActivitySource.StartOperation("first_or_default", _entityType, _provider);
-        var sw = Stopwatch.StartNew();
 
         var result = await _inner.FirstOrDefaultAsync(specification, cancellationToken).ConfigureAwait(false);
 
-        sw.Stop();
         result.Match(
             Right: _ => RepositoryActivitySource.Complete(activity, resultCount: 1),
             Left: e => RepositoryActivitySource.Failed(activity, ActivityStatusDescriptions.ForError(e)));

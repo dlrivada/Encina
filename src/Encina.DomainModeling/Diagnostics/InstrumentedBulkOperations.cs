@@ -1,19 +1,19 @@
 using Encina.Diagnostics;
-using Encina.DomainModeling;
-using Encina.DomainModeling.Diagnostics;
 using LanguageExt;
 
-namespace Encina.OpenTelemetry.BulkOperations;
+namespace Encina.DomainModeling.Diagnostics;
 
 /// <summary>
-/// Decorator that adds OpenTelemetry tracing to any <see cref="IBulkOperations{TEntity}"/> implementation.
+/// Decorator that adds distributed tracing to any <see cref="IBulkOperations{TEntity}"/> implementation.
 /// </summary>
 /// <typeparam name="TEntity">The entity type.</typeparam>
 /// <remarks>
 /// <para>
-/// This decorator wraps any bulk operations implementation and adds distributed tracing
-/// via <see cref="BulkOperationsActivitySource"/>. All instrumentation is zero-cost when
-/// no OpenTelemetry listener is attached.
+/// This decorator wraps any bulk operations implementation and starts one span per operation through
+/// <see cref="BulkOperationsActivitySource"/>. The span carries only the operation name, the entity type name,
+/// the provider name and the rows affected, never entity data. No metrics are recorded here.
+/// All instrumentation is zero-cost when no <see cref="System.Diagnostics.ActivityListener"/> is attached.
+/// Applications obtain the decorator through <see cref="RepositoryInstrumentation"/>.
 /// </para>
 /// </remarks>
 internal sealed class InstrumentedBulkOperations<TEntity> : IBulkOperations<TEntity>
