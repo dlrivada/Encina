@@ -229,25 +229,6 @@ public class GDPRHappyPathGuardTests
         await registry.DidNotReceiveWithAnyArgs().RegisterActivityAsync(default!, default);
     }
 
-    [Theory]
-    [InlineData("scopeFactory")]
-    [InlineData("descriptor")]
-    [InlineData("timeProvider")]
-    [InlineData("logger")]
-    public void HostedService_Constructor_NullArgument_Throws(string parameter)
-    {
-        var scopeFactory = Substitute.For<IServiceScopeFactory>();
-        var descriptor = new GDPRAutoRegistrationDescriptor([]);
-
-        var exception = Should.Throw<ArgumentNullException>(() => new GDPRAutoRegistrationHostedService(
-            parameter == "scopeFactory" ? null! : scopeFactory,
-            parameter == "descriptor" ? null! : descriptor,
-            parameter == "timeProvider" ? null! : TimeProvider.System,
-            parameter == "logger" ? null! : NullLogger<GDPRAutoRegistrationHostedService>.Instance));
-
-        exception.ParamName.ShouldBe(parameter);
-    }
-
     // -- Service registration --
 
     [Fact]

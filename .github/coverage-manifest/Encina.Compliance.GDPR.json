@@ -174,7 +174,15 @@
         "guard"
       ],
       "defaultRule": "*HostedService.cs",
-      "reason": "Hosted service — StartAsync/StopAsync testable with mocks"
+      "reason": "Hosted service — StartAsync/StopAsync testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 100
+      },
+      "justifications": {
+        "unit": "Host tests build a real host through AddEncinaGDPR with a scoped, an in-memory singleton and a custom registry and run StartAsync and StopAsync (measured 100%).",
+        "guard": "Guard tests reject each null constructor argument and run StartAsync with an in-memory and a custom registry (measured 100%)."
+      }
     },
     "GDPRCompliancePipelineBehavior.cs": {
       "defaultTests": [

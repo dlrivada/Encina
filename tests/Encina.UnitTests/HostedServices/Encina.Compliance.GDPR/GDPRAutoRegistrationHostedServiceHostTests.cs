@@ -43,13 +43,15 @@ public sealed class GDPRAutoRegistrationHostedServiceHostTests
     [Fact]
     public async Task StartAsync_InMemorySingletonRegistry_AutoRegistersAndStopLogsNoError()
     {
-        using var host = BuildHost(_ => { });
+        var hostLog = new ComplianceLogCapture<object>();
+        using var host = BuildHost(services => services.AddSingleton<ILoggerProvider>(new CaptureProvider(hostLog)));
 
         await host.StartAsync();
         await host.StopAsync();
 
         _logger.Entries.Single(e => e.EventId.Id == CompletedEvent).Message.ShouldContain("ActivitiesRegistered=1");
-        _logger.Entries.ShouldNotContain(e => e.Level >= LogLevel.Error);
+        hostLog.Entries.ShouldNotBeEmpty();
+        hostLog.Entries.ShouldNotContain(e => e.Level >= LogLevel.Error);
         var all = await host.Services.GetRequiredService<IProcessingActivityRegistry>().GetAllActivitiesAsync();
         all.Match(Right: a => a.Count, Left: _ => -1).ShouldBe(1);
     }
@@ -66,6 +68,16 @@ public sealed class GDPRAutoRegistrationHostedServiceHostTests
         _logger.Entries.ShouldNotContain(e => e.EventId.Id == CompletedEvent);
         await ((IAsyncDisposable)registry).Received(1).DisposeAsync();
         await host.StopAsync();
+    }
+
+    // Records what the rest of the host logs, the host lifetime included
+    private sealed class CaptureProvider(ILogger logger) : ILoggerProvider
+    {
+        public ILogger CreateLogger(string categoryName) => logger;
+
+        public void Dispose()
+        {
+        }
     }
 
     private IHost BuildHost(Action<IServiceCollection> registerRegistry)

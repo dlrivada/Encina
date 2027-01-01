@@ -11,7 +11,7 @@ namespace Encina.Compliance.GDPR;
 /// </summary>
 /// <remarks>
 /// The registry can be registered as scoped (EF Core does), so the service resolves it from a scope
-/// that lives for the registration only.
+/// that lives for the registration only. It runs once at startup: a failure there fails the host start.
 /// </remarks>
 internal sealed class GDPRAutoRegistrationHostedService : IHostedService
 {
