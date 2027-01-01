@@ -51,4 +51,29 @@ public class AnonymizationAutoRegistrationHostedServiceGuardTests
     }
 
     #endregion
+
+    #region StartAsync Guards
+
+    [Fact]
+    public async Task StartAsync_CancelledTokenWithAssembliesToScan_ThrowsOperationCanceledException()
+    {
+        var sut = new AnonymizationAutoRegistrationHostedService(
+            new AnonymizationAutoRegistrationDescriptor([typeof(AnonymizationOptions).Assembly]), _options, _logger);
+
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => sut.StartAsync(new CancellationToken(canceled: true)));
+    }
+
+    [Fact]
+    public async Task StartAsync_ThenStopAsync_WithAssembliesToScan_Completes()
+    {
+        var sut = new AnonymizationAutoRegistrationHostedService(
+            new AnonymizationAutoRegistrationDescriptor([typeof(AnonymizationOptions).Assembly]), _options, _logger);
+
+        await sut.StartAsync(CancellationToken.None);
+
+        sut.StopAsync(CancellationToken.None).IsCompletedSuccessfully.ShouldBeTrue();
+    }
+
+    #endregion
 }

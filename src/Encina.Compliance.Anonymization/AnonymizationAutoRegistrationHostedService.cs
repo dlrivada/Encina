@@ -52,7 +52,7 @@ internal sealed class AnonymizationAutoRegistrationHostedService : IHostedServic
             return Task.CompletedTask;
         }
 
-        var totalFieldCount = DiscoverAnonymizationFields(_descriptor.Assemblies);
+        var totalFieldCount = DiscoverAnonymizationFields(_descriptor.Assemblies, cancellationToken);
 
         _logger.AnonymizationAutoRegistrationCompleted(totalFieldCount, _descriptor.Assemblies.Count);
 
@@ -66,7 +66,8 @@ internal sealed class AnonymizationAutoRegistrationHostedService : IHostedServic
     /// and logs the discovered fields.
     /// </summary>
     /// <returns>The total number of anonymization fields discovered.</returns>
-    private int DiscoverAnonymizationFields(IReadOnlyList<Assembly> assemblies)
+    /// <exception cref="OperationCanceledException">The start was cancelled during the scan.</exception>
+    private int DiscoverAnonymizationFields(IReadOnlyList<Assembly> assemblies, CancellationToken cancellationToken)
     {
         var totalFieldCount = 0;
 
@@ -74,6 +75,8 @@ internal sealed class AnonymizationAutoRegistrationHostedService : IHostedServic
         {
             foreach (var type in assembly.GetTypes())
             {
+                cancellationToken.ThrowIfCancellationRequested();
+
                 var decoratedProperties = type
                     .GetProperties(BindingFlags.Public | BindingFlags.Instance)
                     .Where(p =>
