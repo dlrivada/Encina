@@ -2,6 +2,7 @@ using System.Diagnostics.Metrics;
 using Encina.OpenTelemetry.Sharding;
 using Encina.Sharding;
 using Encina.Sharding.TimeBased;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Time.Testing;
 using static Encina.UnitTests.HostedServices.OpenTelemetryHost.OpenTelemetryBHostHarness;
 
@@ -84,19 +85,19 @@ public sealed class TimeBasedShardingMetricsInitializerHostTests
         ShouldHaveLoggedNoWarningOrError(host);
     }
 
+    // A Hot shard whose period has not ended has age zero; without a Hot shard there is no age.
     [Theory]
-    [InlineData(ShardTier.Cold)]
-    [InlineData(ShardTier.Hot)]
-    public async Task GaugesOfATierStoreWithoutAnAgedHotShard_ObserveWithoutError(ShardTier tier)
+    [InlineData(ShardTier.Cold, new double[0])]
+    [InlineData(ShardTier.Hot, new[] { 0d })]
+    public async Task GaugesOfATierStoreWithoutAnAgedHotShard_ObserveWithoutError(ShardTier tier, double[] expectedAges)
     {
         var store = TierStore(Shard("shard", tier, new DateOnly(2999, 1, 1)));
         using var host = Build(services => services.AddSingleton(store));
-        await host.StartAsync();
 
-        var measurements = ObserveTieredGauges();
+        var (gauges, ages) = await StartAndReadOwnAgeGaugeAsync(host);
 
-        // A Hot shard whose period has not ended has age zero, never a negative age.
-        measurements.Where(m => m.Gauge == "oldest_hot_shard_age_days").ShouldAllBe(m => m.Value >= 0);
+        gauges.ShouldBe(1);
+        ages.ShouldBe(expectedAges);
         await store.Received().GetAllTierInfoAsync(Arg.Any<CancellationToken>());
         await host.StopAsync();
         ShouldHaveLoggedNoWarningOrError(host);
@@ -147,6 +148,34 @@ public sealed class TimeBasedShardingMetricsInitializerHostTests
         store.GetAllTierInfoAsync(Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IReadOnlyList<ShardTierInfo>>(shards));
         return store;
+    }
+
+    // Starts the host and reads the age gauge that this start created. The static Encina meter keeps the
+    // gauges of other tests, so an instrument counts only if the async flow of this start published it.
+    private static async Task<(int Gauges, List<double> Ages)> StartAndReadOwnAgeGaugeAsync(IHost host)
+    {
+        var startingThisHost = new AsyncLocal<bool>();
+        var gauges = 0;
+        var ages = new List<double>();
+        using var listener = new MeterListener
+        {
+            InstrumentPublished = (instrument, meterListener) =>
+            {
+                if (startingThisHost.Value && instrument.Name == "encina.sharding.tiered.oldest_hot_shard_age_days")
+                {
+                    gauges++;
+                    meterListener.EnableMeasurementEvents(instrument);
+                }
+            }
+        };
+        listener.SetMeasurementEventCallback<double>((_, value, _, _) => ages.Add(value));
+        // Start replays the instruments published before the host starts; the flag is off, so they are skipped.
+        listener.Start();
+        startingThisHost.Value = true;
+        await host.StartAsync();
+        startingThisHost.Value = false;
+        listener.RecordObservableInstruments();
+        return (gauges, ages);
     }
 
     private static List<(string Gauge, double Value, string? Tier)> ObserveTieredGauges()
