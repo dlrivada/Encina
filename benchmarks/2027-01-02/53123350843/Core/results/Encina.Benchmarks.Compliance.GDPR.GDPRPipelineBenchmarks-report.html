@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8' />
+<title>Encina.Benchmarks.Compliance.GDPR.GDPRPipelineBenchmarks</title>
+
+<style type="text/css">
+	table { border-collapse: collapse; display: block; width: 100%; overflow: auto; }
+	td, th { padding: 6px 13px; border: 1px solid #ddd; text-align: right; }
+	tr { background-color: #fff; border-top: 1px solid #ccc; }
+	tr:nth-child(even) { background: #f8f8f8; }
+</style>
+</head>
+<body>
+<pre><code>
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 2.58GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 10.52 GB Available
+.NET SDK 11.0.101
+  [Host]   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  ShortRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+</code></pre>
+<pre><code>Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+</code></pre>
+
+<table>
+<thead><tr><th>Method                               </th><th>Mean</th><th>Error</th><th>StdDev</th><th>Ratio</th><th>RatioSD</th><th>Rank</th><th>Gen0</th><th>Allocated</th><th>Alloc Ratio</th>
+</tr>
+</thead><tbody><tr><td>&#39;Pipeline: Enforce, registered (compliant)&#39;</td><td>3.648 μs</td><td>0.1157 μs</td><td>0.0063 μs</td><td>1.00</td><td>0.00</td><td>1</td><td>0.1411</td><td>2.35 KB</td><td>1.00</td>
+</tr><tr><td>&#39;Pipeline: Enforce, unregistered (blocked)&#39;</td><td>4.020 μs</td><td>1.2443 μs</td><td>0.0682 μs</td><td>1.10</td><td>0.02</td><td>1</td><td>0.1755</td><td>2.88 KB</td><td>1.23</td>
+</tr><tr><td>&#39;Pipeline: WarnOnly mode&#39;</td><td>3.619 μs</td><td>0.3434 μs</td><td>0.0188 μs</td><td>0.99</td><td>0.00</td><td>1</td><td>0.1411</td><td>2.33 KB</td><td>0.99</td>
+</tr><tr><td>&#39;Pipeline: No attribute (skip branch)&#39;</td><td>3.279 μs</td><td>0.1613 μs</td><td>0.0088 μs</td><td>0.90</td><td>0.00</td><td>1</td><td>0.1373</td><td>2.29 KB</td><td>0.97</td>
+</tr></tbody></table>
+</body>
+</html>
