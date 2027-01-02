@@ -106,7 +106,7 @@ public record PaginationOptions(int PageNumber = 1, int PageSize = 20)
 ///     SortDescending: true);
 ///
 /// // Using builder methods
-/// var options = SortedPaginationOptions.DefaultSorted
+/// var options = SortedPaginationOptions.Default
 ///     .WithSort("Name")
 ///     .WithPage(2);
 /// </code>
