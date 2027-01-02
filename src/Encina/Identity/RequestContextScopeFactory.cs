@@ -391,7 +391,7 @@ internal sealed partial class RequestContextScopeFactory : IRequestContextScopeF
         }
 
         return cancellationToken.IsCancellationRequested
-            ? EncinaErrors.Create(EncinaErrorCodes.RequestCancelled, ErrorCategory.Cancelled, "The identity scope was not opened because the operation was cancelled.")
+            ? RequestIdentityErrors.ScopeCancelled
             : (EncinaError?)null;
     }
 
