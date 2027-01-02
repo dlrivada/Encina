@@ -432,14 +432,17 @@ Response data includes service availability status for each component.
 
 All errors follow the Railway Oriented Programming pattern with `Either<EncinaError, T>`:
 
-| Error Code | Cause | Resolution |
-|------------|-------|------------|
-| `antitampering.key_not_found` | Key ID not registered in provider | Register the key or check key ID spelling |
-| `antitampering.signature_invalid` | HMAC mismatch (tampered payload or wrong key) | Verify payload hasn't been modified and key matches |
-| `antitampering.signature_missing` | X-Signature header not present | Ensure client sends the signature header |
-| `antitampering.timestamp_expired` | Request age exceeds tolerance | Check clock synchronization or increase tolerance |
-| `antitampering.nonce_reused` | Duplicate nonce detected (replay attack) | Generate a new unique nonce per request |
-| `antitampering.nonce_missing` | X-Nonce header not present when required | Ensure client sends the nonce header |
+| Error Code | HTTP status | Cause | Resolution |
+|------------|-------------|-------|------------|
+| `antitampering.key_not_found` | 500 | Unknown key ID when calling `IRequestSigner` directly; never returned by the validation pipeline | Register the key in the application or check the key ID spelling |
+| `antitampering.signature_invalid` | 401 | HMAC mismatch (tampered payload or wrong key), unknown key ID, or a key ID other than the required one | Verify the payload hasn't been modified, the key matches and the key ID is spelled correctly |
+| `antitampering.signature_missing` | 400 | X-Signature or X-Key-Id header not present | Ensure client sends the signature and key ID headers |
+| `antitampering.timestamp_expired` | 401 | Timestamp header missing, unparsable or expired (outside the tolerance) | Check clock synchronization or increase tolerance |
+| `antitampering.nonce_reused` | 401 | Duplicate nonce detected (replay attack) | Generate a new unique nonce per request |
+| `antitampering.nonce_missing` | 400 | X-Nonce header not present when required | Ensure client sends the nonce header |
+| `antitampering.no_http_context` | 500 | `[RequireSignature]` request has no `HttpContext` to validate against (fail-closed) | Dispatch the request over HTTP, or opt out with `AntiTamperingOptions.SkipWhenNoHttpContext` or `RequireSignatureAttribute.WhenNoHttpContext` |
+
+The status follows from the error category ([ADR-062](../architecture/adr/062-error-category-contract.md)). `antitampering.key_not_found` is a server fault, and the validation pipeline never returns it to a caller. For a well-formed (Base64) signature, an unknown key ID, or a key ID other than the one `[RequireSignature(KeyId = ...)]` requires, answers `antitampering.signature_invalid`, the same answer as a wrong signature. A custom `IKeyProvider` must return `AntiTamperingErrors.KeyNotFound(keyId)` for an unknown key ID; any other key provider failure keeps its own error.
 
 ---
 
