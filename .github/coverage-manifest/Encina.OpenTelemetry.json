@@ -22,7 +22,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "Host tests start and stop the initializer through AddEncinaOpenTelemetry and reach every line (measured 100%).",
+        "guard": "No parameters to guard: the initializer has a parameterless constructor and checks no argument."
+      }
     },
     "Audit/InstrumentedOperationAuditStore.cs": {
       "defaultTests": [
@@ -64,7 +72,15 @@
         "integration"
       ],
       "defaultRule": "*BulkOperations*.cs",
-      "reason": "Bulk operations need real DB"
+      "reason": "One-shot initializer that only constructs a metrics object; no database is involved",
+      "targets": {
+        "unit": 100,
+        "integration": 0
+      },
+      "justifications": {
+        "unit": "Host tests start and stop the initializer through AddEncinaOpenTelemetry and reach every line (measured 100%).",
+        "integration": "No database is involved: the initializer only constructs a metrics object, and the unit flag covers every line."
+      }
     },
     "BulkOperations/InstrumentedBulkOperations.cs": {
       "defaultTests": [
@@ -101,7 +117,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 100
+      },
+      "justifications": {
+        "unit": "Host tests start the initializer with and without its callbacks and reach every line (measured 100%).",
+        "guard": "Guard tests start and stop it with and without its callbacks, which reaches every line (measured 100%)."
+      }
     },
     "DatabasePoolMetricsInitializer.cs": {
       "defaultTests": [
@@ -109,7 +133,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 100
+      },
+      "justifications": {
+        "unit": "Host tests start the initializer with and without a health monitor and reach every line (measured 100%).",
+        "guard": "Guard tests start and stop it with and without a health monitor, which reaches every line (measured 100%)."
+      }
     },
     "EncinaOpenTelemetryOptions.cs": {
       "defaultTests": [
@@ -182,7 +214,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 0
+      },
+      "justifications": {
+        "unit": "Host tests start and stop the initializer through AddEncinaOpenTelemetry and reach every line (measured 100%).",
+        "guard": "No parameters to guard: the initializer has a parameterless constructor and checks no argument."
+      }
     },
     "MessagingStores/InstrumentedInboxStore.cs": {
       "defaultTests": [
@@ -267,7 +307,15 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": {
+        "unit": 100,
+        "guard": 100
+      },
+      "justifications": {
+        "unit": "Host tests start the initializer with and without its callbacks and reach every line (measured 100%).",
+        "guard": "Guard tests start and stop it with a provider that has no callbacks, which reaches every line (measured 100%)."
+      }
     },
     "Migrations/MigrationActivitySource.cs": {
       "defaultTests": [
