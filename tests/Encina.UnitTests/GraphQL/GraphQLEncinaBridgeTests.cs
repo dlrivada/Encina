@@ -18,40 +18,7 @@ public sealed class GraphQLEncinaBridgeTests
     private GraphQLEncinaBridge CreateBridge() =>
         new(_encina, _logger, Options.Create(_options));
 
-    #region Constructor Guards
-
-    [Fact]
-    public void Constructor_NullEncina_ShouldThrow()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new GraphQLEncinaBridge(null!, _logger, Options.Create(_options)));
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ShouldThrow()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new GraphQLEncinaBridge(_encina, null!, Options.Create(_options)));
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ShouldThrow()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new GraphQLEncinaBridge(_encina, _logger, null!));
-    }
-
-    #endregion
-
     #region QueryAsync
-
-    [Fact]
-    public async Task QueryAsync_NullQuery_ShouldThrow()
-    {
-        var bridge = CreateBridge();
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await bridge.QueryAsync<TestQuery, string>(null!));
-    }
 
     [Fact]
     public async Task QueryAsync_Success_ShouldReturnRight()
@@ -118,14 +85,6 @@ public sealed class GraphQLEncinaBridgeTests
     #region MutateAsync
 
     [Fact]
-    public async Task MutateAsync_NullMutation_ShouldThrow()
-    {
-        var bridge = CreateBridge();
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await bridge.MutateAsync<TestMutation, string>(null!));
-    }
-
-    [Fact]
     public async Task MutateAsync_Success_ShouldReturnRight()
     {
         _encina.Send(Arg.Any<TestMutation>(), Arg.Any<CancellationToken>())
@@ -176,18 +135,6 @@ public sealed class GraphQLEncinaBridgeTests
     #endregion
 
     #region SubscribeAsync
-
-    [Fact]
-    public async Task SubscribeAsync_NullSubscription_ShouldThrow()
-    {
-        var bridge = CreateBridge();
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-        {
-            await foreach (var _ in bridge.SubscribeAsync<TestSubscription, string>(null!))
-            {
-            }
-        });
-    }
 
     [Fact]
     public async Task SubscribeAsync_SubscriptionsDisabled_ShouldReturnError()

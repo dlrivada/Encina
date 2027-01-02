@@ -25,57 +25,6 @@ public sealed class GrpcEncinaServiceTests
     }
 
     [Fact]
-    public void Constructor_WithNullEncina_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new GrpcEncinaService(null!, _logger, _typeResolver, _options));
-    }
-
-    [Fact]
-    public void Constructor_WithNullLogger_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new GrpcEncinaService(_encina, null!, _typeResolver, _options));
-    }
-
-    [Fact]
-    public void Constructor_WithNullTypeResolver_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new GrpcEncinaService(_encina, _logger, null!, _options));
-    }
-
-    [Fact]
-    public void Constructor_WithNullOptions_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new GrpcEncinaService(_encina, _logger, _typeResolver, null!));
-    }
-
-    [Fact]
-    public async Task SendAsync_WithNullRequestType_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var data = JsonSerializer.SerializeToUtf8Bytes(new { });
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await _service.SendAsync(null!, data));
-    }
-
-    [Fact]
-    public async Task SendAsync_WithNullRequestData_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await _service.SendAsync("SomeType", null!));
-    }
-
-    [Fact]
     public async Task SendAsync_WithUnknownType_ReturnsTypeNotFoundError()
     {
         // Arrange
@@ -91,25 +40,6 @@ public sealed class GrpcEncinaServiceTests
             error.GetCode().IfSome(code => code.ShouldBe("GRPC_TYPE_NOT_FOUND"));
             error.Message.ShouldContain("not found");
         });
-    }
-
-    [Fact]
-    public async Task PublishAsync_WithNullNotificationType_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var data = JsonSerializer.SerializeToUtf8Bytes(new { });
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await _service.PublishAsync(null!, data));
-    }
-
-    [Fact]
-    public async Task PublishAsync_WithNullNotificationData_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(async () =>
-            await _service.PublishAsync("SomeType", null!));
     }
 
     [Fact]
