@@ -1,0 +1,2 @@
+- The AI Act auto-registration at startup (`Encina.Compliance.AIAct`) no longer hides a failed registration: each one is logged as a warning with the system id and error code, and the completion log adds `SystemsFailed` and is a warning when it is above zero. The host still starts.
+- A cancelled host start now stops the AI Act auto-registration and propagates the cancellation instead of registering the remaining systems.
