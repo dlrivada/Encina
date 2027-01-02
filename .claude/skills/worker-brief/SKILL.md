@@ -49,7 +49,9 @@ Rules:
   you (issue-worker, DEC-005: docs/knowledge/** is yours, never the docs-writer's) in the format of the
   existing records (docs/knowledge/issues/1345.md for the front matter and item shapes; schema 1, same source
   and destination kinds, never a new enum value), with prs and linked_prs left as empty lists for the
-  orchestrator to fill after the PR opens. The audit block is required by the validator: checklist and date
+  orchestrator to fill after the PR opens.
+  review: verified only when the writer followed every source link, draft otherwise (SPEC-003 section 3.1); verdict stays not-audited.
+  The audit block is required by the validator: checklist and date
   as in the example, verdict not-audited unless this brief hands you a checklist result file, and record
   naming a file only when that file exists (1345.md's target does not exist yet: #1379). Validate it with:
   Set-Location <wt>; dotnet run --file <wt>/.github/scripts/knowledge-records.cs -- --check
