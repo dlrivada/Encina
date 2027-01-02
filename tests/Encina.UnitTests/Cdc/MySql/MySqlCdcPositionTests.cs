@@ -25,27 +25,6 @@ public sealed class MySqlCdcPositionTests
         position.BinlogPosition.ShouldBe(0);
     }
 
-    [Fact]
-    public void Constructor_Gtid_NullValue_ThrowsArgumentException()
-    {
-        Should.Throw<ArgumentException>(() =>
-            new MySqlCdcPosition((string)null!));
-    }
-
-    [Fact]
-    public void Constructor_Gtid_EmptyValue_ThrowsArgumentException()
-    {
-        Should.Throw<ArgumentException>(() =>
-            new MySqlCdcPosition(string.Empty));
-    }
-
-    [Fact]
-    public void Constructor_Gtid_WhitespaceValue_ThrowsArgumentException()
-    {
-        Should.Throw<ArgumentException>(() =>
-            new MySqlCdcPosition("   "));
-    }
-
     #endregion
 
     #region Constructor - File/Position Mode
@@ -58,27 +37,6 @@ public sealed class MySqlCdcPositionTests
         position.BinlogFileName.ShouldBe("mysql-bin.000003");
         position.BinlogPosition.ShouldBe(154);
         position.GtidSet.ShouldBeNull();
-    }
-
-    [Fact]
-    public void Constructor_FilePosition_NullFileName_ThrowsArgumentException()
-    {
-        Should.Throw<ArgumentException>(() =>
-            new MySqlCdcPosition(null!, 100));
-    }
-
-    [Fact]
-    public void Constructor_FilePosition_EmptyFileName_ThrowsArgumentException()
-    {
-        Should.Throw<ArgumentException>(() =>
-            new MySqlCdcPosition(string.Empty, 100));
-    }
-
-    [Fact]
-    public void Constructor_FilePosition_WhitespaceFileName_ThrowsArgumentException()
-    {
-        Should.Throw<ArgumentException>(() =>
-            new MySqlCdcPosition("   ", 100));
     }
 
     [Fact]

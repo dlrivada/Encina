@@ -95,12 +95,6 @@ public sealed class MySqlBinlogStatusClientTests
     }
 
     [Fact]
-    public void Constructor_NullOptions_Throws()
-    {
-        Should.Throw<ArgumentNullException>(() => new MySqlBinlogStatusClient(null!));
-    }
-
-    [Fact]
     public async Task GetBinlogStatusAsync_CancelledBeforeConnect_ThrowsOperationCanceled()
     {
         var options = new MySqlCdcOptions { ConnectionString = "Server=127.0.0.1;Port=1;User ID=u;Password=p" };

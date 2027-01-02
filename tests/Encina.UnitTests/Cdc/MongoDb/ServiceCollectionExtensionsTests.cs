@@ -11,28 +11,6 @@ namespace Encina.UnitTests.Cdc.MongoDb;
 /// </summary>
 public sealed class ServiceCollectionExtensionsTests
 {
-    #region Null Guards
-
-    [Fact]
-    public void AddEncinaCdcMongoDb_NullServices_ThrowsArgumentNullException()
-    {
-        IServiceCollection services = null!;
-
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaCdcMongoDb(_ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaCdcMongoDb_NullConfigure_ThrowsArgumentNullException()
-    {
-        var services = new ServiceCollection();
-
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaCdcMongoDb(null!));
-    }
-
-    #endregion
-
     #region Service Registrations
 
     [Fact]

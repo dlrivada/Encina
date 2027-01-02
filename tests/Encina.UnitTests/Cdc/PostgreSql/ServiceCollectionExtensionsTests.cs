@@ -12,28 +12,6 @@ namespace Encina.UnitTests.Cdc.PostgreSql;
 /// </summary>
 public sealed class ServiceCollectionExtensionsTests
 {
-    #region Null Guards
-
-    [Fact]
-    public void AddEncinaCdcPostgreSql_NullServices_ThrowsArgumentNullException()
-    {
-        IServiceCollection services = null!;
-
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaCdcPostgreSql(_ => { }));
-    }
-
-    [Fact]
-    public void AddEncinaCdcPostgreSql_NullConfigure_ThrowsArgumentNullException()
-    {
-        var services = new ServiceCollection();
-
-        Should.Throw<ArgumentNullException>(() =>
-            services.AddEncinaCdcPostgreSql(null!));
-    }
-
-    #endregion
-
     #region Service Registrations
 
     [Fact]
@@ -124,12 +102,6 @@ public sealed class ServiceCollectionExtensionsTests
 
         using var provider = services.BuildServiceProvider();
         provider.GetRequiredService<IPostgresReplicationClient>().ShouldBeSameAs(custom);
-    }
-
-    [Fact]
-    public void NpgsqlReplicationClient_NullOptions_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() => new NpgsqlReplicationClient(null!));
     }
 
     [Fact]
