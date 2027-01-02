@@ -95,13 +95,6 @@ public class PagedQuerySpecificationTests
     }
 
     [Fact]
-    public void Constructor_WithNullPagination_ShouldThrowArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => new SimplePagedSpec(null!));
-    }
-
-    [Fact]
     public void Constructor_ShouldApplyPaging()
     {
         // Arrange

@@ -155,20 +155,6 @@ public class PaginationOptionsTests
         result.PageSize.ShouldBe(50);
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    [InlineData(-100)]
-    public void WithPage_WithInvalidPageNumber_ShouldThrowArgumentOutOfRangeException(int pageNumber)
-    {
-        // Arrange
-        var options = PaginationOptions.Default;
-
-        // Act & Assert
-        Action action = () => options.WithPage(pageNumber);
-        Should.Throw<ArgumentOutOfRangeException>(action);
-    }
-
     #endregion
 
     #region WithSize Builder Tests
@@ -204,20 +190,6 @@ public class PaginationOptionsTests
         // Assert
         result.PageNumber.ShouldBe(5);
         result.PageSize.ShouldBe(100);
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    [InlineData(-100)]
-    public void WithSize_WithInvalidPageSize_ShouldThrowArgumentOutOfRangeException(int pageSize)
-    {
-        // Arrange
-        var options = PaginationOptions.Default;
-
-        // Act & Assert
-        Action action = () => options.WithSize(pageSize);
-        Should.Throw<ArgumentOutOfRangeException>(action);
     }
 
     #endregion

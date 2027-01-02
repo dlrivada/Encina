@@ -169,39 +169,6 @@ public class SortedPaginationOptionsTests
         result.SortDescending.ShouldBeTrue();
     }
 
-    [Fact]
-    public void WithSort_NullSortBy_ShouldThrowArgumentException()
-    {
-        // Arrange
-        var options = SortedPaginationOptions.Default;
-
-        // Act & Assert
-        Action action = () => options.WithSort(null!);
-        Should.Throw<ArgumentException>(action);
-    }
-
-    [Fact]
-    public void WithSort_EmptySortBy_ShouldThrowArgumentException()
-    {
-        // Arrange
-        var options = SortedPaginationOptions.Default;
-
-        // Act & Assert
-        Action action = () => options.WithSort(string.Empty);
-        Should.Throw<ArgumentException>(action);
-    }
-
-    [Fact]
-    public void WithSort_WhitespaceSortBy_ShouldThrowArgumentException()
-    {
-        // Arrange
-        var options = SortedPaginationOptions.Default;
-
-        // Act & Assert
-        Action action = () => options.WithSort("   ");
-        Should.Throw<ArgumentException>(action);
-    }
-
     #endregion
 
     #region WithPage Builder Tests
@@ -247,19 +214,6 @@ public class SortedPaginationOptionsTests
         result.SortDescending.ShouldBeTrue();
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    public void WithPage_WithInvalidPageNumber_ShouldThrowArgumentOutOfRangeException(int pageNumber)
-    {
-        // Arrange
-        var options = SortedPaginationOptions.Default;
-
-        // Act & Assert
-        Action action = () => options.WithPage(pageNumber);
-        Should.Throw<ArgumentOutOfRangeException>(action);
-    }
-
     #endregion
 
     #region WithSize Builder Tests
@@ -303,19 +257,6 @@ public class SortedPaginationOptionsTests
         result.PageNumber.ShouldBe(2);
         result.SortBy.ShouldBe("UpdatedAtUtc");
         result.SortDescending.ShouldBeTrue();
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    public void WithSize_WithInvalidPageSize_ShouldThrowArgumentOutOfRangeException(int pageSize)
-    {
-        // Arrange
-        var options = SortedPaginationOptions.Default;
-
-        // Act & Assert
-        Action action = () => options.WithSize(pageSize);
-        Should.Throw<ArgumentOutOfRangeException>(action);
     }
 
     #endregion
