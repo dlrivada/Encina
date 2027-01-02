@@ -10,17 +10,18 @@ namespace Encina.Compliance.DataResidency;
 /// <remarks>
 /// <para>
 /// The region context provider resolves the region associated with the current execution
-/// context — typically the region where the application instance is deployed or the region
-/// determined by the incoming request's origin. This information is used by the
+/// context — the region where the application instance really runs. This information is used by the
 /// <see cref="IRegionRouter"/> and the pipeline behavior to determine source and target
-/// regions for residency enforcement.
+/// regions for residency enforcement, and it is what <c>[NoCrossBorderTransfer]</c> compares
+/// with <c>DataResidencyOptions.DefaultRegion</c>.
 /// </para>
 /// <para>
 /// Common implementations include:
 /// - Static configuration: a fixed region set at deployment time (e.g., via environment variable).
-/// - HTTP header-based: extracting the region from a request header (e.g., <c>X-Region</c>).
 /// - Cloud metadata: reading the deployment region from cloud provider metadata services.
-/// - Geo-IP: determining the region from the client's IP address.
+/// </para>
+/// <para>
+/// The region must come from host configuration or cloud metadata, never from a client-supplied value (#3369).
 /// </para>
 /// <para>
 /// All methods follow Railway Oriented Programming (ROP) using <c>Either&lt;EncinaError, T&gt;</c>
