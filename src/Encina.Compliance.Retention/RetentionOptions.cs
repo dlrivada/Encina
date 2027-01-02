@@ -176,6 +176,11 @@ public sealed class RetentionOptions
     /// existing policy, a new <see cref="Aggregates.RetentionPolicyAggregate"/> is created in the store.
     /// </para>
     /// <para>
+    /// Nothing is created when a tenant is required (<see cref="RequireTenantContext"/> is <c>true</c>, or
+    /// <c>null</c> with multi-tenancy registered), because there is none at startup; a warning names the
+    /// categories to create per tenant. With <c>false</c> the policies are created without a tenant.
+    /// </para>
+    /// <para>
     /// Default is <c>true</c>.
     /// </para>
     /// </remarks>
@@ -219,6 +224,11 @@ public sealed class RetentionOptions
     /// Provides a fluent alternative to attribute-based policy declaration.
     /// Policies configured here are created in the <see cref="Abstractions.IRetentionPolicyService"/>
     /// at startup if a policy for the same category doesn't already exist.
+    /// </para>
+    /// <para>
+    /// Nothing is created at startup when a tenant is required (<see cref="RequireTenantContext"/> is
+    /// <c>true</c>, or <c>null</c> with multi-tenancy registered): create the policies per tenant through
+    /// <see cref="Abstractions.IRetentionPolicyService"/>. With <c>false</c> they are created without a tenant.
     /// </para>
     /// </remarks>
     /// <example>

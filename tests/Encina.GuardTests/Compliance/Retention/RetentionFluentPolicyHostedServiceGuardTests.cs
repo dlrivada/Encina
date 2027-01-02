@@ -33,10 +33,8 @@ public sealed class RetentionFluentPolicyHostedServiceGuardTests
         var sut = new RetentionFluentPolicyHostedService(
             _descriptor, _scopeFactory, _logger);
 
+        // Should not throw when there is nothing to seed
         await sut.StartAsync(CancellationToken.None);
-
-        // Should complete without creating scope
-        _scopeFactory.DidNotReceive().CreateAsyncScope();
     }
 
     [Fact]
@@ -46,6 +44,81 @@ public sealed class RetentionFluentPolicyHostedServiceGuardTests
             _descriptor, _scopeFactory, _logger);
 
         await sut.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartAsync_NullOptionsUnderTenancy_SeedsNothing()
+    {
+        var policyService = Substitute.For<IRetentionPolicyService>();
+        await using var provider = CreateTenancyProvider(policyService);
+        var sut = new RetentionFluentPolicyHostedService(
+            CreateDescriptorWithOnePolicy(),
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            _logger,
+            options: null);
+
+        await sut.StartAsync(CancellationToken.None);
+
+        policyService.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AttributeSeeding_UnderTenancy_SeedsNothing()
+    {
+        var policyService = Substitute.For<IRetentionPolicyService>();
+        await using var provider = CreateTenancyProvider(policyService);
+        var sut = new RetentionAutoRegistrationHostedService(
+            new RetentionAutoRegistrationDescriptor([]),
+            Options.Create(new RetentionOptions { AutoRegisterFromAttributes = false }),
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<RetentionAutoRegistrationHostedService>.Instance,
+            CreateDescriptorWithOnePolicy());
+
+        await sut.StartAsync(CancellationToken.None);
+
+        policyService.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void OptOutService_NullArguments_Throw()
+    {
+        var options = Options.Create(new RetentionOptions());
+        var logger = NullLogger<RetentionTenantOptOutHostedService>.Instance;
+
+        Should.Throw<ArgumentNullException>(() => new RetentionTenantOptOutHostedService(null!, _scopeFactory, logger))
+            .ParamName.ShouldBe("options");
+        Should.Throw<ArgumentNullException>(() => new RetentionTenantOptOutHostedService(options, null!, logger))
+            .ParamName.ShouldBe("scopeFactory");
+        Should.Throw<ArgumentNullException>(() => new RetentionTenantOptOutHostedService(options, _scopeFactory, null!))
+            .ParamName.ShouldBe("logger");
+    }
+
+    [Fact]
+    public async Task OptOutService_StartAndStop_SeedNothing()
+    {
+        var policyService = Substitute.For<IRetentionPolicyService>();
+        await using var provider = CreateTenancyProvider(policyService);
+        var sut = new RetentionTenantOptOutHostedService(
+            Options.Create(new RetentionOptions { RequireTenantContext = false }),
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<RetentionTenantOptOutHostedService>.Instance);
+
+        await sut.StartAsync(CancellationToken.None);
+        await sut.StopAsync(CancellationToken.None);
+
+        policyService.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    private static RetentionFluentPolicyDescriptor CreateDescriptorWithOnePolicy() => new([
+        new RetentionPolicyDescriptor("guard-category", TimeSpan.FromDays(30), true, "Reason", null)
+    ]);
+
+    private static ServiceProvider CreateTenancyProvider(IRetentionPolicyService policyService)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(policyService);
+        services.AddSingleton<MultiTenancyMarker>();
+        return services.BuildServiceProvider();
     }
 
     [Fact]
