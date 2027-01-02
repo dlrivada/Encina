@@ -33,7 +33,8 @@ namespace Encina.Cdc.Processing;
 /// <para>
 /// A dispatch succeeds only if the handler and every interceptor succeed. A <c>Left</c> or an exception from
 /// either one fails it, so <see cref="CdcProcessor"/> retries the event: delivery is at-least-once, and
-/// handlers and interceptors must be idempotent.
+/// handlers and interceptors must be idempotent. The caller's own cancellation is not a failure: its
+/// <see cref="OperationCanceledException"/> propagates.
 /// </para>
 /// </remarks>
 internal sealed class CdcDispatcher : ICdcDispatcher
@@ -103,7 +104,7 @@ internal sealed class CdcDispatcher : ICdcDispatcher
                     .ConfigureAwait(false);
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             CdcLog.HandlerFailed(_logger, ex.ForLogging(), handlerType.Name, changeEvent.Operation, changeEvent.TableName);
             return Left(CdcErrors.HandlerFailed(changeEvent.TableName, ex));
@@ -305,7 +306,7 @@ internal sealed class CdcDispatcher : ICdcDispatcher
                     return outcome;
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 CdcLog.HandlerFailed(
                     _logger, ex.ForLogging(), interceptor.GetType().Name, changeEvent.Operation, changeEvent.TableName);

@@ -367,6 +367,39 @@ public sealed class CdcDispatcherTests
     }
 
     [Fact]
+    public async Task DispatchAsync_InterceptorThrowsOnCallerCancellation_PropagatesTheCancellation()
+    {
+        using var cts = new CancellationTokenSource();
+        var interceptor = Substitute.For<ICdcEventInterceptor>();
+        interceptor.OnEventDispatchedAsync(Arg.Any<ChangeEvent>(), Arg.Any<CancellationToken>())
+            .Returns<ValueTask<Either<EncinaError, Unit>>>(_ =>
+            {
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            });
+
+        var (dispatcher, _) = CreateInterceptorFixture(interceptor);
+
+        await Should.ThrowAsync<OperationCanceledException>(
+            async () => await dispatcher.DispatchAsync(CreateTestInsert(), cts.Token));
+    }
+
+    [Fact]
+    public async Task DispatchAsync_InterceptorThrowsCancellationThatIsNotTheCallers_ReturnsHandlerFailed()
+    {
+        var interceptor = Substitute.For<ICdcEventInterceptor>();
+        interceptor.OnEventDispatchedAsync(Arg.Any<ChangeEvent>(), Arg.Any<CancellationToken>())
+            .Returns<ValueTask<Either<EncinaError, Unit>>>(_ => throw new OperationCanceledException());
+
+        var (dispatcher, _) = CreateInterceptorFixture(interceptor);
+
+        var result = await dispatcher.DispatchAsync(CreateTestInsert());
+
+        var error = result.Match(Right: _ => throw new InvalidOperationException("expected Left"), Left: e => e);
+        error.Message.ShouldStartWith($"[{CdcErrorCodes.HandlerFailed}]");
+    }
+
+    [Fact]
     public async Task DispatchAsync_InterceptorReturnsLeft_ReturnsThatLeftAndSkipsLaterInterceptors()
     {
         var expected = EncinaErrors.Create("cdc.test.interceptor_failed", "publish refused");
