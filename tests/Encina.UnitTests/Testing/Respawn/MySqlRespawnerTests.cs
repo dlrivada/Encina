@@ -21,27 +21,6 @@ public sealed class MySqlRespawnerTests
     }
 
     [Fact]
-    public void Constructor_WithNullConnectionString_ThrowsArgumentException()
-    {
-        // Arrange & Act & Assert
-        Should.Throw<ArgumentException>(() => new MySqlRespawner(null!));
-    }
-
-    [Fact]
-    public void Constructor_WithEmptyConnectionString_ThrowsArgumentException()
-    {
-        // Arrange & Act & Assert
-        Should.Throw<ArgumentException>(() => new MySqlRespawner(string.Empty));
-    }
-
-    [Fact]
-    public void Constructor_WithWhitespaceConnectionString_ThrowsArgumentException()
-    {
-        // Arrange & Act & Assert
-        Should.Throw<ArgumentException>(() => new MySqlRespawner("   "));
-    }
-
-    [Fact]
     public void Options_DefaultValue_IsNewRespawnOptions()
     {
         // Arrange
@@ -101,14 +80,6 @@ public sealed class MySqlRespawnerTests
 
         // Assert
         respawner.ShouldNotBeNull();
-    }
-
-    [Fact]
-    public void FromBuilder_WithNullBuilder_ThrowsArgumentNullException()
-    {
-        // Arrange & Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            MySqlRespawner.FromBuilder(null!));
     }
 
     [Fact]

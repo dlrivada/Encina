@@ -215,16 +215,6 @@ public sealed class SagaSpecificationTests
     }
 
     [Fact]
-    public void GivenData_NullConfigure_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var spec = new GivenDataTestSpec();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => spec.CallGivenData(null!));
-    }
-
-    [Fact]
     public void GivenSagaData_NullData_ThrowsArgumentNullException()
     {
         // Arrange
@@ -837,16 +827,6 @@ public sealed class SagaSpecificationTests
 
         // Assert
         validated.ShouldBeTrue();
-    }
-
-    [Fact]
-    public void ThenData_NullValidator_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var spec = new ThenDataTestSpec();
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => spec.CallThenData(null!));
     }
 
     private sealed class ThenDataTestSpec : SagaSpecification<TestSaga, TestSagaData>

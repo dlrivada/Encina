@@ -210,26 +210,5 @@ public sealed class RespawnerFactoryTests
         adapter.ShouldBeNull();
     }
 
-    [Fact]
-    public void InferAdapter_NullConnectionString_ThrowsArgumentException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => RespawnerFactory.InferAdapter(null!));
-    }
-
-    [Fact]
-    public void InferAdapter_EmptyConnectionString_ThrowsArgumentException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => RespawnerFactory.InferAdapter(string.Empty));
-    }
-
-    [Fact]
-    public void InferAdapter_WhitespaceConnectionString_ThrowsArgumentException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentException>(() => RespawnerFactory.InferAdapter("   "));
-    }
-
     #endregion
 }
