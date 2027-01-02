@@ -19,9 +19,10 @@ namespace Encina.Security.BreakTheGlass;
 /// retention policy is fixed (a required production setting).
 /// </para>
 /// <para>
-/// It runs on its own cadence, <see cref="BreakTheGlassOptions.PurgeIntervalHours"/> (default 24 hours),
-/// separate from the expiry sweep. The store is resolved from a scope of its own per run. A failure is
-/// logged and counted and the purge is retried at the next interval.
+/// It runs on its own cadence, separate from the expiry sweep: once at start-up, so a host that restarts more
+/// often than the interval still purges, and then every <see cref="BreakTheGlassOptions.PurgeIntervalHours"/>
+/// (default 24 hours). The store is resolved from a scope of its own per run. A failure is logged and counted
+/// and the purge is retried at the next interval.
 /// </para>
 /// </remarks>
 internal sealed class BreakTheGlassPurgeService : BackgroundService
@@ -61,10 +62,11 @@ internal sealed class BreakTheGlassPurgeService : BackgroundService
 
         try
         {
-            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
+            do
             {
                 await PurgeOnceAsync(stoppingToken).ConfigureAwait(false);
             }
+            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
