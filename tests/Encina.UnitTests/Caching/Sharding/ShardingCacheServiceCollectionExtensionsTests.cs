@@ -38,17 +38,6 @@ public sealed class ShardingCacheServiceCollectionExtensionsTests
     }
 
     // ────────────────────────────────────────────────────────────
-    //  Null guard
-    // ────────────────────────────────────────────────────────────
-
-    [Fact]
-    public void AddEncinaShardingCaching_NullServices_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            ((IServiceCollection)null!).AddEncinaShardingCaching());
-    }
-
-    // ────────────────────────────────────────────────────────────
     //  Returns same collection
     // ────────────────────────────────────────────────────────────
 

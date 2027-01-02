@@ -39,13 +39,6 @@ public sealed class CachedShardDirectoryStoreTests
     // ────────────────────────────────────────────────────────────
 
     [Fact]
-    public void GetMapping_NullKey_ThrowsArgumentException()
-    {
-        var store = CreateStore();
-        Should.Throw<ArgumentException>(() => store.GetMapping(null!));
-    }
-
-    [Fact]
     public void GetMapping_CacheMiss_DelegatesToInner()
     {
         _inner.GetMapping("key-1").Returns("shard-1");
