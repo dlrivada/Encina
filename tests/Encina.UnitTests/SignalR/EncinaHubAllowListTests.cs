@@ -290,13 +290,6 @@ public sealed class EncinaHubAllowListTests
         => Should.Throw<ArgumentException>(() => new SignalROptions().AllowNotification(type)).ParamName.ShouldBe("notificationType");
 
     [Fact]
-    public void AllowRequestAndAllowNotification_WithNullType_ThrowArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() => new SignalROptions().AllowRequest(null!)).ParamName.ShouldBe("requestType");
-        Should.Throw<ArgumentNullException>(() => new SignalROptions().AllowNotification(null!)).ParamName.ShouldBe("notificationType");
-    }
-
-    [Fact]
     public async Task StartupCheck_LogsEachAnonymousEntryOnce_AndFreezesTheAllowList()
     {
         var options = new SignalROptions()
@@ -353,17 +346,6 @@ public sealed class EncinaHubAllowListTests
         await new SignalRAllowListStartupCheck(Options.Create(options), logger, sources).StartedAsync(CancellationToken.None);
 
         logger.Collector.Count.ShouldBe(0);
-    }
-
-    [Fact]
-    public void StartupCheck_WithNullArguments_Throws()
-    {
-        var options = Options.Create(new SignalROptions());
-        var logger = NullLogger<SignalRAllowListStartupCheck>.Instance;
-
-        Should.Throw<ArgumentNullException>(() => new SignalRAllowListStartupCheck(null!, logger, []));
-        Should.Throw<ArgumentNullException>(() => new SignalRAllowListStartupCheck(options, null!, []));
-        Should.Throw<ArgumentNullException>(() => new SignalRAllowListStartupCheck(options, logger, null!));
     }
 
     [Fact]

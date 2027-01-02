@@ -406,12 +406,6 @@ public sealed class SignalRNotificationBroadcasterTests
     }
 
     [Fact]
-    public void AllowBroadcastToAll_NullType_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() => new SignalROptions().AllowBroadcastToAll(null!));
-    }
-
-    [Fact]
     public void AllowBroadcastToAll_AfterFreeze_Throws_AndAllowNotificationToo()
     {
         var options = new SignalROptions().AllowBroadcastToAll<BroadcastableNotification>();

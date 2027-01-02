@@ -33,17 +33,6 @@ public sealed class NATSMessagePublisherTests
     #region PublishAsync Tests
 
     [Fact]
-    public async Task PublishAsync_WithNullMessage_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var publisher = CreatePublisher();
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            publisher.PublishAsync<TestMessage>(null!).AsTask());
-    }
-
-    [Fact]
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2012:Use ValueTasks correctly", Justification = "NSubstitute mock configuration pattern")]
     public async Task PublishAsync_WhenConnectionThrowsException_ShouldReturnError()
     {
@@ -144,30 +133,6 @@ public sealed class NATSMessagePublisherTests
     #region Constructor Tests
 
     [Fact]
-    public void Constructor_WithNullConnection_ShouldThrowArgumentNullException()
-    {
-        // Arrange & Act & Assert
-        Assert.Throws<ArgumentNullException>(() =>
-            new NATSMessagePublisher(null!, _jetStream, _logger, _options));
-    }
-
-    [Fact]
-    public void Constructor_WithNullLogger_ShouldThrowArgumentNullException()
-    {
-        // Arrange & Act & Assert
-        Assert.Throws<ArgumentNullException>(() =>
-            new NATSMessagePublisher(_connection, _jetStream, null!, _options));
-    }
-
-    [Fact]
-    public void Constructor_WithNullOptions_ShouldThrowArgumentNullException()
-    {
-        // Arrange & Act & Assert
-        Assert.Throws<ArgumentNullException>(() =>
-            new NATSMessagePublisher(_connection, _jetStream, _logger, null!));
-    }
-
-    [Fact]
     public void Constructor_WithNullJetStream_ShouldSucceed()
     {
         // Arrange & Act
@@ -179,33 +144,7 @@ public sealed class NATSMessagePublisherTests
 
     #endregion
 
-    #region RequestAsync Tests
-
-    [Fact]
-    public async Task RequestAsync_WithNullRequest_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var publisher = CreatePublisher();
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            publisher.RequestAsync<TestMessage, TestMessage>(null!).AsTask());
-    }
-
-    #endregion
-
     #region JetStreamPublishAsync Tests
-
-    [Fact]
-    public async Task JetStreamPublishAsync_WithNullMessage_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var publisher = CreatePublisher();
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            publisher.JetStreamPublishAsync<TestMessage>(null!).AsTask());
-    }
 
     [Fact]
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2012:Use ValueTasks correctly", Justification = "NSubstitute mock configuration pattern")]

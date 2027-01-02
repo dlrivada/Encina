@@ -74,6 +74,16 @@ public sealed class SignalRGuardTests
             .ParamName.ShouldBe("requestType");
 
     [Fact]
+    public void AllowNotification_NullType_Throws()
+        => Should.Throw<ArgumentNullException>(() => new SignalROptions().AllowNotification(null!))
+            .ParamName.ShouldBe("notificationType");
+
+    [Fact]
+    public void AllowBroadcastToAll_NullType_Throws()
+        => Should.Throw<ArgumentNullException>(() => new SignalROptions().AllowBroadcastToAll(null!))
+            .ParamName.ShouldBe("notificationType");
+
+    [Fact]
     public void AllowRequest_QueryType_RegistersIt()
     {
         var options = new SignalROptions().AllowRequest<Ping>(allowAnonymous: true);
