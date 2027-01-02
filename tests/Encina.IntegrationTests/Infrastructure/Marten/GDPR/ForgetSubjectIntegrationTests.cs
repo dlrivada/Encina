@@ -71,6 +71,10 @@ public sealed class ForgetSubjectIntegrationTests : IDisposable
         var deleteResult = await _keyProvider.DeleteSubjectKeysAsync(subjectId);
         deleteResult.IsRight.ShouldBeTrue("Delete should succeed");
 
+        var info = (SubjectEncryptionInfo)await _keyProvider.GetSubjectInfoAsync(subjectId);
+        info.Status.ShouldBe(SubjectStatus.Forgotten);
+        info.TotalKeyVersions.ShouldBe(0);
+
         // Step 4: Read back — PII should be replaced with placeholder
         await using (var session = store.LightweightSession())
         {

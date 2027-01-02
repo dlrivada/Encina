@@ -38,6 +38,18 @@ public sealed class CryptoShreddingPropertyTests : IDisposable
     #region Key Roundtrip Invariants
 
     [Property(MaxTest = 50)]
+    public bool UnknownSubject_ReadsAndRotation_ReturnErrors(NonEmptyString subjectId)
+    {
+        var id = "unknown-" + subjectId.Get;
+
+        var info = _keyProvider.GetSubjectInfoAsync(id).AsTask().GetAwaiter().GetResult();
+        var key = _keyProvider.GetSubjectKeyAsync(id).AsTask().GetAwaiter().GetResult();
+        var rotation = _keyProvider.RotateSubjectKeyAsync(id).AsTask().GetAwaiter().GetResult();
+
+        return info.IsLeft && key.IsLeft && rotation.IsLeft;
+    }
+
+    [Property(MaxTest = 50)]
     public bool GetOrCreate_ThenGet_ReturnsSameKey(NonEmptyString subjectId)
     {
         var id = subjectId.Get.Trim();

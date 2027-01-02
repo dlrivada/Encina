@@ -152,6 +152,25 @@ public sealed class InMemorySubjectKeyProviderGuardTests
         ex.ParamName.ShouldBe("subjectId");
     }
 
+    // Current behavior, not a rule: cancellation should propagate (ADR-052). These Lefts come from the provider's
+    // explicit pre-cancel checks, pending the same cleanup as the R1 debt that source-rules-baseline.json records
+    // for this provider; this test changes with it.
+    [Fact]
+    public async Task ValidArguments_CancelledToken_ReturnLeftInsteadOfThrowing()
+    {
+        // Arrange
+        var sut = new InMemorySubjectKeyProvider(TimeProvider.System, NullLogger<InMemorySubjectKeyProvider>.Instance);
+        await sut.GetOrCreateSubjectKeyAsync("user-guard");
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        // Act & Assert
+        (await sut.GetOrCreateSubjectKeyAsync("user-guard", cts.Token)).IsLeft.ShouldBeTrue();
+        (await sut.GetSubjectInfoAsync("user-guard", cts.Token)).IsLeft.ShouldBeTrue();
+        (await sut.IsSubjectForgottenAsync("user-guard", cts.Token)).IsLeft.ShouldBeTrue();
+        (await sut.RotateSubjectKeyAsync("user-guard", cts.Token)).IsLeft.ShouldBeTrue();
+    }
+
     [Fact]
     public async Task GetSubjectInfoAsync_NullSubjectId_ThrowsArgumentException()
     {
