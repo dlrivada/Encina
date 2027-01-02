@@ -333,9 +333,17 @@
       "reason": "Options with ShouldPublish filter invariants: exclude precedence, include intersection, case-insensitive matching"
     },
     "Messaging/ICdcEventInterceptor.cs": {
-      "defaultTests": [],
+      "defaultTests": [
+        "unit",
+        "guard"
+      ],
       "defaultRule": "^I[A-Z].*\\.cs$",
-      "reason": "Interface — no implementation to test"
+      "reason": "Interface with one default method (OnShardedEventDispatchedAsync delegates to the unsharded method)",
+      "targets": { "unit": 100, "guard": 100 },
+      "justifications": {
+        "unit": "CdcDispatcherTests calls the default OnShardedEventDispatchedAsync, the only executable line, and checks it returns the unsharded result (measured 100% on 2027-01-01, #5962).",
+        "guard": "CdcDispatcherGuardTests calls the default method, the only executable line, and checks the event and token pass through (measured 100% on 2027-01-01, #5962)."
+      }
     },
     "Messaging/OutboxCdcHandler.cs": {
       "defaultTests": [
@@ -357,7 +365,12 @@
         "guard"
       ],
       "defaultRule": "*Dispatcher.cs",
-      "reason": "Dispatcher with constructor null guards and mockeable dependencies"
+      "reason": "Dispatcher with constructor null guards and mockeable dependencies",
+      "targets": { "unit": 95, "guard": 20 },
+      "justifications": {
+        "unit": "CdcDispatcherTests, CdcDispatcherPayloadTests and CdcDispatcherScopeTests drive every dispatch operation, the per-event scope, interceptors and failure paths through the real dispatcher (measured 99.37% on 2027-01-01, #5226, #5962).",
+        "guard": "Guard tests reach the constructor and argument checks and the path where the event scope cannot be created; routing and payload handling stay with the unit flag (measured 22.01% on 2027-01-01, #5962)."
+      }
     },
     "Processing/CdcProcessor.cs": {
       "defaultTests": [

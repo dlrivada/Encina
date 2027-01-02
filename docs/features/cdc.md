@@ -236,16 +236,16 @@ flowchart LR
 1. **CdcProcessor** (BackgroundService) polls the connector at `PollingInterval`
 2. **ICdcConnector** streams `ChangeEvent` instances from the database
 3. **ICdcDispatcher** routes events to typed `IChangeEventHandler<T>` based on table mappings
-4. **ICdcEventInterceptor** runs after successful dispatch (e.g., messaging bridge)
+4. **ICdcEventInterceptor** runs after the handler succeeds (e.g., messaging bridge); a `Left` or exception from it fails the dispatch, and later interceptors are skipped
 5. **ICdcPositionStore** saves the position after each successful or dead-lettered event
 
 ### Error Handling
 
 This section describes `CdcProcessor`. The sharded processor behaves differently: it does not retry or dead-letter a failed event (see [Sharded CDC: Retry Behavior](cdc-sharding.md#retry-behavior)).
 
-**A failed dispatch.** A dispatch that returns `Left` or throws is a failure of that event. This includes an `OperationCanceledException` that the shutdown did not cause.
+**A failed dispatch.** A dispatch that returns `Left` or throws is a failure of that event, whether the failure comes from the typed handler or from an `ICdcEventInterceptor`. This includes an `OperationCanceledException` that the shutdown did not cause.
 
-1. The processor retries the same event in place, inside the open stream, before it reads the next one. Until [#5226](https://github.com/dlrivada/Encina/issues/5226) lands, the singleton `CdcDispatcher` resolves handlers from the root provider: where DI scopes are validated (the Development default), every typed dispatch fails; elsewhere a retry reuses the handler instance and its `DbContext`, so an entity left `Added` by a failed attempt can make the event look processed.
+1. The processor retries the same event in place, inside the open stream, before it reads the next one. Each attempt gets its own DI scope, so a retry resolves the handler, the interceptors and their scoped dependencies again. The handler runs again even if it succeeded and an interceptor failed, so handlers and interceptors must be idempotent (at-least-once).
 2. It retries up to `MaxRetries` times. The backoff is `BaseRetryDelay * 2^(retryCount-1)`.
 3. When the retries are exhausted, it writes the event to `ICdcDeadLetterStore`. It records the error code; a `Left` without one (as the built-in dispatcher returns) is logged and recorded as the exception type and stack trace, never the message.
 4. Only after that write succeeds does it save the event's position and read the next event of the same stream. If saving that position fails, the failure is logged and processing continues.
@@ -410,7 +410,7 @@ public interface ICdcPositionStore
 
 ### ICdcEventInterceptor
 
-Cross-cutting concern invoked after successful dispatch:
+Cross-cutting concern invoked after the handler succeeds; its failure fails the dispatch:
 
 ```csharp
 public interface ICdcEventInterceptor
@@ -523,7 +523,7 @@ Each provider includes a health check that verifies connector connectivity:
 | `encina.cdc.connection_failed` | Failed to connect to the CDC source |
 | `encina.cdc.position_invalid` | Stored position is invalid or corrupted |
 | `encina.cdc.stream_interrupted` | Change stream was interrupted unexpectedly |
-| `encina.cdc.handler_failed` | Handler threw an exception |
+| `encina.cdc.handler_failed` | The handler or an interceptor threw, or the handler could not be resolved or its scope could not be disposed |
 | `encina.cdc.deserialization_failed` | Failed to deserialize change event payload |
 | `encina.cdc.position_store_failed` | Failed to read/write position store |
 | `encina.cdc.dead_letter_not_found` | Dead letter entry ID does not exist |

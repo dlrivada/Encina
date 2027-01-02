@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Encina.Cdc;
 using Encina.Cdc.Abstractions;
+using Encina.Cdc.Errors;
 using Encina.Cdc.Messaging;
 using Encina.Cdc.Processing;
 using LanguageExt;
@@ -302,12 +303,126 @@ public sealed class CdcDispatcherTests
     }
 
     [Fact]
-    public async Task DispatchAsync_InterceptorThrows_DoesNotFailDispatch()
+    public async Task DispatchAsync_InterceptorThrows_ReturnsHandlerFailed()
     {
         var interceptor = Substitute.For<ICdcEventInterceptor>();
         interceptor.OnEventDispatchedAsync(Arg.Any<ChangeEvent>(), Arg.Any<CancellationToken>())
             .Returns<ValueTask<Either<EncinaError, Unit>>>(_ => throw new InvalidOperationException("interceptor error"));
 
+        var (dispatcher, handler) = CreateInterceptorFixture(interceptor);
+
+        var result = await dispatcher.DispatchAsync(CreateTestInsert());
+
+        var error = result.Match(Right: _ => throw new InvalidOperationException("expected Left"), Left: e => e);
+        error.Message.ShouldStartWith($"[{CdcErrorCodes.HandlerFailed}]");
+        error.Message.ShouldNotContain("interceptor error");
+        handler.Invocations.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task DispatchAsync_InterceptorThrowsOnCallerCancellation_PropagatesTheCancellation()
+    {
+        using var cts = new CancellationTokenSource();
+        var interceptor = Substitute.For<ICdcEventInterceptor>();
+        interceptor.OnEventDispatchedAsync(Arg.Any<ChangeEvent>(), Arg.Any<CancellationToken>())
+            .Returns<ValueTask<Either<EncinaError, Unit>>>(_ =>
+            {
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            });
+
+        var (dispatcher, _) = CreateInterceptorFixture(interceptor);
+
+        await Should.ThrowAsync<OperationCanceledException>(
+            async () => await dispatcher.DispatchAsync(CreateTestInsert(), cts.Token));
+    }
+
+    [Fact]
+    public async Task DispatchAsync_InterceptorThrowsCancellationThatIsNotTheCallers_ReturnsHandlerFailed()
+    {
+        var interceptor = Substitute.For<ICdcEventInterceptor>();
+        interceptor.OnEventDispatchedAsync(Arg.Any<ChangeEvent>(), Arg.Any<CancellationToken>())
+            .Returns<ValueTask<Either<EncinaError, Unit>>>(_ => throw new OperationCanceledException());
+
+        var (dispatcher, _) = CreateInterceptorFixture(interceptor);
+
+        var result = await dispatcher.DispatchAsync(CreateTestInsert());
+
+        var error = result.Match(Right: _ => throw new InvalidOperationException("expected Left"), Left: e => e);
+        error.Message.ShouldStartWith($"[{CdcErrorCodes.HandlerFailed}]");
+    }
+
+    [Fact]
+    public async Task DispatchAsync_HandlerThrowsSynchronouslyOnCallerCancellation_PropagatesTheCancellation()
+    {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        var config = new CdcConfiguration();
+        config.WithTableMapping<TestEntity>("Test");
+        config.AddHandler<TestEntity, SynchronouslyCancelledHandler>();
+        var services = new ServiceCollection();
+        services.AddSingleton<IChangeEventHandler<TestEntity>>(new SynchronouslyCancelledHandler());
+        var dispatcher = new CdcDispatcher(services.BuildServiceProvider(), NullLogger<CdcDispatcher>.Instance, config);
+
+        await Should.ThrowAsync<OperationCanceledException>(
+            async () => await dispatcher.DispatchAsync(CreateTestInsert(), cts.Token));
+    }
+
+    [Fact]
+    public async Task DispatchAsync_InterceptorReturnsLeft_ReturnsThatLeftAndSkipsLaterInterceptors()
+    {
+        var expected = EncinaErrors.Create("cdc.test.interceptor_failed", "publish refused");
+        var failing = Substitute.For<ICdcEventInterceptor>();
+        failing.OnEventDispatchedAsync(Arg.Any<ChangeEvent>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask<Either<EncinaError, Unit>>(Left<EncinaError, Unit>(expected)));
+        var later = Substitute.For<ICdcEventInterceptor>();
+
+        var (dispatcher, handler) = CreateInterceptorFixture(failing, later);
+
+        var result = await dispatcher.DispatchAsync(CreateTestInsert());
+
+        var error = result.Match(Right: _ => throw new InvalidOperationException("expected Left"), Left: e => e);
+        error.GetCode().IfNone(string.Empty).ShouldBe("cdc.test.interceptor_failed");
+        handler.Invocations.ShouldHaveSingleItem();
+        await later.DidNotReceive().OnEventDispatchedAsync(Arg.Any<ChangeEvent>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task OnShardedEventDispatchedAsync_DefaultImplementation_ReturnsTheUnshardedResult()
+    {
+        var expected = EncinaErrors.Create("cdc.test.interceptor_failed", "publish refused");
+        ICdcEventInterceptor interceptor = new UnshardedInterceptor(Left<EncinaError, Unit>(expected));
+
+        var result = await interceptor.OnShardedEventDispatchedAsync(CreateTestInsert(), "shard-1");
+
+        var error = result.Match(Right: _ => throw new InvalidOperationException("expected Left"), Left: e => e);
+        error.GetCode().IfNone(string.Empty).ShouldBe("cdc.test.interceptor_failed");
+    }
+
+    /// <summary>Throws before it returns a task, as a handler that is not <c>async</c> does.</summary>
+    private sealed class SynchronouslyCancelledHandler : IChangeEventHandler<TestEntity>
+    {
+        public ValueTask<Either<EncinaError, Unit>> HandleInsertAsync(TestEntity entity, ChangeContext context)
+            => throw new OperationCanceledException(context.CancellationToken);
+
+        public ValueTask<Either<EncinaError, Unit>> HandleUpdateAsync(TestEntity before, TestEntity after, ChangeContext context)
+            => throw new OperationCanceledException(context.CancellationToken);
+
+        public ValueTask<Either<EncinaError, Unit>> HandleDeleteAsync(TestEntity entity, ChangeContext context)
+            => throw new OperationCanceledException(context.CancellationToken);
+    }
+
+    /// <summary>Implements only the unsharded method, so the interface default handles the sharded one.</summary>
+    private sealed class UnshardedInterceptor(Either<EncinaError, Unit> outcome) : ICdcEventInterceptor
+    {
+        public ValueTask<Either<EncinaError, Unit>> OnEventDispatchedAsync(
+            ChangeEvent changeEvent,
+            CancellationToken cancellationToken = default) => new(outcome);
+    }
+
+    private static (CdcDispatcher Dispatcher, TestHandler Handler) CreateInterceptorFixture(
+        params ICdcEventInterceptor[] interceptors)
+    {
         var handler = new TestHandler();
         var config = new CdcConfiguration();
         config.WithTableMapping<TestEntity>("Test");
@@ -315,19 +430,18 @@ public sealed class CdcDispatcherTests
 
         var services = new ServiceCollection();
         services.AddSingleton<IChangeEventHandler<TestEntity>>(handler);
-        services.AddSingleton(interceptor);
-        var sp = services.BuildServiceProvider();
+        foreach (var interceptor in interceptors)
+        {
+            services.AddSingleton(interceptor);
+        }
 
-        var dispatcher = new CdcDispatcher(sp, NullLogger<CdcDispatcher>.Instance, config);
-        var after = JsonSerializer.SerializeToElement(new TestEntity { Id = 1 });
-        var evt = CreateChangeEvent("Test", ChangeOperation.Insert, after: after);
-
-        var result = await dispatcher.DispatchAsync(evt);
-
-        // Dispatch still succeeds even though interceptor threw
-        result.IsRight.ShouldBeTrue();
-        handler.Invocations.ShouldHaveSingleItem();
+        return (new CdcDispatcher(services.BuildServiceProvider(), NullLogger<CdcDispatcher>.Instance, config), handler);
     }
+
+    private static ChangeEvent CreateTestInsert() => CreateChangeEvent(
+        "Test",
+        ChangeOperation.Insert,
+        after: JsonSerializer.SerializeToElement(new TestEntity { Id = 1 }));
 
     #endregion
 }
