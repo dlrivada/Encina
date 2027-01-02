@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using LanguageExt;
-using static LanguageExt.Prelude;
 
 namespace Encina.DomainModeling;
 
@@ -216,35 +215,6 @@ public static class IntegrationEventMappingExtensions
         }
 
         return results;
-    }
-
-    /// <summary>
-    /// Attempts to map a domain event, returning None if mapping fails.
-    /// </summary>
-    /// <typeparam name="TDomain">The domain event type.</typeparam>
-    /// <typeparam name="TIntegration">The integration event type.</typeparam>
-    /// <param name="domainEvent">The domain event to map.</param>
-    /// <param name="mapper">The mapper to use.</param>
-    /// <returns>Some(integration event) on success, None on failure.</returns>
-    public static Option<TIntegration> TryMapTo<TDomain, TIntegration>(
-        this TDomain domainEvent,
-        IDomainEventToIntegrationEventMapper<TDomain, TIntegration> mapper)
-        where TDomain : IDomainEvent
-        where TIntegration : IIntegrationEvent
-    {
-        if (domainEvent is null || mapper is null)
-        {
-            return None;
-        }
-
-        try
-        {
-            return Some(mapper.Map(domainEvent));
-        }
-        catch
-        {
-            return None;
-        }
     }
 
     /// <summary>

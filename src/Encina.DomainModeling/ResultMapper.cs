@@ -303,36 +303,6 @@ public static class ResultMapperExtensions
         return new ComposedResultMapper<TSource, TIntermediate, TTarget>(first, second);
     }
 
-    /// <summary>
-    /// Tries to map a domain model, returning None if mapping fails.
-    /// </summary>
-    /// <typeparam name="TDomain">The domain model type.</typeparam>
-    /// <typeparam name="TDto">The DTO type.</typeparam>
-    /// <param name="mapper">The mapper to use.</param>
-    /// <param name="domain">The domain model to map.</param>
-    /// <returns>Some(DTO) on success, None on failure.</returns>
-    public static Option<TDto> TryMap<TDomain, TDto>(
-        this IResultMapper<TDomain, TDto> mapper,
-        TDomain domain)
-    {
-        if (mapper is null || domain is null)
-        {
-            return Option<TDto>.None;
-        }
-
-        try
-        {
-            var result = mapper.Map(domain);
-            return result.Match(
-                Right: dto => Option<TDto>.Some(dto),
-                Left: _ => Option<TDto>.None);
-        }
-        catch
-        {
-            return Option<TDto>.None;
-        }
-    }
-
     [SuppressMessage("SonarQube", "S2436:Classes and methods should not have too many generic parameters",
         Justification = "Three generic parameters are required for mapper composition: source, intermediate, and target types.")]
     private sealed class ComposedResultMapper<TSource, TIntermediate, TTarget>(
