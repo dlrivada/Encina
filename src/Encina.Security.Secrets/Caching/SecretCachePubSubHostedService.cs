@@ -28,8 +28,13 @@ namespace Encina.Security.Secrets.Caching;
 /// <para>
 /// <b>Resilience</b>: subscription errors during <see cref="StartAsync"/> are logged at
 /// <c>Warning</c> level and swallowed — the application starts without PubSub invalidation
-/// rather than failing. Message processing errors are also logged and swallowed to prevent
+/// rather than failing. A cancellation of the start token is not an error and propagates.
+/// Message processing errors are also logged and swallowed to prevent
 /// the subscription from terminating.
+/// </para>
+/// <para>
+/// <see cref="StopAsync"/> never throws: a failed unsubscribe, or one still running when the
+/// stop token is cancelled, is logged at <c>Warning</c> level.
 /// </para>
 /// </remarks>
 /// <example>
@@ -94,9 +99,10 @@ internal sealed class SecretCachePubSubHostedService : IHostedService
 
             Log.PubSubSubscriptionStarted(_logger, _options.InvalidationChannel);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            // Don't fail application startup — PubSub is a best-effort enhancement
+            // Don't fail application startup — PubSub is a best-effort enhancement.
+            // A cancelled start is not a failure, so it propagates.
             Log.PubSubSubscriptionFailed(_logger, _options.InvalidationChannel, ex.ForLogging());
         }
     }
@@ -108,7 +114,9 @@ internal sealed class SecretCachePubSubHostedService : IHostedService
         {
             try
             {
-                await _subscription.DisposeAsync().ConfigureAwait(false);
+                // An unsubscribe that never completes must not block the host stop: the wait
+                // ends with the stop token, and the abandonment is logged below.
+                await _subscription.DisposeAsync().AsTask().WaitAsync(cancellationToken).ConfigureAwait(false);
                 _subscription = null;
 
                 Log.PubSubSubscriptionStopped(_logger, _options.InvalidationChannel);
