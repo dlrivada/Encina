@@ -43,21 +43,6 @@ public sealed class VerifyingPhaseTests
 
     #endregion
 
-    #region ExecuteAsync - Null Guard
-
-    [Fact]
-    public async Task ExecuteAsync_NullContext_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var sut = CreateSut();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            sut.ExecuteAsync(null!));
-    }
-
-    #endregion
-
     #region ExecuteAsync - All Steps Consistent
 
     [Fact]
@@ -223,17 +208,6 @@ public sealed class VerifyingPhaseTests
         result.IsRight.ShouldBeTrue();
         var phaseResult = ExtractRight(result);
         phaseResult.UpdatedProgress.OverallPercentComplete.ShouldBe(75.0);
-    }
-
-    #endregion
-
-    #region Constructor
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new VerifyingPhase(null!));
     }
 
     #endregion

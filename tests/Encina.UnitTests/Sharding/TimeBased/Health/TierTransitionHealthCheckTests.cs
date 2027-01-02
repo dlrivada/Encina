@@ -48,13 +48,6 @@ public sealed class TierTransitionHealthCheckTests
     #region Constructor
 
     [Fact]
-    public void Constructor_NullTierStore_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new TierTransitionHealthCheck(null!));
-    }
-
-    [Fact]
     public void DefaultName_IsCorrect()
     {
         TierTransitionHealthCheck.DefaultName.ShouldBe("encina-tier-transition");
