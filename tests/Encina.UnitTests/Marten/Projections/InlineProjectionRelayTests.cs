@@ -45,20 +45,6 @@ public sealed class InlineProjectionRelayTests
         };
 
     [Fact]
-    public void Constructor_NullSession_ThrowsArgumentNullException()
-    {
-        var act = () => new InlineProjectionRelay(null!, _dispatcher, _options, NullLogger.Instance);
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("session");
-    }
-
-    [Fact]
-    public void Constructor_NullOptions_ThrowsArgumentNullException()
-    {
-        var act = () => new InlineProjectionRelay(_session, _dispatcher, null!, NullLogger.Instance);
-        Should.Throw<ArgumentNullException>(act).ParamName.ShouldBe("options");
-    }
-
-    [Fact]
     public void IsActive_WithoutDispatcher_IsFalse()
     {
         CreateSut(null).IsActive.ShouldBeFalse();

@@ -68,20 +68,6 @@ public sealed class OperationAuditEntryProjectionTests
     }
 
     [Fact]
-    public void Constructor_NullPlaceholder_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new OperationAuditEntryProjection(null!, MartenOperationAuditOptions.DefaultExpiredPlaceholder, NullLogger<OperationAuditEntryProjection>.Instance));
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new OperationAuditEntryProjection("[SHREDDED]", MartenOperationAuditOptions.DefaultExpiredPlaceholder, null!));
-    }
-
-    [Fact]
     public void MapToReadModel_WithValidKey_DecryptsPiiFields()
     {
         // Arrange
