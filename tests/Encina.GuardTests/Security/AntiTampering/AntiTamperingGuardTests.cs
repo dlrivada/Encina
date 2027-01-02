@@ -4,6 +4,7 @@ using Encina.Security.AntiTampering.HMAC;
 using Encina.Security.AntiTampering.Http;
 using Encina.Security.AntiTampering.Nonce;
 using Encina.Security.AntiTampering.Pipeline;
+using LanguageExt;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -376,6 +377,44 @@ public class AntiTamperingGuardTests
         Should.Throw<ArgumentNullException>(act)
             .ParamName.ShouldBe("services");
     }
+
+    #endregion
+
+    #region AntiTamperingErrors Guard Tests
+
+    // A rejection is built while the HTTP pipeline answers the client. If building it threw on a missing
+    // text argument, the 401 or 400 answer would be replaced by a 500.
+    [Theory]
+    [InlineData("SignatureInvalid", null, AntiTamperingErrors.SignatureInvalidCode)]
+    [InlineData("SignatureInvalid", "", AntiTamperingErrors.SignatureInvalidCode)]
+    [InlineData("SignatureMissing", null, AntiTamperingErrors.SignatureMissingCode)]
+    [InlineData("SignatureMissing", "", AntiTamperingErrors.SignatureMissingCode)]
+    [InlineData("NonceReused", null, AntiTamperingErrors.NonceReusedCode)]
+    [InlineData("NonceReused", "", AntiTamperingErrors.NonceReusedCode)]
+    [InlineData("NonceMissing", null, AntiTamperingErrors.NonceMissingCode)]
+    [InlineData("NonceMissing", "", AntiTamperingErrors.NonceMissingCode)]
+    [InlineData("KeyNotFound", null, AntiTamperingErrors.KeyNotFoundCode)]
+    [InlineData("KeyNotFound", "", AntiTamperingErrors.KeyNotFoundCode)]
+    [InlineData("NoHttpContext", null, AntiTamperingErrors.NoHttpContextCode)]
+    [InlineData("NoHttpContext", "", AntiTamperingErrors.NoHttpContextCode)]
+    public void AntiTamperingErrors_FactoryWithMissingText_ReturnsCodeWithoutThrowing(
+        string factory, string? text, string expectedCode)
+    {
+        var error = BuildRejection(factory, text!);
+
+        error.GetCode().IfNone("<none>").ShouldBe(expectedCode);
+    }
+
+    private static EncinaError BuildRejection(string factory, string text) => factory switch
+    {
+        "SignatureInvalid" => AntiTamperingErrors.SignatureInvalid(text),
+        "SignatureMissing" => AntiTamperingErrors.SignatureMissing(text),
+        "NonceReused" => AntiTamperingErrors.NonceReused(text),
+        "NonceMissing" => AntiTamperingErrors.NonceMissing(text),
+        "KeyNotFound" => AntiTamperingErrors.KeyNotFound(text),
+        "NoHttpContext" => AntiTamperingErrors.NoHttpContext(text),
+        _ => throw new ArgumentOutOfRangeException(nameof(factory), factory, "Unknown factory.")
+    };
 
     #endregion
 

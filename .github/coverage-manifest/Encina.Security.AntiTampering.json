@@ -24,12 +24,12 @@
       "reason": "Interface — no implementation to test"
     },
     "AntiTamperingErrors.cs": {
-      "defaultTests": ["unit"],
-      "reason": "Static error factory methods — no guard clauses",
-      "targets": { "unit": 100, "guard": 0 },
+      "defaultTests": ["unit", "guard"],
+      "reason": "Static error factory methods; they validate nothing and must never throw while a rejection is built",
+      "targets": { "unit": 100, "guard": 84 },
       "justifications": {
         "unit": "SecurityErrorCategoryTests and the pipeline tests call all seven factories, which are single expressions without branches (measured 100%).",
-        "guard": "The factories validate none of their parameters and have no null checks, so there is no argument check for a guard test to reach."
+        "guard": "AntiTamperingGuardTests build each of the six rejections with a null and an empty text argument and assert its code, which reaches 84.8% of the file's lines (measured 84.8%); the remaining lines are the builder-side details that only the unit flag's full-message assertions reach."
       }
     },
     "AntiTamperingOptions.cs": {
