@@ -54,7 +54,7 @@ public sealed class PIIHashKeyTests
         result.Succeeded.ShouldBeTrue();
         logger.Entries.Count.ShouldBe(1);
         logger.Entries[0].Level.ShouldBe(LogLevel.Warning);
-        logger.Entries[0].EventId.Id.ShouldBe(8019);
+        logger.Entries[0].EventId.Id.ShouldBe(50659);
     }
 
     [Fact]
@@ -201,7 +201,7 @@ public sealed class PIIHashKeyTests
         await host.StartAsync(TestContext.Current.CancellationToken);
         await host.StopAsync(TestContext.Current.CancellationToken);
 
-        logger.Entries.Count(e => e.EventId.Id == 8019).ShouldBe(1);
+        logger.Entries.Count(e => e.EventId.Id == 50659).ShouldBe(1);
     }
 
     #endregion
@@ -236,7 +236,7 @@ public sealed class PIIHashKeyTests
         var masked = masker.Mask("abc", PIIType.Custom);
 
         masked.ShouldBe("[REDACTED]");
-        logger.Entries.ShouldContain(e => e.EventId.Id == 8020 && e.Level == LogLevel.Error);
+        logger.Entries.ShouldContain(e => e.EventId.Id == 50660 && e.Level == LogLevel.Error);
     }
 
     [Theory]
@@ -270,7 +270,7 @@ public sealed class PIIHashKeyTests
         masker.Mask("def", PIIType.Custom);
         masker.Mask("123", PIIType.Phone);
 
-        logger.Entries.Count(e => e.EventId.Id == 8020).ShouldBe(2);
+        logger.Entries.Count(e => e.EventId.Id == 50660).ShouldBe(2);
     }
 
     [Fact]
@@ -292,7 +292,7 @@ public sealed class PIIHashKeyTests
         var masked = masker.MaskObject(new HashedDto { Phone = "555-1234" });
 
         masked.Phone.ShouldBe("[REDACTED]");
-        logger.Entries.ShouldContain(e => e.EventId.Id == 8020);
+        logger.Entries.ShouldContain(e => e.EventId.Id == 50660);
     }
 
     [Fact]
@@ -368,7 +368,7 @@ public sealed class PIIHashKeyTests
         _ = host.Services.GetRequiredService<IOptions<PIIOptions>>().Value;
         await host.StopAsync(TestContext.Current.CancellationToken);
 
-        logger.Entries.Count(e => e.EventId.Id == 8019).ShouldBe(1);
+        logger.Entries.Count(e => e.EventId.Id == 50659).ShouldBe(1);
     }
 
     // Builds the host whose start path runs the ValidateOnStart validation, so no test names the

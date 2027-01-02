@@ -180,6 +180,23 @@ public sealed class PlanningPhaseTests
             sut.GeneratePlanAsync(request, cts.Token));
     }
 
+    [Fact]
+    public async Task Planning_WhenTheCallerHasCancelled_PropagatesTheCancellation()
+    {
+        // Arrange: the range calculation itself throws, so the exception goes through the catch around it
+        var (sut, rebalancer, _) = CreateSut();
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        rebalancer.CalculateAffectedKeyRanges(
+            Arg.Any<ShardTopology>(), Arg.Any<ShardTopology>())
+            .Returns(_ => throw new OperationCanceledException(cts.Token));
+
+        // Act & Assert
+        await Should.ThrowAsync<OperationCanceledException>(() =>
+            sut.GeneratePlanAsync(CreateRequest(), cts.Token));
+    }
+
     #endregion
 
     #region IReshardingPhase.ExecuteAsync

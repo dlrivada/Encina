@@ -337,7 +337,7 @@ flowchart TB
 
 - `Encina` - Implementación del mediador
 - `RequestContext` - Contexto inmutable
-- `EncinaError` - Record struct para errores
+- `EncinaError` - Record sellado (`sealed record`) para errores
 - `EncinaErrors` - Factory de errores
 - `ValidationResult`, `ValidationError` - Resultados de validación
 - `ValidationOrchestrator`, `ValidationPipelineBehavior`

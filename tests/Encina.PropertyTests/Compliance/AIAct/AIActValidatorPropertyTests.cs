@@ -1,4 +1,5 @@
 using Encina.Compliance.AIAct;
+using Encina.Compliance.AIAct.Attributes;
 using Encina.Compliance.AIAct.Model;
 
 using FsCheck;
@@ -140,6 +141,23 @@ public sealed class AIActValidatorPropertyTests
     private static DefaultAIActComplianceValidator CreateComplianceValidator(
         InMemoryAISystemRegistry registry, FakeTimeProvider time)
         => new(new DefaultAIActClassifier(registry, time), registry, new DefaultHumanOversightEnforcer(), time);
+
+    [HighRiskAI(
+        Category = AISystemCategory.EmploymentWorkersManagement, SystemId = "from-attribute")]
+    private sealed record AttributedRequest;
+
+    [Property(MaxTest = 50)]
+    public bool ComplianceValidator_SystemId_ComesFromTheAttributeUnlessGivenExplicitly(bool giveExplicit, PositiveInt n)
+    {
+        var time = new FakeTimeProvider();
+        var registry = new InMemoryAISystemRegistry(time);
+        var explicitId = giveExplicit ? $"explicit-{n.Get}" : null;
+
+        var result = CreateComplianceValidator(registry, time)
+            .ValidateAsync(new AttributedRequest(), explicitId).AsTask().GetAwaiter().GetResult();
+
+        return result.Match(Right: r => r.SystemId == (explicitId ?? "from-attribute"), Left: _ => false);
+    }
 
     [Property(MaxTest = 50)]
     public bool ComplianceValidator_UnregisteredSystem_IsAlwaysHighRiskWithOneViolationNamingIt(PositiveInt n)

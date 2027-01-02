@@ -46,10 +46,10 @@ namespace Encina.Compliance.AIAct;
 /// with <see cref="AIActErrors.HumanOversightRequiredCode"/>.
 /// </para>
 /// <para>
-/// <b>Known limitation (issue #5408):</b> the default validator treats a <c>Left</c> from
-/// <see cref="IHumanOversightEnforcer.RequiresHumanReviewAsync{TRequest}"/> (a custom enforcer) as "review not
-/// required". Until that is fixed, such a failed lookup does not stop the request when the system is not high risk
-/// and the request type does not carry <see cref="RequireHumanOversightAttribute"/>.
+/// <b>Failed oversight lookup:</b> a <c>Left</c> from
+/// <see cref="IHumanOversightEnforcer.RequiresHumanReviewAsync{TRequest}"/> makes the default validator fail, so the
+/// request is denied with <see cref="AIActErrors.ValidatorErrorCode"/> in <see cref="AIActEnforcementMode.Block"/>
+/// and <see cref="AIActEnforcementMode.Warn"/> mode alike.
 /// </para>
 /// <para>
 /// <b>Transparency (Art. 13, Art. 50) is informational:</b> it is a disclosure duty at the point of interaction,
@@ -188,7 +188,7 @@ public sealed class AIActCompliancePipelineBehavior<TRequest, TResponse> : IPipe
         }
 
         // [RequireHumanOversight] holds the request even when the validator's result does not ask for it
-        // (no system id to resolve, or a failed review lookup).
+        // (for example when there is no system id to resolve).
         if (attrInfo.RequireHumanOversight is not null)
         {
             compliance = compliance! with { RequiresHumanOversight = true };

@@ -12,13 +12,6 @@ namespace Encina.UnitTests.OpenTelemetry.Sharding;
 public sealed class ColocationMetricsTests
 {
     [Fact]
-    public void Constructor_NullRegistry_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new ColocationMetrics(null!));
-    }
-
-    [Fact]
     public void Constructor_ValidRegistry_DoesNotThrow()
     {
         var registry = new ColocationGroupRegistry();

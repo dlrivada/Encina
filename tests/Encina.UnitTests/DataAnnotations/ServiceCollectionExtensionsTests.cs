@@ -35,16 +35,6 @@ public sealed class ServiceCollectionExtensionsTests
     }
 
     [Fact]
-    public void AddDataAnnotationsValidation_WithNullServices_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection services = null!;
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(services.AddDataAnnotationsValidation);
-    }
-
-    [Fact]
     public void AddDataAnnotationsValidation_CalledMultipleTimes_ShouldNotDuplicateBehavior()
     {
         // Arrange

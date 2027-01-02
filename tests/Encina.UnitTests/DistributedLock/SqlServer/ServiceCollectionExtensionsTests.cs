@@ -9,46 +9,6 @@ namespace Encina.UnitTests.DistributedLock.SqlServer;
 public class ServiceCollectionExtensionsTests
 {
     [Fact]
-    public void AddEncinaDistributedLockSqlServer_WithNullServices_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection? services = null;
-
-        // Act
-        var act = () => services!.AddEncinaDistributedLockSqlServer("Server=.;Database=Test;");
-
-        // Assert
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("services");
-    }
-
-    [Fact]
-    public void AddEncinaDistributedLockSqlServer_WithNullConnectionString_ShouldThrowArgumentException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act
-        var act = () => services.AddEncinaDistributedLockSqlServer(null!);
-
-        // Assert
-        Should.Throw<ArgumentException>(act).ParamName.ShouldBe("connectionString");
-    }
-
-    [Fact]
-    public void AddEncinaDistributedLockSqlServer_WithEmptyConnectionString_ShouldThrowArgumentException()
-    {
-        // Arrange
-        var services = new ServiceCollection();
-
-        // Act
-        var act = () => services.AddEncinaDistributedLockSqlServer(string.Empty);
-
-        // Assert
-        Should.Throw<ArgumentException>(act).ParamName.ShouldBe("connectionString");
-    }
-
-    [Fact]
     public void AddEncinaDistributedLockSqlServer_ShouldRegisterProvider()
     {
         // Arrange

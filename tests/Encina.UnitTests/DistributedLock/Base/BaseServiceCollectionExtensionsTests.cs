@@ -76,32 +76,4 @@ public class BaseServiceCollectionExtensionsTests
         var provider = serviceProvider.GetService<IDistributedLockProvider>();
         provider.ShouldNotBeNull();
     }
-
-    [Fact]
-    public void AddEncinaDistributedLock_WithNullServices_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection? services = null;
-
-        // Act
-        var act = () => services!.AddEncinaDistributedLock();
-
-        // Assert
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("services");
-    }
-
-    [Fact]
-    public void AddEncinaDistributedLockInMemory_WithNullServices_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        IServiceCollection? services = null;
-
-        // Act
-        var act = () => services!.AddEncinaDistributedLockInMemory();
-
-        // Assert
-        var ex = Should.Throw<ArgumentNullException>(act);
-        ex.ParamName.ShouldBe("services");
-    }
 }

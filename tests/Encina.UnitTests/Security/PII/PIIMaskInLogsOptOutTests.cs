@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 namespace Encina.UnitTests.Security.PII;
 
 /// <summary>
-/// <c>PIIOptions.MaskInLogs = false</c> is an explicit, logged opt-out (#1839, EventId 8024): the options
+/// <c>PIIOptions.MaskInLogs = false</c> is an explicit, logged opt-out (#1839, EventId 50664): the options
 /// validator warns once per service provider, names the option and never a value.
 /// </summary>
 public sealed class PIIMaskInLogsOptOutTests
@@ -20,7 +20,7 @@ public sealed class PIIMaskInLogsOptOutTests
     }
 
     [Fact]
-    public void Validate_MaskInLogsDisabled_LogsEventId8024OnceForRepeatedCalls()
+    public void Validate_MaskInLogsDisabled_LogsEventId50664OnceForRepeatedCalls()
     {
         var (sut, logger) = Create();
         var options = new PIIOptions { MaskInLogs = false };
@@ -29,19 +29,19 @@ public sealed class PIIMaskInLogsOptOutTests
         sut.Validate(null, options).Succeeded.ShouldBeTrue();
         sut.Validate("named", options).Succeeded.ShouldBeTrue();
 
-        var entry = logger.Collector.GetSnapshot().Where(r => r.Id.Id == 8024).ShouldHaveSingleItem();
+        var entry = logger.Collector.GetSnapshot().Where(r => r.Id.Id == 50664).ShouldHaveSingleItem();
         entry.Level.ShouldBe(LogLevel.Warning);
     }
 
     [Fact]
-    public void Validate_MaskInLogsEnabled_NeverLogsEventId8024()
+    public void Validate_MaskInLogsEnabled_NeverLogsEventId50664()
     {
         var (sut, logger) = Create();
 
         sut.Validate(null, new PIIOptions()).Succeeded.ShouldBeTrue();
         sut.Validate(null, new PIIOptions { MaskInLogs = true }).Succeeded.ShouldBeTrue();
 
-        logger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 8024);
+        logger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 50664);
     }
 
     [Fact]
@@ -52,7 +52,7 @@ public sealed class PIIMaskInLogsOptOutTests
 
         sut.Validate(null, new PIIOptions { MaskInLogs = false, HashKey = key });
 
-        var entry = logger.Collector.GetSnapshot().Single(r => r.Id.Id == 8024);
+        var entry = logger.Collector.GetSnapshot().Single(r => r.Id.Id == 50664);
         entry.Message.ShouldContain("PIIOptions.MaskInLogs");
         entry.Message.ShouldNotContain(key);
     }
@@ -65,7 +65,7 @@ public sealed class PIIMaskInLogsOptOutTests
         var result = sut.Validate(null, new PIIOptions { MaskInLogs = false, RegexTimeout = TimeSpan.Zero });
 
         result.Failed.ShouldBeTrue();
-        logger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 8024);
+        logger.Collector.GetSnapshot().ShouldNotContain(r => r.Id.Id == 50664);
     }
 
     [Fact]

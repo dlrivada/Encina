@@ -1,0 +1,1 @@
+- The release readiness gate now blocks the `rc` and `final` profiles while `.github/inventory/known-gaps.json` has any entry. (#5336)

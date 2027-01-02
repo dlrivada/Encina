@@ -30,7 +30,9 @@ public enum AIActEnforcementMode
     /// </summary>
     /// <remarks>
     /// The pipeline behaviour logs a structured warning via <c>ILogger</c> and records
-    /// OpenTelemetry metrics, but the request handler is still invoked.
+    /// OpenTelemetry metrics, but the request handler is still invoked, with two exceptions where the request is
+    /// denied and the handler is not called: the validator fails (the validation returns a <c>Left</c>, for example
+    /// after a failed human oversight lookup), or the system is prohibited.
     /// Recommended during adoption or rollout phases to identify compliance gaps without
     /// disrupting operations.
     /// </remarks>
