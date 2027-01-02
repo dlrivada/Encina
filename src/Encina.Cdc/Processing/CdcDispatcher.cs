@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Reflection;
 using System.Text.Json;
 using Encina.Cdc.Abstractions;
 using Encina.Cdc.Errors;
@@ -200,7 +201,7 @@ internal sealed class CdcDispatcher : ICdcDispatcher
             .MakeGenericType(entityType)
             .GetMethod(nameof(IChangeEventHandler<object>.HandleInsertAsync))!;
 
-        var task = (ValueTask<Either<EncinaError, Unit>>)method.Invoke(handler, [after, context])!;
+        var task = (ValueTask<Either<EncinaError, Unit>>)method.Invoke(handler, BindingFlags.DoNotWrapExceptions, null, [after, context], null)!;
         return await task.ConfigureAwait(false);
     }
 
@@ -225,7 +226,7 @@ internal sealed class CdcDispatcher : ICdcDispatcher
             .MakeGenericType(entityType)
             .GetMethod(nameof(IChangeEventHandler<object>.HandleUpdateAsync))!;
 
-        var task = (ValueTask<Either<EncinaError, Unit>>)method.Invoke(handler, [before, after, context])!;
+        var task = (ValueTask<Either<EncinaError, Unit>>)method.Invoke(handler, BindingFlags.DoNotWrapExceptions, null, [before, after, context], null)!;
         return await task.ConfigureAwait(false);
     }
 
@@ -248,7 +249,7 @@ internal sealed class CdcDispatcher : ICdcDispatcher
             .MakeGenericType(entityType)
             .GetMethod(nameof(IChangeEventHandler<object>.HandleDeleteAsync))!;
 
-        var task = (ValueTask<Either<EncinaError, Unit>>)method.Invoke(handler, [before, context])!;
+        var task = (ValueTask<Either<EncinaError, Unit>>)method.Invoke(handler, BindingFlags.DoNotWrapExceptions, null, [before, context], null)!;
         return await task.ConfigureAwait(false);
     }
 

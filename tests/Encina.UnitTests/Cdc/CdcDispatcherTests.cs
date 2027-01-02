@@ -400,6 +400,22 @@ public sealed class CdcDispatcherTests
     }
 
     [Fact]
+    public async Task DispatchAsync_HandlerThrowsSynchronouslyOnCallerCancellation_PropagatesTheCancellation()
+    {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        var config = new CdcConfiguration();
+        config.WithTableMapping<TestEntity>("Test");
+        config.AddHandler<TestEntity, SynchronouslyCancelledHandler>();
+        var services = new ServiceCollection();
+        services.AddSingleton<IChangeEventHandler<TestEntity>>(new SynchronouslyCancelledHandler());
+        var dispatcher = new CdcDispatcher(services.BuildServiceProvider(), NullLogger<CdcDispatcher>.Instance, config);
+
+        await Should.ThrowAsync<OperationCanceledException>(
+            async () => await dispatcher.DispatchAsync(CreateTestInsert(), cts.Token));
+    }
+
+    [Fact]
     public async Task DispatchAsync_InterceptorReturnsLeft_ReturnsThatLeftAndSkipsLaterInterceptors()
     {
         var expected = EncinaErrors.Create("cdc.test.interceptor_failed", "publish refused");
@@ -428,6 +444,19 @@ public sealed class CdcDispatcherTests
 
         var error = result.Match(Right: _ => throw new InvalidOperationException("expected Left"), Left: e => e);
         error.GetCode().IfNone(string.Empty).ShouldBe("cdc.test.interceptor_failed");
+    }
+
+    /// <summary>Throws before it returns a task, as a handler that is not <c>async</c> does.</summary>
+    private sealed class SynchronouslyCancelledHandler : IChangeEventHandler<TestEntity>
+    {
+        public ValueTask<Either<EncinaError, Unit>> HandleInsertAsync(TestEntity entity, ChangeContext context)
+            => throw new OperationCanceledException(context.CancellationToken);
+
+        public ValueTask<Either<EncinaError, Unit>> HandleUpdateAsync(TestEntity before, TestEntity after, ChangeContext context)
+            => throw new OperationCanceledException(context.CancellationToken);
+
+        public ValueTask<Either<EncinaError, Unit>> HandleDeleteAsync(TestEntity entity, ChangeContext context)
+            => throw new OperationCanceledException(context.CancellationToken);
     }
 
     /// <summary>Implements only the unsharded method, so the interface default handles the sharded one.</summary>
