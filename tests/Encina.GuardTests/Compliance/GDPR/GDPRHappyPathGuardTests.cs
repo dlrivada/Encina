@@ -203,8 +203,11 @@ public class GDPRHappyPathGuardTests
     {
         var registry = new InMemoryProcessingActivityRegistry();
         var descriptor = new GDPRAutoRegistrationDescriptor([typeof(GDPRHappyPathGuardTests).Assembly]);
+        await using var provider = new ServiceCollection()
+            .AddSingleton<IProcessingActivityRegistry>(registry)
+            .BuildServiceProvider();
         IHostedService sut = new GDPRAutoRegistrationHostedService(
-            registry, descriptor, new FakeTimeProvider(FixedTime), NullLogger<GDPRAutoRegistrationHostedService>.Instance);
+            provider.GetRequiredService<IServiceScopeFactory>(), descriptor, new FakeTimeProvider(FixedTime), NullLogger<GDPRAutoRegistrationHostedService>.Instance);
 
         await sut.StartAsync(TestContext.Current.CancellationToken);
         await sut.StopAsync(TestContext.Current.CancellationToken);
@@ -217,8 +220,9 @@ public class GDPRHappyPathGuardTests
     public async Task HostedService_StartAsync_NonInMemoryRegistry_SkipsAutoRegistration()
     {
         var registry = Substitute.For<IProcessingActivityRegistry>();
+        await using var provider = new ServiceCollection().AddSingleton(registry).BuildServiceProvider();
         var sut = new GDPRAutoRegistrationHostedService(
-            registry, new GDPRAutoRegistrationDescriptor([]), TimeProvider.System, NullLogger<GDPRAutoRegistrationHostedService>.Instance);
+            provider.GetRequiredService<IServiceScopeFactory>(), new GDPRAutoRegistrationDescriptor([]), TimeProvider.System, NullLogger<GDPRAutoRegistrationHostedService>.Instance);
 
         await sut.StartAsync(TestContext.Current.CancellationToken);
 
