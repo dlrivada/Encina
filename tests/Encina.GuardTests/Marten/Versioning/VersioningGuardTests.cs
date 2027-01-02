@@ -69,6 +69,46 @@ public class VersioningGuardTests
 
     #endregion
 
+    #region EventVersioningOptions
+
+    [Fact]
+    public void EventVersioningOptions_ScanAssembly_Null_Throws()
+        => Should.Throw<ArgumentNullException>(() =>
+                new EventVersioningOptions().ScanAssembly(null!))
+            .ParamName.ShouldBe("assembly");
+
+    [Fact]
+    public void EventVersioningOptions_ScanAssemblies_Null_Throws()
+        => Should.Throw<ArgumentNullException>(() =>
+                new EventVersioningOptions().ScanAssemblies(null!))
+            .ParamName.ShouldBe("assemblies");
+
+    [Fact]
+    public void EventVersioningOptions_AddUpcaster_NullInstance_Throws()
+        => Should.Throw<ArgumentNullException>(() =>
+                new EventVersioningOptions().AddUpcaster((IEventUpcaster)null!))
+            .ParamName.ShouldBe("upcaster");
+
+    [Fact]
+    public void EventVersioningOptions_AddUpcaster_NullType_Throws()
+        => Should.Throw<ArgumentNullException>(() =>
+                new EventVersioningOptions().AddUpcaster((Type)null!))
+            .ParamName.ShouldBe("upcasterType");
+
+    [Fact]
+    public void EventVersioningOptions_AddUpcaster_NullFunc_Throws()
+        => Should.Throw<ArgumentNullException>(() =>
+                new EventVersioningOptions().AddUpcaster<OldEvent, NewEvent>(null!))
+            .ParamName.ShouldBe("upcastFunc");
+
+    [Fact]
+    public void EventVersioningOptions_ApplyTo_NullRegistry_Throws()
+        => Should.Throw<ArgumentNullException>(() =>
+                new EventVersioningOptions().ApplyTo(null!))
+            .ParamName.ShouldBe("registry");
+
+    #endregion
+
     public record OldEvent { public string Name { get; init; } = ""; }
     public record NewEvent { public string Name { get; init; } = ""; public int Version { get; init; } = 2; }
 }

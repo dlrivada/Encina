@@ -9,13 +9,6 @@ public class SnapshotEnvelopeTests
     // Snapshot<TAggregate> tests
 
     [Fact]
-    public void Snapshot_Constructor_NullState_ThrowsArgumentNullException()
-    {
-        var act = () => new Snapshot<TestAggregate>(Guid.NewGuid(), 1, null!, DateTime.UtcNow);
-        Should.Throw<ArgumentNullException>(act);
-    }
-
-    [Fact]
     public void Snapshot_Constructor_SetsPropertiesCorrectly()
     {
         // Arrange
@@ -34,13 +27,6 @@ public class SnapshotEnvelopeTests
     }
 
     // SnapshotEnvelope factory tests
-
-    [Fact]
-    public void Create_NullSnapshot_ThrowsArgumentNullException()
-    {
-        var act = () => SnapshotEnvelope.Create<TestAggregate>(null!);
-        Should.Throw<ArgumentNullException>(act);
-    }
 
     [Fact]
     public void Create_ValidSnapshot_CreatesEnvelopeWithCorrectProperties()

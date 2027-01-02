@@ -11,13 +11,6 @@ namespace Encina.UnitTests.Marten.Versioning;
 public sealed class ConfigureMartenEventVersioningTests
 {
     [Fact]
-    public void Configure_NullOptions_Throws()
-    {
-        var sut = CreateSut();
-        Should.Throw<ArgumentNullException>(() => sut.Configure(null!));
-    }
-
-    [Fact]
     public void Configure_EmptyRegistry_DoesNotThrow()
     {
         var sut = CreateSut();

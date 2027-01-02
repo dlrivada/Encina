@@ -306,13 +306,6 @@ public class ServiceCollectionExtensionsAdditionalTests
     // AddAggregateRepository tests
 
     [Fact]
-    public void AddAggregateRepository_NullServices_ThrowsArgumentNullException()
-    {
-        var act = () => ((IServiceCollection)null!).AddAggregateRepository<TestAggregate>();
-        Should.Throw<ArgumentNullException>(act);
-    }
-
-    [Fact]
     public void AddAggregateRepository_ReturnsServiceCollection()
     {
         // Arrange
