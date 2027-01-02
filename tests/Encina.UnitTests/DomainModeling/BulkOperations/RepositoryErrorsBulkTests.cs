@@ -140,14 +140,6 @@ public class RepositoryErrorsBulkTests
     }
 
     [Fact]
-    public void BulkInsertFailed_NullException_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            RepositoryErrors.BulkInsertFailed<TestEntity>(100, null!));
-    }
-
-    [Fact]
     public void BulkInsertFailed_WithReason_ReturnsErrorWithCorrectCode()
     {
         // Act
@@ -224,14 +216,6 @@ public class RepositoryErrorsBulkTests
     }
 
     [Fact]
-    public void BulkUpdateFailed_NullException_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            RepositoryErrors.BulkUpdateFailed<TestEntity>(50, null!));
-    }
-
-    [Fact]
     public void BulkUpdateFailed_WithReason_IncludesReasonInMessage()
     {
         // Act
@@ -292,14 +276,6 @@ public class RepositoryErrorsBulkTests
     }
 
     [Fact]
-    public void BulkDeleteFailed_NullException_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            RepositoryErrors.BulkDeleteFailed<TestEntity>(30, null!));
-    }
-
-    [Fact]
     public void BulkDeleteFailed_WithReason_IncludesReasonInMessage()
     {
         // Act
@@ -357,14 +333,6 @@ public class RepositoryErrorsBulkTests
         error.Message.ShouldContain("at index 15");
         var details = error.GetDetails();
         details["FailedIndex"].ShouldBe(15);
-    }
-
-    [Fact]
-    public void BulkMergeFailed_NullException_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            RepositoryErrors.BulkMergeFailed<TestEntity>(80, null!));
     }
 
     [Fact]
@@ -445,14 +413,6 @@ public class RepositoryErrorsBulkTests
         error.Exception.IfSome(ex => ex.ShouldBe(exception));
         var details = error.GetDetails();
         details["ExceptionType"].ShouldBe(typeof(TimeoutException).FullName);
-    }
-
-    [Fact]
-    public void BulkReadFailed_NullException_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            RepositoryErrors.BulkReadFailed<TestEntity>(100, null!));
     }
 
     [Fact]

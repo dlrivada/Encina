@@ -4,6 +4,18 @@ namespace Encina.GuardTests.DomainModeling;
 
 public class DomainEventDispatchGuardTests
 {
+    private sealed class CopyTarget() : AggregateRoot<Guid>(Guid.NewGuid());
+
+    [Fact]
+    public void CopyEventsFrom_NullSource_ThrowsWithParamName()
+        => Should.Throw<ArgumentNullException>(() => new CopyTarget().CopyEventsFrom(null!))
+            .ParamName.ShouldBe("source");
+
+    [Fact]
+    public void TrackAggregate_NullAggregate_ThrowsWithParamName()
+        => Should.Throw<ArgumentNullException>(() => new DomainEventCollector().TrackAggregate(null!))
+            .ParamName.ShouldBe("aggregate");
+
     [Fact]
     public void Constructor_NullEncina_ThrowsWithParamName()
         => Should.Throw<ArgumentNullException>(() =>

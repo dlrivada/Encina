@@ -90,16 +90,6 @@ public class EntityDomainEventsTests
         entity.DomainEvents.Count.ShouldBe(2);
     }
 
-    [Fact]
-    public void AddDomainEvent_NullEvent_ShouldThrowArgumentNullException()
-    {
-        // Arrange
-        var entity = new TestEntity(Guid.NewGuid());
-
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() => entity.RaiseEvent(null!));
-    }
-
     #endregion
 
     #region RemoveDomainEvent Tests
