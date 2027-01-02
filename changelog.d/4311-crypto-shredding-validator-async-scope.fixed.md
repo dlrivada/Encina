@@ -1,0 +1,1 @@
+- `Encina.Marten.GDPR`: the crypto-shredding start-up validator disposes its DI scopes asynchronously, so resolving a scoped service that implements only `IAsyncDisposable` during the check no longer fails the host start. It still fails closed on a misconfiguration. The serializer and the health check are unchanged (#4311).
