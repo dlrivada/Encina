@@ -827,7 +827,8 @@
     }
 
     let angle = -Math.PI / 2;
-    for (const pkg of allPackages.sort((a, b) => b.lines - a.lines)) {
+    // Sort a copy: the package table renders from allPackages in the order of latest.json (#5998).
+    for (const pkg of [...allPackages].sort((a, b) => b.lines - a.lines)) {
       if (!isMeasured(pkg) || !(pkg.lines > 0)) continue; // nothing measured, nothing to draw
       const sweep = (pkg.lines / totalLines) * Math.PI * 2;
       const cov = pkgCoverage(pkg);
