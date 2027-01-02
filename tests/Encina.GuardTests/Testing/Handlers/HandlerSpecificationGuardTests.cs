@@ -276,6 +276,53 @@ public class HandlerSpecificationGuardTests
 
     #endregion
 
+    #region Scenario Guards
+
+    public class ScenarioGuards
+    {
+        [Fact]
+        public void Describe_NullDescription_Throws()
+        {
+            Should.Throw<ArgumentNullException>(() =>
+                Scenario<TestRequest, string>.Describe(null!))
+                .ParamName.ShouldBe("description");
+        }
+
+        [Fact]
+        public void Given_NullConfigure_Throws()
+        {
+            var scenario = Scenario<TestRequest, string>.Describe("Test");
+
+            Should.Throw<ArgumentNullException>(() =>
+                scenario.Given(null!))
+                .ParamName.ShouldBe("configure");
+        }
+
+        [Fact]
+        public void UsingHandler_NullFactory_Throws()
+        {
+            var scenario = Scenario<TestRequest, string>.Describe("Test");
+
+            Should.Throw<ArgumentNullException>(() =>
+                scenario.UsingHandler(null!))
+                .ParamName.ShouldBe("handlerFactory");
+        }
+
+        [Fact]
+        public async Task WhenAsync_NullRequest_Throws()
+        {
+            var scenario = Scenario<TestRequest, string>
+                .Describe("Test")
+                .UsingHandler(() => new TestHandler());
+
+            var ex = await Should.ThrowAsync<ArgumentNullException>(async () =>
+                await scenario.WhenAsync(null!));
+            ex.ParamName.ShouldBe("request");
+        }
+    }
+
+    #endregion
+
     // Test handler types
     private sealed record TestRequest : IRequest<string>
     {
