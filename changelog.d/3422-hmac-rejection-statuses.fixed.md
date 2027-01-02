@@ -1,0 +1,2 @@
+- AntiTampering rejections now answer their HTTP status instead of 500: a well-formed wrong signature, an expired timestamp or a reused nonce answers 401, and a missing signature or nonce header answers 400 ([#3422](https://github.com/dlrivada/Encina/issues/3422)).
+- The validation pipeline answers an unknown key id with `antitampering.signature_invalid` (401) instead of `antitampering.key_not_found`, the same code as a well-formed wrong signature.

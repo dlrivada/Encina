@@ -402,12 +402,78 @@ public sealed class HMACValidationPipelineBehaviorTests
         error.GetCode().IfNone("").ShouldBe(AntiTamperingErrors.SignatureInvalidCode);
     }
 
+    [Fact]
+    public async Task Handle_UnknownKeyId_ReturnsSignatureInvalid()
+    {
+        // Arrange — the key provider does not know the key id the caller sent.
+        var sut = CreateSut();
+        SetupHttpContext(keyId: "no-such-key");
+        SetupVerifyFailure(AntiTamperingErrors.KeyNotFound("no-such-key"));
+
+        // Act
+        var result = await sut.Handle(new TestSignedCommand(), _context, SuccessNextStep(), CancellationToken.None);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetCode().IfNone("").ShouldBe(AntiTamperingErrors.SignatureInvalidCode);
+    }
+
+    [Fact]
+    public async Task Handle_KeyIdOtherThanTheRequiredOne_ReturnsSignatureInvalid()
+    {
+        // Arrange
+        var sut = new HMACValidationPipelineBehavior<TestSignedCommandWithRequiredKey, Unit>(
+            _requestSigner, _nonceStore, _httpContextAccessor, Options.Create(_options), _timeProvider,
+            Substitute.For<ILogger<HMACValidationPipelineBehavior<TestSignedCommandWithRequiredKey, Unit>>>());
+        SetupHttpContext(keyId: "another-key");
+
+        // Act
+        var result = await sut.Handle(
+            new TestSignedCommandWithRequiredKey(), _context, SuccessNextStep(), CancellationToken.None);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetCode().IfNone("").ShouldBe(AntiTamperingErrors.SignatureInvalidCode);
+    }
+
+    [Fact]
+    public async Task Handle_OtherKeyProviderFailure_KeepsItsOwnError()
+    {
+        // Arrange
+        var sut = CreateSut();
+        SetupHttpContext();
+        SetupVerifyFailure(EncinaErrors.Create("keyvault.unreachable", "The key vault did not answer."));
+
+        // Act
+        var result = await sut.Handle(new TestSignedCommand(), _context, SuccessNextStep(), CancellationToken.None);
+
+        // Assert
+        result.IsLeft.ShouldBeTrue();
+        ((EncinaError)result).GetCode().IfNone("").ShouldBe("keyvault.unreachable");
+    }
+
+    private void SetupVerifyFailure(EncinaError error)
+    {
+        _nonceStore.TryAddAsync(Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult(true));
+
+        _requestSigner.VerifyAsync(
+                Arg.Any<ReadOnlyMemory<byte>>(),
+                Arg.Any<string>(),
+                Arg.Any<SigningContext>(),
+                Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult<Either<EncinaError, bool>>(Left(error)));
+    }
+
     #endregion
 
     #region Test Types
 
     [RequireSignature]
     public sealed record TestSignedCommand : ICommand;
+
+    [RequireSignature(KeyId = "test-key")]
+    public sealed record TestSignedCommandWithRequiredKey : ICommand;
 
     [RequireSignature(WhenNoHttpContext = HttpContextRequirement.Skip)]
     public sealed record TestSignedCommandSkippableWithoutHttpContext : ICommand;

@@ -351,7 +351,8 @@ public sealed class HMACValidationPipelineBehavior<TRequest, TResponse> : IPipel
     }
 
     /// <summary>
-    /// Records a validation failure in tracing, metrics, and logging, and returns the error.
+    /// Records a validation failure in tracing, metrics, and logging, and returns the error. A key-not-found
+    /// error is answered as an invalid signature.
     /// </summary>
     private Either<EncinaError, TResponse> Fail(
         Activity? activity,
@@ -363,6 +364,11 @@ public sealed class HMACValidationPipelineBehavior<TRequest, TResponse> : IPipel
     {
         AntiTamperingDiagnostics.RecordFailure(activity, reason);
         RecordValidationFailure(stopwatch, requestTypeName, keyId, reason);
+
+        if (error.GetCode().Exists(static code => code == AntiTamperingErrors.KeyNotFoundCode))
+        {
+            error = AntiTamperingErrors.SignatureInvalid(keyId);
+        }
 
         return Left<EncinaError, TResponse>(error); // NOSONAR S6966: LanguageExt Left is a pure function
     }
