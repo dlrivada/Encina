@@ -15,6 +15,8 @@ public sealed class EncinaAspNetCoreOptionsTests
         options.DataRegionHeaderName.ShouldBe("X-Data-Region");
         options.IncludeRequestPathInProblemDetails.ShouldBeFalse();
         options.IncludeErrorMessageInProblemDetails.ShouldBeFalse();
+        options.IncludeValidationErrorsInProblemDetails.ShouldBeTrue();
+        options.IncludeValidationMessagesInProblemDetails.ShouldBeFalse();
         options.TrustTenantIdHeader.ShouldBeFalse();
     }
 
@@ -36,7 +38,9 @@ public sealed class EncinaAspNetCoreOptionsTests
             IdempotencyKeyHeader = "X-Custom-Idempotency",
             DataRegionHeaderName = "X-Custom-Region",
             IncludeRequestPathInProblemDetails = true,
-            IncludeErrorMessageInProblemDetails = true
+            IncludeErrorMessageInProblemDetails = true,
+            IncludeValidationErrorsInProblemDetails = false,
+            IncludeValidationMessagesInProblemDetails = true
         };
 
         options.CorrelationIdHeader.ShouldBe("X-Custom-Correlation");
@@ -45,5 +49,7 @@ public sealed class EncinaAspNetCoreOptionsTests
         options.DataRegionHeaderName.ShouldBe("X-Custom-Region");
         options.IncludeRequestPathInProblemDetails.ShouldBeTrue();
         options.IncludeErrorMessageInProblemDetails.ShouldBeTrue();
+        options.IncludeValidationErrorsInProblemDetails.ShouldBeFalse();
+        options.IncludeValidationMessagesInProblemDetails.ShouldBeTrue();
     }
 }

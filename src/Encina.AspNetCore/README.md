@@ -430,9 +430,48 @@ public async Task<IActionResult> Create(CreateOrderCommand cmd)
 }
 ```
 
-`detail` is omitted by default: `EncinaError.Message` does not reach the response by default (only the Development-only option described under [EncinaAspNetCoreOptions](#encinaaspnetcoreoptions) adds it), so a 400 validation response does not list field messages. The response carries the status, a generic title, `errorCode`, `traceId` and `correlationId` (whenever the Encina context middleware ran: it is the normalized id of the ambient request context, identical to the `Correlation-Id` response header, so a client id that is too long or has control characters is replaced, never echoed; without a request context the field is omitted).
+`detail` is omitted by default: `EncinaError.Message` does not reach the response by default (only the Development-only option described under [EncinaAspNetCoreOptions](#encinaaspnetcoreoptions) adds it). The response carries the status, a generic title, `errorCode`, `traceId` and `correlationId` (whenever the Encina context middleware ran: it is the normalized id of the ambient request context, identical to the `Correlation-Id` response header, so a client id that is too long or has control characters is replaced, never echoed; without a request context the field is omitted). A validation failure can also carry [`errors`](#validation-errors).
 
-**Optional Request Path:**
+#### Validation errors
+
+`ToProblemDetails` and `ToActionResult` answer a validation failure (`ErrorCategory.Validation` with the field errors that `ValidationOrchestrator` attaches, read through `GetValidationErrors()`) with a `ValidationProblemDetails`. Its `errors` member maps each field name to an array of strings, the shape of ASP.NET Core `ValidationProblemDetails.Errors`. It is written by default in every environment.
+
+With the default options in Production (abridged):
+
+```json
+{
+  "title": "Bad Request",
+  "status": 400,
+  "errors": {
+    "Name": ["The value is not valid."]
+  },
+  "errorCode": "encina.validation.failed"
+}
+```
+
+- The field name is the property path exactly as the validation provider reports it, with no renaming or camel-casing. An error with no property goes under the `""` key. Field names are always sent, in every environment, so never build a property name from data the user submitted.
+- Each field error is one entry, in the order reported.
+- At most 100 fields and 10 entries per field are listed. Field names are cut to 256 characters and validator messages to 512. When any cap applies the body carries `errorsTruncated: true`; otherwise that member is absent.
+- An error of another category, or a validation failure whose field error list is missing or malformed, keeps its category's status and has no `errors` member. Building the member never throws.
+- A request replayed from the inbox or the idempotency store keeps only the error code and category, so its 400 has no `errors` member.
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `IncludeValidationErrorsInProblemDetails` | `true` | When `false`, the response has no `errors` member. |
+| `IncludeValidationMessagesInProblemDetails` | `false` | When `true`, each entry is the validator's own message instead of `The value is not valid.` (an empty message keeps the generic text). |
+
+```csharp
+services.AddEncinaAspNetCore(o => { o.IncludeValidationMessagesInProblemDetails = true; });
+```
+
+> **Warning.** Turn messages on only when every validator message is safe to show the caller. A message written by the application can quote anything, and these FluentValidation 12.1.1 default templates quote data:
+>
+> - `Equal`, `NotEqual`, `GreaterThan`, `GreaterThanOrEqualTo`, `LessThan`, `LessThanOrEqualTo`: `{ComparisonValue}`, which is another field's value when the rule compares two properties.
+> - `InclusiveBetween`, `ExclusiveBetween`, `IsInEnum`, `IsEnumName`: `{PropertyValue}`, the submitted value.
+> - `Length` (range and exact), `MinimumLength`, `MaximumLength`: `{TotalLength}`, the length of the submitted value.
+> - `PrecisionScale`: its digit counts.
+
+#### Optional request path
 
 ```csharp
 services.AddEncinaAspNetCore(options =>
@@ -452,7 +491,7 @@ This adds the `instance` field:
 }
 ```
 
-**Development Mode Error Messages:**
+#### Development mode error messages
 
 Set `IncludeErrorMessageInProblemDetails = true` and run in the Development environment to get the message in `detail` and the `exception` extension:
 
@@ -567,7 +606,7 @@ services.AddEncinaAspNetCore(options =>
 | `IncludeRequestPathInProblemDetails` | `false` | Adds `instance` with the request path. |
 | `IncludeErrorMessageInProblemDetails` | `false` | When `true` and the host environment is Development, `detail` carries `EncinaError.Message` and, when the error carries an exception, the `exception` extension (type, message, stack trace) is added. In any other environment, or when no host environment can be resolved, the option is ignored (fail closed) and a warning (EventId 205) is logged once at startup. When honoured in Development, a warning (EventId 206) is logged once at startup because responses expose error messages. |
 
-Claim types are not configured here; see [Request identity](#2-request-identity).
+The two options for the `errors` member of a validation failure are listed under [Validation errors](#validation-errors). Claim types are not configured here; see [Request identity](#2-request-identity).
 
 ## Custom Status Codes
 
@@ -674,7 +713,7 @@ EncinaErrors.Unauthenticated();             // encina.authorization.unauthentica
 
 ### 2. Rich Error Details
 
-Attach structured details to an `EncinaError` so server-side code (handlers, behaviors, logging that records only safe fields) can read them. The details stay on the `EncinaError`; they are not copied into the HTTP response:
+Attach structured details to an `EncinaError` so server-side code (handlers, behaviors, logging that records only safe fields) can read them. The details stay on the `EncinaError`; apart from the validation field errors, they are not copied into the HTTP response:
 
 ```csharp
 return EncinaErrors.Create(
@@ -690,7 +729,7 @@ return EncinaErrors.Create(
     });
 ```
 
-This metadata is not copied into the Problem Details response. The response carries only `traceId`, `correlationId` and `errorCode` (plus `detail` and the `exception` extension in the Development-only case described in [EncinaAspNetCoreOptions](#encinaaspnetcoreoptions)); expose structured data to clients through your own response contract.
+This metadata is not copied into the Problem Details response. The response carries `traceId`, `correlationId` and `errorCode` (plus `detail` and the `exception` extension in the Development-only case described in [EncinaAspNetCoreOptions](#encinaaspnetcoreoptions)). The exception is the field error list of the validation orchestrator (see [Validation errors](#validation-errors)); expose other structured data to clients through your own response contract.
 
 ## Integration with Other Packages
 

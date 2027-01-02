@@ -35,6 +35,16 @@ public static class ProblemDetailsExtensions
     /// phrase of the status. <c>Retry-After</c> (429 and 503) and <c>WWW-Authenticate</c> (401) are written when
     /// the result is executed.
     /// </para>
+    /// <para>
+    /// A validation failure (category <see cref="ErrorCategory.Validation"/>) whose details carry the field errors of
+    /// the validation orchestrator is answered with a <see cref="ValidationProblemDetails"/>: its <c>errors</c>
+    /// member maps each field name, as the provider reports it (<c>""</c> for an error with no property), to one
+    /// text per field error, the generic <c>The value is not valid.</c> unless
+    /// <see cref="EncinaAspNetCoreOptions.IncludeValidationMessagesInProblemDetails"/> is true. The member is capped
+    /// and marked with <c>errorsTruncated: true</c> when a cap applies, is omitted when
+    /// <see cref="EncinaAspNetCoreOptions.IncludeValidationErrorsInProblemDetails"/> is false, and is omitted when the
+    /// field errors are missing or malformed, as for a request replayed from the inbox or the idempotency store.
+    /// </para>
     /// </remarks>
     /// <example>
     /// <code>
@@ -75,15 +85,14 @@ public static class ProblemDetailsExtensions
             options,
             httpContext.RequestServices.GetService<IHostEnvironment>());
 
-        var problemDetails = new ProblemDetails
-        {
-            Status = effectiveStatusCode,
-            Title = ErrorCategoryHttp.GetReasonPhrase(effectiveStatusCode),
-            Detail = exposeMessage ? error.Message : null,
-            Instance = options.IncludeRequestPathInProblemDetails
-                ? httpContext.Request.Path
-                : null
-        };
+        // A validation failure that carries field errors gets a ValidationProblemDetails with its errors member.
+        var problemDetails = ValidationProblemErrors.CreateProblemDetails(error, options);
+        problemDetails.Status = effectiveStatusCode;
+        problemDetails.Title = ErrorCategoryHttp.GetReasonPhrase(effectiveStatusCode);
+        problemDetails.Detail = exposeMessage ? error.Message : null;
+        problemDetails.Instance = options.IncludeRequestPathInProblemDetails
+            ? httpContext.Request.Path
+            : null;
 
         AddCorrelationExtensions(problemDetails, httpContext);
         AddErrorCodeExtension(problemDetails, error);
