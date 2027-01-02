@@ -1,0 +1,150 @@
+// Validating benchmarks:
+// ***** BenchmarkRunner: Start   *****
+// ***** Found 1 benchmark(s) in total *****
+// ***** Building 1 exe(s) in Parallel: Start   *****
+// start dotnet restore gen.csproj /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.PostgreSQL.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.PostgreSQL.Benchmarks/.bdn/1
+// command took 3.37 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.PostgreSQL.Benchmarks/.bdn/1/a /p:BenchmarkDotNetGatherReferences=true --no-restore --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.PostgreSQL.Benchmarks/.bdn/1
+// command took 153.84 sec and exited with 0
+// start dotnet build gen.csproj -f net11.0 -c Release /p:ArtifactsPath=/home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.PostgreSQL.Benchmarks/.bdn/1/a --nodeReuse:false /p:UseSharedCompilation=false /p:Deterministic=true /p:Optimize=true in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.PostgreSQL.Benchmarks/.bdn/1
+// command took 9.67 sec and exited with 0
+// ***** Done, took 00:02:47 (167.32 sec)   *****
+// Found 1 benchmarks:
+//   ConnectionBenchmarks.OpenAndClose: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+// **************************
+// Benchmark: ConnectionBenchmarks.OpenAndClose: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+// *** Execute ***
+// Launch: 1 / 1
+// Execute: dotnet Encina.ADO.PostgreSQL.Benchmarks-gen.dll --ipcPort 37921 --benchmarkName Encina.ADO.PostgreSQL.Benchmarks.Benchmarks.ConnectionBenchmarks.OpenAndClose --job ShortRun --diagnoserRunMode 3 --benchmarkId 0 in /home/runner/work/Encina/Encina/tests/Encina.BenchmarkTests/Encina.ADO.PostgreSQL.Benchmarks/.bdn/1/b
+// Failed to set up high priority (Permission denied). In order to run benchmarks with high priority, make sure you have the right permissions.
+// BeforeAnythingElse
+
+// Benchmark Process Environment Information:
+// BenchmarkDotNet v0.16.0-preview.2
+// Runtime=.NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+// GC=Concurrent Workstation
+// HardwareIntrinsics=AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE,AVX,SSE3+SSSE3+SSE4.1+SSE4.2+POPCNT,X86Base+SSE+SSE2,AES+PCLMUL VectorSize=256
+// Job: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+
+[testcontainers.org 00:00:00.37] Connected to Docker:
+  Host: unix:///var/run/docker.sock
+  Server Version: 29.4.2
+  Kernel Version: 7.0.0-1024-azure
+  API Version: 1.54
+  Operating System: Ubuntu 26.04.1 LTS
+  Total Memory: 15.61 GB
+[testcontainers.org 00:00:00.50] Searching Docker registry credential in CredsStore
+[testcontainers.org 00:00:00.50] Searching Docker registry credential in CredHelpers
+[testcontainers.org 00:00:00.51] Searching Docker registry credential in Auths
+[testcontainers.org 00:00:00.51] Searching Docker registry credential in Auths
+[testcontainers.org 00:00:00.51] Docker registry credential https://index.docker.io/v1/ found
+[testcontainers.org 00:00:00.93] Docker image testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0 created
+[testcontainers.org 00:00:01.16] Docker container 7cba7340a99b created
+[testcontainers.org 00:00:01.28] Start Docker container 7cba7340a99b
+[testcontainers.org 00:00:01.52] Wait for Docker container 7cba7340a99b to complete readiness checks
+[testcontainers.org 00:00:02.56] Docker container 7cba7340a99b ready
+[testcontainers.org 00:00:05.01] Docker image postgres:17-alpine created
+[testcontainers.org 00:00:05.56] Docker container a4e0e339448c created
+[testcontainers.org 00:00:05.56] Start Docker container a4e0e339448c
+[testcontainers.org 00:00:05.68] Wait for Docker container a4e0e339448c to complete readiness checks
+[testcontainers.org 00:00:05.69] Execute "pg_isready --host localhost --dbname encina_bench --username postgres" at Docker container a4e0e339448c
+[testcontainers.org 00:00:06.79] Execute "pg_isready --host localhost --dbname encina_bench --username postgres" at Docker container a4e0e339448c
+[testcontainers.org 00:00:07.84] Execute "pg_isready --host localhost --dbname encina_bench --username postgres" at Docker container a4e0e339448c
+[testcontainers.org 00:00:07.88] Docker container a4e0e339448c ready
+WorkloadJitting  1: 1 op, 680683707.00 ns, 680.6837 ms/op
+
+WorkloadPilot    1: 1 op, 844369.00 ns, 844.3690 us/op
+
+WorkloadPilot    1: 16 op, 4364413.00 ns, 272.7758 us/op
+WorkloadPilot    2: 32 op, 8463496.00 ns, 264.4843 us/op
+WorkloadPilot    3: 64 op, 16239729.00 ns, 253.7458 us/op
+WorkloadPilot    4: 128 op, 32099070.00 ns, 250.7740 us/op
+WorkloadPilot    5: 256 op, 67383736.00 ns, 263.2177 us/op
+WorkloadPilot    6: 512 op, 126682209.00 ns, 247.4262 us/op
+WorkloadPilot    7: 1024 op, 254824171.00 ns, 248.8517 us/op
+WorkloadPilot    8: 2048 op, 503325202.00 ns, 245.7643 us/op
+
+WorkloadWarmup   1: 2048 op, 504811098.00 ns, 246.4898 us/op
+WorkloadWarmup   2: 2048 op, 508627156.00 ns, 248.3531 us/op
+WorkloadWarmup   3: 2048 op, 503561171.00 ns, 245.8795 us/op
+
+// BeforeActualRun
+WorkloadActual   1: 2048 op, 500765451.00 ns, 244.5144 us/op
+WorkloadActual   2: 2048 op, 504847064.00 ns, 246.5074 us/op
+WorkloadActual   3: 2048 op, 503184095.00 ns, 245.6954 us/op
+
+// AfterActualRun
+// BeforeExtraIteration
+// AfterExtraIteration
+WorkloadExtra    1: 2048 op, 500743929.00 ns, 244.5039 us/op
+[testcontainers.org 00:00:13.27] Delete Docker container a4e0e339448c
+WorkloadResult   1: 2048 op, 500765451.00 ns, 244.5144 us/op
+WorkloadResult   2: 2048 op, 504847064.00 ns, 246.5074 us/op
+WorkloadResult   3: 2048 op, 503184095.00 ns, 245.6954 us/op
+// GC:  0 0 0 2237440 2048
+
+// AfterAll
+// Benchmark Process 3928 has exited with code 0.
+
+Mean = 245.572 μs, StdErr = 0.579 μs (0.24%), N = 3, StdDev = 1.002 μs
+Min = 244.514 μs, Q1 = 245.105 μs, Median = 245.695 μs, Q3 = 246.101 μs, Max = 246.507 μs
+IQR = 0.996 μs, LowerFence = 243.610 μs, UpperFence = 247.596 μs
+ConfidenceInterval = [227.289 μs; 263.856 μs] (CI 99.9%), Margin = 18.283 μs (7.45% of Mean)
+Skewness = -0.12, Kurtosis = 0.67, MValue = 2
+
+// ** Remained 0 (0.0 %) benchmark(s) to run. Estimated finish 2027-01-02 1:25 (0h 0m from now) **
+// ***** BenchmarkRunner: Finish  *****
+
+// * Export *
+  artifacts/performance/ADOPostgreSQL/results/Encina.ADO.PostgreSQL.Benchmarks.Benchmarks.ConnectionBenchmarks-report.csv
+  artifacts/performance/ADOPostgreSQL/results/Encina.ADO.PostgreSQL.Benchmarks.Benchmarks.ConnectionBenchmarks-report-github.md
+  artifacts/performance/ADOPostgreSQL/results/Encina.ADO.PostgreSQL.Benchmarks.Benchmarks.ConnectionBenchmarks-report.html
+  artifacts/performance/ADOPostgreSQL/results/Encina.ADO.PostgreSQL.Benchmarks.Benchmarks.ConnectionBenchmarks-report-full-compressed.json
+
+// * Detailed results *
+ConnectionBenchmarks.OpenAndClose: ShortRun(IterationCount=3, LaunchCount=1, WarmupCount=3)
+Runtime = .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3; GC = Concurrent Workstation
+Mean = 245.572 μs, StdErr = 0.579 μs (0.24%), N = 3, StdDev = 1.002 μs
+Min = 244.514 μs, Q1 = 245.105 μs, Median = 245.695 μs, Q3 = 246.101 μs, Max = 246.507 μs
+IQR = 0.996 μs, LowerFence = 243.610 μs, UpperFence = 247.596 μs
+ConfidenceInterval = [227.289 μs; 263.856 μs] (CI 99.9%), Margin = 18.283 μs (7.45% of Mean)
+Skewness = -0.12, Kurtosis = 0.67, MValue = 2
+-------------------- Histogram --------------------
+[243.602 μs ; 247.419 μs) | @@@
+---------------------------------------------------
+
+// * Summary *
+
+BenchmarkDotNet v0.16.0-preview.2, Linux Ubuntu 26.04.1 LTS (Resolute Raccoon)
+AMD EPYC 7763 2.45GHz, 1 CPU, 4 logical and 2 physical cores
+Memory: 15.61 GB Total, 10.12 GB Available
+.NET SDK 11.0.101
+  [Host]   : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+  ShortRun : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+
+Job=ShortRun  IterationCount=3  LaunchCount=1  
+WarmupCount=3  
+
+| Method       | Mean     | Error    | StdDev  | Ratio | Allocated | Alloc Ratio |
+|------------- |---------:|---------:|--------:|------:|----------:|------------:|
+| OpenAndClose | 245.6 μs | 18.28 μs | 1.00 μs |  1.00 |   1.07 KB |        1.00 |
+
+// * Legends *
+  Mean        : Arithmetic mean of all measurements
+  Error       : Half of 99.9% confidence interval
+  StdDev      : Standard deviation of all measurements
+  Ratio       : Mean of the ratio distribution ([Current]/[Baseline])
+  Allocated   : Allocated memory per single operation (managed only, inclusive, 1KB = 1024B)
+  Alloc Ratio : Allocated memory ratio distribution ([Current]/[Baseline])
+  1 μs        : 1 Microsecond (0.000001 sec)
+
+// * Diagnostic Output - MemoryDiagnoser *
+
+
+// ***** BenchmarkRunner: End *****
+Run time: 00:00:14 (14.16 sec), executed benchmarks: 1
+
+Global total time: 00:03:01 (181.9 sec), executed benchmarks: 1
+// * Artifacts cleanup *
+Artifacts cleanup is finished
