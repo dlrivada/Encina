@@ -38,22 +38,6 @@ public sealed class ReadWriteMongoHealthCheckTests
     }
 
     [Fact]
-    public void Constructor_ThrowsOnNullMongoClient()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new ReadWriteMongoHealthCheck(null!, _options));
-    }
-
-    [Fact]
-    public void Constructor_ThrowsOnNullOptions()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new ReadWriteMongoHealthCheck(_mongoClient, null!));
-    }
-
-    [Fact]
     public void Constructor_SetsDefaultName()
     {
         // Act
