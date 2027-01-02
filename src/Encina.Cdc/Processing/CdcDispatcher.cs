@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Reflection;
 using System.Text.Json;
 using Encina.Cdc.Abstractions;
 using Encina.Cdc.Errors;
@@ -25,6 +26,17 @@ namespace Encina.Cdc.Processing;
 ///   <item><description>Resolves the handler from DI and invokes the appropriate method</description></item>
 /// </list>
 /// </para>
+/// <para>
+/// The dispatcher is a singleton. It creates one DI scope per change event and resolves the typed handler and
+/// every <see cref="ICdcEventInterceptor"/> from it; the scope is disposed when the event is done, also when
+/// the dispatch fails.
+/// </para>
+/// <para>
+/// A dispatch succeeds only if the handler and every interceptor succeed. A <c>Left</c> or an exception from
+/// either one fails it, so <see cref="CdcProcessor"/> retries the event: delivery is at-least-once, and
+/// handlers and interceptors must be idempotent. The caller's own cancellation is not a failure: its
+/// <see cref="OperationCanceledException"/> propagates.
+/// </para>
 /// </remarks>
 internal sealed class CdcDispatcher : ICdcDispatcher
 {
@@ -42,7 +54,7 @@ internal sealed class CdcDispatcher : ICdcDispatcher
     /// <summary>
     /// Initializes a new instance of the <see cref="CdcDispatcher"/> class.
     /// </summary>
-    /// <param name="serviceProvider">Service provider for resolving handlers.</param>
+    /// <param name="serviceProvider">Service provider that creates the per-event scope.</param>
     /// <param name="logger">Logger for diagnostic information.</param>
     /// <param name="configuration">The CDC configuration containing table mappings and handler registrations.</param>
     public CdcDispatcher(
@@ -76,61 +88,77 @@ internal sealed class CdcDispatcher : ICdcDispatcher
     {
         ArgumentNullException.ThrowIfNull(changeEvent);
 
-        if (!TryResolveHandler(changeEvent, out var entityType, out var handlerType, out var handler))
+        if (!TryFindHandlerType(changeEvent.TableName, out var entityType, out var handlerType))
         {
-            CdcLog.NoHandlerForTable(_logger, changeEvent.TableName, changeEvent.Operation);
-            return Right(unit);
+            return NoHandler(changeEvent);
         }
-
-        CdcLog.DispatchingChangeEvent(_logger, changeEvent.Operation, changeEvent.TableName, handlerType.Name);
-
-        var context = new ChangeContext(changeEvent.TableName, changeEvent.Metadata, cancellationToken);
 
         try
         {
-            var result = await RouteAsync(handler, entityType, changeEvent, context).ConfigureAwait(false);
-
-            if (result.IsRight)
+            // One scope per event: the handler, the interceptors and their scoped dependencies share it
+            // and end with it. A resolution or disposal failure is this event's Left.
+            var scope = _serviceProvider.CreateAsyncScope();
+            await using (scope.ConfigureAwait(false))
             {
-                CdcLog.DispatchedChangeEvent(_logger, changeEvent.Operation, changeEvent.TableName);
-
-                // Invoke interceptors after successful handler dispatch
-                await InvokeInterceptorsAsync(changeEvent, cancellationToken).ConfigureAwait(false);
+                return await DispatchInScopeAsync(
+                    scope.ServiceProvider, entityType, handlerType, changeEvent, cancellationToken)
+                    .ConfigureAwait(false);
             }
-
-            return result;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             CdcLog.HandlerFailed(_logger, ex.ForLogging(), handlerType.Name, changeEvent.Operation, changeEvent.TableName);
             return Left(CdcErrors.HandlerFailed(changeEvent.TableName, ex));
         }
     }
 
-    /// <summary>Finds the entity type, registered handler type and resolved handler instance for the event's table.</summary>
-    private bool TryResolveHandler(
-        ChangeEvent changeEvent,
-        out Type entityType,
-        out Type handlerType,
-        out object handler)
+    /// <summary>Finds the entity type and registered handler type for the event's table.</summary>
+    private bool TryFindHandlerType(string tableName, out Type entityType, out Type handlerType)
     {
         handlerType = null!;
-        handler = null!;
 
-        if (!_tableToEntityMap.TryGetValue(changeEvent.TableName, out entityType!)
-            || !_entityToHandlerMap.TryGetValue(entityType, out handlerType!))
+        return _tableToEntityMap.TryGetValue(tableName, out entityType!)
+            && _entityToHandlerMap.TryGetValue(entityType, out handlerType!);
+    }
+
+    private Either<EncinaError, Unit> NoHandler(ChangeEvent changeEvent)
+    {
+        CdcLog.NoHandlerForTable(_logger, changeEvent.TableName, changeEvent.Operation);
+        return Right(unit);
+    }
+
+    private async ValueTask<Either<EncinaError, Unit>> DispatchInScopeAsync(
+        IServiceProvider scopedProvider,
+        Type entityType,
+        Type handlerType,
+        ChangeEvent changeEvent,
+        CancellationToken cancellationToken)
+    {
+        var handler = scopedProvider.GetService(typeof(IChangeEventHandler<>).MakeGenericType(entityType));
+        if (handler is null)
         {
-            return false;
+            return NoHandler(changeEvent);
         }
 
-        var resolved = _serviceProvider.GetService(typeof(IChangeEventHandler<>).MakeGenericType(entityType));
-        if (resolved is null)
+        CdcLog.DispatchingChangeEvent(_logger, changeEvent.Operation, changeEvent.TableName, handlerType.Name);
+
+        var context = new ChangeContext(changeEvent.TableName, changeEvent.Metadata, cancellationToken);
+        var result = await RouteAsync(handler, entityType, changeEvent, context).ConfigureAwait(false);
+
+        // Interceptors are part of the dispatch. Their failure fails the event, which the processor may then
+        // retry: the handler can run again, so handlers and interceptors must be idempotent (at-least-once).
+        if (result.IsRight)
         {
-            return false;
+            result = await InvokeInterceptorsAsync(scopedProvider, changeEvent, cancellationToken)
+                .ConfigureAwait(false);
         }
 
-        handler = resolved;
-        return true;
+        if (result.IsRight)
+        {
+            CdcLog.DispatchedChangeEvent(_logger, changeEvent.Operation, changeEvent.TableName);
+        }
+
+        return result;
     }
 
     private async ValueTask<Either<EncinaError, Unit>> RouteAsync(
@@ -173,7 +201,7 @@ internal sealed class CdcDispatcher : ICdcDispatcher
             .MakeGenericType(entityType)
             .GetMethod(nameof(IChangeEventHandler<object>.HandleInsertAsync))!;
 
-        var task = (ValueTask<Either<EncinaError, Unit>>)method.Invoke(handler, [after, context])!;
+        var task = (ValueTask<Either<EncinaError, Unit>>)method.Invoke(handler, BindingFlags.DoNotWrapExceptions, null, [after, context], null)!;
         return await task.ConfigureAwait(false);
     }
 
@@ -198,7 +226,7 @@ internal sealed class CdcDispatcher : ICdcDispatcher
             .MakeGenericType(entityType)
             .GetMethod(nameof(IChangeEventHandler<object>.HandleUpdateAsync))!;
 
-        var task = (ValueTask<Either<EncinaError, Unit>>)method.Invoke(handler, [before, after, context])!;
+        var task = (ValueTask<Either<EncinaError, Unit>>)method.Invoke(handler, BindingFlags.DoNotWrapExceptions, null, [before, after, context], null)!;
         return await task.ConfigureAwait(false);
     }
 
@@ -221,7 +249,7 @@ internal sealed class CdcDispatcher : ICdcDispatcher
             .MakeGenericType(entityType)
             .GetMethod(nameof(IChangeEventHandler<object>.HandleDeleteAsync))!;
 
-        var task = (ValueTask<Either<EncinaError, Unit>>)method.Invoke(handler, [before, context])!;
+        var task = (ValueTask<Either<EncinaError, Unit>>)method.Invoke(handler, BindingFlags.DoNotWrapExceptions, null, [before, context], null)!;
         return await task.ConfigureAwait(false);
     }
 
@@ -261,25 +289,32 @@ internal sealed class CdcDispatcher : ICdcDispatcher
         }
     }
 
-    private async ValueTask InvokeInterceptorsAsync(
+    /// <summary>Runs the interceptors in registration order and returns the first failure.</summary>
+    private async ValueTask<Either<EncinaError, Unit>> InvokeInterceptorsAsync(
+        IServiceProvider scopedProvider,
         ChangeEvent changeEvent,
         CancellationToken cancellationToken)
     {
-        var interceptors = _serviceProvider.GetServices<ICdcEventInterceptor>();
-
-        foreach (var interceptor in interceptors)
+        foreach (var interceptor in scopedProvider.GetServices<ICdcEventInterceptor>())
         {
             try
             {
-                await interceptor.OnEventDispatchedAsync(changeEvent, cancellationToken)
+                var outcome = await interceptor.OnEventDispatchedAsync(changeEvent, cancellationToken)
                     .ConfigureAwait(false);
+
+                if (!outcome.IsRight)
+                {
+                    return outcome;
+                }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
-                // Log but don't fail — interceptor errors should not prevent position saving
                 CdcLog.HandlerFailed(
                     _logger, ex.ForLogging(), interceptor.GetType().Name, changeEvent.Operation, changeEvent.TableName);
+                return Left(CdcErrors.HandlerFailed(changeEvent.TableName, ex));
             }
         }
+
+        return Right(unit);
     }
 }
