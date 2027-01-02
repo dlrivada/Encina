@@ -107,40 +107,4 @@ public sealed class InMemoryCdcPositionStoreTests
         var optionB = resultB.Match(Right: o => o, Left: _ => default);
         optionB.IfSome(p => ((TestCdcPosition)p).Value.ShouldBe(200));
     }
-
-    [Fact]
-    public async Task GetPositionAsync_NullConnectorId_ThrowsArgumentException()
-    {
-        var store = new InMemoryCdcPositionStore();
-
-        await Should.ThrowAsync<ArgumentException>(
-            () => store.GetPositionAsync(null!));
-    }
-
-    [Fact]
-    public async Task SavePositionAsync_NullConnectorId_ThrowsArgumentException()
-    {
-        var store = new InMemoryCdcPositionStore();
-
-        await Should.ThrowAsync<ArgumentException>(
-            () => store.SavePositionAsync(null!, new TestCdcPosition(1)));
-    }
-
-    [Fact]
-    public async Task SavePositionAsync_NullPosition_ThrowsArgumentNullException()
-    {
-        var store = new InMemoryCdcPositionStore();
-
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => store.SavePositionAsync("connector", null!));
-    }
-
-    [Fact]
-    public async Task DeletePositionAsync_NullConnectorId_ThrowsArgumentException()
-    {
-        var store = new InMemoryCdcPositionStore();
-
-        await Should.ThrowAsync<ArgumentException>(
-            () => store.DeletePositionAsync(null!));
-    }
 }

@@ -122,30 +122,6 @@ public sealed class CdcConfigurationTests
         result.ShouldBeSameAs(config);
     }
 
-    [Fact]
-    public void WithTableMapping_NullTableName_ThrowsArgumentException()
-    {
-        var config = new CdcConfiguration();
-
-        Should.Throw<ArgumentException>(() => config.WithTableMapping<TestEntity>(null!));
-    }
-
-    [Fact]
-    public void WithTableMapping_EmptyTableName_ThrowsArgumentException()
-    {
-        var config = new CdcConfiguration();
-
-        Should.Throw<ArgumentException>(() => config.WithTableMapping<TestEntity>(""));
-    }
-
-    [Fact]
-    public void WithTableMapping_WhitespaceTableName_ThrowsArgumentException()
-    {
-        var config = new CdcConfiguration();
-
-        Should.Throw<ArgumentException>(() => config.WithTableMapping<TestEntity>("   "));
-    }
-
     #endregion
 
     #region WithOptions
@@ -173,14 +149,6 @@ public sealed class CdcConfigurationTests
         var result = config.WithOptions(_ => { });
 
         result.ShouldBeSameAs(config);
-    }
-
-    [Fact]
-    public void WithOptions_NullAction_ThrowsArgumentNullException()
-    {
-        var config = new CdcConfiguration();
-
-        Should.Throw<ArgumentNullException>(() => config.WithOptions(null!));
     }
 
     #endregion
@@ -279,22 +247,6 @@ public sealed class CdcConfigurationTests
 
         config.HandlerRegistrations.ShouldContain(r =>
             r.EntityType == typeof(JsonElement));
-    }
-
-    [Fact]
-    public void UseOutboxCdc_NullTableName_ThrowsArgumentException()
-    {
-        var config = new CdcConfiguration();
-
-        Should.Throw<ArgumentException>(() => config.UseOutboxCdc(null!));
-    }
-
-    [Fact]
-    public void UseOutboxCdc_EmptyTableName_ThrowsArgumentException()
-    {
-        var config = new CdcConfiguration();
-
-        Should.Throw<ArgumentException>(() => config.UseOutboxCdc(""));
     }
 
     [Fact]

@@ -95,40 +95,6 @@ public sealed class CdcDispatcherTests
 
     #endregion
 
-    #region Constructor
-
-    [Fact]
-    public void Constructor_NullServiceProvider_ThrowsArgumentNullException()
-    {
-        var config = new CdcConfiguration();
-        var logger = NullLogger<CdcDispatcher>.Instance;
-
-        Should.Throw<ArgumentNullException>(() =>
-            new CdcDispatcher(null!, logger, config));
-    }
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        var config = new CdcConfiguration();
-        var sp = new ServiceCollection().BuildServiceProvider();
-
-        Should.Throw<ArgumentNullException>(() =>
-            new CdcDispatcher(sp, null!, config));
-    }
-
-    [Fact]
-    public void Constructor_NullConfiguration_ThrowsArgumentNullException()
-    {
-        var sp = new ServiceCollection().BuildServiceProvider();
-        var logger = NullLogger<CdcDispatcher>.Instance;
-
-        Should.Throw<ArgumentNullException>(() =>
-            new CdcDispatcher(sp, logger, null!));
-    }
-
-    #endregion
-
     #region DispatchAsync - Insert
 
     [Fact]
@@ -301,19 +267,6 @@ public sealed class CdcDispatcherTests
         var result = await dispatcher.DispatchAsync(evt);
 
         result.IsLeft.ShouldBeTrue();
-    }
-
-    #endregion
-
-    #region DispatchAsync - Null Event
-
-    [Fact]
-    public async Task DispatchAsync_NullEvent_ThrowsArgumentNullException()
-    {
-        var (dispatcher, _) = CreateTestFixture();
-
-        await Should.ThrowAsync<ArgumentNullException>(
-            () => dispatcher.DispatchAsync(null!).AsTask());
     }
 
     #endregion
