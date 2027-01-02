@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -110,25 +112,112 @@ public sealed class DebeziumHttpListenerTests
         (await sut.PostAsync("{}", "Bearer secret")).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
-    private static async Task<ListenerHarness> StartAsync(int capacity, string? bearerToken = null)
+    [Fact]
+    public async Task StartAsync_PickedPortTaken_StartsOnTheNextPort()
     {
-        var port = GetFreePort();
-        var options = new DebeziumCdcOptions
-        {
-            ListenUrl = "http://127.0.0.1",
-            ListenPort = port,
-            ListenPath = Path,
-            BearerToken = bearerToken,
-            ChannelCapacity = capacity,
-            MaxListenerRetries = 0
-        };
-        var channel = Channel.CreateBounded<JsonElement>(capacity);
-        var listener = new DebeziumHttpListener(options, channel, new FakeLogger<DebeziumHttpListener>());
-        await listener.StartAsync(CancellationToken.None);
+        using var holder = new TcpListener(IPAddress.Loopback, 0);
+        holder.Start();
+        var answering = AnswerEveryRequestAsync(holder);
+        var takenPort = ((IPEndPoint)holder.LocalEndpoint).Port;
+        var picked = new List<int>();
 
-        var harness = new ListenerHarness(listener, channel, $"http://127.0.0.1:{port}{Path}/");
-        await harness.WaitUntilListeningAsync();
-        return harness;
+        await using (var sut = await StartAsync(capacity: 10, nextPort: () =>
+        {
+            picked.Add(picked.Count == 0 ? takenPort : GetFreePort());
+            return picked[^1];
+        }))
+        {
+            (await sut.PostAsync("{}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+            sut.Channel.Reader.TryRead(out _).ShouldBeTrue();
+            picked.Count.ShouldBe(2);
+            sut.Url.ShouldContain($":{picked[1]}/");
+        }
+
+        holder.Stop();
+        await answering;
+    }
+
+    /// <summary>A foreign server on the port: it answers 200 to whatever reaches it, until it is stopped.</summary>
+    private static async Task AnswerEveryRequestAsync(TcpListener holder)
+    {
+        var response = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray();
+        var buffer = new byte[4096];
+
+        while (true)
+        {
+            TcpClient client;
+            try
+            {
+                client = await holder.AcceptTcpClientAsync();
+            }
+            catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+            {
+                return;
+            }
+
+            using (client)
+            {
+                try
+                {
+                    var stream = client.GetStream();
+                    _ = await stream.ReadAsync(buffer);
+                    await stream.WriteAsync(response);
+                }
+                catch (IOException)
+                {
+                    // The client gave up on this request.
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Starts a listener on a picked port. The port is free only until it is picked, so a failed start is
+    /// repeated with a new listener on a new port.
+    /// </summary>
+    private static async Task<ListenerHarness> StartAsync(
+        int capacity,
+        string? bearerToken = null,
+        Func<int>? nextPort = null)
+    {
+        const int maxAttempts = 5;
+        nextPort ??= GetFreePort;
+        var failures = new StringBuilder();
+
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
+        {
+            var port = nextPort();
+            var options = new DebeziumCdcOptions
+            {
+                ListenUrl = "http://127.0.0.1",
+                ListenPort = port,
+                ListenPath = Path,
+                BearerToken = bearerToken,
+                ChannelCapacity = capacity,
+                MaxListenerRetries = 0
+            };
+            var channel = Channel.CreateBounded<JsonElement>(capacity);
+            var logger = new FakeLogger<DebeziumHttpListener>();
+            var listener = new DebeziumHttpListener(options, channel, logger);
+            await listener.StartAsync(CancellationToken.None);
+
+            var harness = new ListenerHarness(listener, channel, $"http://127.0.0.1:{port}{Path}/");
+            if (await harness.TryWaitUntilListeningAsync(bearerToken))
+            {
+                return harness;
+            }
+
+            await harness.DisposeAsync();
+
+            failures.AppendLine().Append(CultureInfo.InvariantCulture, $"Attempt {attempt}, port {port}:");
+            foreach (var entry in logger.Collector.GetSnapshot())
+            {
+                // The logged exception is redacted: its message is the original exception type.
+                failures.Append(CultureInfo.InvariantCulture, $" [{entry.Level} {entry.Id.Id} {entry.Exception?.Message}]");
+            }
+        }
+
+        throw new InvalidOperationException($"The Debezium listener did not start.{failures}");
     }
 
     private static int GetFreePort()
@@ -147,26 +236,46 @@ public sealed class DebeziumHttpListenerTests
 
         public HttpClient Client { get; } = new();
 
-        public async Task WaitUntilListeningAsync()
+        /// <summary>
+        /// Posts an event until it arrives in this listener's channel, so an answer from another holder of the
+        /// port does not count. Gives up when the background service has ended or after five seconds.
+        /// </summary>
+        public async Task<bool> TryWaitUntilListeningAsync(string? bearerToken)
         {
-            // The hosted service binds asynchronously; probe with GET (405) until it answers.
-            for (var attempt = 0; attempt < 100; attempt++)
+            var authorization = bearerToken is null ? null : $"Bearer {bearerToken}";
+            var elapsed = Stopwatch.StartNew();
+
+            while (listener.ExecuteTask is { IsCompleted: false } && elapsed.Elapsed < TimeSpan.FromSeconds(5))
             {
                 try
                 {
-                    using var probe = await Client.GetAsync(Url);
-                    return;
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+                    using var probe = await PostAsync("{}", authorization, timeout.Token);
+                    if (Channel.Reader.TryRead(out _))
+                    {
+                        // A probe that timed out may have been stored as well.
+                        while (Channel.Reader.TryRead(out _))
+                        {
+                        }
+
+                        return true;
+                    }
                 }
-                catch (HttpRequestException)
+                catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
                 {
-                    await Task.Delay(50);
+                    // Not listening yet, or no answer in time.
                 }
+
+                await Task.Delay(50);
             }
 
-            throw new InvalidOperationException("The Debezium listener did not start.");
+            return false;
         }
 
-        public Task<HttpResponseMessage> PostAsync(string body, string? authorization = null)
+        public Task<HttpResponseMessage> PostAsync(
+            string body,
+            string? authorization = null,
+            CancellationToken cancellationToken = default)
         {
             var request = new HttpRequestMessage(HttpMethod.Post, Url)
             {
@@ -178,7 +287,7 @@ public sealed class DebeziumHttpListenerTests
                 request.Headers.TryAddWithoutValidation("Authorization", authorization);
             }
 
-            return Client.SendAsync(request);
+            return Client.SendAsync(request, cancellationToken);
         }
 
         public async ValueTask DisposeAsync()
