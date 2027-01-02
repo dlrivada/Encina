@@ -549,7 +549,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 100, "guard": 100 },
+      "justifications": {
+        "unit": "Host tests start the initializer through AddEncinaOpenTelemetry with and without a ColocationGroupRegistry, which reaches every line.",
+        "guard": "Guard tests start and stop the initializer with and without the registry, which reaches every line."
+      }
     },
     "Sharding/ShadowShardingActivityEnricher.cs": {
       "defaultTests": [
@@ -585,7 +590,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 95, "guard": 69 },
+      "justifications": {
+        "unit": "Host tests cover the callbacks, tier store and absent cases and observe both tiered gauges (measured 100%).",
+        "guard": "Guard tests cover every registration combination (measured 69.23%); the uncovered lines are the gauge callback bodies that only a meter listener invokes."
+      }
     },
     "SoftDelete/SoftDeleteMetricsInitializer.cs": {
       "defaultTests": [
@@ -593,7 +603,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 100, "guard": 100 },
+      "justifications": {
+        "unit": "The host test starts and stops the initializer through AddEncinaOpenTelemetry, which reaches every line.",
+        "guard": "The guard test starts and stops the initializer, which reaches every line."
+      }
     },
     "Tenancy/TenancyMetricsInitializer.cs": {
       "defaultTests": [
@@ -601,7 +616,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 100, "guard": 100 },
+      "justifications": {
+        "unit": "The host test starts and stops the initializer through AddEncinaOpenTelemetry, which reaches every line.",
+        "guard": "The guard test starts and stops the initializer, which reaches every line."
+      }
     },
     "UnitOfWork/InstrumentedUnitOfWork.cs": {
       "defaultTests": [
@@ -624,7 +644,12 @@
         "guard"
       ],
       "defaultRule": "*.cs",
-      "reason": "Default: assume testable with mocks"
+      "reason": "Default: assume testable with mocks",
+      "targets": { "unit": 100, "guard": 100 },
+      "justifications": {
+        "unit": "The host test starts and stops the initializer through AddEncinaOpenTelemetry, which reaches every line.",
+        "guard": "The guard test starts and stops the initializer, which reaches every line."
+      }
     }
   }
 }
