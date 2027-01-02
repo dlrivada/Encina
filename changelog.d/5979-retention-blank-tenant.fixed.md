@@ -1,0 +1,1 @@
+- **Retention records are tracked without a tenant for a blank tenant id.** `RetentionValidationPipelineBehavior` now passes an empty or whitespace request tenant id to the record service as `null`, as the retention policy operations do; before, the record was stored under a blank tenant, which the enforcement service did not match with records of no tenant.
