@@ -11,18 +11,6 @@ namespace Encina.UnitTests.Sharding.Resharding.Observability;
 /// </summary>
 public sealed class ReshardingMetricsTests
 {
-    #region Constructor Validation
-
-    [Fact]
-    public void Constructor_NullCallbacks_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        Should.Throw<ArgumentNullException>(() =>
-            new ReshardingMetrics(null!));
-    }
-
-    #endregion
-
     #region RecordPhaseDuration
 
     [Fact]

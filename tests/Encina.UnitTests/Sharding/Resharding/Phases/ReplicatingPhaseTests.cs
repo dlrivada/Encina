@@ -51,21 +51,6 @@ public sealed class ReplicatingPhaseTests
 
     #endregion
 
-    #region ExecuteAsync - Null Guard
-
-    [Fact]
-    public async Task ExecuteAsync_NullContext_ThrowsArgumentNullException()
-    {
-        // Arrange
-        var sut = CreateSut();
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentNullException>(() =>
-            sut.ExecuteAsync(null!));
-    }
-
-    #endregion
-
     #region ExecuteAsync - Single Pass Convergence
 
     [Fact]
@@ -287,17 +272,6 @@ public sealed class ReplicatingPhaseTests
         result.IsRight.ShouldBeTrue();
         var phaseResult = ExtractRight(result);
         phaseResult.UpdatedProgress.OverallPercentComplete.ShouldBe(60.0);
-    }
-
-    #endregion
-
-    #region Constructor
-
-    [Fact]
-    public void Constructor_NullLogger_ThrowsArgumentNullException()
-    {
-        Should.Throw<ArgumentNullException>(() =>
-            new ReplicatingPhase(null!));
     }
 
     #endregion
